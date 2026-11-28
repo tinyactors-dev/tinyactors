@@ -5,7 +5,7 @@
   <purpose kind="pitch" for="agent-platform tech-lead workflow-tester" answers="agent-platform.in-backend"/>
 
   <hero>
-    <headline>Stateful systems you can <em>reason about</em></headline>
+    <headline>Statechart actors you can <em>reason about</em></headline>
     <lede>The logic of one order or one chat session ends up spread over queues, workers, timers and status columns. tinyactors keeps it in one statechart, run by an actor inside your own process.</lede>
     <stats>
       <stat to="performance" section="actors"><value>530 B</value><label>for each started actor</label></stat>
@@ -95,7 +95,7 @@
     </example>
   </section>
 
-  <section id="agents" layout="split" answers="agent-platform.agent-charts">
+  <section id="agents" answers="agent-platform.agent-charts">
     <heading>Local reasoning for coding agents</heading>
     <p>A coding agent <link to="docs-agents">writes an actor</link> from the events entering and leaving it, not from the whole system. Reviewing its change means reading one file.</p>
     <p>In CI, <code>tinyactors check</code>, <code>lint</code> and <code>diff</code> catch a misspelt event and show what behavior a change moved (<link to="cli-ci">CI checks</link>).</p>

@@ -1318,3 +1318,13 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   .stats__item { grid-template-columns: 6.5em minmax(0, 1fr); align-items: baseline; gap: var(--space-3); }
   .stats__value { font: var(--type-h2); }
 }
+/* on a phone: the value over its label, at a size that fits; the install
+   and the next step before the numbers and the scene */
+@media (max-width: 639px) {
+  .stats__item { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 1023px) {
+  .hero--scene .hero__body > .install, .hero--scene .hero__body > .actions { order: 1; }
+  .hero--scene .hero__body > .stats { order: 2; }
+  .hero--scene .hero__body > .hero__scene { order: 3; }
+}
