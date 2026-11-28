@@ -8,7 +8,7 @@ colony hands the other a message: where its ants arrived, which enemies
 they struck, the food they ate. The website runs each colony in a Worker
 of its own (`worker.mjs`), the two trading frames over a
 `MessageChannel`, and draws both (`page.mjs`) at
-https://www.tinyactors.dev/anthill/ (what the two views share, starting
+https://tinyactors.dev/anthill/ (what the two views share, starting
 the Workers and keeping their numbers, is `field.mjs`); `main.mjs` runs two small colonies
 in one Node.js process, taking turns, seeded, for the website's tests.
 

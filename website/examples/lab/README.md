@@ -25,7 +25,7 @@ The other scenarios hold a fixed population:
   at a time, as fast as the host keeps up.
 
 The website runs it in a Worker (`worker.mjs`) at
-https://www.tinyactors.dev/performance/#lab and charts the whole run, a
+https://tinyactors.dev/performance/#lab and charts the whole run, a
 point a second (`page.mjs`, on `components/timeline.mjs`): the actors
 alive, born and died (or spawned) a second, events a second, time per
 event, and the WebAssembly memory (and the store). `main.mjs` runs a

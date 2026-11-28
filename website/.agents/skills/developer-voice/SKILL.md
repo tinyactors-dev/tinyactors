@@ -1,6 +1,6 @@
 ---
 name: developer-voice
-description: How www.tinyactors.dev sounds and why, the evidence behind the voices in content/site.xml, extracted from rivet.dev, stately.ai and effect.website and measured against our own pages. Use when writing or revising any page's prose, when a page reads flat, dense or like a specification, when choosing how a pitch, guide, tutorial, explanation, comparison, FAQ or release post should sound, and before changing a voice's rules in content/site.xml. The copywriting skill decides what a sentence says; this skill decides how it sounds. references/ holds annotated excerpts from each site, the measurements and rewrites of our own pages.
+description: How tinyactors.dev sounds and why, the evidence behind the voices in content/site.xml, extracted from rivet.dev, stately.ai and effect.website and measured against our own pages. Use when writing or revising any page's prose, when a page reads flat, dense or like a specification, when choosing how a pitch, guide, tutorial, explanation, comparison, FAQ or release post should sound, and before changing a voice's rules in content/site.xml. The copywriting skill decides what a sentence says; this skill decides how it sounds. references/ holds annotated excerpts from each site, the measurements and rewrites of our own pages.
 ---
 
 # The developer voice

@@ -4,7 +4,7 @@ The chat tutorial's charts of steps 5 and 9 (`charts/step-5` and
 `charts/step-9`, copies of `examples/chat/5-hibernation/charts` and
 `examples/chat/9-direct-messages/charts`, which `mise run test` checks byte for
 byte) running in the reader's browser on `@tinyactors/wasm`, at the top of
-https://www.tinyactors.dev/chat/. The page starts on step 9.
+https://tinyactors.dev/chat/. The page starts on step 9.
 
 - `chat.mjs` is what it does: the workspace (The Hill), two rooms and six people (an ant colony's
   castes: queen, scout, forager, nurse, guard, drone) on a

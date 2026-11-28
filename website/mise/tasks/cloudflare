@@ -1,0 +1,129 @@
+#!/usr/bin/env ruby
+#MISE description="Set the zone's redirect of www to the bare domain, Always Use HTTPS and HSTS through Cloudflare's API, idempotently"
+#USAGE flag "--check" help="Read the zone and say what would change; change nothing"
+# vim:ft=ruby
+
+# The site is served at Website::ORIGIN (https://tinyactors.dev). Its www
+# host, Website::ALIAS, is answered by the zone before the Worker runs:
+#
+#   - a Single Redirect (the ruleset of the phase
+#     http_request_dynamic_redirect), the rule whose ref is REF: a 301 to
+#     the same path on the origin, the query kept;
+#   - Always Use HTTPS: a request over http gets a 301 to https;
+#   - HSTS: Strict-Transport-Security, max-age six months, without
+#     includeSubDomains and preload, so a subdomain served elsewhere (the
+#     presence server's) and leaving HSTS stay the zone's to decide.
+#
+# Each is read first and written only when it differs, and the task says
+# what it did. The token is CLOUDFLARE_API_TOKEN, the one `mise run deploy`
+# uses, which fnox reads from 1Password (the root fnox.toml); the task runs
+# itself again under fnox when it is not set. The redirect needs the
+# token's permission Zone > Single Redirect > Edit, the two settings
+# Zone > Zone Settings > Edit; a refusal names what it was refused.
+
+require 'json'
+require 'net/http'
+require_relative '../website'
+
+module Cloudflare
+  API = 'https://api.cloudflare.com/client/v4'
+  ZONE = URI(Website::ORIGIN).host
+  WWW = URI(Website::ALIAS).host
+  PHASE = 'http_request_dynamic_redirect'
+  REF = 'www-to-origin'
+  HSTS_MAX_AGE = 15_552_000 # six months, in seconds
+  RULE = {
+    'ref' => REF,
+    'description' => "#{WWW} to #{ZONE}: a 301, the path and query kept (website/mise/tasks/cloudflare)",
+    'expression' => %((http.host eq "#{WWW}")),
+    'action' => 'redirect',
+    'action_parameters' => {
+      'from_value' => {
+        'status_code' => 301,
+        'target_url' => { 'expression' => %(concat("#{Website::ORIGIN}", http.request.uri.path)) },
+        'preserve_query_string' => true
+      }
+    },
+    'enabled' => true
+  }.freeze
+
+  module_function
+
+  def secrets!
+    return if ENV['CLOUDFLARE_API_TOKEN'].to_s != ''
+    if ENV['CLOUDFLARE_UNDER_FNOX'].nil? && system('sh', '-c', 'command -v fnox', out: File::NULL)
+      exec({ 'CLOUDFLARE_UNDER_FNOX' => '1' }, 'fnox', 'exec', '--', $PROGRAM_NAME, *ARGV)
+    end
+    Website.fail!('CLOUDFLARE_API_TOKEN is not set (fnox exec -- mise run cloudflare)')
+  end
+
+  # Cloudflare's answer to a call: [status, body]. The token is never printed.
+  def call(method, path, body = nil)
+    uri = URI("#{API}#{path}")
+    request = Net::HTTP.const_get(method.capitalize).new(uri, 'Authorization' => "Bearer #{ENV.fetch('CLOUDFLARE_API_TOKEN')}",
+                                                              'Content-Type' => 'application/json')
+    request.body = JSON.generate(body) if body
+    response = Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |http| http.request(request) }
+    [response.code.to_i, JSON.parse(response.body)]
+  end
+
+  def call!(method, path, body = nil, what:)
+    status, answer = call(method, path, body)
+    return answer['result'] if answer['success']
+    Website.fail!("#{what}: #{method} #{path} answered #{status}: #{answer['errors'].map { |e| e['message'] }.join('; ')}")
+  end
+
+  # The parts of a rule Cloudflare gives back that this task sets.
+  def same_rule?(rule) = RULE.all? { |key, value| rule[key] == value }
+end
+
+Cloudflare.secrets!
+check = ENV['usage_check'] == 'true'
+say = ->(line) { puts "cloudflare: #{check ? 'would ' : ''}#{line}" }
+zone = Cloudflare.call!('GET', "/zones?name=#{Cloudflare::ZONE}", what: 'the zone').first or Website.fail!("no zone #{Cloudflare::ZONE} for this token")
+base = "/zones/#{zone['id']}"
+refused = nil
+
+# The redirect
+status, answer = Cloudflare.call('GET', "#{base}/rulesets/phases/#{Cloudflare::PHASE}/entrypoint")
+if status == 404
+  say.("create the #{Cloudflare::PHASE} ruleset with the rule #{Cloudflare::REF}")
+  Cloudflare.call!('PUT', "#{base}/rulesets/phases/#{Cloudflare::PHASE}/entrypoint", { 'rules' => [Cloudflare::RULE] }, what: 'the redirect') unless check
+elsif answer['success']
+  ruleset = answer['result']
+  rule = (ruleset['rules'] || []).find { |r| r['ref'] == Cloudflare::REF }
+  if rule.nil?
+    say.("add the rule #{Cloudflare::REF} to the #{Cloudflare::PHASE} ruleset")
+    Cloudflare.call!('POST', "#{base}/rulesets/#{ruleset['id']}/rules", Cloudflare::RULE, what: 'the redirect') unless check
+  elsif Cloudflare.same_rule?(rule)
+    puts "cloudflare: the rule #{Cloudflare::REF} is as it should be"
+  else
+    say.("update the rule #{Cloudflare::REF}")
+    Cloudflare.call!('PATCH', "#{base}/rulesets/#{ruleset['id']}/rules/#{rule['id']}", Cloudflare::RULE, what: 'the redirect') unless check
+  end
+else
+  refused = "the redirect: reading the #{Cloudflare::PHASE} ruleset answered #{status}: " \
+            "#{answer['errors'].map { |e| e['message'] }.join('; ')} (the token needs Zone > Single Redirect > Edit)"
+  puts "cloudflare: #{refused}"
+end
+
+# Always Use HTTPS
+if Cloudflare.call!('GET', "#{base}/settings/always_use_https", what: 'Always Use HTTPS')['value'] == 'on'
+  puts 'cloudflare: Always Use HTTPS is on'
+else
+  say.('turn Always Use HTTPS on')
+  Cloudflare.call!('PATCH', "#{base}/settings/always_use_https", { 'value' => 'on' }, what: 'Always Use HTTPS') unless check
+end
+
+# HSTS: nosniff kept as it is
+header = Cloudflare.call!('GET', "#{base}/settings/security_header", what: 'HSTS')['value']['strict_transport_security']
+wanted = header.merge('enabled' => true, 'max_age' => Cloudflare::HSTS_MAX_AGE, 'include_subdomains' => false, 'preload' => false)
+if header == wanted
+  puts "cloudflare: HSTS is on, max-age #{Cloudflare::HSTS_MAX_AGE}"
+else
+  say.("set HSTS: max-age #{Cloudflare::HSTS_MAX_AGE}, no includeSubDomains, no preload (now #{header.slice('enabled', 'max_age').to_json})")
+  Cloudflare.call!('PATCH', "#{base}/settings/security_header", { 'value' => { 'strict_transport_security' => wanted } }, what: 'HSTS') unless check
+end
+
+# The settings are done even when the redirect was refused; the task fails after them.
+Website.fail!(refused) if refused

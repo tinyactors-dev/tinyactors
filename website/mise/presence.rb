@@ -18,7 +18,8 @@ module Presence
   # What the VM runs: the server and what it imports. node_modules is
   # installed there from the lockfile.
   FILES = %w[server.mjs world.mjs ticket.mjs visitor.scxml package.json package-lock.json].freeze
-  ORIGINS = Website::ORIGIN
+  # Pages of both hosts connect: a tab opened on www before its redirect too.
+  ORIGINS = [Website::ORIGIN, Website::ALIAS].join(',')
   HOME = '/home/exedev'
   PORT = 8000 # exe's proxy forwards to it (the VM's default proxy port)
 

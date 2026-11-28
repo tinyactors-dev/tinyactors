@@ -30,7 +30,11 @@ module Website
   # copied, so the site follows it without a copy of its own in git.
   DESIGN = REPO.join('.agents/skills/tinyactors-design')
   # The origin the site is served from; content/site.xml says it too.
-  ORIGIN = 'https://www.tinyactors.dev'
+  ORIGIN = 'https://tinyactors.dev'
+  # The www host: it redirects to ORIGIN (301, the path and query kept;
+  # mise run cloudflare), and the site's XML namespaces were named under it
+  # (site.xml's alias).
+  ALIAS = 'https://www.tinyactors.dev'
   # wrangler, as staticjs's site deploys with it.
   WRANGLER = 'wrangler@4.146.0'
 

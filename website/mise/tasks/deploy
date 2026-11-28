@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Build the site and deploy it to Cloudflare Workers at https://www.tinyactors.dev (wrangler.jsonc)"
+#MISE description="Build the site and deploy it to Cloudflare Workers at https://tinyactors.dev (wrangler.jsonc)"
 #MISE depends=["build"]
 #USAGE flag "--dry-run" help="Build and check the upload with wrangler, but deploy nothing"
 # vim:ft=ruby

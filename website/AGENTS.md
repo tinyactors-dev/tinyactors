@@ -1,6 +1,7 @@
 # AGENTS.md: website
 
-https://www.tinyactors.dev. The repository root's `AGENTS.md` applies too.
+https://tinyactors.dev (https://www.tinyactors.dev redirects to it, the
+path and query kept: `mise run cloudflare`). The repository root's `AGENTS.md` applies too.
 `README.md` says how the directory fits together; this file holds the
 rules.
 
@@ -246,7 +247,7 @@ The home page follows the old order until it is rewritten.
   page you move a `MOVED` entry.
 - **What else the test checks of the build's plumbing:** each page "/x/"
   has a 301 from "/x" in `_redirects`; every namespace of the site's
-  origin that a document names has its page (`content/site.xml`,
+  origin or its alias (www, whose names the namespaces keep) that a document names has its page (`content/site.xml`,
   `<namespaces>`) and links its schema; the CLI's JSON Schema is served at
   the path of its `$id`; `sitemap.xml` gives each page its `<lastmod>`
   (`build/dates.xml`, from git); the changelog's Atom feed
@@ -257,7 +258,7 @@ The home page follows the old order until it is rewritten.
   changes, always deploy"). After the push, deploy from a clean tree at
   `origin/main` (rebase first, so another session's deployed work is not
   rolled back; `npm ci` when `package-lock.json` moved), and check the
-  changed pages on www.tinyactors.dev.
+  changed pages on tinyactors.dev.
 - Deploying: `mise run deploy` deploys the working tree (CLOUDFLARE_API_TOKEN
   through fnox). A release (`mise run release -- <version> --publish`)
   needs its section of `CHANGELOG.md` from the release-changelog skill, and

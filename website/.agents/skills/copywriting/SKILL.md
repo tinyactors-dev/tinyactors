@@ -1,6 +1,6 @@
 ---
 name: copywriting
-description: The process for writing and reviewing the copy of www.tinyactors.dev (website/content/, and the words inside the site's components and live examples), from choosing the page's kind, audience and message, through its voice, facts and structure, to a review as a fresh reader in a browser. Use before writing or changing any page, headline, lede, heading, paragraph, claim, list item, caption, button label, chart title or status line, before reordering a page's sections, when a page needs a kind of block the schema does not have, and to review copy someone else wrote. references/failures.md holds the failures found on this site, references/patterns.md the before-and-after pairs; the developer-voice skill holds how the site sounds.
+description: The process for writing and reviewing the copy of tinyactors.dev (website/content/, and the words inside the site's components and live examples), from choosing the page's kind, audience and message, through its voice, facts and structure, to a review as a fresh reader in a browser. Use before writing or changing any page, headline, lede, heading, paragraph, claim, list item, caption, button label, chart title or status line, before reordering a page's sections, when a page needs a kind of block the schema does not have, and to review copy someone else wrote. references/failures.md holds the failures found on this site, references/patterns.md the before-and-after pairs; the developer-voice skill holds how the site sounds.
 ---
 
 # Writing copy for the website
@@ -275,7 +275,7 @@ Run `mise run test` in `website/`: it validates the content against the
 schema (the voice's limits included), builds the site, resolves every
 link and anchor and runs the examples. Commit with the scope `website`,
 push, deploy (`mise run deploy`, from a clean tree at `origin/main`),
-and read the changed page on www.tinyactors.dev once more.
+and read the changed page on tinyactors.dev once more.
 
 ## References
 

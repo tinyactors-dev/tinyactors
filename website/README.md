@@ -1,6 +1,6 @@
 # The website
 
-https://www.tinyactors.dev, written content first. What a page says, and in
+https://tinyactors.dev, written content first. What a page says, and in
 what order, is XML (`content/`), checked against a schema
 (`schema/site.xsd`). How it looks is an XSLT stylesheet (`render/site.xsl`)
 and a layout (`style/site.css`) over the design system. Changing the copy
@@ -10,7 +10,8 @@ never means touching either of those.
 mise run build     # validate content/, then write build/site
 mise run serve     # build, then http://localhost:4321 as Cloudflare serves it
 mise run test      # what the schema and build refuse, links and anchors, the examples run
-mise run deploy    # build and deploy the working tree to www.tinyactors.dev
+mise run deploy    # build and deploy the working tree to tinyactors.dev
+mise run cloudflare [--check]   # the zone: www's 301 to tinyactors.dev, Always Use HTTPS, HSTS
 mise run release -- 0.1.0 [--publish]   # a release: changelog, tag, snapshot, deploy
 ```
 
@@ -38,7 +39,7 @@ content and runs the stylesheet. Node.js runs the examples and wrangler.
 | `test/` | documents the schema must refuse (`invalid/`), and sites the build must refuse (`broken-*/`: a link to a missing page, an unknown audience, an unknown need) |
 | `tools/serve.mjs` | the local server |
 | `../copywriter/` | not the site's: the copywriter's build (`dist/site`) is copied to `/copywriter/` (the extension's ZIP, a switch that loads its widget on every page of a device; not indexed) |
-| `wrangler.jsonc` | the Cloudflare Worker: `build/site` as static assets on www.tinyactors.dev |
+| `wrangler.jsonc` | the Cloudflare Worker: `build/site` as static assets on tinyactors.dev and www.tinyactors.dev, whose requests the zone redirects to tinyactors.dev before the Worker runs (`mise run cloudflare`: the redirect, Always Use HTTPS and HSTS) |
 | `mise/` | the tasks (Ruby) and what they share (`website.rb`; `cli.rb`, the CLI section's capture) |
 | `examples/cli/` | the charts and inputs the `tinyactors` command's help examples name (`order.scxml`, `system.xml`, `requests.jsonl`, ...), which the build runs them on; the outputs the how-to pages show (`requests.txt`, `actor-6.txt`, ...); and the walkthroughs `tutorial/` and `ci/`, each step's input and output |
 
@@ -68,8 +69,11 @@ Beside the pages the build writes what machines read: `sitemap.xml`,
 each page's `<lastmod>` the date of the last commit that touched its
 content file (`build/dates.xml`; in a shallow clone a file older than
 its first commit gets that commit's date); `/changelog/feed.xml`, the
-changelog as Atom; a page at each XML namespace of the site's origin
-(`/ns/site`, `/ns/site/functions`, `/ns/audience`, `/ns/voice`, from
+changelog as Atom; a page at each XML namespace of the site (named under
+www.tinyactors.dev, `site.xml`'s `alias`, which redirects to the origin
+with the path kept, so each page is served at its URI's path on
+tinyactors.dev:
+`/ns/site`, `/ns/site/functions`, `/ns/audience`, `/ns/voice`, from
 `site.xml`'s `<namespaces>`), linking its schema (`/schemas/site.xsd`,
 `/audiences/audience.xsd`, `/voices/voice.xsd`); the CLI's JSON Schema
 again at the path of its `$id`, `/schemas/run.schema.json`; and

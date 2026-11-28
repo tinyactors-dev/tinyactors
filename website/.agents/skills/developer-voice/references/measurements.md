@@ -69,7 +69,7 @@ pages to compare into a directory, one directory per label, and run:
 
 ```sh
 mkdir -p /tmp/voice/home
-curl -sS https://www.tinyactors.dev/index.md -o /tmp/voice/home/index.md
+curl -sS https://tinyactors.dev/index.md -o /tmp/voice/home/index.md
 python3 website/.agents/skills/developer-voice/scripts/measure.py home=/tmp/voice/home
 ```
 

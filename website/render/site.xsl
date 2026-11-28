@@ -48,6 +48,9 @@
 
   <xsl:variable name="site" select="/s:site"/>
   <xsl:variable name="origin" select="string($site/@origin)"/>
+  <!-- The site's other origin, which redirects to $origin: a namespace's
+       URI may name it (site.xsd, site/@alias). -->
+  <xsl:variable name="origins" select="$origin, $site/@alias/string()"/>
   <xsl:variable name="content-pages" as="element(s:page)*"
                 select="$site/s:pages/s:page ! doc(resolve-uri(@src, base-uri($site)))/s:page"/>
   <xsl:variable name="commands" as="element(s:commands)?" select="($content-pages//s:commands)[1]"/>
@@ -112,8 +115,8 @@
     <xsl:for-each select="$content-pages//s:api[empty(s:others)][$api-doc/api[@package = current()/@package]/part/group[@id = 'others']]">
       <xsl:message terminate="yes">site: {f:where(.)}: {@package} has names its own groups leave out: give them a heading (&lt;others&gt;)</xsl:message>
     </xsl:for-each>
-    <xsl:for-each select="$site/s:namespaces/s:namespace[not(starts-with(@uri, $origin || '/'))]">
-      <xsl:message terminate="yes">site: the namespace "{@uri}" is not of the site's origin, {$origin}, so the site cannot serve its page</xsl:message>
+    <xsl:for-each select="$site/s:namespaces/s:namespace[empty(f:namespace-path(@uri))]">
+      <xsl:message terminate="yes">site: the namespace "{@uri}" is not of the site's origin, {string-join($origins, ' or ')}, so the site cannot serve its page</xsl:message>
     </xsl:for-each>
     <xsl:for-each-group select="$pages" group-by="@id">
       <xsl:if test="count(current-group()) gt 1">
@@ -1569,11 +1572,18 @@
        followed by its name, its id the page's followed by "-" and its
        name. -->
 
+  <!-- A namespace URI's path on the site, when the URI is of $origin or
+       of the alias that redirects to it; empty otherwise. -->
+  <xsl:function name="f:namespace-path" as="xs:string?">
+    <xsl:param name="uri" as="xs:string"/>
+    <xsl:sequence select="($origins[starts-with($uri, . || '/')] ! substring-after($uri, .))[1]"/>
+  </xsl:function>
+
   <!-- A page per namespace of site.xml's `namespaces`, at its URI's
        path: a reference whose headline is the namespace's title. -->
   <xsl:function name="f:namespace-pages" as="element(s:page)*">
     <xsl:for-each select="$site/s:namespaces/s:namespace">
-      <xsl:variable name="path" select="substring-after(@uri, $origin)"/>
+      <xsl:variable name="path" select="f:namespace-path(@uri)"/>
       <s:page id="ns-{translate(substring-after($path, '/ns/'), '/', '-')}" path="{$path}">
         <xsl:sequence select="s:title, s:description"/>
         <s:reference>

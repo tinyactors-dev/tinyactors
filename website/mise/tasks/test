@@ -236,18 +236,22 @@ puts "website: #{published.size} published URLs resolve; the sitemap's #{sitemap
 #     build or its sources names has its page; each schema of schema/ is
 #     published, and its namespace's page links it; the CLI's JSON Schema
 #     is served at the path of its $id.
-namespace = %r{#{Regexp.escape(origin)}/ns(?:/[a-z0-9-]+)+}
+#     A namespace may be named under the alias (www), which redirects to
+#     the origin: its page is at the same path.
+namespace_origins = [origin, Website::ALIAS]
+namespace = %r{(?:#{namespace_origins.map { |o| Regexp.escape(o) }.join('|')})/ns(?:/[a-z0-9-]+)+}
+namespace_path = ->(uri) { namespace_origins.reduce(uri) { |rest, o| rest.delete_prefix(o) }.delete_prefix('/') }
 sources = [*Website::ROOT.glob('{schema,render}/*.{xsd,xsl,xq}'), *Website.documents,
            *Website::SITE.glob('**/*.{xml,xsd,html}').reject { |file| file.to_s.include?('/vendor/') || file.to_s.include?('/copywriter/') }]
 names = sources.flat_map { |file| file.read.scan(namespace) }.uniq.sort
 names.each do |uri|
-  failures << "#{uri}: a namespace with no page (site.xml, <namespaces>)" unless Website::SITE.join("#{uri.delete_prefix(origin).delete_prefix('/')}.html").file?
+  failures << "#{uri}: a namespace with no page (site.xml, <namespaces>)" unless Website::SITE.join("#{namespace_path.(uri)}.html").file?
 end
 Website::ROOT.glob('schema/*.xsd').each do |schema|
   target = schema.read[/targetNamespace="([^"]+)"/, 1]
   copy = Website::SITE.glob("**/#{schema.basename}").find { |file| file.read == schema.read }
   next failures << "#{schema.basename}: not published" unless copy
-  page = Website::SITE.join("#{target.delete_prefix(origin).delete_prefix('/')}.html")
+  page = Website::SITE.join("#{namespace_path.(target)}.html")
   href = "#{origin}/#{copy.relative_path_from(Website::SITE)}"
   failures << "#{target}: its page does not link its schema, #{href}" unless page.file? && page.read.include?(%(href="#{href}"))
 end
@@ -257,7 +261,7 @@ Website::SITE.glob('cli/**/run.schema.json').each do |file|
   failures << "#{file.relative_path_from(Website::SITE)}: not served at its $id's path, #{URI(id).path}" unless served.file? && served.read == file.read
   puts "website: note: run.schema.json's $id names #{URI(id).host}, the site is #{URI(origin).host}" unless URI(id).host == URI(origin).host
 end
-puts "website: #{names.size} namespaces of #{origin} have their pages; the schemas are published and linked"
+puts "website: #{names.map(&namespace_path).uniq.size} namespaces of #{namespace_origins.join(" and ")} have their pages; the schemas are published and linked"
 
 # 3f. sitemap.xml's <lastmod>: every page's, the date build/dates.xml gives
 #     it, not after today; the changelog's Atom feed: an entry per release

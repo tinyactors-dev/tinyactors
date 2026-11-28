@@ -2,7 +2,7 @@
 <!-- A page with an API reference, built with no capture of the package's
      declarations (mise/api.rb writes it): the reference cannot be made.
      expect: and the build gave no capture of its declarations -->
-<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://www.tinyactors.dev">
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyactors.dev">
   <name>t</name>
   <tagline>A test site.</tagline>
   <nav><link to="api">API</link></nav>

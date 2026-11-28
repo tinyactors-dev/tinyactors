@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 #MISE description="Release the website: check, test, build and pack it; with --publish, commit and tag website/v<version>, push its snapshot to tinyactors-dev/website, and deploy it"
 #USAGE arg "<version>" help="The version to release, MAJOR.MINOR.PATCH"
-#USAGE flag "--publish" help="Commit the release, tag website/v<version>, push, release, and deploy to https://www.tinyactors.dev"
+#USAGE flag "--publish" help="Commit the release, tag website/v<version>, push, release, and deploy to https://tinyactors.dev"
 # vim:ft=ruby
 
 # A release of the website is a version of its content and of the pages

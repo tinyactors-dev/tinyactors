@@ -509,7 +509,7 @@
   </xsl:function>
 
   <!-- An address: a path of the site absolute, a page of the site
-       (https://www.tinyactors.dev/x/) as its Markdown. -->
+       (https://tinyactors.dev/x/) as its Markdown. -->
   <xsl:function name="f:md-url" as="xs:string">
     <xsl:param name="href" as="xs:string"/>
     <xsl:variable name="url" select="if (starts-with($href, '/')) then $origin || $href else $href"/>

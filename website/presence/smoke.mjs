@@ -7,17 +7,19 @@
 //   - a reload within the grace gets the same ant back;
 //   - /health counts them.
 // Prints one line per check; exits 1 on the first that fails.
-//   node smoke.mjs                       (against a server it starts)
+//   node smoke.mjs                       (against a server it starts, with its default ORIGINS)
 //   node smoke.mjs wss://host [origin]   (against a running one: TICKET_KEY must match it)
 import { spawn } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { issue } from './ticket.mjs';
 
 const KEY = process.env.TICKET_KEY ?? 'smoke-test-key';
-const ORIGIN = process.argv[3] ?? 'https://www.tinyactors.dev';
+const ORIGIN = process.argv[3] ?? 'https://tinyactors.dev';
+const ALIAS = 'https://www.tinyactors.dev'; // redirects to ORIGIN; a tab opened before the redirect still connects
 let url = process.argv[2], server;
+const withoutOrigins = ({ ORIGINS, ...env }) => env; // the server's default ORIGINS is what is checked
 if (!url) {
-  server = spawn(process.execPath, [new URL('./server.mjs', import.meta.url).pathname], { env: { ...process.env, PORT: '0', TICKET_KEY: KEY, ORIGINS: ORIGIN }, stdio: ['ignore', 'pipe', 'inherit'] });
+  server = spawn(process.execPath, [new URL('./server.mjs', import.meta.url).pathname], { env: { ...withoutOrigins(process.env), PORT: '0', TICKET_KEY: KEY }, stdio: ['ignore', 'pipe', 'inherit'] });
   url = await new Promise((resolve, reject) => {
     server.stdout.on('data', (data) => { const m = /listening on (\d+)/.exec(String(data)); if (m) resolve(`ws://127.0.0.1:${m[1]}`); });
     server.on('exit', (code) => reject(new Error(`server exited ${code}`)));
@@ -53,6 +55,12 @@ function open(origin = ORIGIN) {
 const stranger = open('https://example.com');
 const status = await stranger.opened.then(() => 'opened', (code) => code);
 status === 403 ? ok('a page of another origin is refused (403)') : fail(`another origin: ${status}`);
+for (const origin of process.argv[3] ? [ORIGIN] : [ORIGIN, ALIAS]) {
+  const page = open(origin);
+  const opened = await page.opened.then(() => 'opened', (code) => code);
+  opened === 'opened' ? ok(`a page of ${origin} is let in`) : fail(`${origin}: ${opened}`);
+  page.socket.close();
+}
 
 // A forged ticket, then a good one used twice
 const forged = open();

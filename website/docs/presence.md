@@ -139,7 +139,9 @@ canvas layer: ant.mjs (planted feet), Path2D of the rig
   `{country, exp, nonce}` signed with HMAC-SHA-256, taken from
   `request.cf.country`. The server accepts each nonce once and before
   `exp` (60 s). The server keeps no GeoIP database.
-- **The server checks** `Origin` (www.tinyactors.dev only). It caps
+- **The server checks** `Origin`: the site's, https://tinyactors.dev, and
+  https://www.tinyactors.dev, which redirects to it (`ORIGINS`, set on the
+  VM by `mise run presence:key`). It caps
   connections per IP, the field's population and greetings per IP, with
   addresses read from `X-Forwarded-For`, held in memory and never logged.
 - **Failure:** the page works the same without the server. The layer

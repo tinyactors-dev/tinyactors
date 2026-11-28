@@ -104,6 +104,20 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:attribute name="alias">
+        <xs:annotation><xs:documentation>
+          Another origin of the site, which redirects to `origin` with the
+          path and query kept (https://www.tinyactors.dev to
+          https://tinyactors.dev). Nothing is linked at it, but a namespace's
+          URI may name it: a namespace is a name, and a name minted under the
+          alias stays, its page served at the same path on `origin`.
+        </xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:anyURI">
+            <xs:pattern value="https://[a-z0-9.-]+"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
     </xs:complexType>
     <xs:key name="voice-ids">
       <xs:selector xpath="voices/voice"/>
@@ -134,11 +148,12 @@
       The XML namespaces the site names under its own origin (the site's
       content, its stylesheet's functions, the audience and voice files it
       publishes), each published at its own URI, so a reader who opens a
-      namespace in a document lands on what it is. The build writes a page
-      at each URI's path ("/ns/audience" as ns/audience.html) and stops at
-      a URI outside the site's origin; `mise run test` fails when a
-      document of the build or its sources names a namespace of the origin
-      with no page.
+      namespace in a document lands on what it is. A URI is of the site's
+      `origin` or of its `alias`, which redirects to the origin with the
+      path kept. The build writes a page at each URI's path ("/ns/audience"
+      as ns/audience.html) and stops at a URI of neither; `mise run test`
+      fails when a document of the build or its sources names a namespace
+      of either with no page.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>

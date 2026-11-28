@@ -1,4 +1,4 @@
-# Every URL path www.tinyactors.dev's sitemap has ever held, and the old
+# Every URL path tinyactors.dev's sitemap has ever held, and the old
 # paths of what moved (mise/website.rb, MOVED, and each command's page
 # under /cli/), one a line. Append only: never remove or change a line.
 # mise run test fails when a line is neither a page or file of the build

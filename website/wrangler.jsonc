@@ -2,9 +2,9 @@
 // directory is served as its index.html ("/granary/"), and a path the site
 // does not have gets 404.html with a 404. Code runs in front of the assets
 // for /presence/ticket and the videos' byte ranges (worker.mjs, docs/presence.md). `mise run deploy`.
-// The bare domain serves the same site (2026-11-28), so tinyactors.dev resolves; the pages'
-// canonical URLs stay on www until the zone redirects www to the bare domain and the
-// presence server allows its origin (the domain plan in the site audit).
+// The site's origin is the bare domain, tinyactors.dev. www.tinyactors.dev stays a custom
+// domain so it resolves, and the zone answers it with a 301 to the same path on the bare
+// domain before the Worker runs (mise run cloudflare).
 {
   "name": "tinyactors-website",
   "compatibility_date": "2026-09-01",

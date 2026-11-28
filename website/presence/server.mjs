@@ -11,7 +11,8 @@
 // the last tick, and every two seconds the field it draws faintly.
 //
 // Environment: PORT (8000), TICKET_KEY (required), ORIGINS (comma-separated;
-// https://www.tinyactors.dev).
+// https://tinyactors.dev,https://www.tinyactors.dev: the site's origin, and
+// the www host, which redirects to it).
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { WebSocketServer } from 'ws';
@@ -21,7 +22,7 @@ import { check } from './ticket.mjs';
 
 const PORT = Number(process.env.PORT ?? 8000);
 const KEY = process.env.TICKET_KEY;
-const ORIGINS = new Set((process.env.ORIGINS ?? 'https://www.tinyactors.dev').split(',').map((s) => s.trim()));
+const ORIGINS = new Set((process.env.ORIGINS ?? 'https://tinyactors.dev,https://www.tinyactors.dev').split(',').map((s) => s.trim()));
 const TICK = 100, FIELD = 2000, PING = 25_000;
 const GRACE = 20_000;            // a closed tab's ant waits this long for a reload
 const LIMITS = { ants: 400, perIP: 8, greetEvery: 10_000, greetsPerIPMinute: 12, hello: 5_000, frame: 512 };

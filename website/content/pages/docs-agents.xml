@@ -62,7 +62,7 @@
 
   <section id="pages">
     <heading>Every page is Markdown too</heading>
-    <p>Add <code>index.md</code> to a page's address for its Markdown, as in <link href="https://www.tinyactors.dev/guides/hibernation/index.md">/guides/hibernation/index.md</link>. <link href="https://www.tinyactors.dev/llms.txt">/llms.txt</link> lists every page, and <link href="https://www.tinyactors.dev/llms-full.txt">/llms-full.txt</link> holds every page but the changelog in one file.</p>
+    <p>Add <code>index.md</code> to a page's address for its Markdown, as in <link href="https://tinyactors.dev/guides/hibernation/index.md">/guides/hibernation/index.md</link>. <link href="https://tinyactors.dev/llms.txt">/llms.txt</link> lists every page, and <link href="https://tinyactors.dev/llms-full.txt">/llms-full.txt</link> holds every page but the changelog in one file.</p>
   </section>
 
 </page>
