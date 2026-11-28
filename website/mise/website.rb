@@ -181,7 +181,9 @@ module Website
     '/cli/ci/' => '/cli/guides/ci/',
     '/cli/protocol/' => '/cli/guides/scripting/',
     '/cli/snapshots/' => '/cli/guides/snapshots/',
-    '/cli/run.schema.json' => '/cli/commands/run.schema.json'
+    '/cli/run.schema.json' => '/cli/commands/run.schema.json',
+    # the blog's first post, removed: the guide it summarized
+    '/blog/workers/' => '/guides/workers/'
   }.freeze
 
   # _redirects (Cloudflare's static assets read it): MOVED, each

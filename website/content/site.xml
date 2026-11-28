@@ -184,7 +184,6 @@
       <link to="compare-rivet">Rivet</link>
       <link to="compare-xstate">XState</link>
     </group>
-    <link to="blog">Blog</link>
     <link to="anthill">Demo</link>
     <link href="https://github.com/tinyactors-dev/tinyactors">GitHub</link>
   </nav>
@@ -238,7 +237,6 @@
     <page src="pages/cli-snapshots.xml"/>
     <page src="pages/changelog.xml"/>
     <page src="pages/blog.xml"/>
-    <page src="posts/workers.xml"/>
     <page src="pages/404.xml"/>
   </pages>
 
