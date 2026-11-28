@@ -52,7 +52,7 @@
       <item><term><code>&lt;send type="model"&gt;</code></term><text>The chart asks for a model call by sending an event. Your <code>model</code> object starts the call and sends the reply back when it returns; meanwhile the session waits in <code>thinking</code>.</text></item>
       <item><term><code>delay="30s"</code></term><text>The timeout is a delayed send, and a late reply has a transition of its own. Bob's came at 55 s, found his session idle and was dropped.</text></item>
       <item><term><code>turn</code></term><text>Each reply names the question it answers, so a late reply never answers a newer one.</text></item>
-      <item><term><code>store</code> and <code>resident: 10</code></term><text>After each turn the host writes the sessions past ten to your store. Ada's message loaded hers back into memory (<link to="guide-hibernation">hibernation</link>).</text></item>
+      <item><term><code>store</code> and <code>resident: 10</code></term><text>Whenever the host has no work left, it writes the sessions past the first ten to your store. Ada's message loaded hers back into memory (<link to="guide-hibernation">hibernation</link>).</text></item>
       <item><term><code>SimulatedModel</code></term><text>A stand-in for your model's client on a <code>SimulatedClock</code>, so the 45-second call takes no time and every run prints the same lines. Put your client's call in its place (<link to="guide-testing">testing your charts</link>).</text></item>
     </list>
     <p>The <link to="docs-quickstart">quickstart</link> builds an order that retries its payment, one step at a time.</p>
@@ -127,7 +127,7 @@
   </section>
 
   <section id="build" answers="agent-platform.idle-sessions">
-    <heading>Conquer complexity</heading>
+    <heading>Give each piece of hard state an owner</heading>
     <p>A team chat's hard state is who is in each room and who is online. The five-step tutorial puts each part of that state in an actor:</p>
     <list>
       <item><term><link to="chat" section="room">Who is in which room</link></term><text>Two joins at the same moment can overwrite each other in a shared member list. A room actor handles one event at a time, so its member list keeps every join.</text></item>
@@ -159,6 +159,7 @@
       <item><term>Do I have to write XML?</term><text>Yes: a chart is an SCXML document, and the expressions in it are JavaScript. The <link to="cli">tinyactors command</link> draws it, checks it and runs it before your program does.</text></item>
       <item><term>Is anyone running this in production?</term><text>tinyactors is at version 0.x and still changes its API in minor releases. What backs it: the W3C SCXML suite in every package, and programs that take two million actors through hibernation, migration and snapshots (<link to="performance">performance</link>).</text></item>
       <item><term>Will an agent write good charts?</term><text>An agent writes one chart from the events it takes and sends, and the command line catches mistakes such as a misspelt event in CI (<link to="docs-agents">build with a coding agent</link>).</text></item>
+      <item><term>Can several tenants share one host?</term><text>Yes: actors share no memory and each handles its own events. A tenant's own charts can run in the <link to="guide-quickjs">quickjs sandbox</link>, which stops a runaway evaluation. Its memory limit is the host's, so give a tenant you do not trust a host of its own.</text></item>
     </list>
   </section>
 </page>

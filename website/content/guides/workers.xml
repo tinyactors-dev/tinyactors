@@ -23,6 +23,7 @@
 
   <section id="object">
     <heading>Keep every order in one object</heading>
+    <p>One object per shop, not per order, keeps the shop's actors in one host, where they send each other events with no request between objects.</p>
     <p>Each order of the shop is an actor of this chart. After checkout it waits 15 minutes for the payment, then expires. Nothing else in it knows about Cloudflare:</p>
     <code src="../../examples/workers/order.scxml" language="scxml" file="order.scxml"/>
     <p>The object holds one host, finds an order by its name and spawns it on its first event. After each request it writes the host to its storage:</p>
@@ -50,14 +51,10 @@ $ curl localhost:8787/orders/order-1
 {"order":"order-1","state":"awaiting_payment","items":["book"]}
 ]]></code>
     <p>The object also runs in Node.js over a stand-in for its <code>ctx</code>, which tests it without workerd. Here it keeps one order in memory, loses its instance, then gets its alarm 15 minutes later:</p>
-    <program>
-      <in package="wasm">
-        <code src="../../examples/workers/main.mjs" language="javascript" file="main.mjs"/>
-        <code src="../../examples/workers/shop.mjs" language="javascript" file="shop.mjs"/>
-        <code src="../../examples/workers/order.scxml" language="scxml" file="order.scxml"/>
-      </in>
+    <example>
+      <code src="../../examples/workers/main.mjs" language="javascript" file="main.mjs"/>
       <code src="../../examples/workers/output.txt" language="text" role="output"/>
-    </program>
+    </example>
     <p>Order 1 was in SQLite when the instance went, and the new one restored it waiting for payment. The alarm then expired it. Order 2 stayed in its cart.</p>
   </section>
 
