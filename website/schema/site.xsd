@@ -615,6 +615,7 @@
       <xs:element ref="playground"/>
       <xs:element ref="changelog"/>
       <xs:element ref="commands"/>
+      <xs:element ref="api"/>
     </xs:choice>
   </xs:group>
 
@@ -979,6 +980,42 @@
       <xs:sequence>
         <xs:element name="more" type="plain"/>
       </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="api">
+    <xs:annotation><xs:documentation>
+      The API reference of a package (`package`, its name as one of
+      site.xml's `packages` gives it), made from the package as the
+      site's examples pin it: their package-lock.json for @tinyactors/node,
+      their uv.lock for tinyactors (mise/api.rb). The build reads the
+      published declarations, @tinyactors/node's index.d.ts with
+      TypeScript's parser (tools/api-node.mjs) and the tinyactors module
+      with Python's introspection (tools/api-python.py), and the block is
+      every exported class, function, interface, type and constant, each
+      with its signature (each overload's), its doc comment and its
+      members, grouped as the package groups them (index.d.ts's banners
+      and "---- name ----" comments; the module docstring's parts and
+      list), each with its anchor (its name; a member's
+      "Class.member"), after the package's version, its introduction (the
+      declarations' opening comment, the module docstring's first
+      paragraph) and a table of contents. Nothing of it is written by
+      hand: the doc comments are its copy, and a new export appears when
+      the examples move to a new release. The build stops at a package it
+      cannot read.
+
+      The children are the words the block adds: `contents`, the heading
+      of the table of contents; `examples`, the label of a doc comment's
+      example; `others`, the heading of the names the package's own
+      groups leave out (required when there are any: the build says so).
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="contents" type="title"/>
+        <xs:element name="examples" type="plain"/>
+        <xs:element name="others" type="title" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="package" type="plain" use="required"/>
     </xs:complexType>
   </xs:element>
 

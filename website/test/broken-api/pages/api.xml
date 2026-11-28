@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="api" path="/api/"><title>T</title><description>A test page.</description>
+  <reference><headline>T</headline><api package="@tinyactors/node"><contents>Contents</contents><examples>example</examples></api></reference>
+</page>

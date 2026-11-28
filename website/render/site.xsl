@@ -41,12 +41,18 @@
        site whose content lists the commands (<commands>) needs it. -->
   <xsl:param name="cli" as="xs:string" select="''"/>
 
+  <!-- The API references (mise/api.rb): each package's declarations and
+       doc comments, build/api/api.xml. Only a site whose content has an
+       <api> needs it. -->
+  <xsl:param name="api" as="xs:string" select="''"/>
+
   <xsl:variable name="site" select="/s:site"/>
   <xsl:variable name="origin" select="string($site/@origin)"/>
   <xsl:variable name="content-pages" as="element(s:page)*"
                 select="$site/s:pages/s:page ! doc(resolve-uri(@src, base-uri($site)))/s:page"/>
   <xsl:variable name="commands" as="element(s:commands)?" select="($content-pages//s:commands)[1]"/>
   <xsl:variable name="cli-doc" as="element(cli)?" select="if (exists($commands) and $cli != '') then doc($cli)/cli else ()"/>
+  <xsl:variable name="api-doc" as="element(apis)?" select="if ($api != '') then doc($api)/apis else ()"/>
   <!-- When each page's content last changed (mise/website.rb, dates!):
        <dates site="date"><page path="/x/" date="date"/></dates>. -->
   <xsl:param name="dates" as="xs:string" select="''"/>
@@ -95,6 +101,15 @@
     </xsl:if>
     <xsl:for-each select="$commands/(s:related, s:artifact)[not(@command = $cli-doc/command/@name)]">
       <xsl:message terminate="yes">site: {f:where(.)}: the command "{@command}", which the tinyactors {$cli-doc/@version} the site documents does not have</xsl:message>
+    </xsl:for-each>
+    <xsl:for-each select="$content-pages//s:api[not(@package = $site/s:packages/s:package)]">
+      <xsl:message terminate="yes">site: {f:where(.)}: an API reference of "{@package}", which site.xml's packages do not list</xsl:message>
+    </xsl:for-each>
+    <xsl:for-each select="$content-pages//s:api[not(@package = $api-doc/api/@package)]">
+      <xsl:message terminate="yes">site: {f:where(.)}: an API reference of "{@package}", and the build gave no capture of its declarations (the parameter api: mise/api.rb)</xsl:message>
+    </xsl:for-each>
+    <xsl:for-each select="$content-pages//s:api[empty(s:others)][$api-doc/api[@package = current()/@package]/part/group[@id = 'others']]">
+      <xsl:message terminate="yes">site: {f:where(.)}: {@package} has names its own groups leave out: give them a heading (&lt;others&gt;)</xsl:message>
     </xsl:for-each>
     <xsl:for-each select="$site/s:namespaces/s:namespace[not(starts-with(@uri, $origin || '/'))]">
       <xsl:message terminate="yes">site: the namespace "{@uri}" is not of the site's origin, {$origin}, so the site cannot serve its page</xsl:message>
@@ -178,10 +193,10 @@
           <link rel="stylesheet" href="/vendor/scxmljs/dist/themes/tinyactors.css"/>
           <script type="module" src="/assets/components/chart.mjs?v={$version}"></script>
         </xsl:if>
-        <xsl:if test=".//s:code[not(@language = 'text')] or .//s:commands">
+        <xsl:if test=".//s:code[not(@language = 'text')] or .//s:commands or .//s:api">
           <script type="module" src="/assets/components/highlight.mjs?v={$version}"></script>
         </xsl:if>
-        <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in] or .//s:live or .//s:install">
+        <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in] or .//s:live or .//s:install or .//s:api">
           <script type="module" src="/assets/components/copy.mjs?v={$version}"></script>
         </xsl:if>
         <xsl:if test=".//s:demo">
@@ -840,6 +855,166 @@
   <xsl:template match="s:commands">
     <xsl:apply-templates select="f:commands-blocks()"/>
   </xsl:template>
+
+  <!-- An API reference: the package's own declarations and doc comments
+       (mise/api.rb, build/api/api.xml), as blocks of their own. -->
+  <xsl:template match="s:api">
+    <xsl:apply-templates select="f:api-blocks(.)"/>
+  </xsl:template>
+
+  <!-- The table of contents: each group of each part, linked, with the
+       names it declares. -->
+  <xsl:template match="s:api-contents">
+    <nav class="api-contents" aria-labelledby="api-contents">
+      <h2 id="api-contents" class="api-contents__name"><xsl:apply-templates select="s:name/node()"/></h2>
+      <xsl:apply-templates select="s:list"/>
+    </nav>
+  </xsl:template>
+
+  <!-- A part (the package's largest grouping) and a group of it: a heading
+       that links to itself, its text, then what it declares. -->
+  <xsl:template match="s:api-part | s:api-group">
+    <xsl:variable name="level" select="if (self::s:api-part) then 'h2' else 'h3'"/>
+    <div class="{local-name()}" id="{@id}">
+      <xsl:element name="{$level}">
+        <xsl:attribute name="class" select="local-name() || '__name'"/>
+        <a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:name/node()"/></a>
+      </xsl:element>
+      <xsl:apply-templates select="* except s:name"/>
+    </div>
+  </xsl:template>
+
+  <!-- A declaration: its name, its signature (each overload's, with its
+       own doc comment), then its members. -->
+  <xsl:template match="s:api-item">
+    <article class="api-item" id="{@id}" aria-labelledby="{@id}-name">
+      <h4 class="api-item__name" id="{@id}-name"><a class="section__anchor" href="#{@id}"><code>{@name}</code></a><span class="api-item__kind">{@kind}</span></h4>
+      <xsl:apply-templates select="* except s:api-member-group"/>
+      <xsl:if test="s:api-member-group">
+        <div class="api-members"><xsl:apply-templates select="s:api-member-group"/></div>
+      </xsl:if>
+    </article>
+  </xsl:template>
+
+  <xsl:template match="s:api-member-group">
+    <xsl:if test="s:name"><p class="api-members__group"><xsl:apply-templates select="s:name/node()"/></p></xsl:if>
+    <xsl:apply-templates select="s:api-member"/>
+  </xsl:template>
+
+  <xsl:template match="s:api-member">
+    <div class="api-member" id="{@id}">
+      <xsl:apply-templates/>
+    </div>
+  </xsl:template>
+
+  <xsl:template match="s:signature">
+    <pre class="api-signature" tabindex="0"><code data-language="{@language}">{string(.)}</code></pre>
+  </xsl:template>
+
+  <xsl:template match="s:api-intro">
+    <div class="api-intro"><xsl:apply-templates/></div>
+  </xsl:template>
+
+  <xsl:template match="s:api-intro/s:p | s:api-part/s:p | s:api-group/s:p | s:api-item/s:p | s:api-member/s:p">
+    <p class="prose"><xsl:apply-templates/></p>
+  </xsl:template>
+
+  <!-- The reference's blocks, from the capture of the package `api` names:
+       its version, the introduction, the contents, then each part. -->
+  <xsl:function name="f:api-blocks" as="element()*" cache="yes">
+    <xsl:param name="api" as="element(s:api)"/>
+    <xsl:variable name="capture" select="$api-doc/api[@package = $api/@package]"/>
+    <xsl:variable name="ids" select="$capture//(item, member)/@id ! string()"/>
+    <xsl:variable name="blocks" as="element()*">
+      <s:api-intro>
+        <s:p><s:code>{$capture/@package} {$capture/@version}</s:code></s:p>
+        <xsl:apply-templates select="$capture/intro/*" mode="api"><xsl:with-param name="api" select="$api" tunnel="yes"/><xsl:with-param name="ids" select="$ids" tunnel="yes"/></xsl:apply-templates>
+      </s:api-intro>
+      <s:api-contents>
+        <s:name><xsl:sequence select="$api/s:contents/node()"/></s:name>
+        <s:list>
+          <xsl:for-each select="$capture/part/group">
+            <s:item>
+              <s:term><s:link href="#{if (@title = ../@title) then ../@id else @id}">{(@title, normalize-space($api/s:others))[1]}</s:link></s:term>
+              <s:text><xsl:for-each select="item"><xsl:if test="position() gt 1">, </xsl:if><s:link href="#{@id}"><s:code>{@name}</s:code></s:link></xsl:for-each></s:text>
+            </s:item>
+          </xsl:for-each>
+        </s:list>
+      </s:api-contents>
+      <xsl:for-each select="$capture/part">
+        <xsl:variable name="groups" as="element()*">
+          <!-- a part of one group of its name holds its declarations itself -->
+          <xsl:for-each select="group[@title = ../@title]">
+            <xsl:apply-templates select="item" mode="api"><xsl:with-param name="api" select="$api" tunnel="yes"/><xsl:with-param name="ids" select="$ids" tunnel="yes"/><xsl:with-param name="language" select="string($capture/@language)" tunnel="yes"/></xsl:apply-templates>
+          </xsl:for-each>
+          <xsl:for-each select="group[not(@title = ../@title)]">
+            <s:api-group id="{@id}">
+              <s:name>{(@title, normalize-space($api/s:others))[1]}</s:name>
+              <xsl:apply-templates select="doc/*, item" mode="api"><xsl:with-param name="api" select="$api" tunnel="yes"/><xsl:with-param name="ids" select="$ids" tunnel="yes"/><xsl:with-param name="language" select="string($capture/@language)" tunnel="yes"/></xsl:apply-templates>
+            </s:api-group>
+          </xsl:for-each>
+        </xsl:variable>
+        <xsl:choose>
+          <xsl:when test="@title">
+            <s:api-part id="{@id}">
+              <s:name>{@title}</s:name>
+              <xsl:apply-templates select="doc/*" mode="api"><xsl:with-param name="api" select="$api" tunnel="yes"/><xsl:with-param name="ids" select="$ids" tunnel="yes"/></xsl:apply-templates>
+              <xsl:sequence select="$groups"/>
+            </s:api-part>
+          </xsl:when>
+          <xsl:otherwise><xsl:sequence select="$groups"/></xsl:otherwise>
+        </xsl:choose>
+      </xsl:for-each>
+    </xsl:variable>
+    <xsl:sequence select="$blocks"/>
+  </xsl:function>
+
+  <!-- The capture's elements as the content's: a declaration, a member,
+       a signature in the package's language, a paragraph, a list, an
+       example (the content names it), a link to a declaration on the page
+       (code when it names none). -->
+  <xsl:template match="item" mode="api">
+    <s:api-item id="{@id}" name="{@name}" kind="{@kind}">
+      <xsl:apply-templates select="signature, doc/*, member-group" mode="api"/>
+    </s:api-item>
+  </xsl:template>
+  <xsl:template match="member-group" mode="api">
+    <s:api-member-group>
+      <xsl:if test="@title"><s:name>{@title}</s:name></xsl:if>
+      <xsl:apply-templates select="member" mode="api"/>
+    </s:api-member-group>
+  </xsl:template>
+  <xsl:template match="member" mode="api">
+    <s:api-member id="{@id}" name="{@name}">
+      <xsl:apply-templates select="signature, doc/*" mode="api"/>
+    </s:api-member>
+  </xsl:template>
+  <xsl:template match="signature" mode="api">
+    <xsl:param name="language" tunnel="yes" as="xs:string"/>
+    <s:signature language="{$language}">{string(.)}</s:signature>
+  </xsl:template>
+  <!-- an overload's doc follows its signature -->
+  <xsl:template match="doc" mode="api">
+    <xsl:apply-templates select="*" mode="api"/>
+  </xsl:template>
+  <xsl:template match="p" mode="api"><s:p><xsl:apply-templates mode="api"/></s:p></xsl:template>
+  <xsl:template match="list" mode="api">
+    <s:list><xsl:for-each select="item"><s:item><s:text><xsl:apply-templates mode="api"/></s:text></s:item></xsl:for-each></s:list>
+  </xsl:template>
+  <xsl:template match="example" mode="api">
+    <xsl:param name="api" tunnel="yes" as="element(s:api)"/>
+    <xsl:param name="language" tunnel="yes" as="xs:string"/>
+    <s:example><s:code language="{$language}" file="{normalize-space($api/s:examples)}">{string(.)}</s:code></s:example>
+  </xsl:template>
+  <xsl:template match="code" mode="api"><s:code>{string(.)}</s:code></xsl:template>
+  <xsl:template match="link" mode="api">
+    <xsl:param name="ids" tunnel="yes" as="xs:string*"/>
+    <xsl:choose>
+      <xsl:when test="@anchor = $ids"><s:link href="#{@anchor}"><xsl:apply-templates mode="api"/></s:link></xsl:when>
+      <xsl:otherwise><xsl:apply-templates mode="api"/></xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
+  <xsl:template match="text()" mode="api"><xsl:value-of select="."/></xsl:template>
 
   <!-- A picture a command drew: a help example's SVG, from the capture (href),
        or one under examples/ (src), such as the tutorial's graph;

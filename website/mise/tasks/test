@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the website: the content against its schema, the refusals the schema and the build must make, the build's internal links and anchors, and every example a page shows, run"
-#MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/ant.mjs", "schema/**/*", "render/**/*", "style/**/*", "icons/**/*", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "test/**/*", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
+#MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/ant.mjs", "schema/**/*", "render/**/*", "style/**/*", "icons/**/*", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "test/**/*", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 
@@ -15,7 +15,8 @@
 #    audience site.xml does not define, a section that answers a need no
 #    audience has, a page of commands with no capture of the command, a
 #    link from a command page for a command the binary lacks (with a
-#    capture beside the site, cli.xml).
+#    capture beside the site, cli.xml), an API reference with no capture
+#    of its package (mise/api.rb).
 # 3. The build (validation first), then every link and asset a page names
 #    on this site resolves to a file, and every #anchor to an id there;
 #    and the site for agents: each page's Markdown, llms.txt (3b).
@@ -143,6 +144,12 @@ Website.documents.each do |document|
   next unless md.file?
 
   want = text.scan(/<code\s[^>]*language="/).size
+  # an API reference's signatures and examples, from its capture (mise/api.rb)
+  captured = Website::API::DOCUMENT.file? ? Website::API::DOCUMENT.read : ''
+  text.scan(/<api\s[^>]*package="([^"]+)"/).flatten.each do |package|
+    reference = captured[/<api package="#{Regexp.escape(package)}".*?<\/api>/m].to_s
+    want += reference.scan(/<(?:signature|example)>/).size
+  end
   got = md.read.scan(/^(`{3,})[a-z]/).size
   fences += got
   failures << "#{md.relative_path_from(Website::SITE)}: #{got} fenced blocks, but #{document.basename} has #{want} code blocks" unless got == want
@@ -570,6 +577,33 @@ else
 end
 puts "website: cli: tinyactors #{version}: #{commands.size} commands have their pages; #{examples.size} examples of its help ran; " \
      "#{named} options the content names checked against it; #{cli::TRANSCRIPTS.size} transcripts and #{steps} steps of #{cli::WALKTHROUGHS.size} walkthroughs match"
+
+# 5d. The API references (mise/api.rb), against the packages the examples
+#     pin, read here another way than the build reads them: every export
+#     of @tinyactors/node's index.d.ts (a line opening with "export"), and
+#     every public name of the tinyactors module (dir()), has its anchor on
+#     its page, which names the pinned version.
+api = Website::API
+references = { '@tinyactors/node' => 'docs/node/index.html', 'tinyactors' => 'docs/python/index.html' }
+api.packages.each do |package|
+  page = references[package] or (failures << "api: no page is known for #{package}" and next)
+  html = Website::SITE.join(page).read
+  anchors = html.scan(/\sid="([^"]+)"/).flatten
+  names, version = case package
+                   when '@tinyactors/node'
+                     file, pinned = api.node_declarations
+                     [file.read.scan(/^export\s+(?:declare\s+)?(?:abstract\s+)?(?:class|interface|type|function|const|let|enum)\s+([A-Za-z_$][\w$]*)/).flatten.uniq, pinned]
+                   else
+                     project, pinned = api.python_pin
+                     out, ok = Website.capture('uv', 'run', '--quiet', '--frozen', '--project', project, 'python', '-I', '-c',
+                                               'import tinyactors; print("\n".join(n for n in dir(tinyactors) if not n.startswith("_") and type(getattr(tinyactors, n)).__name__ != "module"))')
+                     failures << "api: tinyactors could not be imported:\n#{out}" unless ok
+                     [out.split, pinned]
+                   end
+  (names - anchors).each { |name| failures << "api: #{package} exports #{name}, and #{page} has no anchor for it" }
+  failures << "api: #{page} does not name #{package} #{version}, the version the examples pin" unless html.include?("#{package} #{version}")
+  puts "website: api: #{package} #{version}: #{names.size} exports, each with its anchor on /#{page.delete_suffix('index.html')}"
+end
 
 # 6. The components' pure parts (their rendering runs in a browser).
 out, ok = Website.capture('node', Website::ROOT.join('test/components.mjs'))

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A page with an API reference, built with no capture of the package's
+     declarations (mise/api.rb writes it): the reference cannot be made.
+     expect: and the build gave no capture of its declarations -->
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://www.tinyactors.dev">
+  <name>t</name>
+  <tagline>A test site.</tagline>
+  <nav><link to="api">API</link></nav>
+  <pages><page src="pages/api.xml"/></pages>
+  <packages source="https://github.com/tinyactors-dev/tinyactors"><changes>Changes</changes><package id="node" runs-on="node" for="Node.js" changelog="../../../CHANGELOG.md">@tinyactors/node</package></packages>
+  <footer><links><link href="https://example.com">Example</link></links></footer>
+</site>

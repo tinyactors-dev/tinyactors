@@ -385,6 +385,58 @@
     <xsl:sequence select="string-join($blocks, $blank)"/>
   </xsl:template>
 
+  <!-- An API reference: its blocks, as the HTML has them. Each part,
+       group, declaration and member keeps its anchor. -->
+  <xsl:template match="s:api" mode="md" as="xs:string">
+    <xsl:variable name="blocks" as="xs:string*">
+      <xsl:apply-templates select="f:api-blocks(.)" mode="md"/>
+    </xsl:variable>
+    <xsl:sequence select="string-join($blocks[. != ''], $blank)"/>
+  </xsl:template>
+
+  <xsl:template match="s:api-contents" mode="md" as="xs:string">
+    <xsl:variable name="list" as="xs:string*"><xsl:apply-templates select="s:list" mode="md"/></xsl:variable>
+    <xsl:sequence select="'## ' || f:md-inline(s:name) || $blank || string-join($list)"/>
+  </xsl:template>
+
+  <xsl:template match="s:api-part | s:api-group" mode="md" as="xs:string">
+    <xsl:variable name="blocks" as="xs:string*">
+      <xsl:sequence select="'&lt;a id=&quot;' || @id || '&quot;&gt;&lt;/a&gt;' || $nl || $nl || (if (self::s:api-part) then '## ' else '### ') || f:md-inline(s:name)"/>
+      <xsl:apply-templates select="* except s:name" mode="md"/>
+    </xsl:variable>
+    <xsl:sequence select="string-join($blocks[. != ''], $blank)"/>
+  </xsl:template>
+
+  <xsl:template match="s:api-item | s:api-member" mode="md" as="xs:string">
+    <xsl:variable name="blocks" as="xs:string*">
+      <xsl:sequence select="'&lt;a id=&quot;' || @id || '&quot;&gt;&lt;/a&gt;' || $nl || $nl || (if (self::s:api-item) then '#### `' || @name || '` (' || @kind || ')' else '##### `' || @id || '`')"/>
+      <xsl:apply-templates mode="md"/>
+    </xsl:variable>
+    <xsl:sequence select="string-join($blocks[. != ''], $blank)"/>
+  </xsl:template>
+
+  <xsl:template match="s:api-member-group" mode="md" as="xs:string">
+    <xsl:variable name="blocks" as="xs:string*">
+      <xsl:sequence select="s:name ! ('**' || f:md-inline(.) || '**')"/>
+      <xsl:apply-templates select="s:api-member" mode="md"/>
+    </xsl:variable>
+    <xsl:sequence select="string-join($blocks[. != ''], $blank)"/>
+  </xsl:template>
+
+  <xsl:template match="s:signature" mode="md" as="xs:string">
+    <xsl:variable name="fence" select="if (contains(., '```')) then '````' else '```'"/>
+    <xsl:sequence select="$fence || @language || $nl || string(.) || $nl || $fence"/>
+  </xsl:template>
+
+  <xsl:template match="s:api-intro" mode="md" as="xs:string">
+    <xsl:variable name="blocks" as="xs:string*"><xsl:apply-templates mode="md"/></xsl:variable>
+    <xsl:sequence select="string-join($blocks[. != ''], $blank)"/>
+  </xsl:template>
+
+  <xsl:template match="s:api-intro/s:p | s:api-part/s:p | s:api-group/s:p | s:api-item/s:p | s:api-member/s:p" mode="md" as="xs:string">
+    <xsl:sequence select="f:md-inline(.)"/>
+  </xsl:template>
+
   <!-- A picture a command drew: the image, named by the command. -->
   <xsl:template match="s:drawing" mode="md" as="xs:string">
     <xsl:sequence select="'![' || @alt || '](' || $origin || (@href, @src ! f:url(.))[1] || ')'"/>

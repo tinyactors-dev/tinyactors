@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-python" path="/docs/python/">
+  <title>Python API · tinyactors</title>
+  <description>Every class, function and constant of the tinyactors package for Python, each with its signature and what it does.</description>
+  <purpose kind="reference" for="agent-platform workflow-tester"/>
+  <reference>
+    <headline>The <code>tinyactors</code> Python API</headline>
+    <api package="tinyactors">
+      <contents>Contents</contents>
+      <examples>example</examples>
+      <others>More of the module</others>
+    </api>
+  </reference>
+</page>

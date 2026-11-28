@@ -43,8 +43,8 @@
     <heading>Look things up</heading>
     <list>
       <item><term><link to="cli-commands">Command reference</link></term><text>Every command of the tinyactors command, with its options and examples.</text></item>
-      <item><term><link href="https://github.com/tinyactors-dev/tinyactors-napi#readme">@tinyactors/node</link></term><text>The Node.js and Bun package's API, in its README.</text></item>
-      <item><term><link href="https://github.com/tinyactors-dev/tinyactors-cpython#readme">tinyactors for Python</link></term><text>The Python package's API, in its README.</text></item>
+      <item><term><link to="docs-node">@tinyactors/node API</link></term><text>Every class, function, interface and type of the Node.js and Bun package.</text></item>
+      <item><term><link to="docs-python">Python API</link></term><text>Every class, function and constant of the tinyactors package for Python.</text></item>
       <item><term><link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-core/docs/embedding.md">The C library</link></term><text>How to embed the core in C: the loop, lifetimes and memory.</text></item>
       <item><term><link to="changelog">Changelog</link></term><text>What changed in each release of each package.</text></item>
       <item><term><link to="performance">Memory, capacity and performance</link></term><text>What an actor costs, and the programs that measured it.</text></item>

@@ -94,3 +94,5 @@
 /compare/xstate/
 /docs/
 /docs/quickstart/
+/docs/node/
+/docs/python/

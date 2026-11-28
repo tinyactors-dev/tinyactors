@@ -143,6 +143,8 @@
       <link to="chat">Tutorial: a team chat</link>
       <link to="docs-agents">With a coding agent</link>
       <link to="architecture">Architecture</link>
+      <link to="docs-node">Node.js API</link>
+      <link to="docs-python">Python API</link>
       <link to="changelog">Changelog</link>
     </group>
     <group label="Guides">
@@ -188,6 +190,8 @@
   <pages>
     <page src="pages/home.xml"/>
     <page src="pages/docs.xml"/>
+    <page src="pages/docs-node.xml"/>
+    <page src="pages/docs-python.xml"/>
     <page src="pages/quickstart.xml"/>
     <page src="pages/chat.xml"/>
     <page src="pages/property-testing.xml"/>

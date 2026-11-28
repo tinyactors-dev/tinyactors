@@ -201,6 +201,27 @@ cannot install it and refuses to run the tasks; run them as
 MISE_TASK_RUN_AUTO_INSTALL=false TINYACTORS_CLI=../tinyactors-core/build/dev/bin/tinyactors mise run test
 ```
 
+## The API references
+
+`/docs/node/` and `/docs/python/` are the packages' references, written by
+nobody: a page holds an `<api package>` with only the words it adds (the
+contents' heading, the label of an example, the heading of names the
+package's own groups leave out). The build (`mise/api.rb`) reads the
+package at the version the examples pin, as the CLI section reads the
+command `mise.toml` pins: @tinyactors/node's `index.d.ts` from the tarball
+the examples' `package-lock.json` files resolve (checked against their
+integrity), read with TypeScript's parser (`tools/api-node.mjs`, TypeScript
+a devDependency), and the tinyactors module imported by uv in the example
+whose `uv.lock` pins it, read with `inspect` (`tools/api-python.py`). Both
+write `build/api/api.xml`: each export with its signature, its doc
+comment and its members, in the groups the package gives them
+(`index.d.ts`'s banners and `---- name ----` comments, the module
+docstring's parts and list). `render/site.xsl` makes the page's blocks
+from it, each declaration anchored by its name and each member by
+`Class.member`. When the examples move to a new release, the references
+follow. `mise run test` checks that every export (read again another way)
+has its anchor and that the page names the pinned version.
+
 ## Purposes and audiences in the content
 
 `site.xml`'s `<audiences>` defines who reads the site, once: each

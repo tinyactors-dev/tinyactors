@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-node" path="/docs/node/">
+  <title>@tinyactors/node API · tinyactors</title>
+  <description>Every class, function, interface and type of @tinyactors/node for Node.js and Bun, each with its signature and what it does.</description>
+  <purpose kind="reference" for="agent-platform workflow-tester"/>
+  <reference>
+    <headline>The <code>@tinyactors/node</code> API</headline>
+    <api package="@tinyactors/node">
+      <contents>Contents</contents>
+      <examples>example</examples>
+    </api>
+  </reference>
+</page>

@@ -208,8 +208,10 @@ module Website
     packages!
     # The CLI section's pages are made from the released command (mise/cli.rb).
     cli = CLI::PAGE.file? ? ["--param=cli=#{CLI.capture!.to_path}"] : []
+    # The API references are made from the packages the examples pin (mise/api.rb).
+    api = API.packages.empty? ? [] : ["--param=api=#{API.capture!.to_path}"]
     dates!
-    run('sxml', 'transform', "--result-directory=#{SITE}", "--param=version=#{version}", "--param=dates=#{DATES}", *cli, STYLESHEET, CONTENT.join('site.xml'))
+    run('sxml', 'transform', "--result-directory=#{SITE}", "--param=version=#{version}", "--param=dates=#{DATES}", *cli, *api, STYLESHEET, CONTENT.join('site.xml'))
     CLI.serve!(SITE) unless cli.empty?
     redirects!(cli.empty? ? [] : CLI.commands)
     schemas!
@@ -320,11 +322,13 @@ module Website
   PRESENCE_BROWSER = [PRESENCE.join('client.mjs'), PRESENCE.join('layer.mjs'), PRESENCE.join('link.scxml'),
                       ROOT.join('.agents/skills/ant-animation/scripts/ant.mjs')].freeze
 
-  # website/'s packages, installed before the transform and vendor!:
+  # website/'s packages (and the build's own: TypeScript, which reads the
+  # declarations of the API reference), installed before the transform and vendor!:
   # installed again whenever one is missing or at another version than
   # package.json pins, so a checkout with an older node_modules builds too.
   def packages!
-    pinned = JSON.parse(ROOT.join('package.json').read).fetch('dependencies')
+    manifest = JSON.parse(ROOT.join('package.json').read)
+    pinned = manifest.fetch('dependencies').merge(manifest.fetch('devDependencies', {}))
     current = pinned.all? do |name, version|
       manifest = ROOT.join('node_modules', name, 'package.json')
       manifest.file? && JSON.parse(manifest.read)['version'] == version
@@ -425,3 +429,4 @@ module Website
 end
 
 require_relative 'cli'
+require_relative 'api'
