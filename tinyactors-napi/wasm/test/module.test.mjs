@@ -6,7 +6,10 @@
 // cross. The Chromium page and Worker run the same scenarios
 // (browser.test.mjs).
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { run, test } from '../../test/harness.mjs';
 import { load } from '../lib/module.mjs';
 import * as scenario from './scenario.mjs';
@@ -144,6 +147,29 @@ test('a closed host answers the destroy of every session: no datamodel call fail
   host.close();
   assert.ok(datamodelAnswers.length >= 1000, `freeing 1000 actors calls the datamodel for each (${datamodelAnswers.length} calls)`);
   assert.deepEqual([...new Set(datamodelAnswers)], [0], 'every call answers TA_OK');
+});
+
+test('a bundle that leaves import.meta.url undefined imports the module and inits it with a given module', async () => {
+  // As wrangler's bundle for a Cloudflare Worker: copies of state.mjs and
+  // module.mjs with import.meta.url undefined and errors.mjs by its path.
+  const directory = await mkdtemp(join(tmpdir(), 'ta-wasm-bundle-'));
+  try {
+    const errors = new URL('../lib/errors.mjs', import.meta.url).href;
+    for (const name of ['state.mjs', 'module.mjs']) {
+      const text = await readFile(new URL(`../lib/${name}`, import.meta.url), 'utf8');
+      const bundled = text.replaceAll('import.meta.url', 'undefined').replaceAll("'./errors.mjs'", JSON.stringify(errors));
+      assert.notEqual(bundled, text);
+      await writeFile(join(directory, name), bundled);
+    }
+    const state = await import(pathToFileURL(join(directory, 'state.mjs')).href);
+    await state.init(await WebAssembly.compile(await readFile(WASM)));
+    const result = scenario.nullChart(state.instance());
+    assert.deepEqual(result.sends, [{ event: 'hello', target: 'world', processor: 1, session: 1n }]);
+    const { load: loadBundled } = await import(pathToFileURL(join(directory, 'module.mjs')).href);
+    await assert.rejects(loadBundled(), TypeError, 'without a module, the bundled URL cannot be made');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 await run();
