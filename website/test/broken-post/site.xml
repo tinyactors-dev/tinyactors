@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A post is served under the blog's path, which lists it: one elsewhere
+     would be missing from the blog and its feed. expect: a post served at /essay/, outside the blog's path /blog/ -->
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://www.tinyactors.dev">
+  <name>t</name>
+  <tagline>A test site.</tagline>
+  <nav><link to="blog">Blog</link></nav>
+  <pages><page src="pages/blog.xml"/><page src="pages/essay.xml"/></pages>
+  <footer><links><link href="https://example.com">Example</link></links></footer>
+</site>

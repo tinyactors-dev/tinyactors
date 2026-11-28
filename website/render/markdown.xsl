@@ -176,7 +176,7 @@
   <!-- The hero's headline is the HTML's first heading; here the page's
        title is, and the lede says what the headline says. -->
   <xsl:template match="s:hero" mode="md" as="xs:string*">
-    <xsl:apply-templates select="* except s:headline" mode="md"/>
+    <xsl:apply-templates select="* except (s:headline, s:published)" mode="md"/>
   </xsl:template>
 
   <!-- An application: what it shows, and where it runs; the page's
@@ -193,8 +193,9 @@
     <xsl:sequence select="f:md-inline(.)"/>
   </xsl:template>
 
+  <!-- Who wrote the page, and a post's date beside the name, as the HTML. -->
   <xsl:template match="s:author" mode="md" as="xs:string">
-    <xsl:sequence select="'[' || normalize-space(.) || '](' || @href || ')'"/>
+    <xsl:sequence select="'[' || normalize-space(.) || '](' || @href || ')' || (../s:published ! (' · ' || f:date(.)))"/>
   </xsl:template>
 
   <!-- A section: an anchor with its id, so links into it hold, then its
@@ -375,6 +376,13 @@
       </xsl:for-each>
     </xsl:variable>
     <xsl:sequence select="string-join($blocks, $blank)"/>
+  </xsl:template>
+
+  <!-- Every post, newest first, as the HTML lists them: the headline
+       linking to its Markdown, the date and author, the description. -->
+  <xsl:template match="s:posts" mode="md" as="xs:string">
+    <xsl:sequence select="string-join(f:posts() ! ('- [' || f:md-inline(s:hero/s:headline) || '](' || $origin || f:md-path(@path) || '), '
+                            || f:date(s:hero/s:published) || ', ' || normalize-space(s:hero/s:author) || ': ' || normalize-space(s:description)), $nl)"/>
   </xsl:template>
 
   <!-- The command's commands: its usage, then each command, as the HTML. -->

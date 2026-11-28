@@ -292,7 +292,32 @@ else
   end
   failures << '_headers: no Atom type for /changelog/feed.xml' unless Website::SITE.join('_headers').read.include?("/changelog/feed.xml\n  Content-Type: application/atom+xml")
 end
-puts "website: #{lastmods.size} sitemap entries have their <lastmod>; the changelog's feed lists every release"
+# The blog's Atom feed: an entry per post (a page whose hero has a
+# <published> date), each linking a page of the build; the blog and every
+# post link the feed in their head.
+posts = Website.documents.select { |file| file.read.include?('<published>') }
+blog_feed = Website::SITE.join('blog/feed.xml')
+if posts.any? && !blog_feed.file?
+  failures << 'blog: the site has posts, and no blog/feed.xml'
+elsif blog_feed.file?
+  out, ok = Website.capture('sxml', 'xquery', "--context-item=#{blog_feed}", '--method=json',
+                            '--expression=declare namespace a = "http://www.w3.org/2005/Atom"; array { /a:feed/a:entry/a:link[@rel = "alternate"]/@href ! string() }')
+  if !ok then failures << "blog/feed.xml: not XML:\n#{out}"
+  else
+    links = JSON.parse(out)
+    failures << "blog/feed.xml: #{links.size} entries, but the content has #{posts.size} posts" unless links.size == posts.size
+    links.each do |href|
+      page = Website::SITE.join(href.delete_prefix(origin).delete_prefix('/'), 'index.html')
+      failures << "blog/feed.xml: #{href}: no such page" unless page.file?
+    end
+  end
+  pages.each do |file, html|
+    next unless html.include?('class="posts"') || html.include?('class="hero__date"')
+    failures << "#{file.relative_path_from(Website::SITE)}: does not link the blog's feed" unless html.include?('<link rel="alternate" type="application/atom+xml" href="/blog/feed.xml"')
+  end
+  failures << '_headers: no Atom type for /blog/feed.xml' unless Website::SITE.join('_headers').read.include?("/blog/feed.xml\n  Content-Type: application/atom+xml")
+end
+puts "website: #{lastmods.size} sitemap entries have their <lastmod>; the changelog's feed lists every release, the blog's every post"
 
 # 3g. /.well-known/security.txt (RFC 9116): Contact, an Expires within a
 #     year of now and after it, the Canonical URL of the file itself.

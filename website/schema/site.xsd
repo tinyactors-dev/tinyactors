@@ -505,10 +505,12 @@
         <xs:element name="headline" type="title"/>
         <xs:element name="lede" type="inline"/>
         <xs:element ref="author" minOccurs="0"/>
+        <xs:element ref="published" minOccurs="0"/>
         <xs:element ref="install" minOccurs="0"/>
         <xs:element ref="actions" minOccurs="0"/>
         <xs:element ref="playground" minOccurs="0"/>
       </xs:sequence>
+      <xs:assert test="(: a post names who wrote it :) not(published) or exists(author)"/>
     </xs:complexType>
   </xs:element>
 
@@ -574,6 +576,29 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="published" type="xs:date">
+    <xs:annotation><xs:documentation>
+      The day a post was published, which makes its page a post: an
+      announcement or an essay with a named author (the hero's `author`,
+      which a post must have) and a date, in the voice of its kind (an
+      explanation's "we" for what the maintainers built, tried or
+      measured). A post is served under the path of the page that lists
+      the posts (`posts`, the blog: "/blog/name/"), which lists it by this
+      date and puts it in the blog's Atom feed.
+    </xs:documentation></xs:annotation>
+  </xs:element>
+
+  <xs:element name="posts">
+    <xs:annotation><xs:documentation>
+      Every post of the site (each page whose hero has a `published` date),
+      newest first: its headline linking to it, its date, its author and its
+      description. One page holds it, the blog; the build writes that page's
+      Atom feed beside it ("/blog/" as /blog/feed.xml), an entry per post,
+      and the blog and every post link the feed in their head.
+    </xs:documentation></xs:annotation>
+    <xs:complexType/>
+  </xs:element>
+
   <xs:element name="section">
     <xs:annotation><xs:documentation>
       A part of a page: a heading, then its blocks. `kind` is the section's
@@ -614,6 +639,7 @@
       <xs:element ref="drawing"/>
       <xs:element ref="playground"/>
       <xs:element ref="changelog"/>
+      <xs:element ref="posts"/>
       <xs:element ref="commands"/>
       <xs:element ref="api"/>
     </xs:choice>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="blog" path="/blog/">
+  <title>tinyactors blog</title>
+  <description>Announcements and essays from the maintainers of tinyactors: what they built, tried and measured, newest first.</description>
+  <purpose kind="reference" for="agent-platform tech-lead workflow-tester"/>
+
+  <reference>
+    <headline>Blog</headline>
+    <p>Announcements and essays from the maintainers, newest first. The <link href="https://www.tinyactors.dev/blog/feed.xml">Atom feed</link> has every post.</p>
+    <posts/>
+  </reference>
+</page>

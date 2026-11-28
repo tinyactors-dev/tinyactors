@@ -662,6 +662,16 @@ html:has(> #tinyactors-copywriter) .app { --app-inset-start: 68px; --app-inset-b
 .hero__author { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-5); font: var(--type-body); }
 .hero__author img { width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border-2); }
 .hero__author a { color: var(--fg-1); }
+.hero__date { color: var(--fg-3); }
+
+/* The blog's posts, newest first: each a headline, its date and author,
+   and its description. */
+.posts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-8); max-width: 44rem; }
+.posts__title { font: var(--type-h3); margin: 0; }
+.posts__title a { color: var(--fg-1); text-decoration: none; }
+.posts__title a:hover { text-decoration: underline; }
+.posts__meta { margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--fg-3); }
+.posts__summary { margin: var(--space-3) 0 0; font: var(--type-body); color: var(--fg-2); }
 
 /* The live chat (examples/chat-live/page.mjs): a window laid out and
    coloured as team chat clients are (an aubergine frame holding a top bar

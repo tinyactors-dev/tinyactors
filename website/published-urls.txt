@@ -97,3 +97,5 @@
 /docs/node/
 /docs/python/
 /guides/workers/
+/blog/
+/blog/workers/
