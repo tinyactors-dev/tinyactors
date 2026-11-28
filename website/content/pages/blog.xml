@@ -6,7 +6,7 @@
 
   <reference>
     <headline>Blog</headline>
-    <p>Announcements and essays from the maintainers, newest first. The <link href="https://www.tinyactors.dev/blog/feed.xml">Atom feed</link> has every post.</p>
+    <p>Announcements and essays from the maintainers, newest first. The <link href="https://tinyactors.dev/blog/feed.xml">Atom feed</link> has every post.</p>
     <posts/>
   </reference>
 </page>
