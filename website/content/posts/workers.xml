@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="post-workers" path="/blog/workers/">
   <title>tinyactors runs in a Cloudflare Durable Object</title>
-  <description>We ran a tinyactors host with thousands of order actors inside one Durable Object, in workerd: what worked, what broke, what it costs per request and when to use it.</description>
+  <description>We ran a tinyactors host with thousands of order actors inside one Durable Object, in workerd: what worked, what got in the way, what it costs per request and when to use it.</description>
   <purpose kind="explanation" for="agent-platform tech-lead"/>
 
   <hero>
     <headline>tinyactors runs in a Cloudflare Durable Object</headline>
-    <lede>An application already on Cloudflare Workers can keep it and run its entities as statechart actors. We put a tinyactors host with thousands of orders inside one Durable Object, ran it in workerd and wrote it up as a guide. Here's what worked, what broke and what each request costs.</lede>
+    <lede>An application already on Cloudflare Workers can keep it and run its entities as statechart actors. We put a tinyactors host with thousands of orders inside one Durable Object, ran it in workerd and wrote it up as a guide. Here's what worked, what got in the way and what each request costs.</lede>
     <author src="../images/dhamidi.jpg" href="https://x.com/_dhamidi">_dhamidi</author>
     <published>2026-11-28</published>
     <actions>
@@ -18,7 +18,8 @@
   <section id="question" answers="agent-platform.in-backend">
     <heading>You can keep Cloudflare and add actors</heading>
     <problem>Our comparison says to choose Durable Objects when sessions must be reachable from anywhere in the world. For an application already on Workers, that reads like a fork: Cloudflare or tinyactors.</problem>
-    <passage>It isn't one. A Durable Object is a Worker with storage, and a tinyactors host is a library that runs where your code runs. So we put one inside the other.</passage>
+    <passage>It isn't one. A Durable Object is a Worker with storage, and a tinyactors host is a library that runs actors inside your own code. So we put one inside the other.</passage>
+    <passage>Each actor runs a statechart: every state an order can be in and the events that move it, in one file. That replaces a status column and the handlers that update it.</passage>
     <passage>We ran it in workerd, the runtime that <code>npx wrangler dev</code> starts on your machine, with no Cloudflare account. The host comes from <code>@tinyactors/wasm</code> 0.4.0, the same package a browser loads.</passage>
     <claims>
       <claim>
@@ -40,7 +41,7 @@
       </claim>
     </claims>
     <passage>In the guide's program, each order is an actor of one chart, and one Durable Object holds the host that runs them all. The object finds an order by its name and spawns it on its first event. The chart knows nothing about Cloudflare.</passage>
-    <passage>Past 1000 orders in memory, the host hibernates the ones that haven't run lately into the object's SQLite storage. After each request, the object writes the host's snapshot, the blobs saved since the last commit and the time in one transaction. A new instance restores the snapshot, and the hibernated orders load from the same table.</passage>
+    <passage>Past 1000 orders in memory, the host writes the ones that haven't run lately to the object's SQLite storage, one row each. tinyactors calls that hibernation, a different thing from the object's own. After each request, the object writes those rows, a snapshot of the host and the time in one transaction. A new instance restores the snapshot, and the hibernated orders load from the same table.</passage>
     <passage>The 15 minutes an order waits for its payment run on the object's alarm, so they count while the object is out of memory. Stopping <code>wrangler dev</code> and starting it again makes a new instance, as an eviction does:</passage>
     <code language="shell"><![CDATA[
 $ curl -X POST localhost:8787/orders/order-1/add -d '"book"'
@@ -60,14 +61,14 @@ $ curl localhost:8787/orders/order-1
     <passage>The bug was ours. <code>@tinyactors/wasm</code> 0.4.0 reads <code>import.meta.url</code> as soon as it's imported, to find its WebAssembly file, and a Worker's bundle leaves it undefined. So the Worker stopped at start with "TypeError: Invalid URL string."</passage>
     <passage>We filed it against the package. Until it's fixed, the workaround is one line of the Worker's config: a <code>define</code> that gives <code>import.meta.url</code> a value.</passage>
     <passage>The first rule: a Worker won't compile WebAssembly from bytes at run time. Trying it fails with "Wasm code generation disallowed by embedder". So the Worker imports <code>tinyactors.wasm</code>, and <code>init()</code> takes the module wrangler compiled from the import.</passage>
-    <passage>The second rule: a Worker refuses to evaluate strings. The native ECMAScript datamodel needs to, because it evaluates a chart's expressions as JavaScript text, in a <code>node:vm</code> context on Node.js and Bun and from strings everywhere else. So in a Worker the charts run on quickjs, the sandboxed datamodel that's already inside the same module.</passage>
+    <passage>The second rule: a Worker refuses to evaluate strings. By default a chart's expressions run as JavaScript text in your own engine, which needs that. So in a Worker the charts run on quickjs, a small sandboxed JavaScript engine already inside the same module. The charts are the same.</passage>
     <code src="../../examples/workers/wrangler.jsonc" language="json" file="wrangler.jsonc"/>
   </section>
 
   <section id="cost" answers="agent-platform.memory">
     <heading>Every request rewrites the whole host</heading>
     <problem>An object can lose its memory between any two requests. So after every request that changed something, the whole host has to be in storage.</problem>
-    <passage>We store it as a snapshot, and a snapshot is the host's memory. Every commit rewrites all of it. That's the price of this design, and it grows with the size of the object, not with its traffic.</passage>
+    <passage>We store it as a snapshot, and a snapshot is the host's memory. Every commit rewrites all of it. That's the price of this design: each request that changes something costs the size of the object, whatever it changed.</passage>
     <table src="../../examples/workers/README.md" section="Measured" index="1">
       <caption>The snapshot by the number of orders in one object and how many are in memory. Measured 2026-11-28 with wrangler 4.146.0 in local workerd, on an Intel Xeon at 2.10 GHz, 4 CPUs, 16 GiB, Linux.</caption>
     </table>
@@ -75,14 +76,15 @@ $ curl localhost:8787/orders/order-1
       <caption>One request's time, as curl measured it over localhost, the same machine and run.</caption>
     </table>
     <passage>With 10,000 orders and 100 of them in memory, the snapshot was 4.3 MB. A read took 4 ms; an event took 41 to 52 ms, because it rewrote those 4.3 MB. The times include HTTP on localhost.</passage>
+    <passage>A row of an object's SQLite holds at most 8 MB, so the object writes the snapshot in rows of 1 MiB (<link href="https://developers.cloudflare.com/durable-objects/platform/limits/">Cloudflare's limits</link>).</passage>
     <passage>These are numbers from workerd on one machine, not from Cloudflare's network. workerd's process grew by about 7 KB per order with every order in memory, garbage included, and an isolate's own memory isn't visible locally.</passage>
   </section>
 
   <section id="when" answers="tech-lead.when-to-use">
     <heading>Thousands of actors per object, not millions</heading>
     <problem>A cost that grows with the object's size needs a limit before it reaches production.</problem>
-    <passage>So keep one object to one shop or one tenant: thousands of actors, not millions. Each object is a host of its own, and an actor reaches another object's actors through a transport you write. For millions of actors in one process, run the host in <link to="guide-hibernation" section="at-scale">Node.js with a store</link>.</passage>
-    <passage>Pin the package, too. A snapshot restores only into a build of <code>@tinyactors/wasm</code> with the same memory layout. Before you deploy a new version, restore a copy of a live object's snapshot with it.</passage>
+    <passage>So keep one object to one shop or one tenant: thousands of actors, not millions. Each object is a host of its own. An actor reaches another object's actors through a transport you write, such as a fetch to that object (<link to="guide-other-systems">other systems</link>). For millions of actors in one process, run the host in <link to="guide-hibernation" section="at-scale">Node.js with a store</link>.</passage>
+    <passage>Pin the package, too. A snapshot restores only into a build of <code>@tinyactors/wasm</code> that lays out memory as the build that wrote it did. Before you deploy a new version, restore a copy of a live object's snapshot with it.</passage>
     <passage>If your application already runs on Workers, this keeps Cloudflare and adds statecharts: every order's behavior in one chart, and every order's state in one object you can snapshot. The same object runs in Node.js over a stand-in for its storage, which tests the 15-minute expiry without waiting for it. The <link to="guide-workers">guide</link> has every file.</passage>
   </section>
 </page>

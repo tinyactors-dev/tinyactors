@@ -44,7 +44,7 @@ x86_64 Linux 6.18, Intel Xeon @ 2.10GHz, 4 CPUs, 16 GiB. The object of
 sends each one `add`, waits for the host to go idle and commits. Times are
 `curl`'s total for one request, so they include HTTP on localhost.
 
-| orders in the object | resident | core's region (`hostStats`) | snapshot |
+| orders in the object | in memory | the host's memory | snapshot |
 |---|---|---|---|
 | 1,000 | 100 | 857,617 B | 875,944 B |
 | 10,000 | 100 | 4,306,673 B | 4,325,304 B |
