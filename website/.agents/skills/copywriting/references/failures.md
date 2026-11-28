@@ -97,3 +97,14 @@ name the reader's current tool, and a question may quote the reader.
     everything on this page": the reader does not care how a page is
     built. Say what the thing does for them (the maintainer, 2026-11-25:
     "why would the reader care about how this is generated?").
+
+23. **A "the" for something the reader never met.** "A chat session is
+    one chart" (which chat session? which chart?), "open the program",
+    "under the tabs", "a reply that names an earlier turn" before any
+    turn was numbered. The writer has the example in mind and writes
+    as if the reader does. Every definite noun needs its introduction
+    earlier in the page's own text, in the reader's words: "An AI chat
+    session sends a question to a model and waits" before "each
+    session". The maintainer flagged this five times (2026-11-28); a
+    reader who knows the example cannot see it, so it is caught only
+    by a cold read (step 7), never by the writer's own pass.

@@ -5,12 +5,12 @@
   <purpose kind="pitch" for="agent-platform tech-lead workflow-tester" answers="agent-platform.in-backend"/>
 
   <hero>
-    <headline>Statechart actors you can <em>reason about</em></headline>
-    <lede>The logic of one order or one chat session ends up spread over queues, workers, timers and status columns. tinyactors keeps it in one statechart, run by an actor inside your own process.</lede>
+    <headline>Keep an order's logic in <em>one place</em></headline>
+    <lede>An order's logic usually spreads over queues, timers and status columns, so nobody can say what it does next. tinyactors runs each order as an actor: one statechart of its states, events and transitions, inside your own process.</lede>
     <stats>
-      <stat to="performance" section="actors"><value>530 B</value><label>for each started actor</label></stat>
-      <stat to="guide-hibernation" section="at-scale"><value>2,000,000</value><label>actors in one process, 1,000 in memory</label></stat>
-      <stat to="performance" section="correctness"><value>191</value><label>W3C SCXML tests, passed in every package</label></stat>
+      <stat to="performance" section="actors"><value>530 B</value><label>of memory per running actor</label></stat>
+      <stat to="guide-hibernation" section="at-scale"><value>2,000,000</value><label>actors in one process, idle ones in SQLite</label></stat>
+      <stat to="performance" section="correctness"><value>191</value><label>W3C statechart tests, passed by every package</label></stat>
     </stats>
     <install>
       <command package="node" guide="https://github.com/tinyactors-dev/tinyactors-napi#readme">npm install @tinyactors/node</command>
@@ -28,14 +28,11 @@
   </hero>
 
   <section id="start" layout="split" answers="agent-platform.code-first agent-platform.idle-sessions">
-    <heading>A chat session is one chart</heading>
-    <p>An agent's session waits for its user, calls a model that takes seconds, gives up after 30 and sits idle for days. That logic usually lives in a handler, a timer table, a status column and a cache.</p>
-    <p>Here it is one chart. Press its events to drive a session, or open the program: a thousand sessions in one process, ten of them in memory.</p>
-    <list>
-      <item><term><code>delay="30s"</code></term><text>The timeout is a delayed send. A reply that comes later finds the session idle and is dropped.</text></item>
-      <item><term><code>resident: 10</code></term><text>When the host has no work left, it writes the sessions past ten to your store (<link to="guide-hibernation">hibernation</link>).</text></item>
-      <item><term><code>SimulatedModel</code></term><text>A stand-in for your model on a simulated clock, so a 45-second call takes no time (<link to="guide-testing">testing</link>).</text></item>
-    </list>
+    <heading>Late AI replies never answer the wrong question</heading>
+    <p>An AI chat session sends a question to a model and waits. Most answers take seconds, but some take a minute and arrive after the user asked again. Code that only awaits the call shows that answer under the new question.</p>
+    <p>In tinyactors, each session is an actor that runs one statechart. A message moves it from <code>idle</code> to <code>thinking</code> and starts a 30-second timer. If the timer fires first, the session returns to <code>idle</code>.</p>
+    <p>Each question gets a turn number, and the reply carries it back. A reply with an older number is dropped. Click <code>message</code> on the diagram to try it.</p>
+    <p>Most sessions sit idle for days, holding memory nobody uses. The program in the tabs runs 1,000 of them, keeps 10 in memory and writes the rest to a store, such as your database, until their next message (<link to="guide-hibernation">hibernation</link>).</p>
     <program>
       <in package="node">
         <code src="../../examples/agent-session/main.mjs" language="javascript" file="main.mjs"/>
