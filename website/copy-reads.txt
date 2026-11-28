@@ -1,0 +1,53 @@
+# The cold reads of each page's copy: mise run copy:read writes them, mise run test checks
+# them (mise/website.rb, COPY_READS). "baseline": the page's words before reads were recorded.
+content/pages/404.xml 81afbab5566fa616 2026-11-28 - baseline
+content/pages/about.xml 77a4e4315691996a 2026-11-28 - baseline
+content/pages/anthill.xml b6240fb8c77d494d 2026-11-28 - baseline
+content/pages/architecture.xml 742bcbb60a554b70 2026-11-28 - baseline
+content/pages/blog.xml 302caabedf3a66de 2026-11-28 - baseline
+content/pages/changelog.xml b050ca8958cda1fb 2026-11-28 - baseline
+content/pages/chat.xml e1dfcaf665e853ad 2026-11-28 - baseline
+content/pages/cli-cheatsheet.xml 68f739d446f69d9a 2026-11-28 - baseline
+content/pages/cli-ci.xml 27b44c3c90b4e7e8 2026-11-28 - baseline
+content/pages/cli-commands.xml 20772301049e73fe 2026-11-28 - baseline
+content/pages/cli-protocol.xml 619ed236c9a86cad 2026-11-28 - baseline
+content/pages/cli-snapshots.xml 1c3bc528226ec4fa 2026-11-28 - baseline
+content/pages/cli-tutorial.xml 044b26d8c08a70f2 2026-11-28 - baseline
+content/pages/cli-why.xml b237fef80b4437c9 2026-11-28 - baseline
+content/pages/cli.xml 8e72acf272c6c9a5 2026-11-28 - baseline
+content/pages/compare-durable-objects.xml e62d473fc538cffc 2026-11-28 - baseline
+content/pages/compare-rivet.xml e9dbc566a53a41b4 2026-11-28 - baseline
+content/pages/compare-temporal.xml 5e3a0c041de01b69 2026-11-28 - baseline
+content/pages/compare-xstate.xml 52ac62d11fff72eb 2026-11-28 - baseline
+content/pages/docs-agents.xml e00ce3d0afedd22d 2026-11-28 - baseline
+content/pages/docs-node.xml 85f4e27af52f1522 2026-11-28 - baseline
+content/pages/docs-python.xml a411546b74de37db 2026-11-28 - baseline
+content/pages/docs.xml 37c51ba883ccba8f 2026-11-28 - baseline
+content/pages/guides.xml c47d71501fc254a3 2026-11-28 - baseline
+content/pages/inspector.xml a048ef1b9a937b72 2026-11-28 - baseline
+content/pages/performance.xml 1d895bfe0edc3cbb 2026-11-28 - baseline
+content/pages/property-testing.xml 30c1e3d31334f860 2026-11-28 - baseline
+content/pages/quickstart.xml e34c07ba7cd8249e 2026-11-28 - baseline
+content/pages/recipes.xml bebffc4f3d0c9c75 2026-11-28 - baseline
+content/pages/statecharts.xml 0792be951fcb3bf3 2026-11-28 - baseline
+content/pages/telemetry.xml 98fe6f68a638422d 2026-11-28 - baseline
+content/pages/when-to-use.xml 2441206fc6da93e4 2026-11-28 - baseline
+content/guides/browser.xml 32f87087ee4feb65 2026-11-28 - baseline
+content/guides/capacity.xml f93cf5f3543ba166 2026-11-28 - baseline
+content/guides/charts.xml b1a0b870a5af5e93 2026-11-28 - baseline
+content/guides/hibernation.xml 7e68fbe75d9efca8 2026-11-28 - baseline
+content/guides/inspection.xml 7cbda87f66096db3 2026-11-28 - baseline
+content/guides/io-processors.xml 8e8c23f5e336392a 2026-11-28 - baseline
+content/guides/journal.xml 2242b4674c09cd6b 2026-11-28 - baseline
+content/guides/migration.xml c9bc943ea96bc112 2026-11-28 - baseline
+content/guides/missing-actors.xml cb474c6148f36255 2026-11-28 - baseline
+content/guides/other-systems.xml 20d33f475767cd65 2026-11-28 - baseline
+content/guides/quickjs.xml 4d6560b6137193be 2026-11-28 - baseline
+content/guides/services.xml a7b81290dd193a86 2026-11-28 - baseline
+content/guides/snapshots.xml c0ef7b66191f65ba 2026-11-28 - baseline
+content/guides/telemetry.xml e6a90f02d5196e03 2026-11-28 - baseline
+content/guides/testing.xml dd75c62234b948ac 2026-11-28 - baseline
+content/guides/workers.xml 62510bd4e49f61a5 2026-11-28 - baseline
+content/posts/workers.xml 00a1dc62209da17c 2026-11-28 - baseline
+content/pages/home.xml 05e49d33d0d1ae60 2026-11-28 gemini-4-hydrogen accepted 2: the one finding is the heading 'Questions people ask', a heading of frequently asked questions, which the reference voice allows
+content/pages/home.xml e01339558cec34e3 2026-11-28 gemini-4-hydrogen accepted 1 [label-heading] "Questions people ask": a heading of frequently asked questions, which the reference voice allows

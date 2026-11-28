@@ -5,8 +5,8 @@
   <purpose kind="pitch" for="agent-platform tech-lead workflow-tester" answers="agent-platform.in-backend"/>
 
   <hero>
-    <headline>Keep an order's logic in <em>one place</em></headline>
-    <lede>An order's logic usually spreads over queues, timers and status columns, so nobody can say what it does next. tinyactors runs each order as an actor: one statechart of its states, events and transitions, inside your own process.</lede>
+    <headline>Like SQLite, but for <em>actors</em></headline>
+    <lede>tinyactors is a library that runs each order, payment or chat session of your application as a small actor. One statechart file lists its states, events and timers, and it runs inside your Node.js, Python, browser or C process.</lede>
     <stats>
       <stat to="performance" section="actors"><value>530 B</value><label>of memory per running actor</label></stat>
       <stat to="guide-hibernation" section="at-scale"><value>2,000,000</value><label>actors in one process, idle ones in SQLite</label></stat>
@@ -31,8 +31,8 @@
     <heading>Late AI replies never answer the wrong question</heading>
     <p>An AI chat session sends a question to a model and waits. Most answers take seconds, but some take a minute and arrive after the user asked again. Code that only awaits the call shows that answer under the new question.</p>
     <p>In tinyactors, each session is an actor that runs one statechart. A message moves it from <code>idle</code> to <code>thinking</code> and starts a 30-second timer. If the timer fires first, the session returns to <code>idle</code>.</p>
-    <p>Each question gets a turn number, and the reply carries it back. A reply with an older number is dropped. Click <code>message</code> on the diagram to try it.</p>
-    <p>Most sessions sit idle for days, holding memory nobody uses. The program in the tabs runs 1,000 of them, keeps 10 in memory and writes the rest to a store, such as your database, until their next message (<link to="guide-hibernation">hibernation</link>).</p>
+    <p>Each question gets a turn number, and the reply carries it back. A reply with an older number is dropped. The session's statechart is drawn here with its events as buttons: press <code>message</code> to ask a question.</p>
+    <p>Most sessions sit idle for days, holding memory nobody uses. A program that runs 1,000 of them keeps 10 in memory and writes the rest to a store, such as your database, until their next message (<link to="guide-hibernation">hibernation</link>).</p>
     <program>
       <in package="node">
         <code src="../../examples/agent-session/main.mjs" language="javascript" file="main.mjs"/>
@@ -61,9 +61,9 @@
     <heading>Less to hold in your head</heading>
     <p>A system stays simple when each piece of state has one owner and one place to read it. These keep it that way.</p>
     <features>
-      <feature to="architecture"><name>One process to reason about</name><text>A host runs inside your program, with no server to operate. One C core runs every package, and each actor handles one event at a time.</text></feature>
+      <feature to="architecture"><name>One process to reason about</name><text>tinyactors runs inside your program, with no server to operate. One C core runs every package, and each actor handles one event at a time.</text></feature>
       <feature to="guide-inspection"><name>Small enough to inspect</name><text>A started actor takes about 530 bytes, so an order or a connection can be one. Read any actor's states, variables and timers while it runs.</text></feature>
-      <feature to="guide-testing"><name>Behavior a computer can check</name><text>Each actor runs a W3C SCXML chart with every state and transition written down. A simulated clock runs a week of its timeouts in milliseconds.</text></feature>
+      <feature to="guide-testing"><name>Behavior a computer can check</name><text>Each actor runs a statechart, a W3C standard file with every state and transition written down. A simulated clock runs a week of its timeouts in milliseconds.</text></feature>
       <feature to="guide-io-processors"><name>Your infrastructure, not ours</name><text>A chart asks for outside work by sending an event to your code. Waiting actors leave memory for the database you already run.</text></feature>
       <feature to="guide-migration"><name>Change behavior while it runs</name><text>Add a chart's new version to the running process. New actors start on it, and running ones move with the state they reached.</text></feature>
       <feature to="guide-telemetry"><name>Every step traced</name><text>Each step of each actor is an OpenTelemetry span, turned on with an option. A slow order shows which state it waited in.</text></feature>
@@ -74,7 +74,6 @@
     <heading>Test properties, not single runs</heading>
     <p>A unit test checks one run you wrote down. A property is a rule, like "never charge a card more than three times", checked on runs a program generates.</p>
     <p>This loop runs a <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/examples/simulate/payment.scxml">payment chart</link> a thousand times against a service that answers 40% of charges. After each run it checks two rules.</p>
-    <p>With <code>attempts &lt; 4</code> in the chart, the loop stops at seed 10: it charged the card four times.</p>
     <example>
       <code src="../../examples/simulate/simulate.mjs" lines="7-35" language="javascript" file="simulate.mjs"/>
       <code src="../../examples/simulate/output.txt" language="text" role="output"/>
@@ -84,7 +83,7 @@
   <section id="production" layout="split" answers="tech-lead.failure-semantics">
     <heading>Change behavior while it runs</heading>
     <p>A session lives for days, and your rules change in the middle. Add the chart's new version to the running process, and move the running sessions to it.</p>
-    <p>Here 10,000 sessions move to a version that ends each one after three turns. Each keeps the state it reached (<link to="guide-migration">migration</link>).</p>
+    <p>Here 10,000 sessions that have had three turns each move to a version that ends a session after three. They keep their turn counts, so all 10,000 end at the new limit (<link to="guide-migration">migration</link>).</p>
     <p>Rehearse the change first on a <link to="guide-snapshots">snapshot</link>: a copy of the live process, restored in another.</p>
     <example>
       <code src="../../examples/session-upgrade/main.mjs" lines="33-36" language="javascript" file="main.mjs"/>
@@ -96,12 +95,12 @@
     <heading>Local reasoning for coding agents</heading>
     <p>A coding agent <link to="docs-agents">writes an actor</link> from the events entering and leaving it, not from the whole system. Reviewing its change means reading one file.</p>
     <p>In CI, <code>tinyactors check</code>, <code>lint</code> and <code>diff</code> catch a misspelt event and show what behavior a change moved (<link to="cli-ci">CI checks</link>).</p>
-    <p>Add the support server, and your agent searches these docs and loads the skill for building with tinyactors:</p>
+    <p>tinyactors runs a documentation server for coding agents. Add it, and your agent searches these docs and loads instructions for building with tinyactors:</p>
     <code language="shell">claude mcp add --transport http tinyactors-support https://mcp.tinyactors.dev/mcp</code>
   </section>
 
   <section id="compare" answers="agent-platform.compare">
-    <heading>When to choose something else</heading>
+    <heading>When the infrastructure is the product</heading>
     <p>When placement and failover across machines must be handled for you, the infrastructure is the product. Then a platform built for that fits better.</p>
     <features>
       <feature to="compare-durable-objects"><name>Cloudflare Durable Objects</name><text>For an application already on Cloudflare Workers that needs Cloudflare's network.</text></feature>
@@ -109,18 +108,18 @@
       <feature to="compare-temporal"><name>Temporal</name><text>When a service must keep every workflow through a machine's failure.</text></feature>
       <feature to="compare-xstate"><name>XState</name><text>For interface logic in React, Vue or Svelte, edited in Stately's visual editor.</text></feature>
     </features>
-    <p>Several processes work with tinyactors too: run a named host in each and route by name. An actor reaches another host's actor by its address (<link to="guide-other-systems">other systems</link>).</p>
+    <p>Several processes work with tinyactors too: give each process a name and route requests by it. An actor reaches an actor in another process by its address (<link to="guide-other-systems">other systems</link>).</p>
   </section>
 
   <section id="questions" answers="agent-platform.why-scxml agent-platform.production tech-lead.single-point">
     <heading>Questions people ask</heading>
     <list as="questions">
-      <item><term>Is one process a single point of failure?</term><text>Yes: a crash stops every actor in it. What comes back is what your program saved: hibernated actors in your store, the last snapshot and a <link to="guide-journal">journal</link> if you keep one.</text></item>
+      <item><term>Is one process a single point of failure?</term><text>Yes: a crash stops every actor in it. What comes back is what your program saved: actors your store holds, the last <link to="guide-snapshots">snapshot</link> of the process, and a <link to="guide-journal">journal</link> of every input if you keep one.</text></item>
       <item><term>Why SCXML and not XState?</term><text>SCXML is a W3C standard, so a chart isn't tied to one library or language. The same chart runs in Node.js, Python, a browser and C (<link to="compare-xstate">tinyactors compared with XState</link>).</text></item>
       <item><term>Do I have to write XML?</term><text>Yes: a chart is an SCXML document, and the expressions in it are JavaScript. The <link to="cli">tinyactors command</link> draws it, checks it and runs it before your program does.</text></item>
       <item><term>Is anyone running this in production?</term><text>tinyactors is at version 0.x and still changes its API in minor releases. What backs it: the W3C SCXML suite in every package, and programs that take two million actors through hibernation, migration and snapshots (<link to="performance">performance</link>).</text></item>
       <item><term>Will an agent write good charts?</term><text>An agent writes one chart from the events it takes and sends, and the command line catches mistakes such as a misspelt event in CI (<link to="docs-agents">build with a coding agent</link>).</text></item>
-      <item><term>Can several tenants share one host?</term><text>Yes: actors share no memory and each handles its own events. A tenant's own charts can run in the <link to="guide-quickjs">quickjs sandbox</link>, which stops a runaway evaluation. Its memory limit is the host's, so give a tenant you do not trust a host of its own.</text></item>
+      <item><term>Can several tenants share one process?</term><text>Yes: actors share no memory and each handles its own events. A tenant's own charts can run in <link to="guide-quickjs">quickjs</link>, a sandboxed JavaScript engine that stops a runaway evaluation. Its memory limit is shared by every tenant in the process, so give a tenant you do not trust a process of its own.</text></item>
     </list>
   </section>
 
