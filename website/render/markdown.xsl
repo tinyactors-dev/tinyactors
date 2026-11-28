@@ -208,6 +208,16 @@
     <xsl:sequence select="string-join($blocks[. != ''], $blank)"/>
   </xsl:template>
 
+  <!-- The hero's numbers: each value, what it measured, and where. -->
+  <xsl:template match="s:stats" mode="md" as="xs:string">
+    <xsl:sequence select="string-join(s:stat ! ('- **' || normalize-space(s:value) || '** ' || normalize-space(s:label) || ' ([source](' || f:md-href(.) || '))'), $nl)"/>
+  </xsl:template>
+
+  <!-- Cards: each name linking to its proof, then its text. -->
+  <xsl:template match="s:features" mode="md" as="xs:string">
+    <xsl:sequence select="string-join(s:feature ! ('- **[' || f:md-inline(s:name) || '](' || f:md-href(.) || ')**: ' || f:md-inline(s:text)), $nl)"/>
+  </xsl:template>
+
   <xsl:template match="s:list" mode="md" as="xs:string">
     <xsl:variable name="ordered" select="@ordered = 'true'"/>
     <xsl:sequence select="string-join(s:item ! (

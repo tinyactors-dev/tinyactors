@@ -519,6 +519,7 @@
       <xs:sequence>
         <xs:element name="headline" type="title"/>
         <xs:element name="lede" type="inline"/>
+        <xs:element ref="stats" minOccurs="0"/>
         <xs:element ref="author" minOccurs="0"/>
         <xs:element ref="published" minOccurs="0"/>
         <xs:element ref="install" minOccurs="0"/>
@@ -603,6 +604,58 @@
     </xs:documentation></xs:annotation>
   </xs:element>
 
+  <xs:element name="stats">
+    <xs:annotation><xs:documentation>
+      The measured numbers that back the hero's claim, read before anything
+      else: two to four, each a `value` (the number and its unit, as short
+      as "530 B") and a `label` (what was measured, 2 to 8 words). Each
+      links (`to` and `section`, or `href`) to where it was measured: no
+      number without its source.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="stat" minOccurs="2" maxOccurs="4">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="value" type="plain"/>
+              <xs:element name="label" type="plain"/>
+            </xs:sequence>
+            <xs:attribute name="to" type="xs:NCName"/>
+            <xs:attribute name="section" type="xs:NCName"/>
+            <xs:attribute name="href" type="external"/>
+            <xs:assert test="(: a number has its source :) exists(@to) != exists(@href)"/>
+            <xs:assert test="(: a value is short :) string-length(normalize-space(value)) le 12"/>
+            <xs:assert test="(: a label is 2 to 8 words :) count(tokenize(normalize-space(label))) = (2 to 8)"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="features">
+    <xs:annotation><xs:documentation>
+      Several claims of equal weight, each a `feature`: a `name` (a
+      heading's words) and a `text` (a paragraph), linking (`to` and
+      `section`) to the page that proves it. The page shows them side by
+      side as cards, so a reader sees all of them at once and follows the
+      one they doubt. Two to six.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="feature" minOccurs="2" maxOccurs="6">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="name" type="title"/>
+              <xs:element name="text" type="paragraph"/>
+            </xs:sequence>
+            <xs:attribute name="to" type="xs:NCName" use="required"/>
+            <xs:attribute name="section" type="xs:NCName"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="posts">
     <xs:annotation><xs:documentation>
       Every post of the site (each page whose hero has a `published` date),
@@ -620,7 +673,11 @@
       own kind, only where it differs from its page's (a pitch's section of
       reference numbers); `answers` names the needs of site.xml's audiences
       the section's text answers ("tech-lead.host-dies"), only those it
-      actually answers.
+      actually answers. `layout` is how a pitch lays the section out:
+      "split" sets the words beside what they talk about (the section's
+      first code, example, program, figure or playground, which must come
+      after the words), "closing" makes it the page's last word, its heading,
+      one paragraph, install and actions set apart at the end.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
@@ -630,6 +687,18 @@
       <xs:attribute name="id" type="xs:ID" use="required"/>
       <xs:attribute name="kind" type="kind"/>
       <xs:attribute name="answers" type="need-references"/>
+      <xs:attribute name="layout">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="split"/>
+            <xs:enumeration value="closing"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:assert test="(: a split section shows one thing beside its words :) not(@layout = 'split')
+                       or count((code, example, program, figure, playground)) = 1"/>
+      <xs:assert test="(: a closing section is short :) not(@layout = 'closing')
+                       or (every $b in * except heading satisfies $b/(self::p, self::install, self::actions))"/>
     </xs:complexType>
   </xs:element>
 
@@ -655,6 +724,7 @@
       <xs:element ref="playground"/>
       <xs:element ref="changelog"/>
       <xs:element ref="posts"/>
+      <xs:element ref="features"/>
       <xs:element ref="commands"/>
       <xs:element ref="api"/>
     </xs:choice>
@@ -814,7 +884,9 @@
   <xs:element name="list">
     <xs:annotation><xs:documentation>
       Items in no particular order, or in order with ordered="true". An item
-      may lead with a term: the thing the rest of the item is about.
+      may lead with a term: the thing the rest of the item is about. With
+      as="questions" each item's term is a question a reader asks and its
+      text the answer, shown under the question when the reader opens it.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
@@ -828,6 +900,12 @@
         </xs:element>
       </xs:sequence>
       <xs:attribute name="ordered" type="xs:boolean" default="false"/>
+      <xs:attribute name="as">
+        <xs:simpleType>
+          <xs:restriction base="xs:token"><xs:enumeration value="questions"/></xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:assert test="(: a question has its words :) not(@as = 'questions') or (every $i in item satisfies exists($i/term))"/>
     </xs:complexType>
   </xs:element>
 
@@ -938,6 +1016,8 @@
       under the diagram, its words the button's (an action: 2 to 4 words),
       so a reader sends specific data ("Add a pen"). The reader plays each
       I/O processor the chart sends to by clicking the label of its reply.
+      With first="true" the diagram is the program's first view, before
+      its files: the program is shown for what it does.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
@@ -955,6 +1035,7 @@
         </xs:element>
       </xs:sequence>
       <xs:attribute name="chart" type="xs:token" use="required"/>
+      <xs:attribute name="first" type="xs:boolean" default="false"/>
     </xs:complexType>
   </xs:element>
 

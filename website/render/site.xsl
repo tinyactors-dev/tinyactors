@@ -128,7 +128,7 @@
         <xsl:message terminate="yes">site: two pages have the path "{current-grouping-key()}"</xsl:message>
       </xsl:if>
     </xsl:for-each-group>
-    <xsl:for-each select="($site, $pages)//(s:link, s:action, s:source)[@to]">
+    <xsl:for-each select="($site, $pages)//(s:link, s:action, s:source, s:stat, s:feature)[@to]">
       <xsl:variable name="target" select="$pages[@id = current()/@to]"/>
       <xsl:if test="empty($target)">
         <xsl:message terminate="yes">site: {f:where(.)}: a link to the page "{@to}", which the site does not list</xsl:message>
@@ -426,7 +426,7 @@
             <div class="ta-sheet__body hero__body">
               <h1 id="title" class="hero__headline"><xsl:apply-templates select="s:headline/node()"/></h1>
               <p class="hero__lede"><xsl:apply-templates select="s:lede/node()"/></p>
-              <xsl:apply-templates select="s:author, s:install, s:actions, s:playground"/>
+              <xsl:apply-templates select="s:stats, s:author, s:install, s:actions, s:playground"/>
             </div>
           </div>
         </div>
@@ -571,6 +571,65 @@
 
   <!-- ===================================================== sections -->
 
+  <!-- The numbers behind the hero's claim: each value large, its label
+       under it, linking to where it was measured. -->
+  <xsl:template match="s:stats">
+    <dl class="stats">
+      <xsl:for-each select="s:stat">
+        <div class="stats__item">
+          <dt class="stats__value">{normalize-space(s:value)}</dt>
+          <dd class="stats__label"><a href="{f:href(.)}">{normalize-space(s:label)}</a></dd>
+        </div>
+      </xsl:for-each>
+    </dl>
+  </xsl:template>
+
+  <!-- Claims of equal weight, side by side as cards: the name links to
+       the proof, and the whole card follows it. -->
+  <xsl:template match="s:features">
+    <ul class="features features--{count(s:feature)}" role="list">
+      <xsl:for-each select="s:feature">
+        <li class="feature">
+          <h3 class="feature__name"><a class="feature__link" href="{f:href(.)}"><xsl:apply-templates select="s:name/node()"/></a></h3>
+          <p class="feature__text"><xsl:apply-templates select="s:text/node()"/></p>
+        </li>
+      </xsl:for-each>
+    </ul>
+  </xsl:template>
+
+  <!-- A split section: its heading and words in one column, the one thing
+       it shows in the other. -->
+  <xsl:template match="s:section[@layout = 'split']" priority="2">
+    <xsl:variable name="shown" select="(s:code, s:example, s:program, s:figure, s:playground)"/>
+    <section id="{@id}" class="section section--split" aria-labelledby="{@id}-heading">
+      <div class="wrap split">
+        <div class="split__words">
+          <header class="section__head">
+            <h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2>
+          </header>
+          <div class="section__body">
+            <xsl:apply-templates select="* except (s:heading, $shown)"/>
+          </div>
+        </div>
+        <div class="split__shown">
+          <xsl:apply-templates select="$shown"/>
+        </div>
+      </div>
+    </section>
+  </xsl:template>
+
+  <!-- The page's last word: set apart, centred, with what to do next. -->
+  <xsl:template match="s:section[@layout = 'closing']" priority="2">
+    <section id="{@id}" class="section section--closing" aria-labelledby="{@id}-heading">
+      <div class="wrap">
+        <div class="closing">
+          <h2 id="{@id}-heading" class="closing__heading"><xsl:apply-templates select="s:heading/node()"/></h2>
+          <xsl:apply-templates select="* except s:heading"/>
+        </div>
+      </div>
+    </section>
+  </xsl:template>
+
   <xsl:template match="s:section">
     <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
       <div class="wrap">
@@ -596,6 +655,18 @@
   <!-- A passage: the explanation voice's paragraph, set for reading at length. -->
   <xsl:template match="s:section/s:passage">
     <p class="prose passage"><xsl:apply-templates/></p>
+  </xsl:template>
+
+  <!-- Questions a reader asks: each opens to its answer. -->
+  <xsl:template match="s:list[@as = 'questions']" priority="2">
+    <div class="questions">
+      <xsl:for-each select="s:item">
+        <details class="question">
+          <summary class="question__ask"><xsl:apply-templates select="s:term/node()"/></summary>
+          <p class="question__answer"><xsl:apply-templates select="s:text/node()"/></p>
+        </details>
+      </xsl:for-each>
+    </div>
   </xsl:template>
 
   <xsl:template match="s:list">
@@ -853,12 +924,15 @@
         </xsl:if>
       </xsl:for-each>
     </xsl:variable>
+    <!-- the tab shown first: a diagram marked first, else the first file -->
+    <xsl:variable name="charts-first" select="../s:diagram[@first = 'true']/@chart ! string()"/>
+    <xsl:variable name="first" select="(for $i in 1 to count($tabs) return (if (exists($tabs[$i]?chart) and string($tabs[$i]?chart/@file) = $charts-first) then $i else ()), 1)[1]"/>
     <ta-tabs class="ta-code code chart program__files" data-local="">
       <div class="ta-code__head">
         <div role="tablist" class="ta-tabs ta-tabs--segmented chart__views" aria-label="Files">
           <xsl:for-each select="$tabs">
             <button type="button" role="tab" class="ta-tab" id="{?id}-tab" aria-controls="{?id}-panel"
-                    aria-selected="{position() = 1}" tabindex="{if (position() = 1) then 0 else -1}">{?label}</button>
+                    aria-selected="{position() = $first}" tabindex="{if (position() = $first) then 0 else -1}">{?label}</button>
           </xsl:for-each>
         </div>
       </div>
@@ -866,7 +940,8 @@
         <xsl:choose>
           <xsl:when test="exists(?chart)">
             <xsl:variable name="diagram" select="?chart/../../s:diagram[@chart = current()?chart/@file]"/>
-            <div role="tabpanel" id="{?id}-panel" aria-labelledby="{?id}-tab" class="chart__diagram" data-src="{f:url(?chart/@src)}" hidden="hidden">
+            <div role="tabpanel" id="{?id}-panel" aria-labelledby="{?id}-tab" class="chart__diagram" data-src="{f:url(?chart/@src)}">
+              <xsl:if test="position() != $first"><xsl:attribute name="hidden" select="'hidden'"/></xsl:if>
               <xsl:if test="$diagram/s:event">
                 <xsl:attribute name="data-event-data" select="serialize(map:merge($diagram/s:event ! map { string(@name): parse-json(@data) }, map { 'duplicates': 'use-first' }), map { 'method': 'json' })"/>
               </xsl:if>
@@ -877,7 +952,7 @@
           </xsl:when>
           <xsl:otherwise>
             <div role="tabpanel" id="{?id}-panel" aria-labelledby="{?id}-tab">
-              <xsl:if test="position() gt 1"><xsl:attribute name="hidden" select="'hidden'"/></xsl:if>
+              <xsl:if test="position() != $first"><xsl:attribute name="hidden" select="'hidden'"/></xsl:if>
               <xsl:sequence select="f:copyable(f:pre(?code))"/>
             </div>
           </xsl:otherwise>
