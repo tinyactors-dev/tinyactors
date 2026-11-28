@@ -41,9 +41,10 @@
   </section>
 
   <section id="browser">
-    <heading>Run actors in a browser</heading>
+    <heading>Run actors in a browser or a Worker</heading>
     <list>
       <item><term><link to="guide-browser">In the browser</link></term><text>Change one import, and your charts run in a page or a Worker.</text></item>
+      <item><term><link to="guide-workers">In a Cloudflare Worker</link></term><text>One Durable Object holds thousands of actors, and its SQLite storage keeps them across an eviction.</text></item>
     </list>
   </section>
 </page>

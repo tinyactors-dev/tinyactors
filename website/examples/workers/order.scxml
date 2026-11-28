@@ -1,0 +1,19 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="order" initial="cart">
+  <datamodel>
+    <data id="items" expr="[]"/>
+  </datamodel>
+  <state id="cart">
+    <transition event="add">
+      <assign location="items" expr="items.concat([_event.data])"/>
+    </transition>
+    <transition event="checkout" cond="items.length &gt; 0" target="awaiting_payment"/>
+  </state>
+  <state id="awaiting_payment">
+    <onentry><send id="timeout" event="expire" delay="900s"/></onentry>
+    <transition event="paid" target="paid"/>
+    <transition event="expire" target="expired"/>
+  </state>
+  <state id="paid"/>
+  <state id="expired"/>
+</scxml>

@@ -161,6 +161,7 @@
       <link to="guide-migration">Migration</link>
       <link to="guide-snapshots">Snapshots</link>
       <link to="guide-journal">Journal and replay</link>
+      <link to="guide-workers">In a Cloudflare Worker</link>
       <link to="guide-inspection">Inspecting a host</link>
       <link to="guide-telemetry">Telemetry</link>
       <link to="guide-browser">In the browser</link>
@@ -225,6 +226,7 @@
     <page src="guides/snapshots.xml"/>
     <page src="guides/telemetry.xml"/>
     <page src="guides/testing.xml"/>
+    <page src="guides/workers.xml"/>
     <page src="pages/cli.xml"/>
     <page src="pages/cli-commands.xml"/>
     <page src="pages/cli-why.xml"/>

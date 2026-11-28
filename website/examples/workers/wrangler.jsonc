@@ -1,0 +1,11 @@
+{
+  "name": "shop",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-09-01",
+  // @tinyactors/wasm 0.4.0 reads import.meta.url when it is imported,
+  // which a Worker's bundle leaves undefined
+  "define": { "import.meta.url": "\"https://worker.invalid/\"" },
+  "rules": [{ "type": "Text", "globs": ["**/*.scxml"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{ "name": "SHOP", "class_name": "Shop" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Shop"] }]
+}

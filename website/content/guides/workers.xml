@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="guide-workers" path="/guides/workers/">
+  <title>Run actors in a Cloudflare Worker</title>
+  <description>Run a tinyactors host inside a Cloudflare Durable Object: thousands of actors in one object, idle ones in its SQLite storage, every actor kept across an eviction.</description>
+  <purpose kind="how-to" for="agent-platform tech-lead"/>
+  <hero>
+    <headline>Run your actors in a Durable Object</headline>
+    <lede>One Durable Object can hold a tinyactors host with thousands of actors, on @tinyactors/wasm. Idle actors hibernate into the object's SQLite storage, and a snapshot brings every actor back after an eviction.</lede>
+  </hero>
+
+  <section id="load" answers="agent-platform.in-backend">
+    <heading>Import the module, then compile the chart</heading>
+    <p>A Worker cannot compile WebAssembly from bytes at run time, so it imports <code>tinyactors.wasm</code> and hands the module to <code>init()</code>. Then it compiles the chart once and sends every order's request to the shop's one object:</p>
+    <code src="../../examples/workers/worker.mjs" language="javascript" file="worker.mjs"/>
+    <p>The config binds the object with SQLite storage and imports <code>.scxml</code> files as text:</p>
+    <code src="../../examples/workers/wrangler.jsonc" language="json" file="wrangler.jsonc"/>
+    <list>
+      <item><term><code>init(wasm)</code></term><text>takes the module wrangler compiled from the import, in place of fetching it. Compiling the bytes in the Worker fails with "Wasm code generation disallowed by embedder".</text></item>
+      <item><term>The <code>define</code></term><text>gives <code>import.meta.url</code> a value. @tinyactors/wasm 0.4.0 reads it when it is imported, and without it the Worker stops at start with "TypeError: Invalid URL string."</text></item>
+      <item><term><code>datamodel: 'quickjs'</code></term><text>in <code>shop.mjs</code>, below. A Worker refuses to evaluate strings, which the native ECMAScript datamodel needs, so the charts run in <link to="guide-quickjs">quickjs</link>, which is inside the same module.</text></item>
+    </list>
+  </section>
+
+  <section id="object">
+    <heading>Keep every order in one object</heading>
+    <p>Each order of the shop is an actor of this chart. After checkout it waits 15 minutes for the payment, then expires. Nothing else in it knows about Cloudflare:</p>
+    <code src="../../examples/workers/order.scxml" language="scxml" file="order.scxml"/>
+    <p>The object holds one host, finds an order by its name and spawns it on its first event. After each request it writes the host to its storage:</p>
+    <code src="../../examples/workers/shop.mjs" language="javascript" file="shop.mjs"/>
+    <list>
+      <item><term><code>store</code> and <code>resident</code></term><text>past 1000 orders in memory, the host <link to="guide-hibernation">hibernates</link> the ones that have not run lately into the <code>blobs</code> table.</text></item>
+      <item><term><code>commit()</code></term><text>writes the snapshot, the blobs saved since the last commit and the time in one <code>transactionSync</code>, so the storage never holds a blob the snapshot does not expect.</text></item>
+      <item><term><code>Host.restore</code></term><text>runs in a new instance of the object, after an eviction or a deploy. It brings back the last <link to="guide-snapshots">snapshot</link>, and the hibernated orders load from the same table.</text></item>
+      <item><term>The clock</term><text>is a <code>SimulatedClock</code> stepped to the wall clock at each request and alarm, so the 15 minutes count while the object is out of memory.</text></item>
+      <item><term><code>setAlarm</code></term><text>wakes the object at the host's next deadline, and <code>alarm()</code> runs what is due. An object has one alarm at a time.</text></item>
+      <item><term><code>serially()</code></term><text>runs one request at a time, so no snapshot is taken while another request's events run.</text></item>
+    </list>
+  </section>
+
+  <section id="eviction" answers="agent-platform.idle-sessions">
+    <heading>Restart the object and keep the orders</heading>
+    <p><code>npx wrangler dev</code> runs the Worker in workerd on your machine, with no Cloudflare account. Stopping it and starting it again makes a new instance of the object, as an eviction does:</p>
+    <code language="shell"><![CDATA[
+$ curl -X POST localhost:8787/orders/order-1/add -d '"book"'
+{"order":"order-1","state":"cart","items":["book"]}
+$ curl -X POST localhost:8787/orders/order-1/checkout
+{"order":"order-1","state":"awaiting_payment","items":["book"]}
+# Ctrl-C, then npx wrangler dev again
+$ curl localhost:8787/orders/order-1
+{"order":"order-1","state":"awaiting_payment","items":["book"]}
+]]></code>
+    <p>The object also runs in Node.js over a stand-in for its <code>ctx</code>, which tests it without workerd. Here it keeps one order in memory, loses its instance, then gets its alarm 15 minutes later:</p>
+    <program>
+      <in package="wasm">
+        <code src="../../examples/workers/main.mjs" language="javascript" file="main.mjs"/>
+        <code src="../../examples/workers/shop.mjs" language="javascript" file="shop.mjs"/>
+        <code src="../../examples/workers/order.scxml" language="scxml" file="order.scxml"/>
+      </in>
+      <code src="../../examples/workers/output.txt" language="text" role="output"/>
+    </program>
+    <p>Order 1 was in SQLite when the instance went, and the new one restored it waiting for payment. The alarm then expired it. Order 2 stayed in its cart.</p>
+  </section>
+
+  <section id="cost">
+    <heading>Each request writes the whole host</heading>
+    <p>A snapshot is the host's memory, so every commit rewrites all of it. With 10,000 orders and 100 of them in memory it was 4.3 MB, and one event took 41 to 52 ms in local workerd (<link href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/examples/workers#measured">measured on one machine</link>). Size, not traffic, sets the cost.</p>
+    <p>So keep each object to one shop or one tenant: thousands of actors, not millions. For millions in one process, run the host in <link to="guide-hibernation" section="at-scale">Node.js with a store</link>.</p>
+  </section>
+
+  <section id="production" answers="tech-lead.failure-semantics">
+    <heading>What a production version adds</heading>
+    <list>
+      <item><term>A pinned package</term><text>a snapshot restores only into a build of @tinyactors/wasm with the same memory layout, and <code>Host.restore</code> refuses another with <code>TA_ERROR_INVALID</code>. Before deploying a new version, restore a copy of a live object's snapshot with it.</text></item>
+      <item><term>Answers from outside</term><text>a payment provider's webhook is a request like any other: <code>POST /orders/order-1/paid</code>.</text></item>
+      <item><term>Effects</term><text>a chart's sends to your code go to an <link to="guide-io-processors">I/O processor</link>. The host waits for the promise it returns, so a <code>fetch</code> it makes finishes before the commit.</text></item>
+      <item><term>Several objects</term><text>each object is a host of its own, so an actor reaches another object's actor through a transport you write (<link to="guide-other-systems"/>).</text></item>
+    </list>
+  </section>
+</page>

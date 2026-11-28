@@ -96,3 +96,4 @@
 /docs/quickstart/
 /docs/node/
 /docs/python/
+/guides/workers/

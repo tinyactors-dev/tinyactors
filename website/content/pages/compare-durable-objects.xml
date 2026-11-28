@@ -150,7 +150,7 @@
       <item><term>Clients all over the world</term><text>Each object has a globally unique name and is placed near its first request. tinyactors leaves <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/README.md#layers-and-responsibilities">placement and failover between hosts</link> to your program.</text></item>
       <item><term>Storage you don't operate</term><text>Each object has its own SQLite database, <link href="https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/">restorable to any point of the past 30 days</link>.</text></item>
       <item><term>Connections that outlive memory</term><text><link href="https://developers.cloudflare.com/durable-objects/best-practices/websockets/">WebSocket Hibernation</link> keeps clients connected while the object is out of memory, and duration charges stop meanwhile.</text></item>
-      <item><term>An application already on Workers</term><text>A Durable Object is a Worker, so it shares the platform, bindings and deploys of the rest of the application.</text></item>
+      <item><term>An application already on Workers</term><text>A Durable Object is a Worker, so it shares the platform, bindings and deploys of the rest of the application. One object can also hold a tinyactors host, which keeps Cloudflare and adds statecharts (<link to="guide-workers"/>).</text></item>
     </list>
     <actions>
       <action to="guide-hibernation">Hibernate idle sessions</action>

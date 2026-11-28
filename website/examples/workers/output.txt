@@ -1,0 +1,11 @@
+POST /orders/order-1/add {"order":"order-1","state":"cart","items":["book"]}
+POST /orders/order-1/add {"order":"order-1","state":"cart","items":["book","pen"]}
+POST /orders/order-1/checkout {"order":"order-1","state":"awaiting_payment","items":["book","pen"]}
+POST /orders/order-2/add {"order":"order-2","state":"cart","items":["lamp"]}
+hibernated in SQLite: 1
+alarm in 900 s
+-- a new instance of the object
+GET /orders/order-1 {"order":"order-1","state":"awaiting_payment","items":["book","pen"]}
+-- the alarm, 15 minutes later
+GET /orders/order-1 {"order":"order-1","state":"expired","items":["book","pen"]}
+GET /orders/order-2 {"order":"order-2","state":"cart","items":["lamp"]}
