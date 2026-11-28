@@ -6,7 +6,7 @@
 
   <hero>
     <headline>Actors in your backend, with no control plane</headline>
-    <lede>Rivet runs one actor per agent session in your Node.js or Bun backend, placed by Rivet Cloud or a control plane you deploy. tinyactors runs each session as a statechart in your process, with nothing beside it. Choose Rivet when actors must move between machines on their own.</lede>
+    <lede>Rivet runs actors in your Node.js or Bun backend, for agents, realtime apps and per-tenant databases, placed by Rivet Cloud or a control plane you deploy. tinyactors runs each session as a statechart in your process, with nothing beside it. Choose Rivet when actors must move between machines on their own.</lede>
     <actions>
       <action to="compare-rivet" section="deploy">Upgrade running sessions</action>
       <action to="compare-rivet" section="choose-rivet">See when Rivet fits</action>
@@ -20,9 +20,10 @@
       <claim>
         <statement>Rivet's control plane places each actor</statement>
         <p>Rivet calls its actors isolated, durable processes that run in your backend. You deploy the control plane yourself, or use Rivet Cloud.</p>
-        <p>The platform may move an actor to another node, for example when its node stops during a deploy.</p>
+        <p>The platform may move an actor to another node, for example when its node stops during a deploy. In development, Rivet runs a local control plane for you and keeps actor data on your machine.</p>
         <source href="https://rivet.dev/docs/actors">Rivet, "Actors"</source>
         <source href="https://rivet.dev/actors/docs/lifecycle/">Rivet, "Lifecycle"</source>
+        <source href="https://rivet.dev/actors/docs/quickstart/backend/">Rivet, "Node.js and Bun quickstart"</source>
       </claim>
       <claim>
         <statement>A tinyactors actor stays in its host</statement>
@@ -42,9 +43,10 @@
       <claim>
         <statement>A Rivet actor keeps its SQLite database</statement>
         <p>After 30 seconds without activity an actor sleeps, and the next request wakes it. Its <code>c.vars</code> are never saved.</p>
-        <p>What must survive goes in <code>c.db</code>, a SQLite database per actor whose every committed write is replicated before it's acknowledged.</p>
+        <p>What must survive goes in <code>c.db</code>, a SQLite database per actor whose every committed write is replicated before it's acknowledged. <code>c.state</code>, which Rivet saved on a throttle, is deprecated since Rivet 3.0.</p>
         <source href="https://rivet.dev/actors/docs/lifecycle/">Rivet, "Lifecycle"</source>
         <source href="https://rivet.dev/actors/docs/state/">Rivet, "State"</source>
+        <source href="https://rivet.dev/actors/docs/deprecated/state/">Rivet, "State (deprecated)"</source>
       </claim>
       <claim>
         <statement>A hibernated actor goes to your store whole</statement>
@@ -60,7 +62,7 @@
   <section id="tests">
     <heading>Test a thousand timeouts in one program</heading>
     <p>A session's bugs hide in what happens when an answer is late. This payment charges a card, charges again after 30 seconds without an answer and gives up after three charges:</p>
-    <code src="../../examples/late-answers/payment.scxml" lines="4-16" language="scxml" file="payment.scxml"/>
+    <code src="../../examples/late-answers/payment.scxml" language="scxml" file="payment.scxml"/>
     <p>The test's stand-in provider answers at once, 45 seconds late or never. A simulated clock jumps to each timeout, so a thousand payments run in one Node.js process:</p>
     <example>
       <code src="../../examples/late-answers/simulate.mjs" language="javascript" file="simulate.mjs"/>
@@ -107,6 +109,7 @@
       </in>
       <code src="../../examples/session-upgrade/output.txt" language="text" role="output"/>
     </program>
+    <p>A moved session's first event is <code>error.platform.upgrade</code>, and its data holds version 1's variables, so <code>_event.data.turns</code> is the count the session reached. SCXML reserves names starting <code>error.platform</code> for events the platform raises: this one reports the move, not a failure (<link to="guide-migration" section="moving-running-actors"/>).</p>
     <p>No process restarted. Every session kept its count, so each one ended at the limit instead of asking the model again.</p>
   </section>
 
@@ -129,6 +132,17 @@
         <source to="guide-journal">Journal and replay</source>
       </claim>
     </claims>
+  </section>
+
+  <section id="processes">
+    <heading>Run more processes by naming each host</heading>
+    <p>One host runs in one process. To spread actors over several, you write the part Rivet's control plane does:</p>
+    <list>
+      <item><term>A system name per host</term><text>The <code>system</code> option names each process's host, and every address starts with it, as in <code>tinyactors://eu-1/@order-7</code> (<link to="guide-other-systems" section="systems"/>).</text></item>
+      <item><term>Routing by name</term><text>Your code decides which process spawns each name, and sends to an actor by its address (<link to="guide-other-systems" section="address-targets"/>).</text></item>
+      <item><term>A transport</term><text>The host hands each send for another system to your <code>transport</code> handler, which writes it on a connection; the other side passes it to <code>host.send</code> (<link to="guide-other-systems" section="over-a-socket"/>).</text></item>
+    </list>
+    <p>That code is yours to write and run: the connections, their reconnects and which process owns which names. When a process dies, its actors come back only where your program restores them.</p>
   </section>
 
   <section id="choose-tinyactors" answers="agent-platform.compare">

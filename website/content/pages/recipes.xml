@@ -26,7 +26,7 @@
     <heading>Retries, timeouts and refunds as states</heading>
     <p>Each of these runs a business process whose steps fail the way real ones do. Its test plays every failure on a <link to="guide-testing" section="stepping-the-clock">simulated clock</link>, so a 48-hour SLA takes no time.</p>
     <list>
-      <item><term><link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/examples/order-fulfillment">An order that pays, ships and refunds</link></term><text>A payment times out or its answer is lost, a customer cancels during the shipment, the stock runs out after the charge. The order retries under one idempotency key and refunds what it charged, so a delivered order is charged exactly once. It shows <link to="guide-services">invoked services</link> for the payment and the shipment, timeouts as delayed sends and <link to="guide-io-processors" section="answer-or-fail">a failed send</link> that becomes a retry.</text></item>
+      <item><term><link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/examples/order-fulfillment">An order that pays, ships and refunds</link></term><text>A payment times out or its answer is lost, a customer cancels during the shipment, the stock runs out after the charge. The order retries under one idempotency key and refunds what it charged, so a delivered order is charged exactly once (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-napi/examples/order-fulfillment/test.mjs">its test</link> loses an answer and checks that the retry charges nothing more). It shows <link to="guide-services">invoked services</link> for the payment and the shipment, timeouts as delayed sends and <link to="guide-io-processors" section="answer-or-fail">a failed send</link> that becomes a retry.</text></item>
       <item><term><link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/examples/subscription-billing">Subscriptions billed during a release</link></term><text>A subscription lives for years, and its chart changes under it. Release 2 renames a variable and adds states; a canary, then each chart, moves to it while renewals and payments are in flight. It shows <link to="guide-migration">migration</link> of a mostly <link to="guide-hibernation">hibernated</link> population, and <link to="guide-inspection">the typed methods</link> an operator uses to find who is left on the old release.</text></item>
       <item><term><link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/examples/document-approval">A document reviewed by legal and finance</link></term><text>Two reviews run at once, finance waits for legal on large amounts, and a stage past its SLA escalates the document to a manager. Parallel regions, <code>In()</code> guards and history states hold those rules. It shows an admin view over HTTP that reads every document's states, variables and due SLAs with <link to="guide-inspection" section="delayed-sends-and-history">the typed methods</link>.</text></item>
       <item><term><link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/examples/job-scheduler">Background jobs with retries and deadlines</link></term><text>Workers throw, hang or run past a deadline, and a slow recurring run must not push the schedule back. A job's delayed sends are its whole schedule, and the process exits by itself when the last job ends. It shows <link to="guide-io-processors">an I/O processor</link> that aborts a hung worker, a graceful shutdown on <code>SIGTERM</code> and the drift of fixed-delay jobs, measured.</text></item>
@@ -37,7 +37,7 @@
     <heading>Two systems, each a host, over a socket</heading>
     <p>The host decides which sends leave its system. The wire, the connection and what to do when it is gone are your code's, written in <link to="guide-other-systems">a transport</link>.</p>
     <list>
-      <item><term><link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/examples/inventory-sync">Stock held across a warehouse and a storefront</link></term><text>Two carts race for the last unit, a hold expires, the warehouse goes down in the middle of a checkout. Each SKU is an actor that takes one request at a time and answers a repeated one as it answered the first; a cart compensates by releasing every line. It shows <link to="guide-other-systems" section="over-a-socket">a transport over TCP</link>, <link to="guide-other-systems" section="failed-delivery">a failed delivery</link> and <link to="guide-snapshots">a snapshot</link> the warehouse comes back from.</text></item>
+      <item><term><link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/examples/inventory-sync">Stock held across a warehouse and a storefront</link></term><text>Two carts race for the last unit, a hold expires, the warehouse goes down in the middle of a checkout. Each SKU is an actor that takes one request at a time and answers a repeated one as it answered the first (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-napi/examples/inventory-sync/test.mjs">its test</link> duplicates every message both ways); a cart compensates by releasing every line. It shows <link to="guide-other-systems" section="over-a-socket">a transport over TCP</link>, <link to="guide-other-systems" section="failed-delivery">a failed delivery</link> and <link to="guide-snapshots">a snapshot</link> the warehouse comes back from.</text></item>
       <item><term><link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/examples/remote-python">A Python system and a Node.js system</link></term><text>Actors in two processes and two languages address each other by <code>tinyactors://</code> address. A Node.js chart and a Python chart trade pings over one TCP connection, and a send to an actor the other side lacks fails back to its sender. Values cross unchanged, integers up to 2^64 included.</text></item>
     </list>
   </section>
@@ -57,7 +57,19 @@
   </section>
 
   <section id="run">
-    <heading>Run a recipe on your machine</heading>
-    <p>Each recipe runs from <code>tinyactors-napi</code> after <code>mise run build</code>, and its README says what it prints. <code>mise run examples</code> runs every recipe's test under Node.js and Bun.</p>
+    <heading>Run a recipe on its own</heading>
+    <p>A recipe runs against the published package, outside the repository. Install <code>@tinyactors/node</code> in a new project and copy the recipe into its <code>examples/</code> directory:</p>
+    <code language="shell">git clone --depth 1 https://github.com/tinyactors-dev/tinyactors
+mkdir -p recipes/examples &amp;&amp; cd recipes
+npm install @tinyactors/node@0.4.0
+cp -r ../tinyactors/tinyactors-napi/examples/order-fulfillment examples/
+node examples/order-fulfillment/main.mjs
+node examples/order-fulfillment/test.mjs</code>
+    <p><code>main.mjs</code> runs the application and prints what its README describes; <code>test.mjs</code> plays its hard cases. Three recipes differ:</p>
+    <list>
+      <item><term>inventory-sync</term><text>reuses the framing of remote-python, so copy <code>remote-python</code> beside it.</text></item>
+      <item><term>subscription-billing</term><text>runs on 0.4.0, but two of its tests, a payment in flight during a migration, need a core change made after that release.</text></item>
+      <item><term>remote-python</term><text>builds the Python binding from the repository, so it runs only there: <code>mise run remote-python</code> in <code>tinyactors-napi</code>.</text></item>
+    </list>
   </section>
 </page>

@@ -13,12 +13,26 @@
     </actions>
   </hero>
 
+  <section id="why" answers="agent-platform.agent-charts">
+    <heading>An agent writes one actor at a time</heading>
+    <p>An actor reaches the world only through events. So an agent writes one from the events entering and leaving it, without reading the rest of your system.</p>
+    <p>A review of the agent's change reads one chart, where every state and transition is written down. In CI, <code>tinyactors diff</code> catches what a review can miss: here a renamed state that running orders still wait in.</p>
+    <example>
+      <code language="shell">tinyactors diff --breaking --exit-code deployed.tai order.scxml</code>
+      <code src="../../examples/cli/ci/diff.txt" lines="35-39" language="markdown" role="output"/>
+    </example>
+    <p><code>deployed.tai</code> is the chart you last deployed, compiled with <code>tinyactors compile</code> (<link to="cli-ci" section="deployed"/>). The command installs with mise or a release archive (<link to="cli" section="install"/>).</p>
+    <p><link to="cli-ci">Check charts in CI</link> adds <code>check</code>, <code>lint</code> and <code>diff</code> to every pull request, so an agent's change that breaks a chart fails before anyone merges it.</p>
+  </section>
+
   <section id="connect">
     <heading>Connect the support server</heading>
     <p>An agent that guesses at an API it has not seen writes code that fails at the first run. The server at <code>https://mcp.tinyactors.dev/mcp</code> lets it read the packages' guides instead, and reading needs no account.</p>
     <p>In Claude Code, <code>claude mcp add</code> registers it under the name <code>tinyactors-support</code>:</p>
     <code language="shell">claude mcp add --transport http tinyactors-support https://mcp.tinyactors.dev/mcp</code>
     <p>On claude.ai, add it under Settings, Connectors, Add custom connector, with the same URL. Any other agent that connects to MCP servers over HTTP takes that URL too.</p>
+    <p>Then start with a prompt that names the skill, so the agent reads it whether or not your host lists the server's skills by itself:</p>
+    <code language="text">Use the using-tinyactors skill from tinyactors-support to model my checkout as actors.</code>
   </section>
 
   <section id="tools">
@@ -28,6 +42,7 @@
       <item><term>Read the skills</term><text>Hosts with MCP's Skills extension list each skill as a <code>skill://</code> resource; for the others, <code>list_skills</code> and <code>get_skill</code> read them.</text></item>
       <item><term>Find a workaround</term><text><code>known_issues</code> lists the open issues, costliest first, with their workarounds, and <code>get_issue</code> reads one.</text></item>
       <item><term>Report what cost it time</term><text><code>report_issue</code>, <code>attach_workaround</code> and <code>attach_file</code> start a GitHub login the first time. Reports of the same problem become one issue, and the reporter hears when it changes.</text></item>
+      <item><term>Know what a report sends</term><text>Only the fields your agent fills in, under your GitHub login. They are the repository and directory, a title, a body of what it did and saw, the minutes it cost, its commit and its session's link. No code goes with it unless the agent writes it into the body or attaches a file. Anyone can read an issue's title and first report, so keep secrets and private code out of them.</text></item>
     </list>
     <p>Where the host renders MCP Apps, as Claude, ChatGPT and VS Code do, <code>known_issues</code> opens an issue list to filter, read and report from.</p>
   </section>
@@ -50,14 +65,4 @@
     <p>Add <code>index.md</code> to a page's address for its Markdown, as in <link href="https://www.tinyactors.dev/guides/hibernation/index.md">/guides/hibernation/index.md</link>. <link href="https://www.tinyactors.dev/llms.txt">/llms.txt</link> lists every page, and <link href="https://www.tinyactors.dev/llms-full.txt">/llms-full.txt</link> holds every page but the changelog in one file.</p>
   </section>
 
-  <section id="why" answers="agent-platform.agent-charts">
-    <heading>Why charts suit an agent</heading>
-    <p>An actor reaches the world only through events. So an agent writes one from the events entering and leaving it, without reading the rest of your system.</p>
-    <p>A review of the agent's change reads one chart, where every state and transition is written down. In CI, <code>tinyactors diff</code> catches what a review can miss: here a renamed state that running orders still wait in.</p>
-    <example>
-      <code language="shell">tinyactors diff --breaking --exit-code deployed.tai order.scxml</code>
-      <code src="../../examples/cli/ci/diff.txt" lines="35-39" language="markdown" role="output"/>
-    </example>
-    <p><link to="cli-ci">Check charts in CI</link> adds <code>check</code>, <code>lint</code> and <code>diff</code> to every pull request, so an agent's change that breaks a chart fails before anyone merges it.</p>
-  </section>
 </page>

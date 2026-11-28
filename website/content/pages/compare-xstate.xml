@@ -27,10 +27,12 @@
       </claim>
       <claim>
         <statement>tinyactors runs SCXML documents themselves</statement>
-        <p>Each chart is a W3C SCXML document, and the C core passes all 191 automatic tests of the W3C conformance suite.</p>
-        <p>Every package runs the same suite, so a chart means the same thing in each language.</p>
+        <p>Each chart is a W3C SCXML document, and the C core passes all 191 automatic tests of the W3C conformance suite. Every package runs the same suite.</p>
+        <p>The core decides what each state and transition does. A chart's ECMAScript runs in your own engine in Node.js, Bun and browsers, or in the bundled QuickJS sandbox; Python and C run it in QuickJS.</p>
         <source to="performance" section="correctness">Memory, capacity and performance, "Correct by the standard"</source>
         <source href="https://www.w3.org/TR/scxml/">W3C, "State Chart XML (SCXML)"</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-napi/README.md#before-you-use-it">@tinyactors/node, "Before you use it"</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-cpython/README.md">tinyactors for Python, README</source>
       </claim>
     </claims>
     <p>A document is data, so tools other than your program read it. The <link to="cli">command line</link> checks, lints and diffs a chart in CI, and draws it.</p>
@@ -92,8 +94,10 @@
         <statement>XState mocks effects and generates paths</statement>
         <p>Stately's docs say to mock a machine's effects, through <code>setup()</code>, to keep tests deterministic.</p>
         <p><code>getShortestPaths</code> returns a path to every reachable state, and Stately Studio generates tests from them for Playwright and Vitest.</p>
+        <p>Delays need no real time either: XState v6's testing guide passes a <code>SimulatedClock</code> to <code>createActor</code> and moves it with <code>clock.increment()</code>.</p>
         <source href="https://stately.ai/docs/testing">Stately, "Testing"</source>
         <source href="https://stately.ai/docs/graph">Stately, "Graph and paths"</source>
+        <source href="https://stately.ai/docs/xstate/v6/testing">Stately, "Test XState logic" (XState v6)</source>
       </claim>
       <claim>
         <statement>A tinyactors chart's effects are events</statement>
@@ -149,7 +153,8 @@
       </in>
       <code src="../../examples/session-upgrade/output.txt" language="text" role="output"/>
     </program>
-    <p>Version 2 read <code>turns</code> from the upgrade event. So every session ended at the limit instead of asking the model again.</p>
+    <p>A moved session's first event is <code>error.platform.upgrade</code>, and its data holds version 1's variables, so <code>_event.data.turns</code> is the count the session reached. SCXML reserves names starting <code>error.platform</code> for events the platform raises: this one reports the move, not a failure (<link to="guide-migration" section="moving-running-actors"/>).</p>
+    <p>So every session ended at the limit instead of asking the model again.</p>
   </section>
 
   <section id="choose-tinyactors" answers="agent-platform.why-scxml agent-platform.compare">
@@ -168,6 +173,7 @@
       <item><term>State in a React component</term><text><link href="https://stately.ai/docs/xstate-react"><code>@xstate/react</code></link> gives hooks such as <code>useMachine</code>, which runs an actor for the component's lifetime.</text></item>
       <item><term>A visual editor</term><text><link href="https://stately.ai/docs/studio">Stately Studio</link> models machines visually, simulates them and exports the code into your codebase.</text></item>
       <item><term>Test paths from the machine</term><text>The graph utilities and Studio <link href="https://stately.ai/docs/graph">generate test paths</link> from a machine; in tinyactors a generated run is code you write.</text></item>
+      <item><term>Typed context and events</term><text><link href="https://stately.ai/docs/typescript"><code>setup({ types })</code></link> types a machine's context and events. A tinyactors chart has no TypeScript types: <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-napi/index.d.ts"><code>index.d.ts</code></link> types an event as a string and its data as any value.</text></item>
       <item><term>Actors that aren't machines</term><text>XState's actors can be <link href="https://stately.ai/docs/actors">promises, callbacks or observables</link> too. A tinyactors actor always runs a chart.</text></item>
       <item><term>A released major version</term><text>XState v5 is current, and v6 is <link href="https://stately.ai/docs/xstate/v6/scxml">in beta</link>. tinyactors is at 0.x and makes <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/README.md#status">frequent breaking changes</link>.</text></item>
     </list>

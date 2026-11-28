@@ -1,4 +1,5 @@
 live: "paid" after 2 attempts, pen, notebook
 replay: "paid" after 2 attempts, pen, notebook
 restored: "paid" after 2 attempts, pen, notebook
-5 inputs journaled; charges: 20, 20
+5 inputs journaled; 2 charge requests, cards charged: 20
+after a crash: "paying" after 2 attempts; 3 charge requests, cards charged: 20

@@ -18,6 +18,7 @@
   <section id="record">
     <heading>Record every input, then apply it</heading>
     <p>An order takes two items and checks out. The payment service never answers the first charge, so the chart charges again 30 seconds later, and the provider's webhook then says paid.</p>
+    <p>Both charges carry one idempotency key. The stand-in provider charges a card once per key, so a retry is safe.</p>
     <p>Every input goes through one function, <code>record()</code>, which writes the host's time and the input, then applies it. The replay applies the same lines to a new host:</p>
     <program>
       <in package="node">
@@ -30,15 +31,27 @@
       </in>
       <code src="../../examples/journal/output.txt" language="text" role="output"/>
     </program>
-    <p>Five inputs rebuilt the order. The live host charged twice, because the chart retried after its timeout; the replay charged nothing. What each part does:</p>
+    <p>Five inputs rebuilt the order. The live host sent two charge requests under one key, so the card was charged once, and the replay sent none. What each part does:</p>
     <list>
       <item><term><code>record()</code></term><text>writes <code>host.now()</code> and the input as one JSON line, and only then applies it, so the journal never misses an input the host saw. In production, make the write durable before applying (an fsync, a committed transaction). A crash between the write and the apply replays an input the host never saw. A sender that never heard back may send it again, so give such inputs a <code>sendid</code> the chart checks.</text></item>
+      <item><term>The charge's key</term><text>is <code>'order-' + _sessionid</code>, the same on every attempt and in a host restored from a snapshot, so a retry never charges a card twice.</text></item>
       <item><term>Names, not sessions</term><text>the journal reaches the order by its address, <code>tinyactors://shop/@order-1</code>, so it reads the same on any host.</text></item>
       <item><term>The webhook</term><text>is an input like any other. An answer from outside the host must be recorded, or the replay never hears it.</text></item>
       <item><term>The replay's processor</term><text>does nothing, so no card is charged again. Effects leave the chart as events, which is what lets the replay switch them off.</text></item>
       <item><term>The replay's clock</term><text>moves to each entry's time and runs everything due by then before applying the entry, so the 30-second timeout fires before the webhook arrives, as it did live.</text></item>
       <item><term><code>Host.restore</code></term><text>takes a snapshot of the replayed host and runs it on the runtime's clock with the real processor, so the program goes on where it stopped.</text></item>
     </list>
+  </section>
+
+  <section id="crash-before-answer" answers="tech-lead.failure-semantics">
+    <heading>Charge again after a crash, under one key</heading>
+    <p>A process can die after a charge left it and before its answer came back. The journal then ends at the checkout, and nobody knows whether the card was charged.</p>
+    <p>The program's last lines play that crash. They replay the journal up to the checkout, restore the result with the real processor and move its clock 30 seconds:</p>
+    <example>
+      <code src="../../examples/journal/main.mjs" lines="70-79" language="javascript" file="main.mjs"/>
+      <code src="../../examples/journal/output.txt" language="text" role="output"/>
+    </example>
+    <p>The restored order's timer charged again, so the provider got a third request. It carried the first charge's key, so the card was still charged once, and the order waits in <code>paying</code> for the provider's answer.</p>
   </section>
 
   <section id="snapshots" answers="tech-lead.failure-semantics">
@@ -55,7 +68,7 @@
       <item><term>Time and chance</term><text>a chart that reads <code>Date</code> or <code>Math.random</code> gets a new answer on replay. Read them in your program and pass them in as event data, which the journal then holds.</text></item>
       <item><term>Answers and services</term><text>an I/O processor's answer, a service's <code>sendBack</code> and <code>done</code> and a <code>host.fail</code> are inputs. Give them through <code>record()</code>, with the sender's address and the send's <code>sendid</code>, and on replay give the processors and services stand-ins that do nothing.</text></item>
       <item><term>The same millisecond</term><text>the replay runs every timer due at an entry's time before the entry, while live the input may have come first. A chart should not depend on which wins within one millisecond, as a move against its turn's timeout in the turn-game example does.</text></item>
-      <item><term>Effects in flight</term><text>a charge the live host sent, whose answer never reached the journal, is lost with the crash. After the restore, the chart's timer charges again, so send the same idempotency key on every attempt (<link to="compare-temporal" section="tests">one key for every attempt</link>).</text></item>
+      <item><term>Effects in flight</term><text>a charge the live host sent, whose answer never reached the journal, is lost with the crash. After the restore, the chart's timer charges again, so send the same idempotency key on every attempt (<link to="guide-journal" section="crash-before-answer">above</link>).</text></item>
     </list>
   </section>
 

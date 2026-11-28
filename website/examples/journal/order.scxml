@@ -15,6 +15,7 @@
       <assign location="attempts" expr="attempts + 1"/>
       <send type="payments" event="charge">
         <param name="amount" expr="items.length * 10"/>
+        <param name="key" expr="'order-' + _sessionid"/>
       </send>
       <send event="timeout" delay="30s"/>
     </onentry>
