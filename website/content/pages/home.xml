@@ -6,7 +6,7 @@
 
   <hero>
     <headline>Stateful systems you can <em>reason about</em></headline>
-    <lede>An order's logic ends up spread over a queue, a worker, a cron job and three status columns, and nobody owns it. tinyactors puts it in one statechart, run by an actor inside your own process. Like SQLite, but for actors.</lede>
+    <lede>The logic of one order or one chat session ends up spread over queues, workers, timers and status columns, and nobody owns it. tinyactors puts it in one statechart, run by an actor inside your own process. Like SQLite, but for actors.</lede>
     <install>
       <command package="node" guide="https://github.com/tinyactors-dev/tinyactors-napi#readme">npm install @tinyactors/node</command>
       <command package="python" guide="https://github.com/tinyactors-dev/tinyactors-cpython#readme">pip install tinyactors</command>
@@ -22,30 +22,40 @@
     </playground>
   </hero>
 
-  <section id="start" answers="agent-platform.code-first">
-    <heading>The chart decides, your code acts</heading>
-    <p>The order actor keeps its cart in its data model, and its chart decides what each event means. When the payment service cannot be reached, the order tries again on its own.</p>
-    <p>The chart reaches the world only by sending events to an I/O processor, an object your program gives the host. This program's payment service fails the first charge, and the order retries a second later:</p>
+  <section id="start" answers="agent-platform.code-first agent-platform.idle-sessions">
+    <heading>A chat session is one chart</heading>
+    <p>An agent session waits for its user, calls a model that takes seconds, gives up when it takes too long, then sits idle for days. That logic usually ends up in a request handler, a timer table, a status column and a cache.</p>
+    <p>Here it is one chart, and a thousand sessions run it in one process. Ten stay in memory; the rest wait in your store until their next message:</p>
     <program>
       <in package="node">
-        <code src="../../examples/order/main.mjs" language="javascript" file="main.mjs"/>
-        <code src="../../examples/order/order.scxml" language="scxml" file="order.scxml"/>
+        <code src="../../examples/agent-session/main.mjs" language="javascript" file="main.mjs"/>
+        <code src="../../examples/agent-session/session.scxml" language="scxml" file="session.scxml"/>
+        <code src="../../examples/agent-session/simulated-model.mjs" language="javascript" file="simulated-model.mjs"/>
       </in>
       <in package="wasm">
-        <code src="../../examples/order/browser.mjs" language="javascript" file="browser.mjs"/>
-        <code src="../../examples/order/order.scxml" language="scxml" file="order.scxml"/>
+        <code src="../../examples/agent-session/browser.mjs" language="javascript" file="browser.mjs"/>
+        <code src="../../examples/agent-session/session.scxml" language="scxml" file="session.scxml"/>
+        <code src="../../examples/agent-session/simulated-model.mjs" language="javascript" file="simulated-model.mjs"/>
       </in>
       <in package="python">
-        <code src="../../examples/order/main.py" language="python" file="main.py"/>
-        <code src="../../examples/order/order.scxml" language="scxml" file="order.scxml"/>
+        <code src="../../examples/agent-session/main.py" language="python" file="main.py"/>
+        <code src="../../examples/agent-session/session.scxml" language="scxml" file="session.scxml"/>
+        <code src="../../examples/agent-session/simulated_model.py" language="python" file="simulated_model.py"/>
       </in>
-      <diagram chart="order.scxml">
-        <event name="add" data='{"item": "notebook", "price": 30}'>Add a notebook</event>
-        <event name="add" data='{"item": "pen", "price": 12}'>Add a pen</event>
-        <event name="declined" data='{"reason": "the card was declined"}'/>
+      <diagram chart="session.scxml">
+        <event name="message" data='{"text": "Find me a flight to Lisbon"}'>Ask about Lisbon</event>
+        <event name="reply" data='{"turn": 1, "text": "Three flights leave on Friday"}'/>
       </diagram>
-      <code src="../../examples/order/output.txt" language="text" role="output"/>
+      <code src="../../examples/agent-session/output.txt" language="text" role="output"/>
     </program>
+    <list>
+      <item><term><code>&lt;send type="model"&gt;</code></term><text>The chart asks for a model call by sending an event. Your <code>model</code> object starts the call and sends the reply back when it returns; meanwhile the session waits in <code>thinking</code>.</text></item>
+      <item><term><code>delay="30s"</code></term><text>The timeout is a delayed send, and a late reply has a transition of its own. Bob's came at 55 s, found his session idle and was dropped.</text></item>
+      <item><term><code>turn</code></term><text>Each reply names the question it answers, so a late reply never answers a newer one.</text></item>
+      <item><term><code>store</code> and <code>resident: 10</code></term><text>After each turn the host writes the sessions past ten to your store. Ada's message loaded hers back into memory (<link to="guide-hibernation">hibernation</link>).</text></item>
+      <item><term><code>SimulatedModel</code></term><text>A stand-in for your model's client on a <code>SimulatedClock</code>, so the 45-second call takes no time and every run prints the same lines. Put your client's call in its place (<link to="guide-testing">testing your charts</link>).</text></item>
+    </list>
+    <p>The <link to="docs-quickstart">quickstart</link> builds an order that retries its payment, one step at a time.</p>
   </section>
 
   <section id="process" answers="agent-platform.in-backend agent-platform.another-runtime workflow-tester.no-server workflow-tester.needs-cluster tech-lead.same-everywhere">

@@ -1,0 +1,8 @@
+990 of 1000 sessions in the store
+ada is in the store
+0s ada asked: Find me a flight to Lisbon
+2s ada got: here is what I found about "Find me a flight to Lisbon"
+ada is in memory
+10s bob asked: Summarize this 300-page contract
+40s bob: the model took more than 30 s
+55s bob: dropped a late reply to turn 1

@@ -1,0 +1,11 @@
+{
+  "name": "tinyactors-website-example-agent-session",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "description": "The home page's first program: chat sessions that call a model, time out and hibernate, in Node.js (main.mjs), browsers (browser.mjs) and Python (main.py). mise run test runs each and compares what it prints with output.txt.",
+  "dependencies": {
+    "@tinyactors/node": "0.4.0",
+    "@tinyactors/wasm": "0.4.0"
+  }
+}

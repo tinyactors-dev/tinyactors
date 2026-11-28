@@ -1,0 +1,41 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="session" initial="idle">
+  <datamodel>
+    <data id="history" expr="[]"/>
+    <data id="turn" expr="0"/>
+  </datamodel>
+
+  <!-- Waiting for the user, maybe for days: the host keeps the session in your store. -->
+  <state id="idle">
+    <transition event="message" target="thinking">
+      <log expr="_name + ' asked: ' + _event.data.text"/>
+      <assign location="history" expr="history.concat([{role: 'user', text: _event.data.text}])"/>
+    </transition>
+    <transition event="reply">
+      <log expr="_name + ': dropped a late reply to turn ' + _event.data.turn"/>
+    </transition>
+  </state>
+
+  <!-- The model gets the whole conversation and 30 seconds to answer. -->
+  <state id="thinking">
+    <onentry>
+      <assign location="turn" expr="turn + 1"/>
+      <send type="model" event="complete">
+        <param name="turn" expr="turn"/>
+        <param name="history" expr="history"/>
+      </send>
+      <send event="timeout" delay="30s" id="deadline"/>
+    </onentry>
+    <transition event="reply" cond="_event.data.turn === turn" target="idle">
+      <cancel sendid="deadline"/>
+      <assign location="history" expr="history.concat([{role: 'assistant', text: _event.data.text}])"/>
+      <log expr="_name + ' got: ' + _event.data.text"/>
+    </transition>
+    <transition event="timeout" target="idle">
+      <log expr="_name + ': the model took more than 30 s'"/>
+    </transition>
+    <transition event="error.communication" target="idle">
+      <log expr="_name + ': the model failed'"/>
+    </transition>
+  </state>
+</scxml>
