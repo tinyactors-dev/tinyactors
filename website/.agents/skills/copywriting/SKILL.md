@@ -177,6 +177,14 @@ fact it was standing in for. Then: is it true where the reader is? On
 their device, in the code the sentence introduces, of the thing the
 sentence names as its subject.
 
+**A headline names the reader's world, never one instance of it.**
+Before anything else, read the headline alone: does it name the
+reader's software, backend, process or the category, or does it name an
+example ("an order", "the chat session") as if the reader had it? An
+example belongs in the lede, introduced as one ("each order, payment or
+chat session of your application"). Then the same question for each
+section heading. Failure 24.
+
 **Headings carry no period.** A headline, a section's heading and a
 claim's statement end without one; a question keeps its question mark.
 The schema refuses a final period.
@@ -228,7 +236,27 @@ not counted, so a page of claims measures its prose only.
 
 ## 7. The review as a fresh reader
 
-The author cannot read their own page fresh. Two reviews do.
+The author cannot read their own page fresh: a writer who knows the
+example ("the chat session", "the chart", "an order") reads it as
+introduced, and the maintainer caught this five times on 2026-11-28
+after the writer's own review passed it. Three reviews do.
+
+**A cold read by Gemini, which `mise run test` requires.** After the
+draft passes step 6, run `mise run copy:read` in `website/` (or name the
+pages: `mise run copy:read home`). It builds the site and sends each page
+whose words changed, with the descriptions of the audiences it is
+written for, to Gemini (`tools/copy-read.mjs`), which reports only
+definite problems: a headline about one instance, a term or a "the" the
+page never introduced, a feature without its problem, a sentence that
+only points at a block, a claim the block does not show, a label for a
+heading. Fix each finding and run it again until it finds nothing; the
+read is then recorded in `copy-reads.txt`. Where you disagree with a
+finding (a heading of frequently asked questions, which the voice
+allows), record the read with `--accept "<why>"`: the reason is
+committed beside the page's line, for the maintainer to read. Never
+write a line of `copy-reads.txt` by hand. `mise run test` fails while a
+page's words have no read. When the read cannot run (no key, no credits,
+no network), the copy is not finished: say so, and do not commit it.
 
 **In the browser, in context.** Run `mise run serve` in `website/` and
 arrive the way the reader does: from the home page, the navigation or

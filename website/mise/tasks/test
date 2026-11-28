@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the website: the content against its schema, the refusals the schema and the build must make, the build's internal links and anchors, and every example a page shows, run"
-#MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/ant.mjs", "schema/**/*", "render/**/*", "style/**/*", "icons/**/*", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "test/**/*", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
+#MISE sources=["content/**/*", "copy-reads.txt", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/ant.mjs", "schema/**/*", "render/**/*", "style/**/*", "icons/**/*", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "test/**/*", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 
@@ -98,6 +98,18 @@ pages.each do |file, html|
   end
 end
 puts "website: #{links} links and assets in #{pages.size} pages resolve"
+
+# 3a. Every page's words have had a cold read since they last changed
+#     (mise run copy:read, copy-reads.txt): a writer cannot see a term
+#     their page never introduced, so a reader with none of their context
+#     reads it before it is committed.
+unread = Website.copy_documents.reject { |file| Website.copy_read?(file) }
+unless unread.empty?
+  Website.fail!("the words of #{unread.map { |file| file.relative_path_from(Website::ROOT) }.join(', ')} changed since their last cold read: " \
+                "mise run copy:read (it asks Gemini; fix what it finds, or record why not with --accept)")
+end
+accepted = Website::COPY_READS.readlines.count { |line| line.split(' ', 5)[4].to_s.start_with?('accepted') }
+puts "website: #{Website.copy_documents.size} pages have a cold read of their current words (#{accepted} accepted with a reason)"
 
 # 3b. The site for agents (render/markdown.xsl): every page but the 404 has
 #     its Markdown beside its HTML, which names it; llms.txt lists each

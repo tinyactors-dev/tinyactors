@@ -117,3 +117,5 @@ AjvJsonSchemaValidator tinyactors-support/test/**/*                     # @model
 # The SDK's error class, which carries a JSON-RPC error code (the Skills
 # extension's -32602 for what is not a skill or a directory).
 McpError               tinyactors-support/**/*                          # @modelcontextprotocol/sdk error class
+# The Gemini API's generationConfig field, asked for JSON by the copy read.
+responseMimeType       website/tools/copy-read.mjs                      # the Gemini API's field

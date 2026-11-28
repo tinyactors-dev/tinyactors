@@ -108,3 +108,15 @@ name the reader's current tool, and a question may quote the reader.
     session". The maintainer flagged this five times (2026-11-28); a
     reader who knows the example cannot see it, so it is caught only
     by a cold read (step 7), never by the writer's own pass.
+
+24. **A headline about one instance of the reader's world.** "Keep an
+    order's logic in one place" (which order?), "A chat session is one
+    chart": the headline names an example as if the reader had it in
+    front of them. Competitors' first headlines name the reader's whole
+    world or the category: "Run and scale agents." (Rivet), "Reliable
+    TypeScript for the AI era" (Effect), "See what your software
+    actually does." (Stately). A headline names the reader's software,
+    backend or process, or the category ("Like SQLite, but for
+    actors"); examples enter the lede as examples: "each order, payment
+    or chat session of your application" (the maintainer, 2026-11-28,
+    after five rounds of the same mistake).

@@ -108,6 +108,61 @@ module Website
   # The content's documents: the site, then its pages, its guides and its posts.
   def documents = [CONTENT.join('site.xml'), *CONTENT.glob('pages/*.xml').sort, *CONTENT.glob('guides/*.xml').sort, *CONTENT.glob('posts/*.xml').sort]
 
+  # The cold reads of the pages' copy (mise run copy:read): one line a read,
+  # "<content file> <hash of its words> <date> <model> <result>", the result
+  # "clean", "accepted <n>: <the writer's reason>" or "baseline" (a page
+  # whose words were there before reads were recorded, 2026-11-28). The
+  # last line of a file counts. mise run test fails on a page whose words
+  # changed since its last line.
+  COPY_READS = ROOT.join('copy-reads.txt')
+
+  # The pages a reader reads: every page's document but site.xml (the
+  # navigation and the voices, whose words no single page carries).
+  def copy_documents = documents - [CONTENT.join('site.xml')]
+
+  # The hash of a page's words: its text without markup or attributes, so
+  # moving a code block's lines or a link's target needs no new read, and
+  # changing a sentence does.
+  def copy_hash(file)
+    text = file.read.gsub(/<!--.*?-->/m, ' ').gsub(/<[^>]*>/, ' ').split.join(' ')
+    Digest::SHA256.hexdigest(text)[0, 16]
+  end
+
+  def copy_reads
+    return {} unless COPY_READS.file?
+
+    COPY_READS.readlines(chomp: true).reject { |line| line.strip.empty? || line.start_with?('#') }
+              .to_h { |line| file, hash = line.split(' ', 3); [file, hash] }
+  end
+
+  def copy_read?(file) = copy_reads[file.relative_path_from(ROOT).to_s] == copy_hash(file)
+
+  def record_copy_read(file, model, result)
+    line = [file.relative_path_from(ROOT), copy_hash(file), Time.now.utc.strftime('%Y-%m-%d'), model, result].join(' ')
+    File.open(COPY_READS, 'a') { |out| out.puts(line) }
+  end
+
+  def page_id(file) = file.read[/<page\b[^>]*\bid="([^"]+)"/, 1]
+
+  # Where the build writes a page's Markdown: "/" as index.md, "/x/" as
+  # x/index.md, "/x" as x.md.
+  def markdown_of(file)
+    path = file.read[/<page\b[^>]*\bpath="([^"]+)"/, 1]
+    path.end_with?('/') ? SITE.join(path.delete_prefix('/'), 'index.md') : SITE.join("#{path.delete_prefix('/')}.md")
+  end
+
+  # The readers a page is written for, as site.xml describes them: what a
+  # cold reader must judge the page's terms against.
+  def audiences_of(file)
+    ids = file.read[/<purpose\b[^>]*\bfor="([^"]+)"/, 1].to_s.split
+    site = CONTENT.join('site.xml').read
+    ids.map do |id|
+      block = site[%r{<audience id="#{Regexp.escape(id)}">(.*?)</audience>}m, 1].to_s
+      field = ->(name) { block[%r{<#{name}>(.*?)</#{name}>}m, 1].to_s.gsub(/<[^>]*>/, '').split.join(' ') }
+      "- #{field.call('name')}: #{field.call('description')} Knows: #{field.call('knows')}"
+    end.join("\n")
+  end
+
   def validate!
     run('sxml', 'validate', "--schema=#{SCHEMA}", *documents)
     puts "website: #{documents.size} documents valid against #{SCHEMA.relative_path_from(ROOT)}"
