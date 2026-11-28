@@ -1,5 +1,4 @@
-// What the anthill's two views share: the full demo (page.mjs) and the
-// home page's field (hero.mjs). launch() starts the two colonies, each in
+// What the anthill's page (page.mjs) runs on. launch() starts the two colonies, each in
 // a worker.mjs of its own joined by a channel, and keeps their latest
 // numbers; dots() draws the ants where WebGL2 is missing; palette() reads
 // the design system's colours.

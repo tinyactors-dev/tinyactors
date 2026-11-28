@@ -23,7 +23,7 @@
       <action to="docs-agents">Build with a coding agent</action>
     </actions>
     <playground src="../../examples/hero-ants/hero.mjs">
-      <description>Ten ants, each an actor running the same statechart in this tab. They wander, walk to food and eat it a bite at a time, and greet the ants they meet.</description>
+      <description>Ten ants, each an actor running the same statechart in this tab. They wander, walk to food, eat it a bite at a time and greet the ants they meet.</description>
     </playground>
   </hero>
 
