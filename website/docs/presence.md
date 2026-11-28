@@ -73,6 +73,10 @@ canvas layer: ant.mjs (planted feet), Path2D of the rig
   - It stops drawing while the tab is hidden. With
     `prefers-reduced-motion`, the ants stand still.
   - The canvas is `aria-hidden`.
+  - The home page's hero (`examples/hero-ants/hero.mjs`) uses the same
+    layer with its own canvas, ant size and clock (`canvas`, `length`,
+    `now`), fed by the world running in the page; the build serves
+    `world.mjs` and `visitor.scxml` beside the layer for it.
 - **Flags** are drawn clipped to each ant's gaster and half transparent.
   Unknown (`XX`) and Tor (`T1`) visitors get none.
 - **Tapping:** a document-level `pointerup` counts only when it lands
@@ -160,6 +164,7 @@ canvas layer: ant.mjs (planted feet), Path2D of the rig
 | `presence/client.mjs`, `layer.mjs`, `ant.mjs` | the browser side |
 | `worker.mjs` | the site's Worker: `/presence/ticket`, everything else static assets |
 | `examples/presence/` | the world and the visitor chart on a simulated clock, checked against `output.txt` by `mise run test` |
+| `examples/hero-ants/` | the home page's picture: ten ants of the same world and chart run in the page on `@tinyactors/wasm` (no server, no country), drawn by `layer.mjs` on a canvas of their own; `main.mjs` runs a minute of them against `output.txt` |
 | `mise/tasks/presence/*` | deploy to the VM, set the ticket key |
 
 ## Infrastructure

@@ -628,11 +628,21 @@ html:has(> #tinyactors-copywriter) .app { --app-inset-start: 68px; --app-inset-b
     radial-gradient(circle, var(--accent) 0 44%, var(--fg-1) 45% 50%, transparent 52%) 19.41% 50% / 5.2% 8.667% no-repeat,
     radial-gradient(circle, var(--data-3) 0 44%, var(--fg-1) 45% 50%, transparent 52%) 80.59% 50% / 5.2% 8.667% no-repeat;
   margin-top: var(--space-10); }
-.hero__scene:not(.hero-field), .hero-field__stage {
+.hero__scene:not(.hero-field, .hero-ants), .hero-field__stage {
   position: relative; display: block; aspect-ratio: 1000 / 600; border: 1px solid var(--border-1); border-radius: var(--radius-2);
-  overflow: hidden; background: var(--hills), var(--surface-1); }
-.hero__scene:not(.hero-field) { display: flex; align-items: flex-end; padding: var(--space-4); }
-.hero__scene:not(.hero-field) .playground__description { margin: 0; font: var(--type-body-sm); color: var(--fg-2); }
+  overflow: hidden; background: var(--surface-1); }
+.hero-field__stage { background: var(--hills), var(--surface-1); }
+.hero__scene:not(.hero-field, .hero-ants) { display: flex; align-items: flex-end; padding: var(--space-4); }
+.hero__scene:not(.hero-field, .hero-ants) .playground__description { margin: 0; font: var(--type-body-sm); color: var(--fg-2); }
+/* The home page's ten ants (examples/hero-ants): the presence ants' art on
+   a field of their own, the description under it as its caption. */
+.hero-ants { display: flex; flex-direction: column; gap: var(--space-3); }
+.hero-ants__stage { position: relative; aspect-ratio: 4 / 3; border: 1px solid var(--border-1); border-radius: var(--radius-2);
+  overflow: hidden; background: var(--surface-1); }
+.hero-ants__ants { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  opacity: 0; transition: opacity var(--dur-slow, 400ms) var(--ease-out, ease-out); }
+.hero-ants__stage--live .hero-ants__ants { opacity: 1; }
+.hero-ants__caption { margin: 0; font: var(--type-body-sm); color: var(--fg-2); max-width: 34em; }
 .hero-field { gap: var(--space-3); }
 .hero-field__stage { cursor: pointer; }
 .hero-field__ants, .hero-field__overlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
@@ -642,7 +652,7 @@ html:has(> #tinyactors-copywriter) .app { --app-inset-start: 68px; --app-inset-b
 .hero-field__line a::after { content: " →"; }
 .hero-field__number { color: var(--fg-1); }
 @media (prefers-reduced-motion: reduce) {
-  .hero-field__ants, .hero-field__overlay { transition: none; }
+  .hero-field__ants, .hero-field__overlay, .hero-ants__ants { transition: none; }
 }
 @media (max-width: 1023px) {
   .hero--scene .hero__body { display: flex; flex-direction: column; }

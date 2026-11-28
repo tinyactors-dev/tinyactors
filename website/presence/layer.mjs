@@ -5,6 +5,10 @@
 // as fractions of the field); here each ant steers after the point its
 // trip is at, in this viewport's pixels, so no ant is ever stretched.
 // Also drawn, faintly: this visitor's country's trail and the food.
+//
+// The same layer draws the home page's hero (examples/hero-ants), on a
+// canvas of its own (`canvas`) and a clock of its own (`now`: the field's
+// time in ms), fed by a world that runs in the page instead of the server.
 import { makeAnt, advance } from './ant.mjs';
 
 const LENGTH = 26;              // an ant's body, px
@@ -15,21 +19,23 @@ const HIT = 22;                 // px around an ant that a tap reaches
 const VMAX = 130;               // px/s an ant may hurry to catch its trip (a greeting's walk is twice a stroll)
 const GREET_GAP = 1.15;         // body lengths between two greeting ants' centres: head to head, antennae crossed
 
-export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/flags/4x3/${cc.toLowerCase()}.svg`, onTap }) {
-  const canvas = document.createElement('canvas');
-  canvas.className = 'ants';
-  canvas.setAttribute('aria-hidden', 'true');
-  document.body.prepend(canvas);
+export function createLayer({ svgText, canvas: own, length = LENGTH, alpha = 0.42, now: clock, flagURL = (cc) => `/vendor/flag-icons/flags/4x3/${cc.toLowerCase()}.svg`, onTap }) {
+  const canvas = own ?? document.createElement('canvas');
+  if (!own) {
+    canvas.className = 'ants';
+    canvas.setAttribute('aria-hidden', 'true');
+    document.body.prepend(canvas);
+  }
   const context = canvas.getContext('2d');
   const rig = buildRig(svgText);
-  const scale = LENGTH / 633; // the rig's body, mandibles to gaster tip, is 633 units
+  const scale = length / 633; // the rig's body, mandibles to gaster tip, is 633 units
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const ants = new Map(); // handle -> {body, trip, country, asleep, leaving, greetUntil}
   const flags = new Map(); // country -> Image | null
   const bitten = new Map(); // pile -> until when it shakes
   const bite = (id) => bitten.set(id, performance.now() + 400);
   let target = 0; // the ant this tab's ant walks to, while the server says so
-  let you = 0, offset = 0, field = null, running = false, shown = false, last = 0, width = 0, height = 0, dpr = 1;
+  let you = 0, offset = 0, field = null, running = false, shown = false, paused = false, last = 0, width = 0, height = 0, dpr = 1;
   const colors = { ink: INK, pine: PINE, trail: PINE };
 
   // The field is the canvas's box: the large viewport (100lvh in the
@@ -51,12 +57,13 @@ export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/fla
     colors.ink = style.getPropertyValue('--fg-1').trim() || INK;
     colors.pine = style.getPropertyValue('--accent').trim() || PINE;
     colors.trail = colors.pine;
-    if (running) render(performance.now(), 0);
+    if (running || (own && shown)) render(performance.now(), 0);
   }
   addEventListener('resize', resize);
+  if (own) new ResizeObserver(resize).observe(own); // a canvas in the page changes size with its box
   resize();
 
-  const serverNow = () => performance.now() + offset;
+  const serverNow = clock ?? (() => performance.now() + offset);
   const px = (x, y) => [x * width, y * height];
 
   function at(trip, t) {
@@ -122,7 +129,7 @@ export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/fla
     const mx = (a.body.x + b.body.x) / 2, my = (a.body.y + b.body.y) / 2;
     let dx = b.body.x - a.body.x, dy = b.body.y - a.body.y, d = Math.hypot(dx, dy);
     if (d < 1) { const h = (a.body.heading * Math.PI) / 180; dx = Math.sin(h); dy = -Math.cos(h); d = 1; } // on top of each other: along a's heading
-    const half = (GREET_GAP * LENGTH) / 2, ux = dx / d, uy = dy / d;
+    const half = (GREET_GAP * length) / 2, ux = dx / d, uy = dy / d;
     a.spot = [mx - ux * half, my - uy * half];
     b.spot = [mx + ux * half, my + uy * half];
     a.faceAt = b.spot; b.faceAt = a.spot;
@@ -187,11 +194,25 @@ export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/fla
     let drawn = 0;
     const order = [...ants.entries()].sort(([h]) => (h === you ? -1 : 0));
     for (const [handle, ant] of order) {
-      if (reduced.matches) { const [x, y] = at(ant.trip, ant.trip[6]); ant.body.x = x; ant.body.y = y; advance(ant.body, 0); }
+      if (reduced.matches) still(ant, handle);
       else steer(ant, dt, t);
       if (ant.leaving && ant.body.alpha < 0.02) { ants.delete(handle); continue; }
       if (drawn++ < MAX) draw(ant, handle === you);
     }
+  }
+
+  // Reduced motion: each ant stands at its trip's end, facing the way it
+  // came, its feet set under it there (moving a body leaves its planted
+  // feet behind, and its legs stretch to them), and drawn at once.
+  function still(ant, handle) {
+    const [x, y] = at(ant.trip, ant.trip[6]);
+    const a = ant.body;
+    if (Math.hypot(a.x - x, a.y - y) > 0.5 || a.alpha !== a.target.alpha) {
+      const [x0, y0] = at(ant.trip, ant.trip[3]);
+      const heading = Math.hypot(x - x0, y - y0) > 1 ? (Math.atan2(x - x0, -(y - y0)) * 180) / Math.PI : a.heading;
+      ant.body = makeAnt({ x, y, heading, scale, seed: handle, target: { ...a.target }, alpha: a.target.alpha, tuck: a.target.tuck });
+    }
+    advance(ant.body, 0);
   }
 
   function drawField() {
@@ -240,8 +261,8 @@ export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/fla
     const mine = ants.get(you), other = ants.get(target);
     if (!target || !mine || !other || other.leaving) return;
     const a = mine.body, b = other.body;
-    const h = (a.heading * Math.PI) / 180, ring = LENGTH * 0.8;
-    const hx = a.x + Math.sin(h) * LENGTH * 0.55, hy = a.y - Math.cos(h) * LENGTH * 0.55;
+    const h = (a.heading * Math.PI) / 180, ring = length * 0.8;
+    const hx = a.x + Math.sin(h) * length * 0.55, hy = a.y - Math.cos(h) * length * 0.55;
     const dx = b.x - hx, dy = b.y - hy, d = Math.hypot(dx, dy);
     context.save();
     context.fillStyle = context.strokeStyle = colors.pine;
@@ -261,7 +282,7 @@ export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/fla
   function draw(ant, mine) {
     const a = ant.body;
     context.save();
-    context.globalAlpha = a.alpha * (mine ? 0.78 : 0.42);
+    context.globalAlpha = a.alpha * (mine ? 0.78 : alpha);
     context.translate(a.x, a.y);
     context.rotate(((a.heading + a.sway) * Math.PI) / 180);
     context.scale(scale, scale);
@@ -318,7 +339,7 @@ export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/fla
   }
 
   // ---- a tap on another ant: outside links, buttons, fields and selected text
-  addEventListener('pointerup', (event) => {
+  if (onTap) addEventListener('pointerup', (event) => {
     if (!shown || event.button > 0) return;
     if (event.target.closest?.('a, button, input, textarea, select, label, summary, [contenteditable], [popover], pre, code')) return;
     if (String(getSelection?.() ?? '').length) return;
@@ -331,7 +352,7 @@ export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/fla
     if (best) onTap(best);
   });
 
-  function start() { if (!running) { running = true; last = 0; requestAnimationFrame(frame); } }
+  function start() { if (!running && !paused) { running = true; last = 0; requestAnimationFrame(frame); } }
   function stop() { running = false; }
   document.addEventListener('visibilitychange', () => (document.hidden ? stop() : shown && start()));
 
@@ -339,7 +360,11 @@ export function createLayer({ svgText, flagURL = (cc) => `/vendor/flag-icons/fla
     welcome, apply,
     batch(messages) { for (const message of messages) apply(message); },
     field(message) { field = message; },
-    show() { shown = true; canvas.classList.add('ants--on'); if (!document.hidden) start(); },
+    show() { shown = true; if (!own) canvas.classList.add('ants--on'); if (!document.hidden) start(); },
+    /** Holds the ants still (out of view, or reduced motion) or lets them go on. */
+    pause(on) { paused = on; if (on) stop(); else if (shown && !document.hidden) start(); },
+    /** One frame, drawn now: the still a paused layer shows. */
+    paint() { if (width && height) render(performance.now(), 0); },
     hide() { shown = false; canvas.classList.remove('ants--on'); setTimeout(() => { if (!shown) { stop(); ants.clear(); } }, 600); },
     /** Another ant, awake, for the menu's "Greet an ant". */
     someone() {

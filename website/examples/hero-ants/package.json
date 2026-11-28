@@ -1,0 +1,10 @@
+{
+  "name": "tinyactors-website-example-hero-ants",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "description": "The home page's ten ants: the presence ants' world (website/presence/world.mjs) and chart (visitor.scxml) run on @tinyactors/wasm in the page, with no server. colony.mjs is what the page (hero.mjs) and main.mjs share; test/examples runs main.mjs against output.txt.",
+  "dependencies": {
+    "@tinyactors/wasm": "0.4.0"
+  }
+}

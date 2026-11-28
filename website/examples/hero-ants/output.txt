@@ -1,0 +1,3 @@
+10 actors on the host, 10 of them running visitor.scxml
+after a minute: 17 bites eaten, 6 greetings, 3 piles of food on the field
+messages to the page: 201 trips, 17 bites, 6 greetings

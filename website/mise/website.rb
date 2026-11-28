@@ -323,9 +323,12 @@ module Website
     'lato' => ['@fontsource/lato', %w[LICENSE files/lato-latin-{400,700,900}-normal.woff2]]
   }.freeze
   # Presence's browser side (docs/presence.md): its modules and chart, and
-  # the ant's gait from the ant-animation skill, its one copy.
+  # the ant's gait from the ant-animation skill, its one copy; and the
+  # world and the visitor's chart, which the home page's ants run in the
+  # page (examples/hero-ants).
   PRESENCE = ROOT.join('presence')
   PRESENCE_BROWSER = [PRESENCE.join('client.mjs'), PRESENCE.join('layer.mjs'), PRESENCE.join('link.scxml'),
+                      PRESENCE.join('world.mjs'), PRESENCE.join('visitor.scxml'),
                       ROOT.join('.agents/skills/ant-animation/scripts/ant.mjs')].freeze
 
   # website/'s packages (and the build's own: TypeScript, which reads the
