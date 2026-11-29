@@ -129,6 +129,11 @@ the join transition took join.refused
 
 ## The process
 
+- **A snapshot or a blob from another build is refused** (`TA_ERROR_INVALID`
+  at `Host.restore` or at a wake): both are the library's raw memory. An
+  application that restored its host at start loses every actor at the
+  first package upgrade. Spawn actors from your database at start
+  ([SKILL.md](../SKILL.md), principles 2 and 3).
 - **An open host keeps the process alive only while it has a deadline**
   (a delayed send, a timeout). An actor waiting for an answer that has no
   I/O behind it lets the process exit. Keep the process alive with your

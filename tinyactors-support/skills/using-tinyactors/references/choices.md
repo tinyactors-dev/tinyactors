@@ -20,20 +20,21 @@ and test on both ([testing.md](testing.md)). With Python,
 `datamodel="python"` charts are trusted code; `ecmascript` charts run on
 quickjs.
 
-## What survives a restart
+## Where data lives, and hibernation
 
-A host keeps nothing on disk by itself. Pick per kind of actor:
+Your database is the truth, and every actor is spawned again from its
+rows at start ([SKILL.md](../SKILL.md), principles 1 to 3). The host's
+own ways of keeping actors are not durability: a hibernation blob and a
+snapshot are read only by the build of the library that wrote them, and
+the next release refuses both.
 
-| Way | What it keeps | Cost | Pick it when |
-|---|---|---|---|
-| **store + `resident`** (hibernation) | idle actors as blobs in your store, so memory holds only the busy ones | blobs wake only in the host that wrote them, or one restored from its later snapshot: not durability on its own | many long-lived actors, mostly idle |
-| **snapshots** (`host.snapshot()`, `Host.restore`) | the whole host at one moment: actors, timers, queues, the images | a snapshot of a quiescent host only; what happened after the last snapshot is lost unless your database has it | restarts and deploys of one process; rehearsing a deploy on a copy |
-| **your database as the truth** | rows you write through an I/O processor; actors rebuilt from them at start | you write the rebuild (spawn params from the row, a first state that routes on a phase) | data other programs read, audit, or loss you cannot accept |
+| Way | What it is for | Not for |
+|---|---|---|
+| **your database** | the truth: rows written through an I/O processor, actors spawned from them at start, with a first state that routes on a phase | — |
+| **store + `resident`** (hibernation) | memory: idle actors as blobs while the process runs, so memory holds only the busy ones | a restart, an upgrade, a backup |
+| **snapshots** (`host.snapshot()`, `Host.restore`, `readSnapshot`) | a copy of the host at one moment: rehearse a deploy or a migration on it, inspect it, start tests from it | a restart, an upgrade, a backup |
 
-They combine: snapshots plus the store for the actors' state, and a
-ledger of every change in your database for audit and recovery. Keep the
-store's file with the snapshot: a restored host wakes the blobs of the
-host it was taken from.
+A store keeps many mostly idle long-lived actors out of memory:
 
 ```js
 import { compileCharts, Host, MemoryStore } from '@tinyactors/node';

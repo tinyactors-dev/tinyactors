@@ -125,17 +125,19 @@ job, reached through an I/O processor.
   actors a host keeps in memory. The binding hibernates the rest after a
   turn and loads one back when the host asks.
 - **Snapshot, restore.** The whole host as bytes and a new host made
-  from them: a copy of the application at one moment. Restore it to
-  rehearse a deploy, start tests from a prepared world, or survive a
-  restart. A restored host announces each service that was running, so
-  your program starts it again.
+  from them: a copy of the application at one moment, read only by the
+  build that wrote it. Restore it to rehearse a deploy or a migration,
+  inspect it, or start tests from a prepared world; never to survive a
+  restart or an upgrade. A restored host announces each service that was
+  running, so your program starts it again.
 - **Other system, transport.** A system with another system id: another
   process, another host, a browser. A send to its address goes to your
   host's `transport` handler; your transport carries `send.message`, and
   the other side gives it to its `host.send(message)`. Delivery and
   encoding are yours.
 - **Durability.** None of the above is durability. Data you must not lose
-  belongs in your database, written through an I/O processor.
+  belongs in your database, written through an I/O processor, and every
+  actor can be spawned again from it.
 
 ## The application API
 
