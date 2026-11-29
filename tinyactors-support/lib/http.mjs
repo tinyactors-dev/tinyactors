@@ -278,7 +278,25 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
     return send(response, 404, { error: 'not found' });
   }
 
+  // Each step of an OAuth client's connection, logged, so a client that stops
+  // can be followed: discovery, registration, authorize, the GitHub callback,
+  // the token, and refusals of /mcp. Never a secret: no code, verifier, state
+  // or token; for authorize, only the client, the redirect URI, the resource,
+  // the scope and whether PKCE came.
+  const followed = /^\/(\.well-known\/|register$|authorize$|github\/callback$|token$|$)/;
+  function trace(request, response) {
+    const url = new URL(request.url, 'http://local');
+    const path = url.pathname;
+    if (!followed.test(path) && !(path === '/mcp' && response.statusCode >= 400)) return;
+    const q = url.searchParams;
+    const fields = path === '/authorize'
+      ? ` client_id=${q.get('client_id')} redirect_uri=${q.get('redirect_uri')} resource=${q.get('resource')} scope=${q.get('scope')} pkce=${q.get('code_challenge_method')}`
+      : '';
+    log(`oauth: ${request.method} ${path} -> ${response.statusCode}${fields} (${String(request.headers['user-agent'] ?? '').slice(0, 80)})`);
+  }
+
   const server = createServer((request, response) => {
+    response.on('finish', () => trace(request, response));
     route(request, response).catch((error) => {
       log(`${request.method} ${request.url}: ${error.stack ?? error}`);
       if (!response.headersSent) send(response, error.status ?? 500, { error: error.status ? error.message : 'internal error' });
