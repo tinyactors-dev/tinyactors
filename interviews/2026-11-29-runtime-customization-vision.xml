@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interview id="runtime-customization-vision" date="2026-11-29">
+  <title>Verify a change and turn it on while the system runs</title>
+  <context>
+    <p>The maintainer wanted to explore the ideas behind tinyactors and how they could shape future software. This interview connects faster verification with runtime changes that users can make for themselves.</p>
+    <related href="2026-11-29-homepage-positioning.xml">Why tinyactors exists and when to adopt it</related>
+    <related href="2026-11-29-billing-cutover.xml">How the new billing system took over</related>
+  </context>
+  <philosophy source="maintainer">
+    <idea>Statecharts are a way to think about general computation. Describe how a system reacts to inputs and how its parts communicate over time.</idea>
+    <implementation>tinyactors is one concrete implementation of that idea. It treats control flow as data and puts application-specific effects behind I/O processors at the edges.</implementation>
+    <verification-loop>When control flow and effects are separated, a program can feed the chart controlled inputs, observe what it asks the outside world to do and repeat the run. A faster loop makes it practical to check changes in more places.</verification-loop>
+    <inspiration>The maintainer recalled a story about updating Lisp code on a spacecraft. The inspiration was the ability to change a running system. The statechart approach makes the inputs and requests for effects explicit so a reviewer can reason about the change.</inspiration>
+    <promise quote="verbatim">logic you can trust and verify and deploy on the fly</promise>
+  </philosophy>
+  <vision id="user-authored-plugins" source="maintainer" status="proposed">
+    <goal>Let users or their coding agents author behavior that can be previewed, checked and enabled on a per-user basis while the application is running.</goal>
+    <extension-model>A plugin is a statechart or a system of statecharts. The host supplies the platform capabilities available to it as I/O processors.</extension-model>
+    <request-case>Instantiate a chart system in an HTTP request handler, pass request data through it and return its result.</request-case>
+    <stream-case>Run a chart system on live updates flowing through a WebSocket stream. A user can save a chart that transforms the events into a personalized view or workflow.</stream-case>
+    <scope>Examples include bespoke views, workflows and data transformations. A user can define how the system behaves over time beyond a fixed set of presentation preferences.</scope>
+    <agent-trust>The maintainer wants agents to bring evidence that a change behaves as intended. A proposed check should show which inputs ran, what the chart did and which conditions passed.</agent-trust>
+  </vision>
+  <open-questions>
+    <question id="runtime-cost">What does a complete plugin setup cost in a request handler? The maintainer described microsecond instantiation as part of the idea. The interview did not establish a measured latency for the full request path.</question>
+    <question id="isolation">What isolation and resource bounds are required to run charts supplied by users who do not trust one another? The host would need to enforce input access, permitted effects and execution limits.</question>
+    <question id="verification-scope">Which behavior can the preview demonstrate, and which cases or properties need additional checks before activation?</question>
+  </open-questions>
+  <precedents source="research">
+    <example project="Effect" href="https://effect.website/">Effect presents production systems including OpenCode and MasterClass Cortex, a real-time voice AI orchestration layer.</example>
+    <example project="Effect" href="https://effect.website/podcast/episodes/effectifying-opencode-with-kit-langton">The OpenCode discussion describes exercising production code with a substitute for the model service, a precedent for previewing behavior with controlled inputs.</example>
+    <example project="Rivet" href="https://rivet.dev/guides/run-amp/">Rivet runs an Amp session in a sandbox and streams its events to connected clients.</example>
+    <example project="Rivet" href="https://rivet.dev/dynamic-apps/docs/quickstart/">Rivet Dynamic Apps provides a precedent for deploying generated server code on demand.</example>
+    <example project="XState" href="https://dev.stately.ai/docs/xstate/v6/choose-xstate">XState uses uploads, checkout and media players to explain how the same event can have different consequences depending on the current state.</example>
+    <example project="XState" href="https://stately.ai/docs/xstate/v6/tutorial">The media player tutorial grows one familiar example through asynchronous loading, guards, timers and emitted events.</example>
+  </precedents>
+  <proposed-example id="agent-sidebar" source="interview-synthesis" status="proposed">
+    <starting-point source="maintainer">Let people customize an agent sidebar in a project where coding agents are working.</starting-point>
+    <request>Show runs waiting for my approval. Move a run to the top if it is still waiting after two minutes. Clear it when someone answers or the run is canceled.</request>
+    <behavior>A coding agent writes a statechart. The server feeds it project events the viewer is allowed to see. An I/O processor updates that viewer's sidebar. The application handles approval and cancellation.</behavior>
+    <preview>
+      <event order="1" at="00:00">A run requests approval and starts a two-minute reminder.</event>
+      <event order="2" at="01:59">The run is canceled and disappears from the list.</event>
+      <event order="3" at="02:00">A bug lets the pending reminder surface the canceled run again.</event>
+      <property>A canceled run must stay out of the sidebar even when a reminder was pending.</property>
+      <result>The preview points to the event sequence and the failed property. The agent fixes the chart and replays the same sequence. The run stays out of the sidebar.</result>
+    </preview>
+    <activation>The viewer enables the new chart for their account. A teammate watching the same project keeps their own view.</activation>
+    <takeaway>The example makes the whole loop visible. A user asks for a change, sees a failure and its fix, and applies the checked behavior to their live view.</takeaway>
+  </proposed-example>
+</interview>
