@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+#MISE description="Validate the vocabulary, the sites and the ideal against schema/anatomy.xsd, then check what spans them: every reference, every answer into an interview, every status against the sites' data"
+#MISE sources=["*.xml", "sites/*.xml", "schema/*.xsd", "*.xsl", "../interviews/*.xml"]
+# vim:ft=ruby
+require_relative '../anatomy'
+
+Anatomy.sxml('validate', "--schema=#{Anatomy::SCHEMA}", *Anatomy.documents)
+puts "site-anatomy: #{Anatomy.documents.size} documents valid against schema/anatomy.xsd"
+Anatomy.sxml('transform', *Anatomy.params, File.join(Anatomy::ROOT, 'check.xsl'))

@@ -1,0 +1,6 @@
+# site-anatomy: the structure of developer tools' websites, as XML (README.md).
+[tools]
+ruby = "4"
+# sxml validates the documents against schema/anatomy.xsd and runs the
+# checks and the report (check.xsl, report.xsl).
+"github:tinyactors-dev/sxml" = "0.2.0"

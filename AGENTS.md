@@ -142,6 +142,7 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
   | `website`                           | website (the examples it runs import the npm packages, not the working tree) |
   | `tinyactors-support`                | tinyactors-support (it imports the npm packages, not the working tree) |
   | root `mise/lib`, `mise.toml`        | all of them                              |
+  | `site-anatomy`, `interviews`        | site-anatomy (its answers point into the interviews) |
   | docs, READMEs, ADRs only            | none (the acronym check still runs)      |
 
   When you add a directory a project's tests read, add it to that

@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site id="stately" href="https://stately.ai/" read="2026-11-29">
+  <name>Stately</name>
+
+  <navigation>
+    <item area="learning">Docs</item>
+    <item area="evaluation">Pricing</item>
+    <item area="updates">Blog</item>
+    <item area="proof-community">GitHub</item>
+    <item>Log in</item>
+    <item>Sign up</item>
+  </navigation>
+
+  <page type="front-door" href="https://stately.ai/" basis="read">
+    <section id="stately-home-01" opening="true">
+      <heading>See what your software actually does.</heading>
+      <move ref="promise" main="true"/>
+      <move ref="definition"/>
+      <move ref="first-step"/>
+      <move ref="agent-channel"/>
+      <form ref="claim-headline"/>
+      <form ref="definition-line"/>
+      <form ref="button-pair"/>
+      <form ref="tabbed-chooser"/>
+      <form ref="command-chip"/>
+      <form ref="animated-figure"/>
+      <note>"Stately is a visual state machine editor and software modeling tool." A checkout statechart animates beside it; tabs "Scan a repo" and "MCP server".</note>
+    </section>
+    <section id="stately-home-02">
+      <heading>Connect once. Your agent maps the rest.</heading>
+      <move ref="agent-channel" main="true"/>
+      <move ref="capability-tour"/>
+      <form ref="tabbed-chooser"/>
+      <form ref="command-chip"/>
+      <note>One tab per agent: Claude Code, Codex, Cursor, VS Code, other.</note>
+    </section>
+    <section id="stately-home-03">
+      <heading>Agents write code faster than anyone can review it.</heading>
+      <move ref="pain" main="true"/>
+      <form ref="claim-headline"/>
+      <form ref="before-after-pair"/>
+      <note>A diff beside the same change as a graph: "refund can no longer be reached".</note>
+    </section>
+    <section id="stately-home-04">
+      <heading>How an agent's change gets reviewed.</heading>
+      <move ref="mechanism" main="true"/>
+      <form ref="step-diagram"/>
+    </section>
+    <section id="stately-home-05">
+      <heading>Try it live.</heading>
+      <move ref="demonstration" main="true"/>
+      <form ref="live-widget"/>
+    </section>
+    <section id="stately-home-06">
+      <heading>Understand the whole system.</heading>
+      <move ref="capability-tour" main="true"/>
+      <form ref="card-grid"/>
+    </section>
+    <section id="stately-home-07">
+      <heading>Connect behavior across your stack.</heading>
+      <move ref="fit" main="true"/>
+      <form ref="animated-figure"/>
+    </section>
+    <section id="stately-home-08">
+      <heading>Built on XState.</heading>
+      <move ref="adoption" main="true"/>
+      <move ref="credentials"/>
+      <form ref="number-strip"/>
+      <form ref="logo-strip"/>
+      <form ref="quote-wall"/>
+      <note>"3.2M+" downloads and other counts, users' logos, two quotes.</note>
+    </section>
+    <section id="stately-home-09">
+      <heading>Start free.</heading>
+      <move ref="offer" main="true"/>
+      <form ref="plan-table"/>
+    </section>
+    <section id="stately-home-10">
+      <heading>Enterprise-ready.</heading>
+      <move ref="assurance" main="true"/>
+    </section>
+    <section id="stately-home-11">
+      <heading>Questions.</heading>
+      <move ref="objections" main="true"/>
+      <move ref="agent-channel"/>
+      <form ref="accordion"/>
+      <note>Links to /llms.txt and /llms-full.txt beside the questions.</note>
+    </section>
+    <section id="stately-home-12">
+      <heading>Map your first repo.</heading>
+      <move ref="closing-ask" main="true"/>
+      <form ref="button-pair"/>
+      <form ref="command-chip"/>
+    </section>
+  </page>
+
+  <page type="price-list" href="https://stately.ai/pricing" basis="headings">
+    <section id="stately-pricing-01" opening="true"><heading>Pricing</heading><move ref="offer" main="true"/></section>
+    <section id="stately-pricing-02"><heading>Free</heading><move ref="offer" main="true"/><form ref="plan-table"/></section>
+    <section id="stately-pricing-03"><heading>Pro</heading><move ref="offer" main="true"/><form ref="plan-table"/></section>
+    <section id="stately-pricing-04"><heading>Team</heading><move ref="offer" main="true"/><form ref="plan-table"/></section>
+    <section id="stately-pricing-05"><heading>Enterprise</heading><move ref="assurance" main="true"/></section>
+    <section id="stately-pricing-06"><heading>Services</heading><move ref="assurance" main="true"/></section>
+  </page>
+
+  <page type="learning-entry" href="https://stately.ai/docs" basis="headings">
+    <section id="stately-docs-01" opening="true"><heading>Stately &amp; XState docs</heading><move ref="definition" main="true"/></section>
+    <section id="stately-docs-02"><heading>Quick start</heading><move ref="first-step" main="true"/><form ref="command-chip"/></section>
+    <section id="stately-docs-03"><heading>Stately Studio or XState?</heading><move ref="trade-off" main="true"/></section>
+    <section id="stately-docs-04"><heading>Who is Stately?</heading><move ref="definition" main="true"/></section>
+  </page>
+
+  <has page-type="product-page" count="2">The editor and the inspector.</has>
+  <has page-type="price-list" count="1">Pricing.</has>
+  <has page-type="learning-entry" count="1">The docs' welcome page with its quick start.</has>
+  <has page-type="community-hub">Discord, office hours and YouTube, as links.</has>
+  <has page-type="post">Blog.</has>
+  <has page-type="agent-entry">llms.txt and an MCP server.</has>
+
+  <footer>
+    <group label="Product">
+      <link area="product">Editor</link><link area="learning">Documentation</link><link area="product">XState</link><link area="evaluation">Pricing</link>
+    </group>
+    <group label="Company">
+      <link area="updates">Blog</link><link>Contact</link><link area="evaluation">Book a demo</link>
+    </group>
+    <group label="Resources">
+      <link area="product">Inspector</link><link area="evaluation">Self-hosting</link><link area="machine-access">llms.txt</link>
+    </group>
+    <group label="Community">
+      <link area="proof-community">Discord</link><link area="proof-community">Office Hours</link><link area="proof-community">YouTube</link>
+      <link area="proof-community">Twitter</link><link area="proof-community">LinkedIn</link>
+    </group>
+    <group label="Legal">
+      <link>Privacy</link><link>Terms</link><link>Code of conduct</link>
+    </group>
+  </footer>
+</site>

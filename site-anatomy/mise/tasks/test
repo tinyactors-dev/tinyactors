@@ -1,0 +1,6 @@
+#!/usr/bin/env ruby
+#MISE description="What a commit to site-anatomy must pass: mise run check"
+#MISE sources=["*.xml", "sites/*.xml", "schema/*.xsd", "*.xsl", "mise/**/*", "../interviews/*.xml"]
+#MISE outputs={auto=true}
+# vim:ft=ruby
+exec(File.join(__dir__, 'check'))

@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The vocabulary for describing a developer tool's website, drawn from
+     rivet.dev, stately.ai and effect.website (sites/), in words none of
+     them uses for itself. schema/anatomy.xsd says what each element is;
+     mise run check validates it and resolves every reference. -->
+<vocabulary date="2026-11-29">
+
+  <levels>
+    <level id="area">
+      <name>Area</name>
+      <definition>A part of the site with one job for the visitor: decide, learn, buy, keep up.</definition>
+    </level>
+    <level id="page-type">
+      <name>Page type</name>
+      <definition>A kind of page with a recognisable order of moves.</definition>
+    </level>
+    <level id="move">
+      <name>Move</name>
+      <definition>What one section does for the reader. Each section makes one main move.</definition>
+    </level>
+    <level id="form">
+      <name>Form</name>
+      <definition>The visible shape that carries a move.</definition>
+    </level>
+  </levels>
+
+  <families>
+    <family id="orient"><name>Orient</name><question>What is it?</question></family>
+    <family id="persuade"><name>Persuade</name><question>Why believe it?</question></family>
+    <family id="explain"><name>Explain</name><question>How does it work for me?</question></family>
+    <family id="commit"><name>Commit</name><question>How do I start?</question></family>
+    <family id="resolve"><name>Resolve</name><question>What about my doubt?</question></family>
+    <family id="navigate"><name>Navigate</name><question>Where is the rest?</question></family>
+  </families>
+
+  <moves>
+    <move id="promise" family="orient">
+      <name>Promise</name>
+      <definition>The outcome, stated about the reader's whole world or the tool's category.</definition>
+      <test>True for every reader, with no example named.</test>
+    </move>
+    <move id="definition" family="orient">
+      <name>Definition</name>
+      <definition>One plain sentence on what the thing is, so the promise has a subject.</definition>
+      <test>Answers "is it a library, a service or an app?"</test>
+    </move>
+    <move id="credentials" family="persuade">
+      <name>Credentials</name>
+      <definition>Measured numbers or adoption counts placed against the promise.</definition>
+      <test>A number with a unit, or a count of users.</test>
+    </move>
+    <move id="advantage" family="persuade">
+      <name>Advantage</name>
+      <definition>One claim of superiority over the usual way, as a heading.</definition>
+      <test>Has a "more", "faster", "cheaper" or "instead of".</test>
+    </move>
+    <move id="evidence" family="persuade">
+      <name>Evidence</name>
+      <definition>The measurement behind an advantage, with a link to its method.</definition>
+      <test>The reader can open how it was measured.</test>
+    </move>
+    <move id="adoption" family="persuade">
+      <name>Adoption</name>
+      <definition>Who uses it: logos, talks, quotes, download counts.</definition>
+      <test>Names someone other than the maker.</test>
+    </move>
+    <move id="momentum" family="persuade">
+      <name>Momentum</name>
+      <definition>Signs it is alive: a release flag, a weekly series, a recent changelog.</definition>
+      <test>Carries a date or a version.</test>
+    </move>
+    <move id="pain" family="explain">
+      <name>Pain</name>
+      <definition>A problem the reader has, in their words, before any answer.</definition>
+      <test>True before the product exists.</test>
+    </move>
+    <move id="mechanism" family="explain">
+      <name>Mechanism</name>
+      <definition>The one idea that makes it work: a model, a type, a workflow.</definition>
+      <test>Says how, not what.</test>
+    </move>
+    <move id="demonstration" family="explain">
+      <name>Demonstration</name>
+      <definition>The reader operates or watches the real product.</definition>
+      <test>Something on the page changes when the reader acts.</test>
+    </move>
+    <move id="capability-tour" family="explain">
+      <name>Capability tour</name>
+      <definition>What else it does, as a set of named parts.</definition>
+      <test>Three or more parts side by side, each linked.</test>
+    </move>
+    <move id="fit" family="explain">
+      <name>Fit</name>
+      <definition>It works with the tools the reader already has.</definition>
+      <test>Names the reader's tools, not the maker's.</test>
+    </move>
+    <move id="ecosystem" family="explain">
+      <name>Ecosystem</name>
+      <definition>Things others or the maker built on top of it.</definition>
+      <test>Each item is a product of its own.</test>
+    </move>
+    <move id="first-step" family="commit">
+      <name>First step</name>
+      <definition>The smallest action that starts using it: a command, a button.</definition>
+      <test>Copyable or clickable, under ten seconds.</test>
+    </move>
+    <move id="agent-channel" family="commit">
+      <name>Agent channel</name>
+      <definition>How a coding agent gets the product's knowledge: a skill, an MCP server, an LLM guide.</definition>
+      <test>Addressed to an agent, not a person.</test>
+    </move>
+    <move id="offer" family="commit">
+      <name>Offer</name>
+      <definition>Plans and prices.</definition>
+      <test>A price or a plan name.</test>
+    </move>
+    <move id="assurance" family="commit">
+      <name>Assurance</name>
+      <definition>What a buying organisation needs: self-hosting, security, support.</definition>
+      <test>Answers someone who signs a contract.</test>
+    </move>
+    <move id="closing-ask" family="commit">
+      <name>Closing ask</name>
+      <definition>The first step again, at the end, with a fresh headline.</definition>
+      <test>The last section before the footer.</test>
+    </move>
+    <move id="objections" family="resolve">
+      <name>Objections</name>
+      <definition>Questions a doubting reader asks, answered plainly.</definition>
+      <test>Each item is a question.</test>
+    </move>
+    <move id="trade-off" family="resolve">
+      <name>Trade-off</name>
+      <definition>When to choose it and when to choose a named alternative instead.</definition>
+      <test>Names an alternative and the case where the alternative wins.</test>
+    </move>
+    <move id="directory" family="navigate">
+      <name>Directory</name>
+      <definition>An index of the rest of the site, grouped.</definition>
+      <test>Only links, grouped under labels.</test>
+    </move>
+  </moves>
+
+  <forms>
+    <form id="claim-headline" carries="promise advantage">
+      <name>Claim headline</name>
+      <definition>A full sentence, 3 to 9 words, often ending in a period.</definition>
+    </form>
+    <form id="definition-line" carries="definition">
+      <name>Definition line</name>
+      <definition>One sentence under the headline: "X is a ...".</definition>
+    </form>
+    <form id="release-flag" carries="momentum">
+      <name>Release flag</name>
+      <definition>A short versioned or dated line above the headline that links to the release.</definition>
+    </form>
+    <form id="number-strip" carries="credentials">
+      <name>Number strip</name>
+      <definition>Three numbers with units in one row.</definition>
+    </form>
+    <form id="command-chip" carries="first-step agent-channel">
+      <name>Command chip</name>
+      <definition>A one-line command with a copy button.</definition>
+    </form>
+    <form id="button-pair" carries="first-step closing-ask">
+      <name>Button pair</name>
+      <definition>One filled primary button and one outlined secondary button.</definition>
+    </form>
+    <form id="tabbed-chooser" carries="first-step agent-channel">
+      <name>Tabbed chooser</name>
+      <definition>The same thing per package manager or per agent, behind tabs.</definition>
+    </form>
+    <form id="logo-strip" carries="adoption fit">
+      <name>Logo strip</name>
+      <definition>Logos in one row.</definition>
+    </form>
+    <form id="live-widget" carries="demonstration">
+      <name>Live widget</name>
+      <definition>The product itself, operable in the page.</definition>
+    </form>
+    <form id="animated-figure" carries="promise mechanism advantage">
+      <name>Animated figure</name>
+      <definition>A diagram that moves on its own.</definition>
+    </form>
+    <form id="illustration" carries="promise">
+      <name>Illustration</name>
+      <definition>A still drawing of the product's parts.</definition>
+    </form>
+    <form id="bar-comparison" carries="advantage evidence">
+      <name>Bar comparison</name>
+      <definition>Two bars, the product's and the usual way's, to scale.</definition>
+    </form>
+    <form id="before-after-pair" carries="pain mechanism">
+      <name>Before/after pair</name>
+      <definition>The reader's current artifact beside the improved one.</definition>
+    </form>
+    <form id="step-diagram" carries="mechanism">
+      <name>Step diagram</name>
+      <definition>A workflow in 4 to 6 labelled steps.</definition>
+    </form>
+    <form id="annotated-code" carries="mechanism">
+      <name>Annotated code</name>
+      <definition>A short snippet with its parts explained.</definition>
+    </form>
+    <form id="card-grid" carries="capability-tour ecosystem adoption">
+      <name>Card grid</name>
+      <definition>Equal cards, each a name, a line and a link.</definition>
+    </form>
+    <form id="icon-grid" carries="fit capability-tour">
+      <name>Icon grid</name>
+      <definition>Many small labelled icons.</definition>
+    </form>
+    <form id="talk-cards" carries="adoption">
+      <name>Talk cards</name>
+      <definition>Video thumbnails with speaker and company.</definition>
+    </form>
+    <form id="quote-wall" carries="adoption">
+      <name>Quote wall</name>
+      <definition>Short quotes with names.</definition>
+    </form>
+    <form id="plan-table" carries="offer">
+      <name>Plan table</name>
+      <definition>Plans as columns or rows, with prices.</definition>
+    </form>
+    <form id="feature-table" carries="trade-off advantage">
+      <name>Feature table</name>
+      <definition>Capabilities as rows, one column per product.</definition>
+    </form>
+    <form id="accordion" carries="objections">
+      <name>Accordion</name>
+      <definition>Questions that open to their answers.</definition>
+    </form>
+    <form id="method-link" carries="evidence">
+      <name>Method link</name>
+      <definition>"See the benchmark" under a number, opening how it was measured.</definition>
+    </form>
+    <form id="link-directory" carries="directory">
+      <name>Link directory</name>
+      <definition>Columns of links under group labels.</definition>
+    </form>
+  </forms>
+
+  <areas>
+    <area id="front-door"><name>Front door</name><job>Decide in a minute whether to look further.</job></area>
+    <area id="product"><name>Product</name><job>See one product of several in depth.</job></area>
+    <area id="situation"><name>Situation</name><job>Find the product through the job in hand.</job></area>
+    <area id="evaluation"><name>Evaluation</name><job>Compare, price and clear it for adoption.</job></area>
+    <area id="learning"><name>Learning</name><job>Learn it and look things up.</job></area>
+    <area id="proof-community"><name>Proof and community</name><job>See who uses it and meet them.</job></area>
+    <area id="updates"><name>Updates</name><job>Keep up with what changes.</job></area>
+    <area id="machine-access"><name>Machine access</name><job>Give a coding agent the product's knowledge.</job></area>
+    <area id="directory"><name>Directory</name><job>Reach any area from any page.</job></area>
+  </areas>
+
+  <page-types>
+    <page-type id="front-door" area="front-door">
+      <name>Front door</name>
+      <moves>promise definition credentials first-step agent-channel advantage pain mechanism demonstration capability-tour adoption offer objections closing-ask</moves>
+    </page-type>
+    <page-type id="product-page" area="product">
+      <name>Product page</name>
+      <moves>promise definition demonstration capability-tour first-step</moves>
+    </page-type>
+    <page-type id="situation-page" area="situation">
+      <name>Situation page</name>
+      <moves>promise pain mechanism directory</moves>
+    </page-type>
+    <page-type id="head-to-head" area="evaluation">
+      <name>Head-to-head</name>
+      <moves>promise trade-off first-step pain trade-off closing-ask</moves>
+    </page-type>
+    <page-type id="price-list" area="evaluation">
+      <name>Price list</name>
+      <moves>promise offer assurance objections closing-ask</moves>
+    </page-type>
+    <page-type id="trust-page" area="evaluation">
+      <name>Trust page</name>
+      <moves>promise assurance capability-tour assurance closing-ask</moves>
+    </page-type>
+    <page-type id="objections-page" area="evaluation">
+      <name>Objections page</name>
+      <moves>objections</moves>
+    </page-type>
+    <page-type id="learning-entry" area="learning">
+      <name>Learning entry</name>
+      <moves>pain first-step directory</moves>
+    </page-type>
+    <page-type id="recipe" area="learning">
+      <name>Recipe</name>
+      <moves>pain mechanism first-step directory</moves>
+    </page-type>
+    <page-type id="reference" area="learning">
+      <name>Reference</name>
+      <moves>directory</moves>
+    </page-type>
+    <page-type id="story" area="proof-community">
+      <name>Story</name>
+      <moves>adoption</moves>
+    </page-type>
+    <page-type id="community-hub" area="proof-community">
+      <name>Community hub</name>
+      <moves>adoption directory</moves>
+    </page-type>
+    <page-type id="post" area="updates">
+      <name>Post</name>
+      <moves>momentum</moves>
+    </page-type>
+    <page-type id="release-notes" area="updates">
+      <name>Release notes</name>
+      <moves>momentum</moves>
+    </page-type>
+    <page-type id="series" area="updates">
+      <name>Series</name>
+      <moves>momentum mechanism</moves>
+    </page-type>
+    <page-type id="status" area="updates">
+      <name>Status</name>
+      <moves>assurance</moves>
+    </page-type>
+    <page-type id="agent-entry" area="machine-access">
+      <name>Agent entry</name>
+      <moves>agent-channel</moves>
+    </page-type>
+    <page-type id="footer" area="directory">
+      <name>Footer</name>
+      <moves>directory</moves>
+    </page-type>
+  </page-types>
+</vocabulary>

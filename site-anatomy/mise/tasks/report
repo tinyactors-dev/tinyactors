@@ -1,0 +1,6 @@
+#!/usr/bin/env ruby
+#MISE description="Print what the data says, as Markdown: which site fills each slot of the front door, each front door's moves in order, the site map, and each answer with the interview's words"
+# vim:ft=ruby
+require_relative '../anatomy'
+
+Anatomy.sxml('transform', *Anatomy.params, File.join(Anatomy::ROOT, 'report.xsl'))

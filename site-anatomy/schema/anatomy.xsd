@@ -1,0 +1,356 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The schema of site-anatomy/: the vocabulary (vocabulary.xml), what a
+     site showed (sites/*.xml) and the structure they agree on (ideal.xml).
+     Keys and references inside one document are checked here; references
+     between documents (a site's move to the vocabulary, an answer to an
+     interview) by check.xsl (mise run check). XSD 1.1, as sxml validates. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <!-- ===================================================== shared -->
+
+  <xs:simpleType name="id">
+    <xs:annotation><xs:documentation>A lowercase name with hyphens: "first-step", "rivet-home-01"; unique among its kind (each kind has its key).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:NCName"><xs:pattern value="[a-z][a-z0-9]*(-[a-z0-9]+)*"/></xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="reference">
+    <xs:restriction base="xs:NCName"><xs:pattern value="[a-z][a-z0-9]*(-[a-z0-9]+)*"/></xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="references">
+    <xs:list itemType="reference"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="text">
+    <xs:annotation><xs:documentation>Text on one subject, never empty.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string"><xs:pattern value="\s*\S[\s\S]*"/></xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="status">
+    <xs:annotation><xs:documentation>
+      How many of the sites read have it: "required" all of them,
+      "recommended" all but one, "optional" one or none.
+    </xs:documentation></xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="required"/>
+      <xs:enumeration value="recommended"/>
+      <xs:enumeration value="optional"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="name" type="text"/>
+  <xs:element name="definition" type="text"/>
+  <xs:element name="note" type="text"/>
+
+  <xs:element name="answer">
+    <xs:annotation><xs:documentation>
+      A link from a part of the structure to an answer in an interview
+      (interviews/*.xml at the repository's root). `interview` is the
+      interview's id (its root's @id); `ref` an element's @id inside it;
+      `select` an XPath 4.0 expression evaluated from that element, or
+      from the interview's root without `ref`. It must select at least
+      one node. The text says how the answer bears on this part.
+      "proposed": a writer's reading, for the maintainer to confirm;
+      "confirmed": the maintainer agreed.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:simpleContent>
+        <xs:extension base="text">
+          <xs:attribute name="interview" type="reference" use="required"/>
+          <xs:attribute name="ref" type="reference"/>
+          <xs:attribute name="select" type="xs:string"/>
+          <xs:attribute name="status" use="required">
+            <xs:simpleType>
+              <xs:restriction base="xs:token">
+                <xs:enumeration value="proposed"/>
+                <xs:enumeration value="confirmed"/>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+          <xs:assert test="(: an answer points somewhere inside the interview :) exists(@ref) or exists(@select)"/>
+        </xs:extension>
+      </xs:simpleContent>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- ===================================================== vocabulary -->
+
+  <xs:element name="vocabulary">
+    <xs:annotation><xs:documentation>
+      The terms, at four levels: areas group page types, a page type
+      orders moves, a move is what a section does, a form what it looks
+      like. Moves fall into families by the reader's question.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="levels">
+          <xs:complexType><xs:sequence>
+            <xs:element name="level" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:sequence><xs:element ref="name"/><xs:element ref="definition"/></xs:sequence>
+                <xs:attribute name="id" type="id" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:element name="families">
+          <xs:complexType><xs:sequence>
+            <xs:element name="family" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:sequence><xs:element ref="name"/><xs:element name="question" type="text"/></xs:sequence>
+                <xs:attribute name="id" type="id" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:element name="moves">
+          <xs:complexType><xs:sequence>
+            <xs:element name="move" maxOccurs="unbounded">
+              <xs:annotation><xs:documentation>
+                What a section does for the reader. `test` decides whether a
+                section makes the move, so two people assign the same one.
+              </xs:documentation></xs:annotation>
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element ref="name"/><xs:element ref="definition"/>
+                  <xs:element name="test" type="text"/>
+                  <xs:element ref="answer" minOccurs="0" maxOccurs="unbounded"/>
+                </xs:sequence>
+                <xs:attribute name="id" type="id" use="required"/>
+                <xs:attribute name="family" type="reference" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:element name="forms">
+          <xs:complexType><xs:sequence>
+            <xs:element name="form" maxOccurs="unbounded">
+              <xs:annotation><xs:documentation>A visible shape; `carries` the moves it is used for.</xs:documentation></xs:annotation>
+              <xs:complexType>
+                <xs:sequence><xs:element ref="name"/><xs:element ref="definition"/></xs:sequence>
+                <xs:attribute name="id" type="id" use="required"/>
+                <xs:attribute name="carries" type="references" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:element name="areas">
+          <xs:complexType><xs:sequence>
+            <xs:element name="area" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:sequence><xs:element ref="name"/><xs:element name="job" type="text"/></xs:sequence>
+                <xs:attribute name="id" type="id" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:element name="page-types">
+          <xs:complexType><xs:sequence>
+            <xs:element name="page-type" maxOccurs="unbounded">
+              <xs:annotation><xs:documentation>A kind of page: its area and its moves in their usual order.</xs:documentation></xs:annotation>
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element ref="name"/>
+                  <xs:element name="moves" type="references"/>
+                  <xs:element ref="answer" minOccurs="0" maxOccurs="unbounded"/>
+                </xs:sequence>
+                <xs:attribute name="id" type="id" use="required"/>
+                <xs:attribute name="area" type="reference" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="date" type="xs:date" use="required"/>
+    </xs:complexType>
+    <xs:key name="level"><xs:selector xpath="levels/level"/><xs:field xpath="@id"/></xs:key>
+    <xs:key name="move"><xs:selector xpath="moves/move"/><xs:field xpath="@id"/></xs:key>
+    <xs:key name="form"><xs:selector xpath="forms/form"/><xs:field xpath="@id"/></xs:key>
+    <xs:key name="page-type"><xs:selector xpath="page-types/page-type"/><xs:field xpath="@id"/></xs:key>
+    <xs:key name="family"><xs:selector xpath="families/family"/><xs:field xpath="@id"/></xs:key>
+    <xs:keyref name="move-family" refer="family"><xs:selector xpath="moves/move"/><xs:field xpath="@family"/></xs:keyref>
+    <xs:key name="area"><xs:selector xpath="areas/area"/><xs:field xpath="@id"/></xs:key>
+    <xs:keyref name="page-type-area" refer="area"><xs:selector xpath="page-types/page-type"/><xs:field xpath="@area"/></xs:keyref>
+  </xs:element>
+
+  <!-- ===================================================== site -->
+
+  <xs:complexType name="nav-item" mixed="true">
+    <xs:annotation><xs:documentation>An entry of the header's navigation, its text as shown, with the entries of its menu; `area` is the area it leads to, when it leads to one.</xs:documentation></xs:annotation>
+    <xs:sequence><xs:element name="item" type="nav-item" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+    <xs:attribute name="area" type="reference"/>
+  </xs:complexType>
+
+  <xs:element name="site">
+    <xs:annotation><xs:documentation>
+      What one site showed on the day it was read: its navigation, the
+      pages read section by section, the page types seen but not read
+      (`has`), and its footer.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element ref="name"/>
+        <xs:element name="navigation">
+          <xs:complexType><xs:sequence><xs:element name="item" type="nav-item" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:element name="page" maxOccurs="unbounded">
+          <xs:annotation><xs:documentation>
+            A page read: its type and its sections in order. `basis`: "read"
+            when each section was read in full, "headings" when its moves
+            were judged from its heading alone.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="section" maxOccurs="unbounded">
+                <xs:annotation><xs:documentation>
+                  One section, in page order: its heading as shown, its moves
+                  (one `main`), the forms that carry them, and a note quoting
+                  what decided them. `opening` marks the first screen.
+                </xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="heading" type="text"/>
+                    <xs:element name="move" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="ref" type="reference" use="required"/>
+                        <xs:attribute name="main" type="xs:boolean" default="false"/>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="form" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType><xs:attribute name="ref" type="reference" use="required"/></xs:complexType>
+                    </xs:element>
+                    <xs:element ref="note" minOccurs="0"/>
+                    <xs:element ref="answer" minOccurs="0" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="id" use="required"/>
+                  <xs:attribute name="opening" type="xs:boolean" default="false"/>
+                  <xs:assert test="(: a section makes one main move :) count(move[@main eq true()]) = 1"/>
+                  <xs:assert test="(: a move is listed once :) count(move) = count(distinct-values(move/@ref))"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="type" type="reference" use="required"/>
+            <xs:attribute name="href" type="xs:anyURI" use="required"/>
+            <xs:attribute name="basis" use="required">
+              <xs:simpleType><xs:restriction base="xs:token"><xs:enumeration value="read"/><xs:enumeration value="headings"/></xs:restriction></xs:simpleType>
+            </xs:attribute>
+            <xs:assert test="(: only the first section is the opening screen :) every $s in section[@opening eq true()] satisfies $s is section[1]"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="has" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation><xs:documentation>A page type the site has, seen in its navigation or footer but not read; `count` when it was counted. The text says where.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="text">
+                <xs:attribute name="page-type" type="reference" use="required"/>
+                <xs:attribute name="count" type="xs:positiveInteger"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="footer">
+          <xs:complexType><xs:sequence>
+            <xs:element name="group" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="link" maxOccurs="unbounded">
+                    <xs:complexType><xs:simpleContent><xs:extension base="text">
+                      <xs:attribute name="area" type="reference"/>
+                    </xs:extension></xs:simpleContent></xs:complexType>
+                  </xs:element>
+                </xs:sequence>
+                <xs:attribute name="label" type="xs:string" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="id" type="id" use="required"/>
+      <xs:attribute name="href" type="xs:anyURI" use="required"/>
+      <xs:attribute name="read" type="xs:date" use="required"/>
+      <xs:assert test="(: one front door :) count(page[@type = 'front-door']) = 1"/>
+      <xs:assert test="(: section ids are unique :) count(page/section) = count(distinct-values(page/section/@id))"/>
+      <xs:assert test="(: the front door opens with its opening screen :) page[@type = 'front-door']/section[1]/@opening eq true()"/>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- ===================================================== ideal -->
+
+  <xs:element name="ideal">
+    <xs:annotation><xs:documentation>
+      The structure the sites agree on: the front door's slots in order,
+      the rules all of them follow, and the page types of the site map,
+      each with the status the sites' data gives it.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="front-door">
+          <xs:complexType><xs:sequence>
+            <xs:element name="slot" maxOccurs="unbounded">
+              <xs:annotation><xs:documentation>
+                A place in the front door's order. `fill` says when a site
+                fills it: a section of its front door makes `moves` (any of
+                them, or all with match="all"), anywhere, in the opening
+                screen, in the section right after it, or the site has a
+                footer (where="footer").
+              </xs:documentation></xs:annotation>
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element ref="name"/>
+                  <xs:element name="fill">
+                    <xs:complexType>
+                      <xs:attribute name="moves" type="references"/>
+                      <xs:attribute name="match" default="any">
+                        <xs:simpleType><xs:restriction base="xs:token"><xs:enumeration value="any"/><xs:enumeration value="all"/></xs:restriction></xs:simpleType>
+                      </xs:attribute>
+                      <xs:attribute name="where" default="anywhere">
+                        <xs:simpleType><xs:restriction base="xs:token">
+                          <xs:enumeration value="anywhere"/><xs:enumeration value="opening"/>
+                          <xs:enumeration value="after-opening"/><xs:enumeration value="footer"/>
+                        </xs:restriction></xs:simpleType>
+                      </xs:attribute>
+                      <xs:assert test="(: moves, except for the footer :) exists(@moves) != (@where = 'footer')"/>
+                    </xs:complexType>
+                  </xs:element>
+                  <xs:element name="description" type="text"/>
+                  <xs:element ref="answer" minOccurs="0" maxOccurs="unbounded"/>
+                </xs:sequence>
+                <xs:attribute name="id" type="id" use="required"/>
+                <xs:attribute name="status" type="status" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:element name="rules">
+          <xs:complexType><xs:sequence>
+            <xs:element name="rule" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="statement" type="text"/>
+                  <xs:element name="detail" type="text"/>
+                  <xs:element ref="answer" minOccurs="0" maxOccurs="unbounded"/>
+                </xs:sequence>
+                <xs:attribute name="id" type="id" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+        <xs:element name="site-map">
+          <xs:complexType><xs:sequence>
+            <xs:element name="entry" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:sequence><xs:element ref="answer" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+                <xs:attribute name="page-type" type="reference" use="required"/>
+                <xs:attribute name="status" type="status" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence></xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="date" type="xs:date" use="required"/>
+    </xs:complexType>
+    <xs:key name="slot"><xs:selector xpath="front-door/slot"/><xs:field xpath="@id"/></xs:key>
+    <xs:key name="rule"><xs:selector xpath="rules/rule"/><xs:field xpath="@id"/></xs:key>
+    <xs:unique name="site-map-entry"><xs:selector xpath="site-map/entry"/><xs:field xpath="@page-type"/></xs:unique>
+  </xs:element>
+</xs:schema>

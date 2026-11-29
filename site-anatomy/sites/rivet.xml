@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site id="rivet" href="https://rivet.dev/" read="2026-11-29">
+  <name>Rivet</name>
+
+  <navigation>
+    <item area="situation">Solutions
+      <item area="situation">Startups</item>
+      <item area="evaluation">Enterprise</item>
+      <item area="situation">Durable agents</item>
+      <item area="situation">Sandboxes</item>
+      <item area="situation">Workflows</item>
+      <item area="situation">Realtime apps</item>
+      <item area="situation">Coding agents</item>
+      <item area="situation">Chat agents</item>
+    </item>
+    <item area="learning">Documentation</item>
+    <item area="evaluation">Self-Host</item>
+    <item area="evaluation">Pricing</item>
+    <item area="proof-community">16.1k stars</item>
+    <item>Sign In</item>
+  </navigation>
+
+  <page type="front-door" href="https://rivet.dev/" basis="read">
+    <section id="rivet-home-01" opening="true">
+      <heading>Run and scale agents.</heading>
+      <move ref="promise" main="true"/>
+      <move ref="definition"/>
+      <move ref="credentials"/>
+      <move ref="first-step"/>
+      <move ref="agent-channel"/>
+      <form ref="claim-headline"/>
+      <form ref="definition-line"/>
+      <form ref="number-strip"/>
+      <form ref="button-pair"/>
+      <form ref="command-chip"/>
+      <form ref="illustration"/>
+      <note>"4.99 ms cold starts · 72 KB per Actor · 10.4× cheaper storage"; "Start Building" beside "npx skills add rivet-dev/skills".</note>
+    </section>
+    <section id="rivet-home-02">
+      <heading>Run 7,242× more agents per server.</heading>
+      <move ref="advantage" main="true"/>
+      <move ref="evidence"/>
+      <form ref="claim-headline"/>
+      <form ref="bar-comparison"/>
+      <form ref="method-link"/>
+      <note>"See the baseline"; the conditions in small print.</note>
+    </section>
+    <section id="rivet-home-03">
+      <heading>Start in milliseconds, not seconds.</heading>
+      <move ref="advantage" main="true"/>
+      <move ref="evidence"/>
+      <form ref="claim-headline"/>
+      <form ref="animated-figure"/>
+      <form ref="method-link"/>
+    </section>
+    <section id="rivet-home-04">
+      <heading>Billions of blazing-fast databases for cheap.</heading>
+      <move ref="advantage" main="true"/>
+      <move ref="evidence"/>
+      <move ref="mechanism"/>
+      <form ref="claim-headline"/>
+      <form ref="method-link"/>
+    </section>
+    <section id="rivet-home-05">
+      <heading>Run the code your agent writes, securely.</heading>
+      <move ref="capability-tour" main="true"/>
+      <form ref="claim-headline"/>
+    </section>
+    <section id="rivet-home-06">
+      <heading>A rich ecosystem on one primitive.</heading>
+      <move ref="ecosystem" main="true"/>
+      <form ref="card-grid"/>
+    </section>
+    <section id="rivet-home-07">
+      <heading>Use the tools you already use.</heading>
+      <move ref="fit" main="true"/>
+      <form ref="icon-grid"/>
+    </section>
+    <section id="rivet-home-08">
+      <heading>Everything else an agent needs.</heading>
+      <move ref="capability-tour" main="true"/>
+      <form ref="icon-grid"/>
+    </section>
+    <section id="rivet-home-09">
+      <heading>Run your agent infrastructure where your data already lives.</heading>
+      <move ref="assurance" main="true"/>
+      <form ref="button-pair"/>
+      <note>"Talk to an engineer", "Explore Enterprise".</note>
+    </section>
+    <section id="rivet-home-10">
+      <heading>Runs on your laptop the same way it runs in production.</heading>
+      <move ref="first-step" main="true"/>
+      <form ref="command-chip"/>
+      <note>"npm install rivetkit", the quickstart, self-hosting, the dashboard.</note>
+    </section>
+    <section id="rivet-home-11">
+      <heading>Frequently asked questions</heading>
+      <move ref="objections" main="true"/>
+      <form ref="accordion"/>
+    </section>
+    <section id="rivet-home-12">
+      <heading>Run and scale agents.</heading>
+      <move ref="closing-ask" main="true"/>
+      <move ref="credentials"/>
+      <form ref="number-strip"/>
+      <form ref="button-pair"/>
+      <form ref="command-chip"/>
+      <note>The opening screen, repeated.</note>
+    </section>
+  </page>
+
+  <page type="head-to-head" href="https://rivet.dev/workflows/compare/rivet-workflows-vs-temporal/" basis="headings">
+    <section id="rivet-temporal-01" opening="true"><heading>Agents need more than a task queue.</heading><move ref="promise" main="true"/></section>
+    <section id="rivet-temporal-02"><heading>Choose Rivet for</heading><move ref="trade-off" main="true"/></section>
+    <section id="rivet-temporal-03"><heading>Choose Temporal for</heading><move ref="trade-off" main="true"/></section>
+    <section id="rivet-temporal-04"><heading>Add durable workflows to your backend</heading><move ref="first-step" main="true"/></section>
+    <section id="rivet-temporal-05"><heading>Why Temporal is slow and costly for agent steps</heading><move ref="pain" main="true"/></section>
+    <section id="rivet-temporal-06"><heading>Why Temporal makes workflow state hard to use</heading><move ref="pain" main="true"/></section>
+    <section id="rivet-temporal-07"><heading>Why Temporal struggles with long-running agents</heading><move ref="pain" main="true"/></section>
+    <section id="rivet-temporal-08"><heading>Why Temporal is heavy to self-host</heading><move ref="pain" main="true"/></section>
+    <section id="rivet-temporal-09"><heading>Rivet Workflows vs Temporal</heading><move ref="trade-off" main="true"/><form ref="feature-table"/></section>
+    <section id="rivet-temporal-10"><heading>Run your next durable workflow on Rivet.</heading><move ref="closing-ask" main="true"/></section>
+  </page>
+
+  <page type="price-list" href="https://rivet.dev/pricing/" basis="headings">
+    <section id="rivet-pricing-01" opening="true"><heading>Simple, predictable pricing</heading><move ref="promise" main="true"/><move ref="offer"/><form ref="plan-table"/></section>
+    <section id="rivet-pricing-02"><heading>Compare Deployment Models</heading><move ref="assurance" main="true"/></section>
+    <section id="rivet-pricing-03"><heading>Frequently asked questions</heading><move ref="objections" main="true"/><form ref="accordion"/></section>
+    <section id="rivet-pricing-04"><heading>Infrastructure for the agentic era.</heading><move ref="closing-ask" main="true"/></section>
+  </page>
+
+  <page type="trust-page" href="https://rivet.dev/enterprise/" basis="headings">
+    <section id="rivet-enterprise-01" opening="true"><heading>Run Rivet inside your perimeter.</heading><move ref="promise" main="true"/></section>
+    <section id="rivet-enterprise-02"><heading>Two ways to run it inside your perimeter.</heading><move ref="assurance" main="true"/></section>
+    <section id="rivet-enterprise-03"><heading>Everything in Enterprise Edition.</heading><move ref="capability-tour" main="true"/></section>
+    <section id="rivet-enterprise-04"><heading>Keep deployment inside your existing boundary.</heading><move ref="assurance" main="true"/></section>
+    <section id="rivet-enterprise-05"><heading>A footprint your ops team will sign off on.</heading><move ref="assurance" main="true"/></section>
+    <section id="rivet-enterprise-06"><heading>Bring Rivet inside your boundary.</heading><move ref="closing-ask" main="true"/></section>
+  </page>
+
+  <page type="recipe" href="https://rivet.dev/guides/durable-ai-agents/" basis="headings">
+    <section id="rivet-recipe-01" opening="true"><heading>Durable AI Agents</heading><move ref="mechanism" main="true"/></section>
+    <section id="rivet-recipe-02"><heading>Next steps</heading><move ref="directory" main="true"/></section>
+    <section id="rivet-recipe-03"><heading>Related docs</heading><move ref="directory" main="true"/></section>
+  </page>
+
+  <has page-type="product-page" count="8">The footer's Products: Actors, Rivet Workflows, Pi Durable, Durable Streams, Rivet agentOS, Secure Exec, Sandbox Agent, OpenOrange.</has>
+  <has page-type="situation-page" count="6">The header's Solutions menu: Durable agents, Sandboxes, Workflows, Realtime apps, Coding agents, Chat agents.</has>
+  <has page-type="head-to-head" count="6">The footer's Compare: Temporal, Cloudflare Durable Objects, Cloudflare Workflows, Cloudflare D1, Postgres, Cassandra.</has>
+  <has page-type="price-list" count="1">Pricing.</has>
+  <has page-type="trust-page" count="1">Enterprise.</has>
+  <has page-type="learning-entry" count="1">The documentation's overview.</has>
+  <has page-type="recipe">About 60 guides in the documentation's sidebar, grouped by situation: agents, coding agents, workflows, realtime, databases, games.</has>
+  <has page-type="post">Blog.</has>
+  <has page-type="release-notes">Changelog.</has>
+  <has page-type="status">Status Page.</has>
+  <has page-type="agent-entry">An MCP server, and "npx skills add rivet-dev/skills" in the opening screen.</has>
+
+  <footer>
+    <group label="Products">
+      <link area="product">Actors</link><link area="product">Ecosystem</link><link area="product">Rivet Workflows</link><link area="product">Pi Durable</link>
+      <link area="product">Durable Streams</link><link area="product">Rivet agentOS</link><link area="product">Secure Exec</link><link area="product">Sandbox Agent</link><link area="product">OpenOrange</link>
+    </group>
+    <group label="Developers">
+      <link area="learning">Documentation</link><link area="machine-access">MCP</link><link area="updates">Changelog</link><link area="updates">Status Page</link>
+    </group>
+    <group label="Resources">
+      <link area="updates">Blog</link><link>Brand</link>
+    </group>
+    <group label="Compare">
+      <link area="evaluation">Temporal</link><link area="evaluation">Cloudflare Durable Objects</link><link area="evaluation">Cloudflare Workflows</link>
+      <link area="evaluation">Cloudflare D1</link><link area="evaluation">Postgres</link><link area="evaluation">Cassandra</link>
+    </group>
+    <group label="Company">
+      <link area="evaluation">Pricing</link><link area="evaluation">Bring Your Own Cloud</link><link area="evaluation">Enterprise</link><link>Careers</link>
+      <link area="evaluation">Talk to an engineer</link><link>YC &amp; Speedrun Deal</link>
+    </group>
+    <group label="Legal">
+      <link>Terms</link><link>Privacy Policy</link><link>Acceptable Use</link>
+    </group>
+  </footer>
+</site>

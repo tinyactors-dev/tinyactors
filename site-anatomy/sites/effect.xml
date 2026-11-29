@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site id="effect" href="https://effect.website/" read="2026-11-29">
+  <name>Effect</name>
+
+  <navigation>
+    <item area="learning">Docs</item>
+    <item area="learning">Play</item>
+    <item area="updates">Resources
+      <item area="updates">Blog</item>
+      <item area="proof-community">Podcast</item>
+      <item area="updates">Module of the Week</item>
+      <item area="learning">Workshops</item>
+    </item>
+    <item area="proof-community">Community
+      <item area="proof-community">Community hub</item>
+      <item area="proof-community">Jobs</item>
+      <item area="proof-community">Adoption partner</item>
+      <item>Merch</item>
+    </item>
+    <item area="proof-community">Effect Days</item>
+    <item>Search</item>
+    <item area="proof-community">GitHub</item>
+    <item area="proof-community">Discord</item>
+  </navigation>
+
+  <page type="front-door" href="https://effect.website/" basis="read">
+    <section id="effect-home-01" opening="true">
+      <heading>Reliable TypeScript for the AI era</heading>
+      <move ref="promise" main="true"/>
+      <move ref="definition"/>
+      <move ref="momentum"/>
+      <move ref="first-step"/>
+      <move ref="adoption"/>
+      <move ref="demonstration"/>
+      <form ref="release-flag"/>
+      <form ref="claim-headline"/>
+      <form ref="tabbed-chooser"/>
+      <form ref="command-chip"/>
+      <form ref="logo-strip"/>
+      <form ref="live-widget"/>
+      <note>"Effect 4.0: out now" above the headline; "npm install effect" per package manager; "In production at" Cloudflare, X, Replit, T3, Atlassian; runnable examples by topic (concurrency, schedule, error handling) at the foot of the screen.</note>
+    </section>
+    <section id="effect-home-02">
+      <heading>Real-world production systems</heading>
+      <move ref="adoption" main="true"/>
+      <form ref="talk-cards"/>
+    </section>
+    <section id="effect-home-03">
+      <heading>Built-in solutions for the hard problems</heading>
+      <move ref="pain" main="true"/>
+      <move ref="mechanism"/>
+      <form ref="before-after-pair"/>
+      <note>Each pain ("Try-catch blocks everywhere but you still do not know how things can fail.") beside the feature that answers it, without and with.</note>
+    </section>
+    <section id="effect-home-04">
+      <heading>Track successes, errors, dependencies in one type</heading>
+      <move ref="mechanism" main="true"/>
+      <form ref="annotated-code"/>
+    </section>
+    <section id="effect-home-05">
+      <heading>Write Effect code with AI</heading>
+      <move ref="agent-channel" main="true"/>
+      <note>"Quick start LLM guide" and a video.</note>
+    </section>
+    <section id="effect-home-06">
+      <heading>One Effect module, every week</heading>
+      <move ref="momentum" main="true"/>
+      <form ref="card-grid"/>
+    </section>
+    <section id="effect-home-07">
+      <heading>What developers are saying...</heading>
+      <move ref="adoption" main="true"/>
+      <form ref="quote-wall"/>
+    </section>
+    <section id="effect-home-08">
+      <heading>Questions we get asked a lot</heading>
+      <move ref="objections" main="true"/>
+      <form ref="accordion"/>
+    </section>
+    <section id="effect-home-09">
+      <heading>Stop installing a new package for every problem</heading>
+      <move ref="closing-ask" main="true"/>
+      <form ref="command-chip"/>
+    </section>
+    <section id="effect-home-10">
+      <heading>Resources</heading>
+      <move ref="directory" main="true"/>
+      <form ref="link-directory"/>
+    </section>
+  </page>
+
+  <page type="learning-entry" href="https://effect.website/docs/v4/onboarding" basis="headings">
+    <section id="effect-docs-01" opening="true"><heading>Welcome to Effect</heading><move ref="definition" main="true"/></section>
+    <section id="effect-docs-02"><heading>Why Effect?</heading><move ref="pain" main="true"/></section>
+    <section id="effect-docs-03"><heading>Your Learning Path</heading><move ref="first-step" main="true"/></section>
+    <section id="effect-docs-04"><heading>Keep Going</heading><move ref="directory" main="true"/></section>
+    <section id="effect-docs-05"><heading>Join our Community</heading><move ref="adoption" main="true"/></section>
+  </page>
+
+  <has page-type="learning-entry" count="1">Start Here and the Learning Path.</has>
+  <has page-type="reference">The API reference.</has>
+  <has page-type="objections-page" count="1">Myths about Effect.</has>
+  <has page-type="story">Effect Days, the podcast, production talks.</has>
+  <has page-type="community-hub">The community hub, jobs and the adoption partner.</has>
+  <has page-type="post">Blog.</has>
+  <has page-type="release-notes">"Releases and notes from the team", in the blog.</has>
+  <has page-type="series">Module of the Week.</has>
+  <has page-type="agent-entry">The LLM guide.</has>
+
+  <footer>
+    <group label="Resources">
+      <link area="learning">Documentation</link><link area="learning">API reference</link><link area="updates">Module of the Week</link>
+      <link area="learning">Workshops</link><link area="machine-access">LLM Guide</link>
+    </group>
+    <group label="Devtools">
+      <link area="learning">Effect Playground</link><link area="product">Effect LSP</link><link area="product">VS Code Extension</link><link area="product">Linting Rules</link>
+    </group>
+    <group label="Community">
+      <link area="proof-community">Effect Days</link><link area="proof-community">Podcast</link><link area="proof-community">Discord</link>
+      <link area="proof-community">Community Hub</link><link area="proof-community">Adoption Partner</link>
+    </group>
+    <group label="Other">
+      <link area="updates">Blog</link><link area="proof-community">Effect Jobs</link><link area="evaluation">Myths about Effect</link><link>Effect merch</link><link>Logo guidelines</link>
+    </group>
+  </footer>
+</site>

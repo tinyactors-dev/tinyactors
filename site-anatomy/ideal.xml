@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The structure rivet.dev, stately.ai and effect.website agree on, in the
+     terms of vocabulary.xml. A slot's or a page type's status is what the
+     three sites' data says (sites/): "required" when all three fill it,
+     "recommended" when two do, "optional" when one does. mise run check
+     recomputes each status from the data and fails when one disagrees.
+
+     An <answer> links a part of the structure to an answer of an
+     interview (../interviews/): `interview` is the interview's id, `ref`
+     an id inside it, `select` an XPath from that element (or from the
+     interview, without `ref`). "proposed" links are a writer's reading,
+     for the maintainer to confirm or drop. -->
+<ideal date="2026-11-29">
+
+  <front-door>
+    <slot id="opening-screen" status="required">
+      <name>Opening screen</name>
+      <fill moves="promise" where="opening"/>
+      <description>A promise about the reader's world or the category, one sentence on what the thing is, three numbers or logos, a command chip and a button pair, beside a picture that is the product.</description>
+      <answer interview="homepage-positioning" ref="executable-control-flow" select="analogy[1]" status="proposed">The maintainer's own name for the category: "HTML for control flow".</answer>
+      <answer interview="homepage-positioning" select="positioning/choice[@product = 'tinyactors']" status="proposed">When to adopt it: statecharts outside JavaScript, or many lifecycles at high volume.</answer>
+    </slot>
+    <slot id="agent-channel" status="required">
+      <name>Agent channel</name>
+      <fill moves="agent-channel"/>
+      <description>How a coding agent gets the product: a skill command, an MCP server, an LLM guide; in the opening screen or a section of its own in the top half.</description>
+      <answer interview="homepage-positioning" select="adoption/step[@order = '2']" status="proposed">The adoption path starts with an agent extracting the statecharts.</answer>
+      <answer interview="homepage-positioning" select="vision/goal[3]" status="proposed">Teach coding agents to build reactive systems this way.</answer>
+    </slot>
+    <slot id="reason-to-believe" status="recommended">
+      <name>The reason to believe</name>
+      <fill moves="advantage evidence adoption" where="after-opening"/>
+      <description>The first section after the opening screen answers "why believe it": one advantage measured against the usual way, with its method a click away, or who runs it in production.</description>
+      <answer interview="homepage-positioning" select="positioning/target-workload" status="proposed">The workload to prove: many actors at hundreds of thousands of events a second, measured on the reader's own device.</answer>
+    </slot>
+    <slot id="pain-then-mechanism" status="recommended">
+      <name>Pain, then mechanism</name>
+      <fill moves="pain mechanism" match="all"/>
+      <description>The reader's problem in their words, shown as a before/after pair, then the one idea that removes it.</description>
+      <answer interview="homepage-positioning" ref="unaccounted-billing-time" status="proposed">The pain the maintainer lived: a 20-minute interval nobody, and no agent, had seen in code that coordinated systems over time.</answer>
+      <answer interview="homepage-positioning" ref="executable-control-flow" select="boundary" status="proposed">The mechanism: control flow in statecharts, data-plane work behind I/O processors.</answer>
+    </slot>
+    <slot id="hands-on" status="recommended">
+      <name>Hands on</name>
+      <fill moves="demonstration"/>
+      <description>The reader operates the real product in the page: an editor, a playground, a chart that answers clicks.</description>
+      <answer interview="homepage-positioning" ref="billing-migration" select="tooling/visualization" status="proposed">The same component showed the running charts in development and production, with actions such as taking down a dependency.</answer>
+    </slot>
+    <slot id="rest-of-product" status="recommended">
+      <name>The rest of the product</name>
+      <fill moves="capability-tour fit ecosystem"/>
+      <description>What else it does and which of the reader's tools it works with, as a card or icon grid, each item linked to its page.</description>
+    </slot>
+    <slot id="others-use-it" status="recommended">
+      <name>Others use it</name>
+      <fill moves="adoption momentum"/>
+      <description>Logos, talks, quotes or download counts, and a sign the project is alive this month.</description>
+      <answer interview="homepage-positioning" ref="billing-migration" select="outcome" status="proposed">The one production story on record: a billing migration finished in a week, on XState.</answer>
+    </slot>
+    <slot id="for-the-organisation" status="recommended">
+      <name>For the organisation</name>
+      <fill moves="offer assurance"/>
+      <description>Plans, self-hosting, security: what someone who signs needs. Absent where nothing is sold.</description>
+    </slot>
+    <slot id="doubts" status="required">
+      <name>Doubts</name>
+      <fill moves="objections"/>
+      <description>Five to eight questions in an accordion, answered plainly, near the end.</description>
+      <answer interview="homepage-positioning" select="positioning/choice[@product = 'XState']" status="proposed">The doubt the maintainer answers first: use XState by default in JavaScript.</answer>
+    </slot>
+    <slot id="last-word" status="required">
+      <name>The last word</name>
+      <fill moves="closing-ask"/>
+      <description>A fresh headline and the first step again, so a reader who scrolled to the end acts without scrolling back.</description>
+      <answer interview="homepage-positioning" select="adoption/step[@order = '1']" status="proposed">The first step the maintainer recommends: one part of an existing codebase with a lifecycle worth modelling.</answer>
+    </slot>
+    <slot id="footer" status="required">
+      <name>Footer</name>
+      <fill where="footer"/>
+      <description>Grouped links: products, developers, resources, company. Comparisons with named alternatives can live here.</description>
+    </slot>
+  </front-door>
+
+  <rules>
+    <rule id="one-claim-a-section">
+      <statement>One claim a section, as its heading.</statement>
+      <detail>Rivet and Stately head every section with a full sentence that is the claim ("Start in milliseconds, not seconds."). The section's body proves only that.</detail>
+    </rule>
+    <rule id="headline-names-the-world">
+      <statement>The headline names the reader's world, never an example.</statement>
+      <detail>Agents, software, TypeScript. Examples (a checkout, refund) arrive later, introduced.</detail>
+      <answer interview="homepage-positioning" select="homepage-implications/finding[4]" status="proposed">A headline about sessions narrowed the story before the broader use case was established.</answer>
+    </rule>
+    <rule id="artifact-beside-every-claim">
+      <statement>Every claim has its artifact beside it.</statement>
+      <detail>A bar comparison, a before/after pair, a live widget, a step diagram. No section is only paragraphs.</detail>
+    </rule>
+    <rule id="numbers-carry-their-method">
+      <statement>Numbers carry their method.</statement>
+      <detail>Rivet links "See the baseline" or "See the benchmark" under three of its first four sections, and gives the conditions in small print.</detail>
+      <answer interview="homepage-positioning" ref="live-logic-updates" select="open-question" status="proposed">"Milliseconds" for a logic update is not yet backed: what it measured is open.</answer>
+    </rule>
+    <rule id="first-step-twice">
+      <statement>The first step appears at least twice.</statement>
+      <detail>In the opening screen and as the closing ask; Rivet repeats its whole opening screen.</detail>
+    </rule>
+    <rule id="agent-addressed">
+      <statement>An agent is addressed directly.</statement>
+      <detail>A skill command, an MCP server or an LLM guide in the top half of every front door.</detail>
+    </rule>
+    <rule id="doubts-late">
+      <statement>Doubts come late, answered in place.</statement>
+      <detail>An accordion of questions second to last; none links away for the basic answer.</detail>
+    </rule>
+    <rule id="comparisons-own-pages">
+      <statement>Comparisons are pages of their own.</statement>
+      <detail>None compares itself with a named competitor on the front door; Rivet keeps six head-to-head pages, linked from the footer.</detail>
+    </rule>
+  </rules>
+
+  <site-map>
+    <entry page-type="front-door" status="required"/>
+    <entry page-type="footer" status="required"/>
+    <entry page-type="learning-entry" status="required"/>
+    <entry page-type="post" status="required"/>
+    <entry page-type="agent-entry" status="required"/>
+    <entry page-type="product-page" status="recommended"/>
+    <entry page-type="price-list" status="recommended"/>
+    <entry page-type="community-hub" status="recommended"/>
+    <entry page-type="release-notes" status="recommended"/>
+    <entry page-type="situation-page" status="optional"/>
+    <entry page-type="head-to-head" status="optional"/>
+    <entry page-type="trust-page" status="optional"/>
+    <entry page-type="objections-page" status="optional"/>
+    <entry page-type="recipe" status="optional"/>
+    <entry page-type="reference" status="optional"/>
+    <entry page-type="story" status="optional"/>
+    <entry page-type="series" status="optional"/>
+    <entry page-type="status" status="optional"/>
+  </site-map>
+</ideal>
