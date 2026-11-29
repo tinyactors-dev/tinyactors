@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interview id="billing-cutover" date="2026-11-29">
+  <title>How the new billing system took over</title>
+  <context>
+    <p>This interview follows the same billing migration discussed in the positioning interview. The maintainer used XState, a bespoke simulation lab and property testing to rehearse the migration. This interview focuses on how they decided the new system was ready for production.</p>
+    <related href="2026-11-29-homepage-positioning.xml#billing-migration">The billing migration and its simulation lab</related>
+  </context>
+  <shadow-billing source="maintainer">
+    <comparison>The old and new systems both ran the billing calculations. The maintainer logged their comparisons so discrepancies were visible immediately.</comparison>
+    <dashboard>A coding agent built an admin dashboard that listed discrepancies and exposed actions the maintainer could take directly.</dashboard>
+    <discrepancy id="archive-shutdown-gap">
+      <sequence>An object was archived, and its associated resource continued running until it shut down 20 minutes later.</sequence>
+      <billing-difference>The new system charged for time during that gap that the old system had left uncharged.</billing-difference>
+      <resolution>The maintainer added a waiver charge action to the dashboard. It let them mark a discrepancy as a known special case and apply a correction.</resolution>
+    </discrepancy>
+  </shadow-billing>
+  <investigation source="maintainer">
+    <step order="1">The agent identified the sequence of events that produced the discrepancy.</step>
+    <step order="2">It ran the sequence against the new system and showed that the result was reproducible.</step>
+    <step order="3">It checked the old code and showed how its behavior explained the discrepancy.</step>
+    <test-opportunity>The old system's faulty behavior was concrete enough to reproduce in a unit test.</test-opportunity>
+    <confidence>The maintainer trusted the explanation because it connected a specific sequence, a reproducible result and the old implementation. Earlier attempts to discover the gap by reading the code had missed it.</confidence>
+  </investigation>
+  <rollout source="maintainer">
+    <step order="1">Switch the maintainer's own account to the new system.</step>
+    <step order="2">Verify that the maintainer's account can switch back successfully.</step>
+    <step order="3">Roll out the new system to the rest of the maintainer's team.</step>
+    <step order="4">Switch everyone to the new system.</step>
+    <decision>The final rollout happened during a period of high PostgreSQL load. The maintainer was unsure whether old billing caused the load and saw switching everyone as the easiest way to find out. By then the maintainer had exhausted the checks they could think of and had successfully tested switching back.</decision>
+    <uncertainty>The interview did not establish what caused the PostgreSQL load or how it changed after the switch.</uncertainty>
+  </rollout>
+  <production-observation source="maintainer">
+    <watch>The maintainer first watched the discrepancy dashboard after the full cutover. No unexpected discrepancies appeared.</watch>
+    <visualizer>The maintainer asked the agent to add more health metrics to the system visualizer so they could read them together at a glance.</visualizer>
+    <outcome>The maintainer went from the idea to the new billing system running live in production in seven days. They attributed their willingness to take this on alone to the combination of coding-agent assistance and confidence in the statechart-based workflow.</outcome>
+  </production-observation>
+  <method source="maintainer">
+    <mechanism>The statecharts made the control flow explicit data and isolated external effects. With controlled inputs and time, the maintainer could reproduce scenarios deterministically and generate inputs that would be hard to arrange in production.</mechanism>
+    <benefit>When a generated run exposed an edge case or race condition, the maintainer could replay the scenario to check the fix.</benefit>
+    <example ref="archive-shutdown-gap">A generated run exposed the archive and shutdown gap before the cutover. The failed property showed that some of the time billed for was unaccounted for, and the shadow comparison showed how that gap affected charges.</example>
+  </method>
+  <adoption-implications source="interview-synthesis">
+    <finding>Compare the old and new results in shadow mode and keep a record of the differences. Give the operator a way to investigate and resolve known exceptions.</finding>
+    <finding>Have the agent show a reproducible event sequence and the evidence for its explanation. An unexplained mismatch and a confirmed defect in the old system call for different decisions.</finding>
+    <finding>Start with a small rollout and exercise switching back before widening it. Keep the discrepancy dashboard and health metrics visible after cutover.</finding>
+  </adoption-implications>
+</interview>
