@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interview id="homepage-positioning" date="2026-11-29">
+  <title>Why tinyactors exists and when to adopt it</title>
+  <context>
+    <p>The maintainer had spent weeks iterating on the landing page. An audit against Rivet, Effect and Stately led to a positioning interview to surface the experience and decisions behind the product.</p>
+    <p>The maintainer asked to discuss the positioning before rewriting the page. This record summarizes the interview and identifies the evidence behind the conclusions.</p>
+  </context>
+  <origin id="billing-migration" source="maintainer">
+    <goal>Finish a billing system migration in one week without hiccups.</goal>
+    <outcome>The maintainer completed the migration in a week without hiccups, using XState statecharts, a bespoke simulation lab and property testing.</outcome>
+    <coordination>
+      <case>Keep exactly one process responsible for billing across Kubernetes redeployments.</case>
+      <case>Move individual users between the old and new billing systems in both directions.</case>
+      <case>Record shadow charges accurately and determine how to compare them with real charges.</case>
+    </coordination>
+    <discovery id="unaccounted-billing-time">
+      <setup>The maintainer first modeled the old system to check behavioral parity.</setup>
+      <event-sequence>
+        <event order="1">An object was archived.</event>
+        <event order="2">Its associated resource kept running for 20 minutes.</event>
+        <event order="3">The associated resource shut down.</event>
+      </event-sequence>
+      <detection>A generated run exposed the gap through a failed property assertion. Some of the time billed for was unaccounted for.</detection>
+      <prior-review>The old logic coordinated multiple systems over time. People had overlooked that interval, and coding agents reading the code had missed it too.</prior-review>
+    </discovery>
+    <tooling>
+      <visualization>
+        <shared-view>The same component ran in development and production. It showed statecharts as they ran and surfaced detailed documentation and health metrics.</shared-view>
+        <simulation-actions>
+          <action>Trigger a deploy</action>
+          <action>Take down BigQuery</action>
+        </simulation-actions>
+        <live-observation>The maintainer captured live message flow and streamed it to the browser to see how the system was operating.</live-observation>
+      </visualization>
+      <property-testing>The statecharts guided the generator's exploration of possible inputs. Application assertions checked what had to hold across the generated runs.</property-testing>
+    </tooling>
+    <deployment>The same statecharts governed the simulation and the deployed system. At deployment the maintainer supplied adapters for the real external systems.</deployment>
+    <takeaway>The maintainer could explore edge cases before deployment because the model executed the control flow that would go live. That shared executable model was the breakthrough.</takeaway>
+  </origin>
+  <design id="executable-control-flow" source="maintainer">
+    <principle>Make implicit state machines explicit, from billing flows and document publishing to individual downloads and socket connections.</principle>
+    <boundary>Put control flow in statecharts and data-plane work behind I/O processors. The chart can then handle a given sequence of events deterministically with controlled inputs and time.</boundary>
+    <difference>XState embraces JavaScript and TypeScript. tinyactors treats SCXML charts as data the runtime loads, so the chart is a distinct artifact from its host application.</difference>
+    <analogy quote="verbatim">HTML for control flow</analogy>
+    <analogy quote="verbatim">HTML for business logic</analogy>
+    <consequence>A running host can load a new chart version. Existing actors can move to it through migration, which lets an application change rules while actors are active.</consequence>
+    <motivation>The maintainer wants this way of building reactive systems wherever software runs, including mobile and native applications.</motivation>
+  </design>
+  <positioning source="maintainer">
+    <choice product="XState">Use XState by default for JavaScript or TypeScript. It worked for the billing migration.</choice>
+    <choice product="tinyactors">Use tinyactors when executable statecharts need to run outside the JavaScript ecosystem, or when you want to model many individual lifecycles in a high-volume system.</choice>
+    <target-workload>
+      <population>Many statecharts running as actors at the same time.</population>
+      <event-rate unit="events-per-second">Hundreds of thousands.</event-rate>
+      <demonstration href="https://www.tinyactors.dev/performance/">Vary the workload and measure actor population and event rate in your browser.</demonstration>
+      <demonstration href="https://www.tinyactors.dev/anthill/">Watch a large colony of interacting actors and see how event rate changes as the colony grows.</demonstration>
+      <interpretation>The rate describes the intended workload. Readers can run the demonstrations on their own devices and see the results for the selected workload.</interpretation>
+    </target-workload>
+  </positioning>
+  <adoption source="maintainer">
+    <step order="1">Choose one part of the existing codebase with a lifecycle worth modeling.</step>
+    <step order="2">Ask a coding agent to help extract its statecharts and identify the I/O processors that handle external work.</step>
+    <step order="3">Build simulations and property tests for the behavior that must hold across event sequences.</step>
+    <step order="4">Create a host object at runtime in the existing application and run the actors inside it.</step>
+    <step order="5">Compare results with the existing implementation until you trust the behavior. Parity testing can also expose defects in the existing implementation.</step>
+    <step order="6">Switch that part of the application over. Use the simulation tests for later changes and observe the running charts in production.</step>
+    <current-tooling>The application still supplies the simulation lab, chart-guided input generator and property assertions, as it did with XState. The billing case demonstrates the method the maintainer wants tinyactors to support everywhere.</current-tooling>
+  </adoption>
+  <evidence id="live-logic-updates">
+    <recollection source="maintainer">The maintainer described deploying logic updates in milliseconds and recalled a tinyactors-support update during testing, probably related to an issue's lifecycle. The exact change was unclear.</recollection>
+    <candidate href="https://github.com/tinyactors-dev/tinyactors/commit/e9b992343df2fcbce725d347a51384e86a" status="unconfirmed-match">One issue chart change made invalid triage, close and decline actions return a refusal with a reason immediately. These actions had previously waited for a ten-second timeout. The same commit added issue deletion and restored the prior state when the ledger refused a delete.</candidate>
+    <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-support/mise/tasks/deploy">The recorded service deploy takes a snapshot, restarts the service and restores the snapshot on startup.</source>
+    <source href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/examples/session-upgrade">A separate runnable example loads a new turn limit into a running process and migrates 10,000 sessions. All move successfully, keep the three turns they had reached and end at the new limit.</source>
+    <open-question>The support history did not establish how the test update was loaded, or whether milliseconds referred to loading the chart, activating it for new actors or completing migration for existing actors.</open-question>
+  </evidence>
+  <vision source="maintainer">
+    <goal>Run tinyactors across languages and classes of devices, including mobile and native applications.</goal>
+    <goal>Build tooling for simulation, statechart-guided property testing and observation of live systems.</goal>
+    <goal>Teach coding agents how to build reactive systems this way.</goal>
+    <goal>Make software easier to change by safely evaluating and updating executable statecharts at runtime.</goal>
+  </vision>
+  <homepage-implications source="interview-synthesis">
+    <finding>The agent-session demo is an example. The billing migration supplies the origin and the reason to make distributed lifecycles explicit.</finding>
+    <finding>The first adoption win is rehearsing and comparing one real lifecycle before switching it over.</finding>
+    <finding>The Anthill supplies evidence for the high-volume use case. The Performance page lets readers choose a workload and measure it on their own device.</finding>
+    <finding>The previous proposed headline, “Keep session logic in one place,” was too generic and narrowed the story to sessions before the interview established the broader use case.</finding>
+  </homepage-implications>
+</interview>
