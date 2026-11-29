@@ -39,7 +39,11 @@ describe('the server over HTTP', () => {
   };
 
   it('describes itself for discovery: the protected resource and its authorization server', async () => {
-    const resource = await (await fetch(`${base}/.well-known/oauth-protected-resource`)).json();
+    // RFC 9728: each resource's metadata at the well-known name followed by its path, naming that resource
+    const root = await (await fetch(`${base}/.well-known/oauth-protected-resource`)).json();
+    assert.equal(root.resource, base);
+    assert.deepEqual(root.authorization_servers, [base]);
+    const resource = await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json();
     assert.equal(resource.resource, `${base}/mcp`);
     assert.deepEqual(resource.authorization_servers, [base]);
     const server = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json();
@@ -81,7 +85,7 @@ describe('the server over HTTP', () => {
   it('answers a tool that needs a login with 401 and where to find the authorization server', async () => {
     const refused = await call('report_issue', { repo: 'tinyactors-dev/tinyactors', component: 'docs', title: 'x' });
     assert.equal(refused.status, 401);
-    assert.equal(refused.headers.get('www-authenticate'), `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"`);
+    assert.equal(refused.headers.get('www-authenticate'), `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`);
     const forged = await rpc('tools/list', {}, '0123456789ab.forged');
     assert.equal(forged.status, 401);
     assert.match(forged.headers.get('www-authenticate'), /invalid_token/);

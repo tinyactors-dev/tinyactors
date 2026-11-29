@@ -1,5 +1,6 @@
 // The MCP Skills extension (io.modelcontextprotocol/skills, Beta), as a
-// host sees it over HTTP: the capability in initialize, skills/list,
+// host sees it over HTTP, on the 2026-07-28 revision and on 2025-11-25: the
+// capability in server/discover or initialize, skills/list,
 // skills/get and resources/directory/read, each result valid against the
 // extension's own JSON Schema (test/fixtures/ext-skills-beta-schema.json:
 // modelcontextprotocol/ext-skills, schema/beta/schema.json at ba23984a,
@@ -17,7 +18,7 @@ import { after, before, describe, it } from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { serve } from '../lib/http.mjs';
 import { frontmatterOf } from '../lib/skills.mjs';
-import { stack } from './stack.mjs';
+import { MODERN, rpcAt, stack } from './stack.mjs';
 
 const SCHEMA = JSON.parse(readFileSync(new URL('./fixtures/ext-skills-beta-schema.json', import.meta.url), 'utf8'));
 const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -26,12 +27,7 @@ const valid = (name, value) => {
   const check = ajv.getSchema(`${SCHEMA.$id}#/$defs/${name}`);
   assert.ok(check(value), `${name}: ${ajv.errorsText(check.errors)}`);
 };
-// The revision 2026-07-28's request metadata, which a client of that revision sends.
-const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-               'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
-               'io.modelcontextprotocol/clientCapabilities': {} };
-
-describe('the Skills extension', () => {
+for (const revision of [MODERN, '2025-11-25']) describe(`the Skills extension (${revision})`, () => {
   let s, server, base;
   before(async () => {
     s = await stack();
@@ -42,19 +38,14 @@ describe('the Skills extension', () => {
   });
   after(async () => { server.close(); await s.support.close(); });
 
-  let id = 0;
-  async function rpc(method, params) {
-    const response = await fetch(`${base}/mcp`, { method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
-    return JSON.parse(await response.text());
-  }
+  const rpcIn = async (era, method, params) => (await rpcAt(`${base}/mcp`, { revision: era, method, params })).body;
+  const rpc = (method, params) => rpcIn(revision, method, params);
   // every skill, page by page, each page valid
-  async function listAll(params = {}) {
+  async function listAll(era = revision) {
     const skills = [];
     let cursor;
     do {
-      const { result } = await rpc('skills/list', { ...params, ...(cursor ? { cursor } : {}) });
+      const { result } = await rpcIn(era, 'skills/list', cursor ? { cursor } : {});
       valid('ListSkillsResult', result);
       assert.equal(result.resultType, 'complete');
       assert.equal(result.cacheScope, 'public');
@@ -66,8 +57,9 @@ describe('the Skills extension', () => {
     return skills;
   }
 
-  it('is declared in initialize\'s capabilities, with resources and directoryRead', async () => {
-    const { result } = await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  it('is declared in the capabilities (server/discover\'s or initialize\'s), with resources and directoryRead', async () => {
+    const { result } = revision === MODERN ? await rpc('server/discover', {})
+      : await rpc('initialize', { protocolVersion: revision, capabilities: {}, clientInfo: { name: 'test', version: '1' } });
     assert.deepEqual(result.capabilities.extensions, { 'io.modelcontextprotocol/skills': { directoryRead: true } });
     assert.ok(result.capabilities.resources, 'a server declaring the extension declares resources');
   });
@@ -75,7 +67,7 @@ describe('the Skills extension', () => {
   it('lists every skill as a complete manifest, a page at a time, never splitting one', async () => {
     const skills = await listAll();
     assert.deepEqual(skills.map((k) => k.uri), ['skill://reporting-tinyactors-issues/SKILL.md', 'skill://using-tinyactors/SKILL.md']);
-    assert.deepEqual(await listAll({ _meta: META }), skills, 'a 2026-07-28 request with its _meta gets the same');
+    assert.deepEqual(await listAll(revision === MODERN ? '2025-11-25' : MODERN), skills, 'the other revision gets the same');
     for (const skill of skills) {
       valid('Skill', skill);
       const name = skill.uri.replace(/^skill:\/\//, '').replace(/\/SKILL\.md$/, '').split('/').pop();
@@ -103,7 +95,7 @@ describe('the Skills extension', () => {
 
   it('gets one skill by its SKILL.md\'s URI, and refuses what is not a skill with -32602', async () => {
     const [first] = await listAll();
-    const { result } = await rpc('skills/get', { uri: first.uri, _meta: META });
+    const { result } = await rpc('skills/get', { uri: first.uri });
     valid('GetSkillResult', result);
     assert.equal(result.resultType, 'complete');
     assert.equal(result.cacheScope, 'public');
@@ -154,7 +146,12 @@ describe('the Skills extension', () => {
     }
   });
 
+  // -32602 with the URI in its data, on every revision: 2026-07-28 requires
+  // it, and the SDK answers it on the 2025 revisions too (they named -32002,
+  // which clients still accept).
   it('answers resources/read of an unknown skill file as not found, not as a failure of the server', async () => {
-    assert.equal((await rpc('resources/read', { uri: 'skill://using-tinyactors/references/nope.md' })).error.code, -32002);
+    const { error } = await rpc('resources/read', { uri: 'skill://using-tinyactors/references/nope.md' });
+    assert.equal(error.code, -32602);
+    assert.deepEqual(error.data, { uri: 'skill://using-tinyactors/references/nope.md' });
   });
 });

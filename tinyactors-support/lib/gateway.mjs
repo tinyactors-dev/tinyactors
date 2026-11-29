@@ -45,13 +45,16 @@ export class Gateway {
     this.misses = [];
   }
 
-  get resource() { return `${this.base}/mcp`; }
+  // The protected resources a token is for (RFC 8707): MCP at the root and
+  // at /mcp, one server; a token for either works at both. A trailing slash
+  // names the same resource.
+  get resources() { return [this.base, `${this.base}/mcp`]; }
 
   // --- the OAuth authorization server ----------------------------------------
 
   // GET /authorize: a login actor for this attempt, then off to GitHub.
   async authorize({ clientID, redirectURI, challenge, clientState, resource }) {
-    if (resource !== undefined && resource !== this.resource) return { status: 400, error: 'invalid_target' };
+    if (resource !== undefined && !this.resources.includes(resource.replace(/\/$/, ''))) return { status: 400, error: 'invalid_target' };
     const state = id();
     const answer = await this.support.request('auth', 'login.start',
       { state, client: { clientID, redirectURI, challenge, clientState: clientState ?? '' } });

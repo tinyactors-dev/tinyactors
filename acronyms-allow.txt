@@ -103,19 +103,20 @@ McpServer                                                                # @mode
 streamableHttp      tinyactors-napi/mcp/**/*                            # @modelcontextprotocol/sdk module path
 sessionId           tinyactors-napi/mcp/**/*                            # @modelcontextprotocol/sdk transport field
 sessionIdGenerator  tinyactors-napi/mcp/**/*                            # @modelcontextprotocol/sdk transport option
-# tinyactors-support serves MCP with the same SDK: its transport's module
-# and options, and the authorization server metadata's field names (RFC 8414,
-# client ID metadata documents) where they are written as JSON keys.
-streamableHttp      tinyactors-support/**/*                             # @modelcontextprotocol/sdk module path
-sessionIdGenerator  tinyactors-support/**/*                             # @modelcontextprotocol/sdk transport option
-enableJsonResponse  tinyactors-support/**/*                             # @modelcontextprotocol/sdk transport option
+# tinyactors-support serves MCP with the SDK's 2.x packages
+# (@modelcontextprotocol/server, @modelcontextprotocol/node): the 2025
+# transport's options, the handler of the 2026-07-28 revision, the field
+# of the AuthInfo it passes through, and the revision's HTTP headers
+# (SEP-2243: Mcp-Method, Mcp-Name).
+sessionIdGenerator  tinyactors-support/**/*                             # @modelcontextprotocol/node transport option
+enableJsonResponse  tinyactors-support/**/*                             # @modelcontextprotocol/node transport option
+createMcpHandler    tinyactors-support/**/*                             # @modelcontextprotocol/server function
+clientId            tinyactors-support/lib/http.mjs                     # @modelcontextprotocol/server AuthInfo field
+Mcp                 tinyactors-support/**/*                             # MCP 2026-07-28 HTTP header names Mcp-Method, Mcp-Name
 # The MCP Apps extension (io.modelcontextprotocol/ui) names a tool's UI
 # `_meta.ui.resourceUri`; the SDK's JSON Schema validator class is
 # `AjvJsonSchemaValidator`, which the tests use to check output schemas.
 resourceUri            tinyactors-support/**/*                          # MCP Apps tool metadata field
-AjvJsonSchemaValidator tinyactors-support/test/**/*                     # @modelcontextprotocol/sdk validator class
-# The SDK's error class, which carries a JSON-RPC error code (the Skills
-# extension's -32602 for what is not a skill or a directory).
-McpError               tinyactors-support/**/*                          # @modelcontextprotocol/sdk error class
+AjvJsonSchemaValidator tinyactors-support/test/**/*                     # @modelcontextprotocol/server validator class
 # The Gemini API's generationConfig field, asked for JSON by the copy read.
 responseMimeType       website/tools/copy-read.mjs                      # the Gemini API's field

@@ -1,5 +1,7 @@
-// The HTTP server: MCP over Streamable HTTP at /mcp (stateless: each POST
-// is one JSON-RPC exchange, answered as JSON), the OAuth authorization
+// The HTTP server: MCP over Streamable HTTP at /mcp and at / (stateless:
+// each POST is one JSON-RPC exchange, answered as JSON; both the 2026-07-28
+// revision, with server/discover and the per-request _meta envelope, and the
+// 2025 revisions, with initialize), the OAuth authorization
 // server around it, the stand-in login (no GitHub App configured), PUT
 // /uploads/<id>, signed downloads at /files/<key>, and /healthz.
 //
@@ -13,10 +15,9 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { CallToolRequestSchema, ErrorCode, ListResourcesRequestSchema, ListToolsRequestSchema, McpError, ReadResourceRequestSchema }
-  from '@modelcontextprotocol/sdk/types.js';
+import { createMcpHandler, isLegacyRequest, ProtocolError, ProtocolErrorCode, ResourceNotFoundError, Server }
+  from '@modelcontextprotocol/server';
+import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from '@modelcontextprotocol/node';
 import * as z from 'zod/v4';
 import { INSTRUCTIONS, TOOLS } from './gateway.mjs';
 import { APP_URI, summarize } from './tools.mjs';
@@ -36,26 +37,24 @@ export async function toolResult(gateway, caller, name, args) {
 const LIMIT = 1024 * 1024;   // a JSON or form body; uploads stream past it
 
 // The MCP Skills extension (io.modelcontextprotocol/skills, Beta;
-// modelcontextprotocol/ext-skills, specification/beta/skills.mdx). The
-// pinned SDK (1.32.2, protocol revisions up to 2025-11-25) has no types for
-// it, so its three methods are registered as custom request handlers, as
-// the extension's implementations list says servers on older SDKs do, and
-// it is declared in the capabilities initialize returns. A request may
-// carry the 2026-07-28 revision's params._meta or none.
+// modelcontextprotocol/ext-skills, specification/beta/skills.mdx): its three
+// methods are custom request handlers serving lib/skills.mjs's manifest, and
+// it is declared in the capabilities initialize and server/discover return.
+// The SDK's own SkillsExtension (@modelcontextprotocol/server/ext/skills)
+// is not used: it attaches to an McpServer, builds its own catalog (its own
+// MIME types, cursors and messages) and lists skills through a resource
+// template, so every listing would differ from what the tools list_skills
+// and get_skill serve from the one manifest. A request may carry the
+// 2026-07-28 revision's params._meta or none.
 const params = (shape) => z.looseObject({ _meta: z.any().optional(), ...shape });
-const SkillsListSchema = z.object({ method: z.literal('skills/list'), params: params({ cursor: z.string().optional() }).optional() });
-const SkillsGetSchema = z.object({ method: z.literal('skills/get'), params: params({ uri: z.string() }) });
-const DirectoryReadSchema = z.object({ method: z.literal('resources/directory/read'),
-                                       params: params({ uri: z.string(), cursor: z.string().optional() }) });
 export const CAPABILITIES = { tools: {}, resources: {}, extensions: { [EXTENSION]: { directoryRead: true } } };
-const RESOURCE_NOT_FOUND = -32002;   // resources/read of an unknown URI, in the base revisions the SDK negotiates
 
 // One page of `items` from `cursor` (an opaque offset); entries are never split.
 function page(items, cursor, size) {
   let start = 0;
   if (cursor !== undefined) {
     start = /^[0-9]+$/.test(Buffer.from(cursor, 'base64url').toString()) ? Number(Buffer.from(cursor, 'base64url').toString()) : -1;
-    if (start < 0 || start > items.length) throw new McpError(ErrorCode.InvalidParams, `not a cursor of this listing: ${cursor}`);
+    if (start < 0 || start > items.length) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `not a cursor of this listing: ${cursor}`);
   }
   const end = Math.min(items.length, start + size);
   return { items: items.slice(start, end), ...(end < items.length ? { nextCursor: Buffer.from(String(end)).toString('base64url') } : {}) };
@@ -144,52 +143,64 @@ function loginPage(state, users) {
 export function serve({ support, gateway, port = 0, clientsPath = ':memory:', standinUsers = null, log = () => {}, pageSize = 100 }) {
   const clients = new Clients(clientsPath);
   const base = () => gateway.base;
-  const challenge = () => `Bearer resource_metadata="${base()}/.well-known/oauth-protected-resource"`;
 
   function mcpServer(caller) {
     const server = new Server({ name: 'tinyactors-support', version: VERSION },
       { capabilities: CAPABILITIES, instructions: INSTRUCTIONS });
     const { manifest } = gateway.content;
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    server.setRequestHandler('tools/list', async () => ({
       tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, inputSchema: t.input,
                                                           outputSchema: t.output, ...(t.meta ? { _meta: t.meta } : {}) })) }));
     // A result is its structured content and a line of text; JSON only in
     // the structured content (lib/tools.mjs).
-    server.setRequestHandler(CallToolRequestSchema, async (request) =>
+    server.setRequestHandler('tools/call', async (request) =>
       toolResult(gateway, caller, request.params.name, request.params.arguments));
-    server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    server.setRequestHandler('resources/list', async () => ({
       resources: [
         { uri: APP_URI, name: 'Issues', description: 'The issue list: filter, open, report, triage, close', mimeType: APP.mimeType },
         ...manifest.skills.flatMap((entry) => entry.resources.map((r) => resourceOf(manifest.files.get(r.uri), entry.frontmatter))),
       ] }));
-    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    server.setRequestHandler('resources/read', async (request) => {
       if (request.params.uri === APP_URI)
         return { contents: [{ uri: APP_URI, mimeType: APP.mimeType, text: APP.html, _meta: APP.meta }] };
       const file = manifest.files.get(request.params.uri);
-      if (!file) throw new McpError(RESOURCE_NOT_FOUND, `Resource not found: ${request.params.uri}`, { uri: request.params.uri });
+      if (!file) throw new ResourceNotFoundError(request.params.uri);
       return { contents: [contentOf(file)] };
     });
     // The Skills extension: a complete manifest per skill, one skill by its
     // SKILL.md's URI, and a directory's direct children.
-    server.setRequestHandler(SkillsListSchema, async (request) => {
-      const { items, nextCursor } = page(manifest.skills, request.params?.cursor, pageSize);
+    server.setRequestHandler('skills/list', { params: params({ cursor: z.string().optional() }) }, async (request) => {
+      const { items, nextCursor } = page(manifest.skills, request.cursor, pageSize);
       return { resultType: 'complete', skills: items, ...(nextCursor ? { nextCursor } : {}), ttlMs: TTL_MS, cacheScope: CACHE_SCOPE };
     });
-    server.setRequestHandler(SkillsGetSchema, async (request) => {
-      const skill = manifest.skills.find((entry) => entry.uri === request.params.uri);
-      if (!skill) throw new McpError(ErrorCode.InvalidParams, `not a skill this server serves: ${request.params.uri}`);
+    server.setRequestHandler('skills/get', { params: params({ uri: z.string() }) }, async (request) => {
+      const skill = manifest.skills.find((entry) => entry.uri === request.uri);
+      if (!skill) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `not a skill this server serves: ${request.uri}`);
       return { resultType: 'complete', skill, ttlMs: TTL_MS, cacheScope: CACHE_SCOPE };
     });
-    server.setRequestHandler(DirectoryReadSchema, async (request) => {
-      const children = manifest.directories.get(request.params.uri);
-      if (!children) throw new McpError(ErrorCode.InvalidParams, `not a directory this server serves: ${request.params.uri}`);
-      const { items, nextCursor } = page(children, request.params.cursor, pageSize);
-      return { resultType: 'complete', resources: items, ...(nextCursor ? { nextCursor } : {}), ttlMs: TTL_MS, cacheScope: CACHE_SCOPE };
-    });
+    server.setRequestHandler('resources/directory/read', { params: params({ uri: z.string(), cursor: z.string().optional() }) },
+      async (request) => {
+        const children = manifest.directories.get(request.uri);
+        if (!children) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `not a directory this server serves: ${request.uri}`);
+        const { items, nextCursor } = page(children, request.cursor, pageSize);
+        return { resultType: 'complete', resources: items, ...(nextCursor ? { nextCursor } : {}), ttlMs: TTL_MS, cacheScope: CACHE_SCOPE };
+      });
     return server;
   }
 
-  async function mcp(request, response) {
+  // The 2026-07-28 revision (a request carries its revision in params._meta
+  // and the MCP-Protocol-Version header; server/discover instead of
+  // initialize): the SDK's per-request handler, answering JSON (an exchange
+  // would turn into an event stream only for a notification sent before its
+  // result, and no handler here sends one). The caller
+  // rides in authInfo, which the handler passes through untouched.
+  const modern = createMcpHandler(({ authInfo }) => mcpServer(authInfo?.extra?.caller ?? null),
+    { legacy: 'reject', maxRequestBodySize: LIMIT });
+  const modernNode = toNodeHandler(modern, { maxRequestBodySize: LIMIT });
+
+  // /mcp and /: the token checked and the caller found here, before either
+  // revision's handler, so a tool that needs a login is a 401 on both.
+  async function mcp(request, response, resource) {
     if (request.method !== 'POST') return send(response, 405, { error: 'POST only: this server is stateless' }, { allow: 'POST' });
     const text = await body(request);
     let message;
@@ -201,26 +212,46 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
     const caller = token ? await gateway.caller(token, {
       peek: !calls.some((m) => m?.method === 'tools/call'),
       refresh: calls.some((m) => m?.method === 'tools/call' && m.params?.name === 'whoami') }) : null;
-    if (token && !caller) return send(response, 401, { error: 'invalid_token' }, { 'www-authenticate': `${challenge()}, error="invalid_token"` });
+    const metadata = `Bearer resource_metadata="${metadataURL(resource)}"`;
+    if (token && !caller) return send(response, 401, { error: 'invalid_token' }, { 'www-authenticate': `${metadata}, error="invalid_token"` });
     if (!caller && calls.some((m) => m?.method === 'tools/call' && gateway.needsCaller(m.params?.name)))
-      return send(response, 401, { error: 'sign in to use this tool' }, { 'www-authenticate': challenge() });
+      return send(response, 401, { error: 'sign in to use this tool' }, { 'www-authenticate': metadata });
+    if (!(await isLegacyRequest(await toWebRequest(request, message), message))) {
+      request.auth = { token: token ?? '', clientId: '', scopes: [], extra: { caller } };
+      return modernNode(request, response, message);
+    }
+    // The 2025 revisions (2025-11-25, 2025-06-18, ...: initialize, then
+    // requests with no envelope): a server and a transport for this one
+    // exchange, answering JSON.
     const server = mcpServer(caller);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     response.on('close', () => { transport.close(); server.close(); });
     await server.connect(transport);
     await transport.handleRequest(request, response, message);
   }
 
+  // The protected resource is the address the client connected to: the
+  // root, or /mcp. Its metadata is at the well-known path RFC 9728 (section
+  // 3.1) forms from it, the resource's path after the well-known name, and
+  // names that resource (section 3.3: identical to the one it was formed from).
+  const resourceAt = (path) => (path === '/mcp' ? `${base()}/mcp` : base());
+  const metadataURL = (resource) => `${base()}/.well-known/oauth-protected-resource${new URL(resource).pathname.replace(/\/$/, '')}`;
+  // An MCP request at /: a POST, or a client's GET or DELETE (it asks for an
+  // event stream, or sends JSON-RPC); a browser's GET is the page.
+  const isMCP = (request) => request.method === 'POST' || /text\/event-stream/.test(request.headers.accept ?? '')
+    || /application\/json/.test(request.headers['content-type'] ?? '');
+
   async function route(request, response) {
     const url = new URL(request.url, 'http://local');
     const path = url.pathname, query = Object.fromEntries(url.searchParams);
-    if (path === '/mcp') return mcp(request, response);
+    if (path === '/mcp') return mcp(request, response, resourceAt('/mcp'));
+    if (path === '/' && isMCP(request)) return mcp(request, response, resourceAt('/'));
     if (path === '/healthz') return send(response, 200, { ok: true, restored: support.restored });
     if (path === '/') return send(response, 200, `<!doctype html><meta charset="utf-8"><title>tinyactors support</title>
 <p>The support channel of tinyactors for agents: connect an MCP client to <code>${escape(base())}/mcp</code>.</p>`);
     if (path === '/.well-known/oauth-protected-resource' || path === '/.well-known/oauth-protected-resource/mcp')
-      return send(response, 200, { resource: gateway.resource, authorization_servers: [base()], bearer_methods_supported: ['header'],
-                                   resource_name: 'tinyactors support' });
+      return send(response, 200, { resource: resourceAt(path.slice('/.well-known/oauth-protected-resource'.length)),
+                                   authorization_servers: [base()], bearer_methods_supported: ['header'], resource_name: 'tinyactors support' });
     if (path === '/.well-known/oauth-authorization-server' || path === '/.well-known/openid-configuration')
       return send(response, 200, {
         issuer: base(), authorization_endpoint: `${base()}/authorize`, token_endpoint: `${base()}/token`,
@@ -288,6 +319,7 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
     const url = new URL(request.url, 'http://local');
     const path = url.pathname;
     if (!followed.test(path) && !(path === '/mcp' && response.statusCode >= 400)) return;
+    if (path === '/' && isMCP(request) && response.statusCode < 400) return;   // MCP at the root, answered: not a step of the login
     const q = url.searchParams;
     const fields = path === '/authorize'
       ? ` client_id=${q.get('client_id')} redirect_uri=${q.get('redirect_uri')} resource=${q.get('resource')} scope=${q.get('scope')} pkce=${q.get('code_challenge_method')}`

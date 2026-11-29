@@ -15,7 +15,7 @@ import { MemoryBlobs } from '../lib/processors/blobs.mjs';
 import { Catalog } from '../lib/processors/catalog.mjs';
 import { Scanner } from '../lib/processors/scan.mjs';
 import { FakeGitHub, FakeJev } from '../lib/processors/standins.mjs';
-import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import { TOOLS, summarize } from '../lib/tools.mjs';
 
 // Every tool result a test sees is checked as a client would: its structured
@@ -131,4 +131,29 @@ export function zip(entries, { claim } = {}) {
     header.writeUInt32LE(claim ?? data.length, 22); header.writeUInt16LE(file.length, 26);
     return Buffer.concat([header, file, data]);
   }));
+}
+
+// The protocol revisions the server serves, and how a client of each sends
+// a request over Streamable HTTP: a 2025 client initializes, then sends
+// MCP-Protocol-Version on each later request; a 2026-07-28 client puts its
+// revision, info and capabilities in every request's params._meta and sends
+// the MCP-Protocol-Version, Mcp-Method and (for a call or a read) Mcp-Name
+// headers (SEP-2243).
+export const REVISIONS = ['2026-07-28', '2025-11-25', '2025-06-18'];
+export const MODERN = '2026-07-28';
+const ENVELOPE = (revision) => ({ 'io.modelcontextprotocol/protocolVersion': revision,
+  'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} });
+const NAMED = { 'tools/call': 'name', 'resources/read': 'uri' };
+let requestID = 0;
+export async function rpcAt(url, { revision = '2025-11-25', method, params, token, envelope = revision >= MODERN }) {
+  const modern = revision >= MODERN && envelope;
+  const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+    ...(method !== 'initialize' ? { 'mcp-protocol-version': revision } : {}),
+    ...(modern ? { 'mcp-method': method, ...(NAMED[method] ? { 'mcp-name': params[NAMED[method]] } : {}) } : {}) };
+  const sent = modern ? { ...params, _meta: { ...ENVELOPE(revision), ...params?._meta } } : params;
+  const response = await fetch(url, { method: 'POST', headers,
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++requestID, method, ...(sent ? { params: sent } : {}) }) });
+  const text = await response.text();
+  return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
 }

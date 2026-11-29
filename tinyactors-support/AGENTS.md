@@ -26,6 +26,48 @@ workarounds and files, and hears back when an issue is fixed. The root
 - **The server is transport** (`lib/http.mjs`): MCP over Streamable HTTP,
   stateless; the OAuth authorization server; uploads and signed downloads.
 
+## Protocol revisions and addresses
+
+The maintainer, 2026-11-29: serve MCP at `/` as well as `/mcp`, on the
+SDK's 2.x line, so clients of revision 2026-07-28 connect (Codex posts to
+the root; 2026-07-28 clients got `Unsupported protocol version` from SDK
+1.32.2).
+
+- **The SDK:** `@modelcontextprotocol/server` 2.4.0 and
+  `@modelcontextprotocol/node` 2.1.2 (both 2026-10-23), zod 4.6.7
+  (2026-10-12), pinned exactly.
+- **Both eras, one server:** a request is routed with the SDK's
+  `isLegacyRequest`. A 2026-07-28 request (its revision, client info and
+  capabilities in `params._meta`; the `MCP-Protocol-Version`, `Mcp-Method`
+  and, for a call or a read, `Mcp-Name` headers; `server/discover`) goes
+  to `createMcpHandler` with `legacy: 'reject'`; a 2025 request
+  (`initialize`, 2025-11-25, 2025-06-18 and older) to a
+  `NodeStreamableHTTPServerTransport` with `enableJsonResponse`, as
+  before, so 2025 clients get the same JSON answers. Both build the same
+  `Server` (`mcpServer(caller)`). `server/discover` lists 2026-07-28 only:
+  the SDK lists modern revisions there, and 2025 clients use `initialize`.
+- **Before either:** the token and the caller are checked by hand, so a
+  tool that needs a login is a 401 on every revision; the caller reaches a
+  2026-07-28 server through `authInfo.extra`, which the handler passes
+  through untouched.
+- **Addresses:** a POST to `/`, or a GET or DELETE asking for an event
+  stream or sending JSON, is MCP; a browser's GET `/` is the page. Each
+  address is its own protected resource (RFC 9728): the root's metadata at
+  `/.well-known/oauth-protected-resource` names `https://mcp.tinyactors.dev`,
+  and `/mcp`'s at `/.well-known/oauth-protected-resource/mcp` names
+  `https://mcp.tinyactors.dev/mcp` (section 3.1 forms the URL from the
+  resource's path; section 3.3 requires the document to name the resource
+  it was formed from); each 401 names its own. `/authorize` takes either
+  resource (a trailing slash ignored), and a token for either works at
+  both: grants are not bound to a resource.
+- **Errors:** `resources/read` of an unknown URI is `-32602` with the URI
+  in `data`, on every revision: 2026-07-28 requires it, and the SDK maps
+  `-32002` to it on the 2025 revisions too.
+- **Tests:** `test/revisions.test.mjs`, each revision at both addresses:
+  discovery, `tools/list` (every output schema), a call, the 401 and its
+  metadata, `skills/list`, a signed-in call, the OAuth flow for each
+  resource; `test/skills.test.mjs` runs on 2026-07-28 and 2025-11-25.
+
 ## Skills over MCP
 
 Decided by the maintainer (2026-11-27): implement the MCP Skills extension,
@@ -34,16 +76,17 @@ and keep the tools for hosts without it.
 - **The extension** is `io.modelcontextprotocol/skills`, Beta
   ([specification](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx),
   SEP-2640, written against base revision 2026-07-28). The server declares
-  it in `initialize`'s capabilities (`extensions:
+  it in its capabilities (`extensions:
   {"io.modelcontextprotocol/skills": {"directoryRead": true}}`, beside
-  `resources`): the pinned SDK (1.32.2) negotiates revisions up to
-  2025-11-25 and has no `server/discover`, so `initialize` is where a
-  client sees it. The SDK has no types for the extension, so `skills/list`,
-  `skills/get` and `resources/directory/read` are custom request handlers
-  (`lib/http.mjs`), as the extension's implementations list says servers
-  on older SDKs register them; its TypeScript support is in SDK 2.4.0
-  (`ext/skills`), a major version up. A request may carry the 2026-07-28
-  revision's `params._meta` or none.
+  `resources`), which a 2026-07-28 client reads from `server/discover` and
+  a 2025 client from `initialize`. `skills/list`, `skills/get` and
+  `resources/directory/read` are custom request handlers of the SDK's
+  low-level `Server` (`lib/http.mjs`), not the SDK's `SkillsExtension`
+  (`@modelcontextprotocol/server/ext/skills`, 2.4.0): that one attaches to
+  an `McpServer`, lists skills through a resource template and builds its
+  own catalog (its own MIME types, cursors and messages), so its listings
+  would differ from what `list_skills` and `get_skill` serve from the one
+  manifest.
 - **One manifest** (`lib/skills.mjs`), read once at startup: every file
   of each skill with its `sha256:` digest and size, SKILL.md's
   frontmatter, and the directory tree. The methods, `resources/list` and
@@ -104,13 +147,14 @@ The maintainer's rules (2026-11-27), and what they rest on:
   Content"](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content));
   the rule takes the SHOULD's exception, so a client that reads only
   `content` sees the line, not the data.
-- **Every tool has an `outputSchema`**, an object schema (the SDK's
-  `ToolSchema` requires `type: "object"`, `@modelcontextprotocol/sdk`
-  1.32.2 `types.js:1252`), and every answer kind conforms: filed, counted,
+- **Every tool has an `outputSchema`**, an object schema (SDK 1.x's
+  `ToolSchema` required `type: "object"`; 2.x serves a non-object schema
+  to 2025 clients wrapped in `{result}`, so an object keeps every revision's
+  `tools/list` the same), and every answer kind conforms: filed, counted,
   fixed, regressed, refused, failed, and an `error` for a call that never
-  reached the tracker. The SDK's client validates `structuredContent`
-  against it (`client/index.js:485-500`); `test/stack.mjs` checks every
-  result with the same validator (`@modelcontextprotocol/sdk/validation/ajv`).
+  reached the tracker. The SDK's clients validate `structuredContent`
+  against it; `test/stack.mjs` checks every result with the SDK's validator
+  (`@modelcontextprotocol/server/validators/ajv`).
 - **Data that reads better as a view gets an MCP App**
   ([the extension's specification, 2026-01-26](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx);
   `@modelcontextprotocol/ext-apps` 2.0.4, whose wire protocol is that of
