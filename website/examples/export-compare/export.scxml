@@ -4,11 +4,15 @@
     <data id="cancelOnRevocation" expr="false"/>
   </datamodel>
   <state id="preparing">
-    <transition event="export.failed" target="retrying"/>
+    <transition event="export.failed" target="retrying">
+      <send type="urn:export-queue" event="retry.enqueue"/>
+    </transition>
     <transition event="access.revoked" cond="cancelOnRevocation" target="canceled"/>
   </state>
   <state id="retrying">
-    <transition event="access.revoked" cond="cancelOnRevocation" target="canceled"/>
+    <transition event="access.revoked" cond="cancelOnRevocation" target="canceled">
+      <send type="urn:export-queue" event="retry.cancel"/>
+    </transition>
     <transition event="retry.finished" target="requested">
       <send type="urn:export-email" event="email.send"/>
     </transition>

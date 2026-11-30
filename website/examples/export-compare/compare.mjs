@@ -11,12 +11,19 @@ export function compile(text) {
 export async function run(compiled, events, cancelOnRevocation) {
   const clock = new SimulatedClock();
   const requests = [];
+  const queue = [];
   let hasAccess = true;
   let outcome = 'pending';
   const host = new Host(compiled, {
     system: 'export-demo',
     clock,
     ioProcessors: {
+      'urn:export-queue': {
+        receive(send) {
+          if (send.event === 'retry.enqueue') queue.push({ name: 'Customer list export', attempt: 2 });
+          if (send.event === 'retry.cancel') queue.shift();
+        },
+      },
       'urn:export-email': {
         receive(send) {
           requests.push({ event: send.event, hasAccess, time: clock.now });
@@ -33,12 +40,12 @@ export async function run(compiled, events, cancelOnRevocation) {
     for (const event of events) {
       clock.increment(100);
       if (event === revocation) hasAccess = false;
-      if (outcome === 'pending') {
-        actor.send(event);
-        await host.idle();
-      }
+      if (outcome !== 'pending') continue;
+      if (event === completion && !queue.shift()) continue;
+      actor.send(event);
+      await host.idle();
     }
-    return { outcome, requests };
+    return { outcome, requests, queue, hasAccess };
   } finally {
     host.close();
   }

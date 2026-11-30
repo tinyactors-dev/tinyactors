@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compare, compile, onlySendsWithAccess, run, sequences } from './compare.mjs';
+import { compare, compile, completion, failure, onlySendsWithAccess, revocation, run, sequences } from './compare.mjs';
 
 const chart = compile(readFileSync(new URL('./export.scxml', import.meta.url), 'utf8'));
 try {
+  const withoutFailure = await run(chart, [completion], false);
+  assert.deepEqual(withoutFailure.queue, []);
+  assert.deepEqual(withoutFailure.requests, []);
+  assert.deepEqual((await run(chart, [failure], false)).queue, [{ name: 'Customer list export', attempt: 2 }]);
+  assert.equal((await run(chart, [failure, revocation], false)).queue.length, 1);
+  assert.deepEqual((await run(chart, [failure, revocation], true)).queue, []);
+  assert.deepEqual((await run(chart, [failure, completion], false)).queue, []);
   const withRevocationFirst = await compare(chart, true);
   assert.deepEqual(withRevocationFirst.map(result => result.outcome), ['requested', 'canceled']);
   assert.equal(onlySendsWithAccess(withRevocationFirst[0]), false);

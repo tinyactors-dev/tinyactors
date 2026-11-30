@@ -396,12 +396,18 @@ ta-playground.hero__scene.export-preview {
   display: grid; gap: var(--space-1); margin: 0; padding-left: var(--space-5);
   color: var(--fg-2); font: var(--type-body-sm);
 }
-.export-demo__outbox {
+.export-demo__queue, .export-demo__outbox {
   padding: var(--space-3); border: 1px solid var(--border-1);
   border-radius: var(--radius-2); background: var(--bg-app);
 }
-.export-demo__outbox h3, .export-demo__outbox p { margin: 0; font: var(--type-body-sm); }
-.export-demo__outbox h3, .export-demo__detail { color: var(--fg-2); }
+.export-demo__queue h3, .export-demo__queue p, .export-demo__outbox h3, .export-demo__outbox p {
+  margin: 0; font: var(--type-body-sm);
+}
+.export-demo__queue h3, .export-demo__outbox h3, .export-demo__detail { color: var(--fg-2); }
+.export-demo__queue h3 { display: flex; justify-content: space-between; gap: var(--space-2); }
+.export-demo__queue p { margin-top: var(--space-2); }
+.export-demo__queue[data-queued="true"] { border-color: var(--accent); }
+.export-demo__queue[data-queued="true"] p { font-weight: var(--fw-semibold); }
 .export-demo__outbox .export-demo__result { margin: var(--space-2) 0 var(--space-1); font-weight: var(--fw-semibold); }
 .export-demo__outbox[data-outcome="leak"] { background: var(--state-error-bg); border-color: var(--state-error); }
 .export-demo__outbox[data-outcome="leak"] .export-demo__result { color: var(--state-error); }
