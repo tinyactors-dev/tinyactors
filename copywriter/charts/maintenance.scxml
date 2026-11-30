@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One panel runs one maintenance operation at a time. Requests carry an
+  id. While an operation is running, other requests and replies for
+  other ids have no effect. The UI receives the start and final outcome.
+
+    refresh → refreshing → done or failed
+    clear   → clearing → resetting → done, or failed if storage refused
+
+  catalog  refresh      {id, url} → catalog.refreshed | catalog.error
+  store    clear-review {id}      → store.cleared | store.error
+  review   reset        {id}      → review.reset
+  ui       maintenance  {id, operation, state, message?}
+-->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="maintenance" initial="idle">
+  <datamodel>
+    <data id="id"/>
+    <data id="operation"/>
+    <data id="url"/>
+    <data id="message"/>
+  </datamodel>
+
+  <state id="idle">
+    <transition event="refresh" target="refreshing">
+      <assign location="id" expr="_event.data.id"/>
+      <assign location="operation" expr="'refresh'"/>
+      <assign location="url" expr="_event.data.url"/>
+    </transition>
+    <transition event="clear" target="clearing">
+      <assign location="id" expr="_event.data.id"/>
+      <assign location="operation" expr="'clear'"/>
+    </transition>
+  </state>
+
+  <state id="refreshing">
+    <onentry>
+      <send type="ui" event="maintenance">
+        <content expr="{ id: id, operation: operation, state: 'busy' }"/>
+      </send>
+      <send type="catalog" event="refresh">
+        <param name="id" expr="id"/>
+        <param name="url" expr="url"/>
+      </send>
+    </onentry>
+    <transition event="catalog.refreshed" cond="_event.data &amp;&amp; _event.data.id === id" target="done"/>
+    <transition event="catalog.error" cond="_event.data &amp;&amp; _event.data.id === id" target="failed">
+      <assign location="message" expr="_event.data.message"/>
+    </transition>
+  </state>
+
+  <state id="clearing">
+    <onentry>
+      <send type="ui" event="maintenance">
+        <content expr="{ id: id, operation: operation, state: 'busy' }"/>
+      </send>
+      <send type="store" event="clear-review" namelist="id"/>
+    </onentry>
+    <transition event="store.cleared" cond="_event.data &amp;&amp; _event.data.id === id" target="resetting"/>
+    <transition event="store.error" cond="_event.data &amp;&amp; _event.data.id === id" target="failed">
+      <assign location="message" expr="_event.data.message"/>
+    </transition>
+  </state>
+
+  <state id="resetting">
+    <onentry>
+      <send type="review" event="reset" namelist="id"/>
+    </onentry>
+    <transition event="review.reset" cond="_event.data &amp;&amp; _event.data.id === id" target="done"/>
+    <transition event="review.error" cond="_event.data &amp;&amp; _event.data.id === id" target="failed">
+      <assign location="message" expr="_event.data.message"/>
+    </transition>
+  </state>
+
+  <state id="done">
+    <onentry>
+      <send type="ui" event="maintenance">
+        <content expr="{ id: id, operation: operation, state: 'done' }"/>
+      </send>
+    </onentry>
+    <transition target="idle"/>
+  </state>
+
+  <state id="failed">
+    <onentry>
+      <send type="ui" event="maintenance">
+        <content expr="{ id: id, operation: operation, state: 'failed', message: message }"/>
+      </send>
+    </onentry>
+    <transition target="idle"/>
+  </state>
+</scxml>
