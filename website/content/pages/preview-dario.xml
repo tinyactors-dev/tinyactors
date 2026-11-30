@@ -74,7 +74,7 @@
 
   <section id="prompt" layout="closing">
     <heading>Simulate one job</heading>
-    <p>Paste the prompt into your coding agent. Pick a job and a rule it has to follow. Replay the race and inspect what happened to the queue or database.</p>
+    <p>Paste this prompt into your coding agent. It asks which job you want to test and what must always hold, then builds a simulation you can replay.</p>
     <prompt>
       <label>Copy agent prompt</label>
       <copied>Prompt copied</copied>
