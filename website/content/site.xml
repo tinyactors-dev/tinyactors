@@ -129,6 +129,22 @@
       <rule id="history">Tell how the reader's system got where it is as a sequence of reasonable steps, then what it costs; say what the design does not fix.</rule>
       <rule id="order">Terms are introduced before they are used, and each section ends where the next one's question starts.</rule>
     </voice>
+    <voice id="dario" role="alternate" kinds="explanation how-to tutorial reference">
+      <name>Dario</name>
+      <description>A first-person account of figuring something out, with enough detail for the reader to follow the reasoning or try the thing themselves.</description>
+      <rule id="opening">Open on the friction that made the piece worth writing, a specific scene, or the job the tool does. Give the reader something concrete in the first paragraph.</rule>
+      <rule id="expectations">When an attempt drives the piece, say what you expected and what actually happened. Keep the failed attempt if it explains why you changed course.</rule>
+      <rule id="evidence">Give the detail that lets the reader check the point, such as a command and its output, the time something took, or the words someone used. Keep the unit and the circumstances with the number.</rule>
+      <rule id="cause">Say what you think caused the result and why it mattered. If you have a hunch, call it a hunch and say what would help you check it.</rule>
+      <rule id="address">Use “I” for your own choices, mistakes and observations. Use “you” for an action the reader can take or a real question they can answer. Contractions are natural.</rule>
+      <rule id="questions">Ask a question when the answer could change a decision or make the explanation clearer. Answer it where you can. Leave it open if it is still open.</rule>
+      <rule id="rhythm">Use a longer sentence when it takes one to carry the reasoning. Give a surprise, verdict or change of mind a short sentence of its own when it earns the space.</rule>
+      <rule id="humor">Let the joke come from something that happened. A dry aside or a quick reaction is enough. Use an exclamation or emoji when it fits a personal reaction.</rule>
+      <rule id="personal">In a personal piece, include how the event felt when that feeling affected the decision. If you score a goal, give the verdict plainly and say what got in the way.</rule>
+      <rule id="technical">For a tool, say what it does and give an invocation with its result when useful. In instructions, say what you should see. In reference, put defaults, limits and failure behavior where the reader looks for them.</rule>
+      <rule id="ending">End at the point the experience got you to, such as a change to make, a next attempt, or a question you still need to answer. In reference, stop when the reader has the answer.</rule>
+      <rule id="facts">Use the facts in the material you have. Keep hypothetical examples identifiable and preserve the author's uncertainty. Never invent an experience, quotation or result to make the writing sound personal.</rule>
+    </voice>
   </voices>
 
   <!-- The maintainer, 2026-11-28, from the content audit: Docs, Guides,

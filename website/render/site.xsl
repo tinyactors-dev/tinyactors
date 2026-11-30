@@ -566,7 +566,7 @@
   <!-- The voice a kind of page is written in. -->
   <xsl:function name="f:voice" as="element(s:voice)">
     <xsl:param name="kind" as="xs:string"/>
-    <xsl:sequence select="$site/s:voices/s:voice[tokenize(@kinds) = $kind]"/>
+    <xsl:sequence select="$site/s:voices/s:voice[not(@role = 'alternate')][tokenize(@kinds) = $kind]"/>
   </xsl:function>
 
   <!-- ===================================================== sections -->

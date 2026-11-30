@@ -235,16 +235,15 @@
 
   <xs:element name="voices">
     <xs:annotation><xs:documentation>
-      How the site writes, defined once: one voice for each kind of page.
-      The build publishes each as /voices/&lt;id&gt;.xml
-      (schema/voice.xsd), its rules whole, which every page of its kinds
-      links in its head.
+      How the site writes, with one default voice for each kind of page.
+      The build publishes every voice as /voices/&lt;id&gt;.xml
+      (schema/voice.xsd), its rules whole. Pages link their kind's default.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element ref="voice" maxOccurs="unbounded"/>
       </xs:sequence>
-      <xs:assert test="(: every kind of page has exactly one voice :) every $k in ('pitch', 'tutorial', 'how-to', 'reference', 'explanation') satisfies count(voice[@kinds = $k]) eq 1"/>
+      <xs:assert test="(: every kind of page has exactly one default voice :) every $k in ('pitch', 'tutorial', 'how-to', 'reference', 'explanation') satisfies count(voice[not(@role = 'alternate')][tokenize(@kinds) = $k]) eq 1"/>
     </xs:complexType>
   </xs:element>
 
@@ -276,6 +275,9 @@
         </xs:simpleType>
       </xs:attribute>
       <xs:attribute name="extends" type="audience-id"/>
+      <xs:attribute name="role">
+        <xs:simpleType><xs:restriction base="xs:token"><xs:enumeration value="alternate"/></xs:restriction></xs:simpleType>
+      </xs:attribute>
       <xs:assert test="(: a voice does not extend itself :) not(@extends = @id)"/>
     </xs:complexType>
     <xs:unique name="rule-ids">

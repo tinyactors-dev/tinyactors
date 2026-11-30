@@ -367,3 +367,5 @@ another (`extends`): the build writes its rules whole, the extended
 voice's first, each replaced by the voice's own of the same id. `mise run
 test` checks that every page with a purpose links one voice made for its
 kind, and that every voice file validates against `voice.xsd`.
+Voices with `role="alternate"` are published in the catalog. Each page
+kind picks its default from the other voices.
