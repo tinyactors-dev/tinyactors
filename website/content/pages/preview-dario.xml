@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="preview-dario" path="/preview/dario/" preview="true">
+  <title>tinyactors · Dario homepage preview</title>
+  <description>Simulate event sequences, see what changes and compare new rules on live traffic.</description>
+  <purpose kind="pitch" for="agent-platform tech-lead workflow-tester"/>
+
+  <hero>
+    <headline>Verifiable logic for live systems</headline>
+    <lede>tinyactors runs the rules that tell your application how to respond to events. Bugs like a deleted record reappearing after a sync are hard to reproduce. With tinyactors, you can simulate different sequences of events and catch bugs before they reach production.</lede>
+    <actions>
+      <action to="preview-dario" section="export">Try the export demo</action>
+      <action to="preview-dario" section="prompt">Get the agent prompt</action>
+    </actions>
+    <playground src="../../examples/export-compare/preview.mjs">
+      <description>An export retry finishes after the recipient loses access. The worker still sends the file.</description>
+    </playground>
+  </hero>
+
+  <section id="export" layout="split">
+    <heading>The export finishes after access is revoked</heading>
+    <p>Take a routine case. A teammate requests an export of private project data. The job fails and queues a retry.</p>
+    <p>You remove the teammate from the project. You’d expect that to stop the export from reaching them.</p>
+    <p>Then the retry succeeds, and the worker emails them the file.</p>
+    <playground src="../../examples/export-compare/demo.mjs">
+      <description>Try revoking access before or after the retry finishes. With revocation first, the current version asks to send the file and the new version cancels the export.</description>
+    </playground>
+  </section>
+
+  <section id="property">
+    <heading>Check the rule across event orders</heading>
+    <p>Each version is a statechart. When an event arrives, the chart decides what to do based on what’s already happened. The request to send an email is itself an event, so the test can check it directly.</p>
+    <p>You’ve tried two event orders. A property test runs many more and checks the same rule each time. The export can only ask to send the file while the recipient has access.</p>
+    <actions>
+      <action href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/examples/export-compare/main.mjs">See the property test</action>
+    </actions>
+  </section>
+
+  <section id="live">
+    <heading>Compare decisions on live traffic</heading>
+    <p>Start both versions from the same facts and feed them the same live events. The current version delivers exports. Send the new version’s requests to a log.</p>
+    <p>Suppose the new version cancels an export the current one asks to send. <link to="guide-journal">Replay the events</link> leading up to it and see which rule made the difference. When you trust the new decision, let the new version handle delivery.</p>
+  </section>
+
+  <section id="performance">
+    <heading>Run many statecharts in one process</heading>
+    <p>tinyactors keeps the overhead per actor low enough that each export, connection, or session can have its own statechart.</p>
+    <p>In the Performance Lab, choose how many actors to run and see how many events they handle per second on your device. In the Anthill, watch a colony of actors work by sending each other messages.</p>
+    <actions>
+      <action to="performance">Measure it in your browser</action>
+      <action to="anthill">Open the Anthill</action>
+    </actions>
+  </section>
+
+  <section id="start">
+    <heading>Start with one part of your app</heading>
+    <p>Pick a job that retries or a connection that has to recover. Ask your coding agent to trace the events it handles and what it asks other services to do.</p>
+    <p>Turn those rules into a statechart. Run it alongside your existing code and look at the first decision that comes out differently.</p>
+    <actions>
+      <action to="docs-quickstart">Run your first actor</action>
+      <action to="docs-agents">Build with a coding agent</action>
+    </actions>
+  </section>
+
+  <section id="questions">
+    <heading>Questions</heading>
+    <list as="questions">
+      <item><term>When does XState fit?</term><text>XState is a good default for JavaScript and TypeScript. Consider tinyactors when your charts need to run in Python or C, or when you need many stateful actors handling events at a high rate in one process.</text></item>
+      <item><term>Who sends the email?</term><text>The chart requests delivery. Your application checks whether the recipient still has access and sends the file.</text></item>
+      <item><term>Who writes the property tests?</term><text>You choose which sequences to generate and which rules to check. tinyactors runs the chart with the clock and services you supply.</text></item>
+      <item><term>What happens if the process crashes?</term><text>Your application owns durable state and uses it to rebuild what it needs after a restart.</text></item>
+    </list>
+  </section>
+
+  <section id="prompt" layout="closing">
+    <heading>Model one job</heading>
+    <p>Paste the prompt into your coding agent. Start with a job in your repo and one rule worth changing. Check what both versions leave in the queue or database after the same events.</p>
+    <prompt>
+      <label>Copy agent prompt</label>
+      <copied>Prompt copied</copied>
+      <preview>Read the prompt</preview>
+      <text>Model one existing job in this repository as a tinyactors statechart and test one change to its behavior.
+
+Read the repository instructions and the using-tinyactors skill first. If you have the tinyactors support tools, load the skill with get_skill. Otherwise read it here:
+https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-support/skills/using-tinyactors/SKILL.md
+
+Read its testing reference and the getting-started guide for this repo’s runtime. Use the installed version’s docs when checking an API.
+
+1. Find a job worth modeling
+
+   Look for a job that waits for an external result, retries, times out, or can be canceled. Trace how it starts, what wakes it up, what it persists, and which outside actions it requests. Recommend one job small enough to test on its own. Show where its behavior lives in the code and why you picked it.
+
+2. Ask what should happen
+
+   Ask one question at a time and wait for the user's answer. Start with whether this is the job the user wants to model. Then use a concrete event sequence from the code to ask about behavior that needs a decision.
+
+   For example, if a result can arrive after a timeout, ask what should happen when it does. If a retry can repeat an external action, ask which actions may repeat. Ask which rule the user wants to change and what must still hold after the change. Skip questions the code or tests already answer. If the code and tests disagree, show the user the conflict.
+
+3. Model the job
+
+   Write an SCXML chart for the job’s lifecycle. Keep the state and data it needs to decide what happens next. Keep durable records in the application’s database so it can rebuild the actor after a restart. Put external work behind I/O processors. Give waits a timeout and account for duplicate events and late results where they apply. Compile with warnings treated as errors.
+
+4. Simulate the services and compare both versions
+
+   Give the existing implementation and the chart separate copies of the same starting data. Feed both the same events, in the same order, on a simulated clock.
+
+   Use stateful stand-ins at the I/O boundary. Implement the service behavior this job depends on. A queue stand-in should show which messages are pending, in flight, or acknowledged. A database stand-in should apply writes to its test data and return those updated rows on later reads. Keep every effect inside the simulation.
+
+   After each event and its resulting work have settled, capture the state of the relevant tables and queues for both versions. Show the changed rows and messages in a readable trace. Include the event and simulated time so the user can see what caused each change.
+
+   Start with a sequence where both versions should agree. Then test the agreed rule change. Try both orders of the relevant events and any timeout, duplicate, or late reply that could affect the result. Check the resulting service state as well as the requests the job made. If a generated run fails, give the user the sequence or seed and the first step where the results diverge.
+
+5. Show the user the result
+
+   Run the tests. Point to the chart and the comparison test. Show one sequence where the implementations agree and the sequence that demonstrates the intended change. Show the user what each version left in the database and queue at the first difference. Call out any unexpected differences or gaps in coverage. Leave the chart and test ready for review before wiring the new behavior into production.</text>
+    </prompt>
+  </section>
+</page>

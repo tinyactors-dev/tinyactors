@@ -498,6 +498,9 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:attribute name="preview" type="xs:boolean" default="false">
+        <xs:annotation><xs:documentation>A page for direct review, omitted from public indexes.</xs:documentation></xs:annotation>
+      </xs:attribute>
       <xs:assert test="(: never 'formal verification': there is no model checker :) not(contains(lower-case(normalize-space(.)), 'formal verification'))"/>
       <xs:assert test="(: a passage is the explanation or the tutorial voice, for explanation and tutorial pages only :) not(.//passage) or purpose/@kind = ('explanation', 'tutorial')"/>
       <xs:assert test="(: a problem opens a section of an explanation page, right under its heading :) not(.//problem) or (purpose/@kind = 'explanation' and (every $p in .//problem satisfies $p/preceding-sibling::*[1][self::heading]))"/>
@@ -700,7 +703,7 @@
       <xs:assert test="(: a split section shows one thing beside its words :) not(@layout = 'split')
                        or count((code, example, program, figure, playground)) = 1"/>
       <xs:assert test="(: a closing section is short :) not(@layout = 'closing')
-                       or (every $b in * except heading satisfies $b/(self::p, self::install, self::actions))"/>
+                       or (every $b in * except heading satisfies $b/(self::p, self::install, self::actions, self::prompt))"/>
     </xs:complexType>
   </xs:element>
 
@@ -718,6 +721,7 @@
       <xs:element ref="claims"/>
       <xs:element ref="install"/>
       <xs:element ref="actions"/>
+      <xs:element ref="prompt"/>
       <xs:element ref="live"/>
       <xs:element ref="table"/>
       <xs:element ref="figure"/>
@@ -731,6 +735,24 @@
       <xs:element ref="api"/>
     </xs:choice>
   </xs:group>
+
+  <xs:element name="prompt">
+    <xs:annotation><xs:documentation>
+      Instructions a reader can give to a coding agent. The label names the
+      copy action, copied confirms it and preview opens the readable text.
+      The text is plain multiline content. Its internal whitespace is kept
+      in the preview, on the clipboard and in the page's Markdown.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="label" type="plain"/>
+        <xs:element name="copied" type="plain"/>
+        <xs:element name="preview" type="plain"/>
+        <xs:element name="text" type="xs:string"/>
+      </xs:sequence>
+      <xs:assert test="(: a prompt has instructions to copy :) normalize-space(text) != ''"/>
+    </xs:complexType>
+  </xs:element>
 
   <xs:element name="figure">
     <xs:annotation><xs:documentation>

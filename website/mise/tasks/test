@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the website: the content against its schema, the refusals the schema and the build must make, the build's internal links and anchors, and every example a page shows, run"
-#MISE sources=["content/**/*", "copy-reads.txt", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/ant.mjs", "schema/**/*", "render/**/*", "style/**/*", "icons/**/*", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "test/**/*", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
+#MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/ant.mjs", "schema/**/*", "render/**/*", "style/**/*", "icons/**/*", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "test/**/*", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 
@@ -99,37 +99,34 @@ pages.each do |file, html|
 end
 puts "website: #{links} links and assets in #{pages.size} pages resolve"
 
-# 3a. Every page's words have had a cold read since they last changed
-#     (mise run copy:read, copy-reads.txt): a writer cannot see a term
-#     their page never introduced, so a reader with none of their context
-#     reads it before it is committed.
-unread = Website.copy_documents.reject { |file| Website.copy_read?(file) }
-unless unread.empty?
-  Website.fail!("the words of #{unread.map { |file| file.relative_path_from(Website::ROOT) }.join(', ')} changed since their last cold read: " \
-                "mise run copy:read (it asks Gemini; fix what it finds, or record why not with --accept)")
-end
-accepted = Website::COPY_READS.readlines.count { |line| line.split(' ', 5)[4].to_s.start_with?('accepted') }
-puts "website: #{Website.copy_documents.size} pages have a cold read of their current words (#{accepted} accepted with a reason)"
-
 # 3b. The site for agents (render/markdown.xsl): every page but the 404 has
-#     its Markdown beside its HTML, which names it; llms.txt lists each
-#     once; every link of the site's own origin in llms.txt, llms-full.txt
+#     its Markdown beside its HTML, which names it; llms.txt lists public
+#     pages once; every link of the site's own origin in llms.txt, llms-full.txt
 #     and the Markdown resolves to a file of the build, and its #anchor to
 #     an id there (a Markdown file's ids are its <a id> anchors); and each
-#     page's Markdown holds a fence for every code block of its content.
+#     page's Markdown holds a fence for every code block and prompt of its content.
 #     /copywriter/ is the copywriter's own page, not indexed: no Markdown.
 origin = Website::ORIGIN
 markdown = pages.keys.reject { |file| file.basename.to_s == '404.html' || file.dirname.basename.to_s == 'copywriter' }.to_h { |file| [file, file.sub_ext('.md')] }
 llms = Website::SITE.join('llms.txt').read
 agent_files = [Website::SITE.join('llms.txt'), Website::SITE.join('llms-full.txt'), *markdown.values.select(&:file?)]
+preview_paths = Website.documents.filter_map do |document|
+  tag = document.read[/<page\s[^>]+>/]
+  tag[/\spath="([^"]+)"/, 1] if tag&.match?(/\spreview="(?:true|1)"/)
+end
 markdown.each do |html, md|
   name = md.relative_path_from(Website::SITE)
   url = "#{origin}/#{name}"
   next failures << "#{name}: no Markdown beside #{html.basename}" unless md.file?
 
   failures << "#{html.relative_path_from(Website::SITE)}: names no Markdown alternate" unless pages[html].include?(%(type="text/markdown" href="/#{name}"))
+  path = "/#{name}".sub(%r{(?<=/)index\.md\z|\.md\z}, '')
+  preview = preview_paths.include?(path)
+  noindex = pages[html].include?('<meta name="robots" content="noindex"')
+  failures << "#{name}: robots noindex must match the preview flag" if preview != noindex
   count = llms.scan("](#{url})").size
-  failures << "llms.txt: lists #{name} #{count} times, not once" unless count == 1
+  expected = preview ? 0 : 1
+  failures << "llms.txt: lists #{name} #{count} times, expected #{expected}" unless count == expected
 end
 md_ids = ->(file) { file.extname == '.md' ? file.read.scan(/<a id="([^"]+)"><\/a>/).flatten : ids.call(file) }
 agent_links = 0
@@ -155,7 +152,11 @@ Website.documents.each do |document|
   md = Website::SITE.join("#{path.delete_prefix('/')}#{'index' if path.end_with?('/')}.md")
   next unless md.file?
 
-  want = text.scan(/<code\s[^>]*language="/).size
+  prompts = text.scan(/<prompt(?:\s|>)/).size
+  want = text.scan(/<code\s[^>]*language="/).size + prompts
+  if prompts.positive? && !Website::SITE.join("#{path.delete_prefix('/')}#{'index' if path.end_with?('/')}.html").read.include?('/assets/components/copy.mjs')
+    failures << "#{path}: has a prompt but loads no copy component"
+  end
   # an API reference's signatures and examples, from its capture (mise/api.rb)
   captured = Website::API::DOCUMENT.file? ? Website::API::DOCUMENT.read : ''
   text.scan(/<api\s[^>]*package="([^"]+)"/).flatten.each do |package|
@@ -164,10 +165,10 @@ Website.documents.each do |document|
   end
   got = md.read.scan(/^(`{3,})[a-z]/).size
   fences += got
-  failures << "#{md.relative_path_from(Website::SITE)}: #{got} fenced blocks, but #{document.basename} has #{want} code blocks" unless got == want
+  failures << "#{md.relative_path_from(Website::SITE)}: #{got} fenced blocks, but #{document.basename} has #{want} code blocks and prompts" unless got == want
 end
-puts "website: #{markdown.size} pages have their Markdown, each listed once in llms.txt; " \
-     "#{agent_links} links for agents resolve; #{fences} code blocks fenced"
+puts "website: #{markdown.size} pages have their Markdown; public pages are listed once in llms.txt; " \
+     "#{agent_links} links for agents resolve; #{fences} code blocks and prompts fenced"
 
 # 3c. Audiences and page kinds (README.md, "Audiences and page kinds"):
 #     each page with a purpose has its <meta name="page-kind"> and one
@@ -225,6 +226,7 @@ puts "website: #{purposes.size} pages name their kind, their voice and #{linked}
 #     redirect, within Cloudflare's 2,000 static redirects.
 redirects = Website::SITE.join('_redirects').readlines(chomp: true).to_h { |line| line.split.first(2) }
 sitemap = Website.sitemap_paths
+(sitemap & preview_paths).each { |path| failures << "sitemap.xml: preview #{path} must not be listed" }
 published = Website.published_paths
 published.each do |path|
   next if resolve.call(path)

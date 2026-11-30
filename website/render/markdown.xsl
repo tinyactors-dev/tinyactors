@@ -56,9 +56,10 @@
        pages in its order, then any page the navigation does not name. -->
   <xsl:function name="f:llms-order" as="element(s:page)*">
     <xsl:variable name="named" select="$site/s:nav//s:link/@to"/>
-    <xsl:sequence select="$md-pages[@path = '/'],
-                          distinct-values($named) ! (let $id := . return $md-pages[@id = $id][not(@path = '/')]),
-                          $md-pages[not(@path = '/') and not(@id = $named)]"/>
+    <xsl:variable name="listed" select="$md-pages[not(@preview = ('true', '1'))]"/>
+    <xsl:sequence select="$listed[@path = '/'],
+                          distinct-values($named) ! (let $id := . return $listed[@id = $id][not(@path = '/')]),
+                          $listed[not(@path = '/') and not(@id = $named)]"/>
   </xsl:function>
 
   <!-- llms.txt: the name, the tagline, the home page's lede, the packages,
@@ -236,6 +237,14 @@
     <xsl:sequence select="$fence || (if (@role = 'output') then 'text' else @language)
                           || (if ($title != '') then ' title=&quot;' || $title || '&quot;' else '')
                           || $nl || $text || $nl || $fence"/>
+  </xsl:template>
+
+  <xsl:template match="s:prompt" mode="md" as="xs:string">
+    <xsl:variable name="text" select="f:prompt-text(.)"/>
+    <xsl:variable name="length" select="1 + max((2, analyze-string($text, '`+')/*:match ! string-length(.)))"/>
+    <xsl:variable name="fence" select="string-join((1 to $length) ! '`', '')"/>
+    <xsl:sequence select="'**' || normalize-space(s:preview) || '**' || $blank
+                          || $fence || 'text' || $nl || $text || $nl || $fence"/>
   </xsl:template>
 
   <xsl:template match="s:example" mode="md" as="xs:string">

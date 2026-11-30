@@ -75,7 +75,7 @@
     </xsl:for-each>
     <xsl:result-document href="sitemap.xml" method="xml" indent="yes">
       <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-        <xsl:for-each select="$pages[not(@path = '/404')]">
+        <xsl:for-each select="$pages[not(@path = '/404') and not(@preview = ('true', '1'))]">
           <url><loc>{$origin}{@path}</loc><xsl:for-each select="f:lastmod(.)"><lastmod>{.}</lastmod></xsl:for-each></url>
         </xsl:for-each>
       </urlset>
@@ -175,6 +175,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1"/>
         <title>{normalize-space(s:title)}</title>
         <meta name="description" content="{normalize-space(s:description)}"/>
+        <xsl:if test="@preview = ('true', '1')"><meta name="robots" content="noindex"/></xsl:if>
         <xsl:if test="not(@path = '/404')">
           <link rel="canonical" href="{$origin}{@path}"/>
           <link rel="alternate" type="text/markdown" href="{f:md-path(@path)}"/>
@@ -212,7 +213,7 @@
         <xsl:if test=".//s:code[not(@language = 'text')] or .//s:commands or .//s:api">
           <script type="module" src="/assets/components/highlight.mjs?v={$version}"></script>
         </xsl:if>
-        <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in] or .//s:live or .//s:install or .//s:api">
+        <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in] or .//s:live or .//s:install or .//s:api or .//s:prompt">
           <script type="module" src="/assets/components/copy.mjs?v={$version}"></script>
         </xsl:if>
         <xsl:if test=".//s:demo">
@@ -1164,6 +1165,24 @@
   <!-- Install commands do one thing in different words: one shows at a
        time, behind tabs (components/tabs.mjs); without its script the
        first shows. A single command needs no tabs. -->
+  <xsl:template match="s:prompt">
+    <xsl:variable name="label" select="normalize-space(s:label)"/>
+    <ta-copy class="prompt">
+      <button type="button" class="ta-btn ta-btn--lg ta-btn--primary prompt__copy"
+              data-copy-label="{$label}" data-done="{normalize-space(s:copied)}" hidden="hidden">{$label}</button>
+      <span class="copy__status visually-hidden" role="status"></span>
+      <details>
+        <summary>{normalize-space(s:preview)}</summary>
+        <pre data-copy-text="" tabindex="0">{f:prompt-text(.)}</pre>
+      </details>
+    </ta-copy>
+  </xsl:template>
+
+  <xsl:function name="f:prompt-text" as="xs:string">
+    <xsl:param name="prompt" as="element(s:prompt)"/>
+    <xsl:sequence select="replace(string($prompt/s:text), '^\s+|\s+$', '')"/>
+  </xsl:function>
+
   <xsl:template match="s:install">
     <xsl:variable name="id" select="generate-id()"/>
     <ta-tabs class="install">

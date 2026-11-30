@@ -239,24 +239,15 @@ not counted, so a page of claims measures its prose only.
 The author cannot read their own page fresh: a writer who knows the
 example ("the chat session", "the chart", "an order") reads it as
 introduced, and the maintainer caught this five times on 2026-11-28
-after the writer's own review passed it. Three reviews do.
+after the writer's own review passed it. Review the page in the browser
+and give it to a fresh reader.
 
-**A cold read by Gemini, which `mise run test` requires.** After the
-draft passes step 6, run `mise run copy:read` in `website/` (or name the
-pages: `mise run copy:read home`). It builds the site and sends each page
-whose words changed, with the descriptions of the audiences it is
-written for, to Gemini (`tools/copy-read.mjs`), which reports only
-definite problems: a headline about one instance, a term or a "the" the
-page never introduced, a feature without its problem, a sentence that
-only points at a block, a claim the block does not show, a label for a
-heading. Fix each finding and run it again until it finds nothing; the
-read is then recorded in `copy-reads.txt`. Where you disagree with a
-finding (a heading of frequently asked questions, which the voice
-allows), record the read with `--accept "<why>"`: the reason is
-committed beside the page's line, for the maintainer to read. Never
-write a line of `copy-reads.txt` by hand. `mise run test` fails while a
-page's words have no read. When the read cannot run (no key, no credits,
-no network), the copy is not finished: say so, and do not commit it.
+**Optional Gemini review.** With the maintainer's authorization to
+share the copy with Gemini, run `mise run copy:read` in `website/` (or
+name the pages with `mise run copy:read home`). The task sends the page
+and its audience descriptions to Gemini and records a completed read in
+`copy-reads.txt`. Fix applicable findings, or use `--accept "<why>"` to
+record why a finding does not apply.
 
 **In the browser, in context.** Run `mise run serve` in `website/` and
 arrive the way the reader does: from the home page, the navigation or

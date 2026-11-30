@@ -1,4 +1,4 @@
-// <ta-copy>: a block of code a reader can copy (render/site.xsl, f:copyable).
+// <ta-copy>: a block of code or an agent prompt a reader can copy.
 // The page renders the block and a hidden button with Lucide's copy and
 // check icons over its top right corner; this shows the button and makes it
 // work. The stylesheet shows it while the block is hovered or holds the
@@ -11,7 +11,7 @@ const SHOWN = 1500;
 
 class Copy extends HTMLElement {
   connectedCallback() {
-    const button = this.querySelector(':scope > .copy__button');
+    const button = this.querySelector(':scope > button[data-done]');
     if (!button || this.dataset.ready) return;
     this.dataset.ready = 'true';
     button.hidden = false;
@@ -23,7 +23,8 @@ class Copy extends HTMLElement {
 
   /** The block's text, without what a screen reader skips. */
   text() {
-    const block = this.querySelector(':scope > pre, :scope > code').cloneNode(true);
+    const source = this.querySelector('[data-copy-text], :scope > pre, :scope > code');
+    const block = source.cloneNode(true);
     for (const hidden of block.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
     return block.textContent;
   }
@@ -32,10 +33,13 @@ class Copy extends HTMLElement {
     if (!(await write(this.text()))) return;
     this.dataset.copied = 'true';
     const status = this.querySelector(':scope > .copy__status');
+    const label = button.dataset.copyLabel;
+    if (label) button.textContent = button.dataset.done;
     if (status) status.textContent = button.dataset.done ?? '';
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       delete this.dataset.copied;
+      if (label) button.textContent = label;
       if (status) status.textContent = '';
     }, SHOWN);
   }

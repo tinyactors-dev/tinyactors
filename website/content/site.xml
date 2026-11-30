@@ -206,6 +206,8 @@
 
   <pages>
     <page src="pages/home.xml"/>
+    <page src="pages/preview-developer.xml"/>
+    <page src="pages/preview-dario.xml"/>
     <page src="pages/docs.xml"/>
     <page src="pages/docs-node.xml"/>
     <page src="pages/docs-python.xml"/>

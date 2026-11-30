@@ -1,0 +1,22 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="export" initial="preparing">
+  <datamodel>
+    <data id="cancelOnRevocation" expr="false"/>
+  </datamodel>
+  <state id="preparing">
+    <transition event="export.failed" target="retrying"/>
+    <transition event="access.revoked" cond="cancelOnRevocation" target="canceled"/>
+  </state>
+  <state id="retrying">
+    <transition event="access.revoked" cond="cancelOnRevocation" target="canceled"/>
+    <transition event="retry.finished" target="requested">
+      <send type="urn:export-email" event="email.send"/>
+    </transition>
+  </state>
+  <final id="canceled">
+    <donedata><param name="outcome" expr="'canceled'"/></donedata>
+  </final>
+  <final id="requested">
+    <donedata><param name="outcome" expr="'requested'"/></donedata>
+  </final>
+</scxml>

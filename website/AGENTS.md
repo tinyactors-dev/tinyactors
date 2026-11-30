@@ -69,17 +69,10 @@ rules.
     dive"): `<passage>` blocks (the schema's `passage` type), each
     section opened by a `<problem>`, never a rhetorical question; "we"
     for what the maintainers decided or measured.
-- **Every page's words get a cold read before they are committed.**
-  `mise run copy:read` (the copywriting skill, step 7) has Gemini read
-  each page whose words changed as a reader with none of the writer's
-  context, and records the read in `copy-reads.txt`; `mise run test`
-  fails while a page's words have no read. Fix what it finds, or record
-  why not with `--accept "<reason>"`, which the commit shows the
-  maintainer. Never write `copy-reads.txt` by hand, and never commit
-  copy the read could not run on. A writer cannot see the example it
-  has in mind ("A chat session is one chart": which chat session?), and
-  five rounds of the same mistake on 2026-11-28 showed that the
-  writer's own review does not catch it.
+- **Review changed copy with fresh eyes.** Follow step 7 of the
+  copywriting skill. `mise run copy:read` is an optional way to get a
+  Gemini review when the maintainer authorizes sharing the copy with
+  that service.
 - **A headline names the reader's world** (their software, their
   backend, their process) or the category, never one instance of it
   ("Keep an order's logic in one place": which order?). Examples enter

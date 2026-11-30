@@ -1,0 +1,3 @@
+Access revoked first: current version requests delivery, new version cancels the export.
+Retry finished first: both versions request delivery while access is still active.
+81 event sequences: the new version only requests delivery while access is active.
