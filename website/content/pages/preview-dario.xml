@@ -26,13 +26,14 @@
     </playground>
   </section>
 
-  <section id="property">
-    <heading>Check the rule across event orders</heading>
-    <p>When an event arrives, the statechart decides what to do based on what’s already happened. The request to send an email is itself an event, so the test can check it directly.</p>
-    <p>Change the order and the outcome changes. A property test runs many more sequences and checks the same rule each time. The export can only ask to send the file while the recipient has access.</p>
-    <actions>
-      <action href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/examples/export-compare/main.mjs">See the property test</action>
-    </actions>
+  <section id="property" layout="split">
+    <heading>One rule, many event orders</heading>
+    <p>The export can ask to send the file only while the recipient has access. That’s the property.</p>
+    <p>You just tried one order. Let the test try a bunch more and ask the same question each time. Did the export ask to send the file after access was revoked?</p>
+    <p>Run it with the bug first. Follow a failing case through the statechart to see how each event changes the export. Then try the fix.</p>
+    <playground src="../../examples/export-compare/property-demo.mjs">
+      <description>At each of four steps, the test tries a failure report, revocation, or a worker checking the retry queue. It checks all 81 combinations, including repeats.</description>
+    </playground>
   </section>
 
   <section id="live">

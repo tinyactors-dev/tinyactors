@@ -12,5 +12,35 @@ export function mount(element) {
         <tr><td></td><td><span>File ready</span></td><td></td><td class="export-sequence__from-left export-sequence__error export-sequence__arrival"><span>File arrives</span></td></tr>
       </tbody>
     </table>
+    <div class="export-preview__test">
+      <p>Which event orders break the access rule?</p>
+      <button class="ta-btn ta-btn--secondary" type="button">Check 81 event orders</button>
+      <a href="#property">Explore the test</a>
+      <p class="export-preview__test-result" role="status"></p>
+    </div>
   `);
+
+  const button = element.querySelector('.export-preview__test button');
+  const status = element.querySelector('.export-preview__test-result');
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    status.textContent = 'Checking…';
+    let chart;
+    try {
+      const { checkCases, compile, sequences } = await import('./compare.mjs');
+      const response = await fetch(new URL('./export.scxml', import.meta.url));
+      if (!response.ok) throw new Error('Could not load the export chart');
+      chart = compile(await response.text());
+      let violations = 0;
+      for await (const { passed } of checkCases(chart, sequences(4), false)) {
+        if (!passed) violations++;
+      }
+      status.textContent = `${violations} orders requested email after access was revoked.`;
+    } catch {
+      status.textContent = 'The check did not finish. Try again.';
+    } finally {
+      chart?.close();
+      button.disabled = false;
+    }
+  });
 }

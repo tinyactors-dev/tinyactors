@@ -8,10 +8,11 @@ export function compile(text) {
   return compileCharts([{ name: 'export.scxml', text }]);
 }
 
-export async function run(compiled, events, cancelOnRevocation) {
+export async function run(compiled, events, cancelOnRevocation, { trace = false } = {}) {
   const clock = new SimulatedClock();
   const requests = [];
   const queue = [];
+  const steps = [];
   let hasAccess = true;
   let outcome = 'pending';
   const host = new Host(compiled, {
@@ -36,16 +37,23 @@ export async function run(compiled, events, cancelOnRevocation) {
   });
   try {
     const actor = host.spawn('export', { params: { cancelOnRevocation } });
+    async function record(event) {
+      if (!trace) return;
+      const state = outcome === 'pending' ? (await actor.state()).value : outcome;
+      steps.push({ event, state, hasAccess, queued: queue.length, sent: requests.length, passed: onlySendsWithAccess({ requests }) });
+    }
     await host.idle();
+    await record(null);
     for (const event of events) {
       clock.increment(100);
       if (event === revocation) hasAccess = false;
-      if (outcome !== 'pending') continue;
-      if (event === completion && !queue.shift()) continue;
-      actor.send(event);
-      await host.idle();
+      if (outcome === 'pending' && (event !== completion || queue.shift())) {
+        actor.send(event);
+        await host.idle();
+      }
+      await record(event);
     }
-    return { outcome, requests, queue, hasAccess };
+    return { outcome, requests, queue, hasAccess, steps };
   } finally {
     host.close();
   }
@@ -66,4 +74,11 @@ export function sequences(length) {
   if (length === 0) return [[]];
   return sequences(length - 1).flatMap(events =>
     [failure, revocation, completion].map(event => [...events, event]));
+}
+
+export async function* checkCases(compiled, cases, fixed) {
+  for (const events of cases) {
+    const result = await run(compiled, events, fixed);
+    yield { events, passed: onlySendsWithAccess(result) };
+  }
 }
