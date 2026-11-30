@@ -32,7 +32,7 @@
       <claim>
         <statement>A tinyactors host lives in your program</statement>
         <p><code>new Host(charts, options)</code> runs the actors inside the program that imports <code>@tinyactors/node</code> or <code>tinyactors</code>. A chart reaches the world only through handlers you give the host.</p>
-        <source to="home" section="start">Home, "The chart decides, your code acts"</source>
+        <source to="architecture" section="what">Architecture, "Actors run SCXML charts inside your process"</source>
         <source to="guide-io-processors" section="charts-send-events">I/O processors, "Ask for outside work with a send"</source>
       </claim>
     </claims>

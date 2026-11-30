@@ -28,7 +28,7 @@
         <statement>A tinyactors host lives in your program</statement>
         <p><code>new Host(charts, options)</code> runs the actors inside the Node.js, Bun, Python or browser process that imports the package.</p>
         <p>A chart reaches the model's API, your database or a socket only through handlers you give the host.</p>
-        <source to="home" section="start">Home, "The chart decides, your code acts"</source>
+        <source to="architecture" section="what">Architecture, "Actors run SCXML charts inside your process"</source>
         <source to="guide-io-processors" section="charts-send-events">I/O processors, "Ask for outside work with a send"</source>
       </claim>
     </claims>

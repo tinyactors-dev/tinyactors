@@ -6,7 +6,7 @@
 
   <hero>
     <headline>Run statechart actors inside your own process</headline>
-    <lede>tinyactors embeds SCXML actors on your event loop across <link to="home">Node.js, Python, browsers and C</link>. Your code owns the <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/README.md#layers-and-responsibilities">process, store, effects and cross-host placement</link> while the core <link to="performance" section="correctness">passes 191 W3C tests</link>.</lede>
+    <lede>tinyactors embeds SCXML actors on your event loop across <link to="architecture" section="what">Node.js, Python, browsers and C</link>. Your code owns the <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/README.md#layers-and-responsibilities">process, store, effects and cross-host placement</link> while the core <link to="performance" section="correctness">passes 191 W3C tests</link>.</lede>
     <actions>
       <action to="performance">Check capacity numbers</action>
       <action to="guide-charts" section="first-chart">Write a first chart</action>
