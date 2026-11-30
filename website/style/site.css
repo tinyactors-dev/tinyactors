@@ -373,16 +373,27 @@ ta-playground.hero__scene.export-preview {
   border: 1px solid var(--border-1); border-radius: var(--radius-2);
   color: var(--fg-1); background: var(--surface-1);
 }
-.export-sequence td.export-sequence__arrival::before {
-  content: ''; position: absolute; top: 50%; right: 50%; width: 100%;
-  border-top: 2px solid var(--state-error);
+.export-sequence__from-left, .export-sequence__from-right { --sequence-arrow-color: var(--fg-3); }
+.export-sequence__from-left::before, .export-sequence__from-right::before {
+  content: ''; position: absolute; top: 50%; width: 100%; border-top: 2px solid var(--sequence-arrow-color);
 }
-.export-sequence td.export-sequence__arrival span {
+.export-sequence__from-left::before { right: 50%; }
+.export-sequence__from-right::before { left: 50%; }
+.export-sequence td.export-sequence__error span {
   border-color: var(--state-error); color: var(--state-error); background: var(--state-error-bg);
 }
-.export-sequence td.export-sequence__arrival span::before {
-  content: ''; position: absolute; top: calc(50% - 4px); right: 100%; width: 8px; height: 8px;
-  border-top: 2px solid var(--state-error); border-right: 2px solid var(--state-error); transform: rotate(45deg);
+.export-sequence__arrival { --sequence-arrow-color: var(--state-error); }
+.export-sequence__arrival::before { width: 200%; }
+.export-sequence__from-left span::before, .export-sequence__from-right span::before {
+  content: ''; position: absolute; top: calc(50% - 4px); width: 8px; height: 8px;
+  border-top: 2px solid var(--sequence-arrow-color); border-right: 2px solid var(--sequence-arrow-color);
+}
+.export-sequence__from-left span::before { right: 100%; transform: rotate(45deg); }
+.export-sequence__from-right span::before { left: 100%; transform: rotate(-135deg); }
+@media (max-width: 480px) {
+  ta-playground.hero__scene.export-preview { padding: var(--space-3); }
+  .export-sequence { font-size: 12px; }
+  .export-sequence td span { padding-inline: var(--space-1); }
 }
 .export-demo {
   display: grid; gap: var(--space-4); padding: var(--space-5);

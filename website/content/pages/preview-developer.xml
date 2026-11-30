@@ -12,17 +12,17 @@
       <action to="preview-developer" section="prompt">Get the agent prompt</action>
     </actions>
     <playground src="../../examples/export-compare/preview.mjs">
-      <description>Jordan requests the team’s customer list. While the file is queued, Jordan loses access to the project. The job finishes later and emails Jordan the file.</description>
+      <description>The first export attempt fails and the worker queues a retry. The requester loses access while the retry waits. The worker picks up the job and emails the file anyway.</description>
     </playground>
   </hero>
 
   <section id="export" layout="split">
     <heading>A former teammate gets the customer list</heading>
-    <p>Jordan asks for a copy of the team’s customer list. The export fails once and is queued to try again.</p>
-    <p>You remove Jordan from the project. The background job finishes and asks to email the list anyway.</p>
-    <p>Fail the first attempt and watch the retry enter the queue. Remove Jordan’s access, then run the queued retry. Check the outbox and replay with the fix.</p>
+    <p>A teammate asks for a copy of the customer list. The first export attempt fails, so the worker adds a retry to the queue.</p>
+    <p>You revoke their project access while the retry waits. The worker picks up the job and asks to email the list anyway.</p>
+    <p>Fail the first attempt and watch the retry enter the queue. Revoke access, then run the queued retry. Check the outbox and replay with the fix.</p>
     <playground src="../../examples/export-compare/demo.mjs">
-      <description>The first failure queues a retry. With the fix, removing Jordan’s access clears the retry from the queue and the outbox stays empty.</description>
+      <description>The first failure queues a retry. With the fix, revoking access clears the retry from the queue and the outbox stays empty.</description>
     </playground>
   </section>
 

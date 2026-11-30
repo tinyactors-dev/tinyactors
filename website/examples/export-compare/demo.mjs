@@ -2,7 +2,7 @@ import { compile, completion, failure, revocation, run } from './compare.mjs';
 
 const actionNames = {
   [failure]: 'First attempt fails',
-  [revocation]: 'Jordan loses project access',
+  [revocation]: 'Requester loses project access',
   [completion]: 'Worker checks for a retry',
 };
 
@@ -10,8 +10,8 @@ function delivery(result) {
   if (result.requests.length) {
     const [request] = result.requests;
     return request.hasAccess
-      ? { text: 'Would email Jordan', detail: 'Jordan still had access when the file was ready.', kind: 'sent' }
-      : { text: 'Would email Jordan', detail: 'Jordan had already lost access.', kind: 'leak' };
+      ? { text: 'Would email the file', detail: 'The requester still had access when the file was ready.', kind: 'sent' }
+      : { text: 'Would email the file', detail: 'The requester had already lost access.', kind: 'leak' };
   }
   if (result.outcome === 'canceled') {
     return { text: 'Outbox empty', detail: 'Removing access canceled the export.', kind: 'canceled' };
@@ -35,7 +35,7 @@ export async function mount(element) {
     </div>
     <div class="export-demo__controls" aria-label="Choose the order of events" role="group">
       <button class="ta-btn ta-btn--primary" type="button">Fail the first attempt</button>
-      <button class="ta-btn ta-btn--secondary" type="button">Remove Jordan’s access</button>
+      <button class="ta-btn ta-btn--secondary" type="button">Revoke access</button>
       <button class="ta-btn ta-btn--secondary" type="button">Run queued retry</button>
       <button class="ta-btn ta-btn--secondary" type="button">Start over</button>
     </div>
@@ -70,7 +70,7 @@ export async function mount(element) {
   }
 
   function show() {
-    access.textContent = result.hasAccess ? 'Jordan Lee has project access' : 'Jordan Lee’s access was removed';
+    access.textContent = result.hasAccess ? 'Requester has project access' : 'Requester’s access was revoked';
     events.replaceChildren(...['First attempt starts', ...actions.map(action => actionNames[action])].map((name) => {
       const item = document.createElement('li');
       item.textContent = name;

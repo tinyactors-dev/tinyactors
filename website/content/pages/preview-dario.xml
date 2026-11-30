@@ -12,17 +12,17 @@
       <action to="preview-dario" section="prompt">Get the agent prompt</action>
     </actions>
     <playground src="../../examples/export-compare/preview.mjs">
-      <description>Jordan requests the team’s customer list. While the file is queued, Jordan loses access to the project. The job finishes later and emails Jordan the file.</description>
+      <description>The first export attempt fails and the worker queues a retry. The requester loses access while the retry waits. The worker picks up the job and emails the file anyway.</description>
     </playground>
   </hero>
 
   <section id="export" layout="split">
     <heading>A former teammate gets the customer list</heading>
-    <p>Jordan asks for a copy of the team’s customer list. The export fails once, so it’s queued to run again.</p>
-    <p>While the job waits, you remove Jordan from the project. You’d expect that to be the end of it. Then the file turns up in Jordan’s inbox.</p>
-    <p>Fail the first attempt and there’s your retry in the queue. Remove Jordan’s access and run the retry to see what lands in the outbox. Then replay with the fix.</p>
+    <p>A teammate asks for a copy of the customer list. The first attempt fails, so the worker queues a retry.</p>
+    <p>While the retry waits, you revoke their access. You’d expect that to be the end of it. Then the file turns up in their inbox.</p>
+    <p>Fail the first attempt and there’s your retry in the queue. Revoke access and run the retry to see what lands in the outbox. Then replay with the fix.</p>
     <playground src="../../examples/export-compare/demo.mjs">
-      <description>The first failure puts a retry in the queue. Replay with the fix and removing Jordan’s access takes that retry out before the worker can pick it up.</description>
+      <description>The first failure puts a retry in the queue. Replay with the fix and revoking access takes that retry out before the worker can pick it up.</description>
     </playground>
   </section>
 
