@@ -20,15 +20,15 @@
     <heading>A former teammate gets the customer list</heading>
     <p>Jordan asks for a copy of the team’s customer list. The export fails once, so it’s queued to run again.</p>
     <p>While the job waits, you remove Jordan from the project. You’d expect that to be the end of it. Then the file turns up in Jordan’s inbox.</p>
-    <p>Remove access first and watch what happens when the file is ready. Start over and finish the export first. The outboxes tell you what changed.</p>
+    <p>Remove access first and see what lands in the outbox when the file is ready. Then replay those exact events with the fix.</p>
     <playground src="../../examples/export-compare/demo.mjs">
-      <description>Remove Jordan’s access, then finish the export. The current rules request an email. The new rules cancel the export. Start over and finish first to see both versions request delivery while Jordan still has access.</description>
+      <description>When access is removed first, the app still asks to send the email. Replay with the fix and the outbox stays empty.</description>
     </playground>
   </section>
 
   <section id="property">
     <heading>Check the rule across event orders</heading>
-    <p>Each version is a statechart. When an event arrives, the chart decides what to do based on what’s already happened. The request to send an email is itself an event, so the test can check it directly.</p>
+    <p>When an event arrives, the statechart decides what to do based on what’s already happened. The request to send an email is itself an event, so the test can check it directly.</p>
     <p>Change the order and the outcome changes. A property test runs many more sequences and checks the same rule each time. The export can only ask to send the file while the recipient has access.</p>
     <actions>
       <action href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/examples/export-compare/main.mjs">See the property test</action>
@@ -65,7 +65,7 @@
     <heading>Questions</heading>
     <list as="questions">
       <item><term>When does XState fit?</term><text>XState is a good default for JavaScript and TypeScript. Consider tinyactors when your charts need to run in Python or C, or when you need many stateful actors handling events at a high rate in one process.</text></item>
-      <item><term>Who sends the email?</term><text>The chart requests delivery. Your application checks whether the recipient still has access and sends the file.</text></item>
+      <item><term>Who sends the email?</term><text>The chart requests delivery. The worker in this example sends the file whenever it gets that request. The simulation records the request in the outbox.</text></item>
       <item><term>Who writes the property tests?</term><text>You choose which sequences to generate and which rules to check. tinyactors runs the chart with the clock and services you supply.</text></item>
       <item><term>What happens if the process crashes?</term><text>Your application owns durable state and uses it to rebuild what it needs after a restart.</text></item>
     </list>

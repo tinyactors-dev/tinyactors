@@ -48,10 +48,6 @@ export function compare(compiled, revocationFirst) {
   const events = revocationFirst
     ? [failure, revocation, completion]
     : [failure, completion, revocation];
-  return compareEvents(compiled, events);
-}
-
-export function compareEvents(compiled, events) {
   return Promise.all([run(compiled, events, false), run(compiled, events, true)]);
 }
 

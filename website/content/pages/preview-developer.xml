@@ -20,16 +20,16 @@
     <heading>A former teammate gets the customer list</heading>
     <p>Jordan asks for a copy of the team’s customer list. The export fails once and is queued to try again.</p>
     <p>You remove Jordan from the project. The background job finishes and asks to email the list anyway.</p>
-    <p>Try the two actions in either order. The new rules cancel a queued export when Jordan loses access. Check what each version puts in its outbox.</p>
+    <p>Remove Jordan’s access, then finish the export. The outbox shows what the app would send. Replay those events with the fix to see what changes.</p>
     <playground src="../../examples/export-compare/demo.mjs">
-      <description>Remove Jordan’s access, then finish the export. The current rules request an email. The new rules cancel the export. Start over and finish first to see both versions request delivery while Jordan still has access.</description>
+      <description>When access is removed first, the app still requests an email. Replay with the fix and removing access cancels the export.</description>
     </playground>
   </section>
 
   <section id="property">
     <heading>Check the rule across event orders</heading>
-    <p>Each version is a statechart. It decides what to do when an event arrives based on what’s already happened. An email stand-in records each request, so a test can check what the chart decided.</p>
-    <p>Finish the export first and both versions ask to send the file while Jordan still has access. A property test runs more sequences and checks that the new rules only request delivery while the recipient has access.</p>
+    <p>A statechart decides what to do when an event arrives based on what’s already happened. The chart emits a request to send an email, so the test can check that request directly.</p>
+    <p>A property test runs more sequences and checks the same rule each time. The export can only ask to send the file while the recipient has access.</p>
     <actions>
       <action href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/examples/export-compare/main.mjs">See the property test</action>
     </actions>
@@ -67,7 +67,7 @@
     <heading>Questions</heading>
     <list as="questions">
       <item><term>When does XState fit?</term><text>XState is a good default for JavaScript and TypeScript. Consider tinyactors when your charts need to run in Python or C, or when you need many stateful actors handling events at a high rate in one process.</text></item>
-      <item><term>Who sends the email?</term><text>The chart requests delivery. Your application checks whether the recipient still has access and sends the file.</text></item>
+      <item><term>Who sends the email?</term><text>The chart requests delivery. The worker in this example sends the file whenever it gets that request. The simulation records the request in the outbox.</text></item>
       <item><term>Who writes the property tests?</term><text>You choose which sequences to generate and which rules to check. tinyactors runs the chart with the clock and services you supply.</text></item>
       <item><term>What happens if the process crashes?</term><text>Your application owns durable state and uses it to rebuild what it needs after a restart.</text></item>
     </list>
