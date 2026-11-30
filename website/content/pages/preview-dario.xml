@@ -8,28 +8,28 @@
     <headline>Verifiable logic for live systems</headline>
     <lede>tinyactors runs the rules that tell your application how to respond to events. Bugs like a deleted record reappearing after a sync are hard to reproduce. With tinyactors, you can simulate different sequences of events and catch bugs before they reach production.</lede>
     <actions>
-      <action to="preview-dario" section="export">Try the export demo</action>
+      <action to="preview-dario" section="export">Try the export race</action>
       <action to="preview-dario" section="prompt">Get the agent prompt</action>
     </actions>
     <playground src="../../examples/export-compare/preview.mjs">
-      <description>An export retry finishes after the recipient loses access. The worker still sends the file.</description>
+      <description>Jordan requests the team’s customer list. While the file is queued, Jordan loses access to the project. The job finishes later and emails Jordan the file.</description>
     </playground>
   </hero>
 
   <section id="export" layout="split">
-    <heading>The export finishes after access is revoked</heading>
-    <p>Take a routine case. A teammate requests an export of private project data. The job fails and queues a retry.</p>
-    <p>You remove the teammate from the project. You’d expect that to stop the export from reaching them.</p>
-    <p>Then the retry succeeds, and the worker emails them the file.</p>
+    <heading>A former teammate gets the customer list</heading>
+    <p>Jordan asks for a copy of the team’s customer list. The export fails once, so it’s queued to run again.</p>
+    <p>While the job waits, you remove Jordan from the project. You’d expect that to be the end of it. Then the file turns up in Jordan’s inbox.</p>
+    <p>Remove access first and watch what happens when the file is ready. Start over and finish the export first. The outboxes tell you what changed.</p>
     <playground src="../../examples/export-compare/demo.mjs">
-      <description>Try revoking access before or after the retry finishes. With revocation first, the current version asks to send the file and the new version cancels the export.</description>
+      <description>Remove Jordan’s access, then finish the export. The current rules request an email. The new rules cancel the export. Start over and finish first to see both versions request delivery while Jordan still has access.</description>
     </playground>
   </section>
 
   <section id="property">
     <heading>Check the rule across event orders</heading>
     <p>Each version is a statechart. When an event arrives, the chart decides what to do based on what’s already happened. The request to send an email is itself an event, so the test can check it directly.</p>
-    <p>You’ve tried two event orders. A property test runs many more and checks the same rule each time. The export can only ask to send the file while the recipient has access.</p>
+    <p>Change the order and the outcome changes. A property test runs many more sequences and checks the same rule each time. The export can only ask to send the file while the recipient has access.</p>
     <actions>
       <action href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/examples/export-compare/main.mjs">See the property test</action>
     </actions>
