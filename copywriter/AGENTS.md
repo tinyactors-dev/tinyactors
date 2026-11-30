@@ -744,6 +744,8 @@ transcript exists; then the message shows, and the conversation goes on
 | `settings.deleteAudience` | `id` | deletes an audience (it stops being active) |
 | `settings.forgetKey` | | |
 | `models.refresh` | | |
+| `catalog.refresh` | | Reloads the current site's voice and audience indexes and the page's linked voice. Imports and updates site audiences with the existing merge rules, preserving local edits. Reports any fetch failure. |
+| `review.clear` | | Clears saved review work on every page and reverts previews and kept edits on the open page. Preserves the key, settings, saved audiences and chosen audience sets. |
 | `read` | `audienceIDs?` | reads the page as each audience (default: the active ones), side by side; settles when every reading has answered. An audience already reading is skipped ("Already reading as …" when all are); a failed reading is retried |
 | `reading.show` | `audienceID`, `index` | highlights the text that answers a checklist item |
 | `reading.open` | `audienceID`, `index` | makes a partial or missing item an open item (a page-level annotation of kind `missing`); resolves to its id |
@@ -830,6 +832,14 @@ from the model.
   annotation of it.
 
 ## Actors and processors
+
+`charts/maintenance.scxml` serializes catalog refresh and review clearing.
+The `catalog` processor refreshes the current site's metadata. A clear
+first empties the review stores in one transaction, then the `review`
+processor terminates old actors and resets the panel. An IndexedDB store
+opened in an older tab cannot recreate cleared records. The chart tests
+drive each outcome through stand-in processors, including replies to old
+requests.
 
 Charts in `charts/`, one actor per annotation, one for the page chat's
 open conversation, one per reading of the page as an audience

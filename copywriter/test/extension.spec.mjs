@@ -133,6 +133,26 @@ test('select, annotate, ask, preview, keep; a reload applies it again; export', 
   await panelPage.evaluate((id) => reviewer.dispatch({ type: 'undo', id }), await panelPage.evaluate(() => reviewer.getState().annotations[0].id));
   await site.waitForFunction((text) => document.querySelector('#lede').textContent.startsWith(text), ORIGINAL);
 
+  await context.route('**/voices/index.xml', (route) => route.fulfill({
+    contentType: 'application/xml',
+    body: '<voices xmlns="https://www.tinyactors.dev/ns/voice"><item id="dario" href="dario.xml">Dario</item></voices>',
+  }));
+  await context.route('**/audiences/index.xml', (route) => route.fulfill({
+    contentType: 'application/xml',
+    body: '<audiences xmlns="https://www.tinyactors.dev/ns/audience"><item id="lead" href="../page/audiences/tech-lead.xml">Tech lead</item></audiences>',
+  }));
+  await panelPage.locator('[data-action=settings]').click();
+  await panelPage.locator('[data-action=refresh-catalogs]').click();
+  await panelPage.locator('[aria-label="Voices from this site"]').getByText('Dario').waitFor();
+  await panelPage.waitForFunction(() => reviewer.getState().settings.audiences.some((a) => a.siteID === 'tech-lead'));
+  await panelPage.locator('[data-action=clear-review]').click();
+  await panelPage.locator('[data-action=confirm-clear-review]').click();
+  await panelPage.waitForFunction(() => reviewer.getState().maintenance?.state === 'done');
+  assert.equal(await panelPage.evaluate(() => reviewer.getState().annotations.length), 0);
+  assert.equal(await panelPage.evaluate(() => reviewer.getState().settings.hasKey), true);
+  await context.unroute('**/voices/index.xml');
+  await context.unroute('**/audiences/index.xml');
+
   assert.ok(!(await panelPage.evaluate(() => JSON.stringify(reviewer.getState()))).includes('AIza-test-key'), 'the key is not in the state');
   assert.deepEqual(errors, []);
   await site.close();

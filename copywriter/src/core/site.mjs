@@ -211,6 +211,25 @@ export const voiceInstructions = (voice) => [
   ...voice.rules.map((r) => `- ${r.text}`),
 ].join('\n');
 
+/** Read the published audience or voice index, resolving its relative URLs. */
+export function parseCatalog(text, url, kind, { DOMParser = globalThis.DOMParser } = {}) {
+  const root = parse(String(text), DOMParser);
+  const ns = kind === 'voices' ? VOICE_NS : AUDIENCE_NS;
+  if (root.ns !== ns || root.local !== kind) throw new Error(`Invalid ${kind} index.`);
+  const origin = new URL(url).origin;
+  const entries = new Map();
+  for (const el of root.children) {
+    if (typeof el === 'string' || el.ns !== ns || el.local !== 'item') continue;
+    const id = clean(el.attributes.id);
+    const href = clean(el.attributes.href);
+    const name = clean(textOf(el));
+    const resolved = new URL(href, url);
+    if (!id || !href || !name || resolved.origin !== origin || entries.has(id)) throw new Error(`Invalid entry in the ${kind} index.`);
+    entries.set(id, { id, name, url: resolved.href });
+  }
+  return [...entries.values()];
+}
+
 /** A parsed file's fields as a stored audience has them: each need one line. */
 export function fieldsOf(site) {
   const fields = { name: site.name, description: site.description || '' };

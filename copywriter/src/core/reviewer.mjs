@@ -13,7 +13,7 @@ import {
 import { DEFAULT_MODEL, MODELS, listModels, checkKey } from './models.mjs';
 import { DEFAULT_VOICE } from './voice.mjs';
 import { checklist, CHECKLIST_FIELDS } from './audiences.mjs';
-import { parseAudience, parseVoice, voiceInstructions, fieldsOf, edited, differences, KIND_RULES, PAGE_KINDS, SITE_FIELDS, siteMap } from './site.mjs';
+import { parseAudience, parseCatalog, parseVoice, voiceInstructions, fieldsOf, edited, differences, KIND_RULES, PAGE_KINDS, SITE_FIELDS, siteMap } from './site.mjs';
 import { PLAN_FUNCTIONS, PLAN_RULES, planOf, shortPath, CHECK_FUNCTIONS, CHECK_RULES, checksOf } from './plan.mjs';
 import { textHash, historyOf, compare, criteriaFor, siteGrid } from './grid.mjs';
 import { createIndexedDBStore, createMemoryStore } from './store.mjs';
@@ -91,7 +91,7 @@ function audienceView(a) {
   return { ...rest, ...(a.source === 'site' ? { diverged: Boolean(a.diverged) } : {}) };
 }
 
-/** Fetches an audience file's text (same origin in the widget; the side panel's host permissions in the extension). */
+/** Fetches site metadata (same origin in the widget; host permissions in the extension). */
 async function fetchAudienceFile(url) {
   const response = await globalThis.fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout?.(8000) });
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
@@ -313,6 +313,7 @@ export function createReviewer({
   const purposes = new Map(); // url → what the page said it is for (page.purpose()), this session
   const linked = new Map(); // url → the ids of the site audiences it links, in order, this session
   const voices = new Map(); // voice file URL → {name, url, instructions} | null (unreadable), read once a session
+  const voiceCatalogs = new Map(); // origin → the last successfully refreshed voice index
   const plans = new Map(); // url → the page's revision plan (charts/plan.scxml's record), every page
   const siteMaps = new Map(); // origin → a promise of its site map (site.mjs siteMap), this session
   const siteMapsRead = new Map(); // origin → its site map once read, for the site view
@@ -343,6 +344,10 @@ export function createReviewer({
   let closed = false;
   let counter = 0;
   let state;
+  let maintenance = null;
+  let maintenanceJob = null;
+  let clearing = false;
+  const runningCommands = new Set();
 
   const key = (url, id) => `${url}\n${id}`;
   const nextID = (prefix) => `${prefix}${Date.now().toString(36)}-${++counter}`;
@@ -374,6 +379,7 @@ export function createReviewer({
           instructions: settings.voice || DEFAULT_VOICE, custom: Boolean(settings.voice),
           page: (({ name, url } = {}) => (name ? { name, url } : null))(voices.get(purposeOf(current.url).voice) || undefined),
         },
+        voiceCatalog: voiceCatalogs.get(originOf(current.url)) ?? [],
         audiences: audiences.map(audienceView),
         audienceIDs: activeIDs(),
       },
@@ -393,6 +399,7 @@ export function createReviewer({
           .map((c) => ({ id: c.id, title: titleOf(c.messages), at: c.updatedAt, audienceID: c.audienceID ?? null })),
       },
       recording: { ...recording },
+      maintenance,
       totals: {
         kept: all.filter((r) => r.state === 'kept').length,
         open: all.filter((r) => OPEN_STATES.has(r.state)).length,
@@ -411,6 +418,20 @@ export function createReviewer({
   const ui = {
     receive(send) {
       const data = send.data;
+      if (send.event === 'maintenance') {
+        maintenance = data;
+        publish();
+        if (data.state !== 'busy') {
+          const job = maintenanceJob;
+          if (job?.id === data.id) {
+            maintenanceJob = null;
+            if (data.state === 'done') job.resolve();
+            else job.reject(new Error(data.message));
+          }
+        }
+        return;
+      }
+      if (clearing) return;
       if (send.event === 'changed') {
         records.set(key(data.page, data.id), data);
       } else if (send.event === 'removed') {
@@ -462,6 +483,18 @@ export function createReviewer({
   const storeProcessor = {
     async receive(send) {
       const { event, data } = send;
+      if (event === 'clear-review') {
+        try {
+          await store.clearReview();
+          clearing = true;
+          send.answer('store.cleared', { id: data.id });
+        } catch (e) {
+          clearing = false;
+          send.answer('store.error', { id: data.id, message: `Could not clear review work: ${e.message}` });
+        }
+        return;
+      }
+      if (clearing) return;
       try {
         if (event === 'save') await store.putAnnotation(data);
         else if (event === 'reading' && data.state === 'cancelled') {
@@ -482,6 +515,32 @@ export function createReviewer({
       } catch (e) {
         error = `Could not save: ${e.message}`;
         publish();
+      }
+    },
+  };
+
+  const catalogProcessor = {
+    async receive(send) {
+      const { id, url } = send.data;
+      try {
+        await refreshCatalogs(url);
+        send.answer('catalog.refreshed', { id });
+      } catch (e) {
+        send.answer('catalog.error', { id, message: e.message || String(e) });
+      }
+    },
+  };
+
+  const reviewProcessor = {
+    async receive(send) {
+      const { id } = send.data;
+      try {
+        await resetReview();
+        send.answer('review.reset', { id });
+      } catch (e) {
+        send.answer('review.error', { id, message: `Could not reset the panel: ${e.message}` });
+      } finally {
+        clearing = false;
       }
     },
   };
@@ -518,11 +577,13 @@ export function createReviewer({
   // Gemini. The key is read here, per request, and goes nowhere else.
   const model = {
     async receive(send) {
+      if (clearing || closed) return;
       const { event, data } = send;
       if (event === 'suggest') {
         // A suggestion is answered by name, later: the page opens (and its
         // commands run) without waiting for it.
-        const tell = (name, value) => { try { if (!closed) host.actor(`audiences ${data.url}`).send(name, value); } catch { /* the page was left */ } };
+        const recipient = host.actor(`audiences ${data.url}`);
+        const tell = (name, value) => { try { if (!closed && !clearing) recipient.send(name, value); } catch { /* the page was left */ } };
         suggestAudiences(data).then((r) => tell('model.audiences', r), (e) => tell('model.error', { message: e.message || String(e) }));
         return;
       }
@@ -530,7 +591,8 @@ export function createReviewer({
         // a site reading's requests are answered by name, later: the panel
         // (opening a page, any command) never waits for a reading of the site
         const to = event === 'read' ? data.name : data.coordinator;
-        const tell = (name, value) => { try { if (!closed) host.actor(to).send(name, value); } catch { /* it ended: cancelled */ } };
+        const recipient = host.actor(to);
+        const tell = (name, value) => { try { if (!closed && !clearing) recipient.send(name, value); } catch { /* it ended: cancelled */ } };
         const work = event === 'read' ? readPage(data).then((r) => ['model.reading', r]) : checkCriteria(data).then((r) => ['model.criteria', r]);
         work.then(([name, value]) => tell(name, value), (e) => tell('model.error', { message: e.message || String(e), ...(event === 'criteria' ? { page: data.page } : {}) }));
         return;
@@ -1200,14 +1262,15 @@ export function createReviewer({
   // The voice a page links (a voice file's URL), read once a session: its
   // name, URL and the instructions the model is told; null when it links
   // none or the file cannot be read (the reviewer's voice then).
-  async function siteVoice(url) {
+  async function siteVoice(url, { refresh = false } = {}) {
     if (!url) return null;
-    if (!voices.has(url)) {
+    if (refresh || !voices.has(url)) {
       let voice = null;
       try {
         const parsed = parseVoice(await fetchText(url));
         voice = { name: parsed.name, url, instructions: voiceInstructions(parsed) };
       } catch (e) {
+        if (refresh) throw e; // keep the last usable voice on a failed refresh
         console.warn(`copywriter: the voice file ${url} could not be read: ${e.message || e}`);
       }
       voices.set(url, voice);
@@ -1228,13 +1291,14 @@ export function createReviewer({
   // linked theirs) is replaced, and the sets that named it name the site's.
   // A file that cannot be fetched or read keeps the stored copy, if any.
   // → the ids, in the links' order.
-  async function siteAudiences(urls) {
+  async function siteAudiences(urls, failures = []) {
     const fetched = await Promise.all(urls.map(async (url) => {
       try {
         const text = await fetchText(url);
         return { url, text, parsed: parseAudience(text), hash: (await sha256(text)).slice(0, 16) };
       } catch (e) {
         console.warn(`copywriter: the audience file ${url} could not be read: ${e.message || e}`);
+        failures.push(url);
         return { url };
       }
     }));
@@ -1267,6 +1331,37 @@ export function createReviewer({
     }
     if (changed) audiences = (await store.audiences()).sort((a, b) => a.name.localeCompare(b.name));
     return ids;
+  }
+
+  async function refreshCatalogs(url) {
+    const origin = originOf(url);
+    if (!/^https?:\/\//.test(origin)) throw new Error('Open a website to refresh its voices and audiences.');
+    const read = async (kind) => {
+      const index = `${origin}/${kind}/index.xml`;
+      return parseCatalog(await fetchText(index), index, kind);
+    };
+    const purpose = purposeOf(url);
+    const results = await Promise.allSettled([
+      (async () => {
+        const catalog = await read('voices');
+        voiceCatalogs.set(origin, catalog);
+        for (const file of voices.keys()) if (originOf(file) === origin && file !== purpose.voice) voices.delete(file);
+        await siteVoice(purpose.voice, { refresh: true });
+      })(),
+      (async () => {
+        const catalog = await read('audiences');
+        const failures = [];
+        const urls = [...new Set([...purpose.audiences, ...catalog.map((entry) => entry.url)])];
+        await siteAudiences(urls, failures);
+        const byURL = new Map(audiences.filter((a) => a.source === 'site').map((a) => [a.url, a.id]));
+        linked.set(url, purpose.audiences.map((file) => byURL.get(file)).filter(Boolean));
+        if (failures.length) throw new Error(`${failures.length} audience file(s) could not be read`);
+      })(),
+    ]);
+    const failed = results.flatMap((r, i) => r.status === 'rejected'
+      ? [`${i === 0 ? 'Voices' : 'Audiences'}: ${r.reason.message || r.reason}`]
+      : []);
+    if (failed.length) throw new Error(failed.join(' · '));
   }
 
   // A starting audience replaced by the site's: deleted, and every set that
@@ -1324,6 +1419,44 @@ export function createReviewer({
   }
 
   const alive = (name) => { try { host.actor(name); return true; } catch { return false; } };
+
+  function startPageReview({ suggest = true } = {}) {
+    const own = pageRecords.get(current.url) || { url: current.url, audienceIDs: null, suggestion: null, state: 'new' };
+    const links = linkedIDs(current.url);
+    host.spawn('audiences', {
+      name: `audiences ${current.url}`,
+      params: {
+        ...own, url: current.url, kind: purposeOf(current.url).kind, linked: links.length ? links : null,
+        canSuggest: suggest && hasKey && audiences.length > 0 && !links.length,
+      },
+    });
+    host.spawn('plan', { name: planName(current.url), params: plans.get(current.url) || { page: current.url, lang: current.lang } });
+  }
+
+  async function resetReview() {
+    const actor = host.actor('maintenance');
+    for (const other of await host.actors()) if (!other.equals(actor)) {
+      try { other.terminate(); } catch { /* already ended */ }
+    }
+    recorder.cancel?.();
+    if (picking) await stopPicking();
+    for (const id of [...previewed].reverse()) {
+      try { await page.revert({ id }); } catch { /* the page can have gone away */ }
+    }
+    try { await page.highlight?.(null); } catch { /* the page can have gone away */ }
+    for (const map of [records, readings, replaced, plans, checks, sites, fetched, clips, previewed, conversations, pageRecords]) map.clear();
+    for (const record of await store.pages()) pageRecords.set(record.url, record);
+    selection = null;
+    activeID = null;
+    recording = { state: 'idle', target: null };
+    exporting = 'idle';
+    error = undefined;
+    if (!closed) {
+      clearing = false;
+      startPageReview({ suggest: false });
+      startConversation(nextID('c'));
+    }
+  }
 
   async function openPage() {
     const info = (await page.info()) || {};
@@ -1384,16 +1517,7 @@ export function createReviewer({
     }
     // the page's audiences: its own set, or a suggestion asked once with a key
     // a page that links its audiences takes them as its set, and is never asked
-    const own = pageRecords.get(current.url) || { url: current.url, audienceIDs: null, suggestion: null, state: 'new' };
-    const links = linkedIDs(current.url);
-    host.spawn('audiences', {
-      name: `audiences ${current.url}`,
-      params: {
-        ...own, url: current.url, kind: purpose.kind, linked: links.length ? links : null,
-        canSuggest: hasKey && audiences.length > 0 && !links.length,
-      },
-    });
-    host.spawn('plan', { name: planName(current.url), params: plans.get(current.url) || { page: current.url, lang: current.lang } });
+    startPageReview();
     startConversation(newest?.id ?? nextID('c'));
     publish();
     await host.idle();
@@ -1406,10 +1530,14 @@ export function createReviewer({
       host = new Host(compiled, {
         system: 'copywriter',
         datamodel: 'quickjs',
-        ioProcessors: { ui, store: storeProcessor, page: pageProcessor, model, settings: settingsProcessor, spawn: new Spawner() },
+        ioProcessors: {
+          ui, store: storeProcessor, page: pageProcessor, model, settings: settingsProcessor,
+          catalog: catalogProcessor, review: reviewProcessor, spawn: new Spawner(),
+        },
         onHandlerError: (e) => { console.error('copywriter: a processor failed', e); },
       });
       compiled.close();
+      host.spawn('maintenance', { name: 'maintenance' });
       await loadSettings();
       for (const r of await store.annotations()) {
         records.set(key(r.page, r.id), r);
@@ -1448,13 +1576,42 @@ export function createReviewer({
   // other: a selection or a note goes through while the model works.
   let opening = booted;
   function navigate() {
-    opening = opening.catch(() => {}).then(() => (closed ? undefined : openPage()));
+    const maintenanceDone = maintenanceJob?.done;
+    opening = opening.catch(() => {}).then(async () => {
+      await maintenanceDone?.catch(() => {});
+      if (!closed) await openPage();
+    });
     opening.catch((e) => { error = e.message; publish(); });
   }
   async function run(fn) {
     await opening;
     if (closed) throw new Error('The reviewer is closed.');
     return fn();
+  }
+
+  function maintain(operation) {
+    return run(async () => {
+      if (maintenanceJob) throw new Error('Copywriter maintenance is already running.');
+      const id = nextID('maintenance-');
+      const done = new Promise((resolve, reject) => { maintenanceJob = { id, resolve, reject }; });
+      maintenanceJob.done = done;
+      done.catch(() => {}); // close() can reject while existing commands settle
+      maintenance = { operation, state: 'busy' };
+      publish();
+      try {
+        // Finish commands already committed to this page before changing
+        // its stored review. Background site readings use named actors.
+        await Promise.allSettled(runningCommands);
+        if (closed) throw new Error('The reviewer is closed.');
+        host.actor('maintenance').send(operation, { id, url: current.url });
+      } catch (e) {
+        maintenanceJob = null;
+        maintenance = null;
+        publish();
+        reject(e);
+      }
+      return done;
+    });
   }
 
   // ---- commands ----------------------------------------------------------
@@ -1881,15 +2038,23 @@ export function createReviewer({
       return () => subscribers.delete(fn);
     },
     dispatch(command) {
+      if (command?.type === 'catalog.refresh') return maintain('refresh');
+      if (command?.type === 'review.clear') return maintain('clear');
       const fn = commands[command?.type];
       if (!fn) return Promise.reject(new Error(`Unknown command: ${command?.type}`));
-      return run(() => fn(command));
+      return run(() => {
+        if (maintenanceJob) throw new Error('Copywriter maintenance is already running.');
+        const result = Promise.resolve().then(() => fn(command));
+        runningCommands.add(result);
+        return result.finally(() => runningCommands.delete(result));
+      });
     },
     /** Settles once the reviewer booted (rejects when it failed). */
     ready: () => booted,
     close() {
       if (closed) return;
       closed = true;
+      maintenanceJob?.reject(new Error('The reviewer is closed.'));
       recorder.cancel?.();
       booted.finally(() => { host?.close(); }).catch(() => {});
       subscribers.clear();

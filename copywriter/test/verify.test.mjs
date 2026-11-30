@@ -260,6 +260,28 @@ test('read the site: cancel stops starting readings; the ones under way end and 
   reviewer.close();
 });
 
+test('clearing review work drops delayed replies from a running site reading', async () => {
+  const gemini = smartGemini({ statuses: () => ['answered'] });
+  const { reviewer, store } = await home({ gemini });
+  try {
+    gemini.hold = true;
+    await reviewer.dispatch({ type: 'site.read', urls: [`${SITE}/`] });
+    await until(reviewer, () => gemini.waiting() > 0);
+    await reviewer.dispatch({ type: 'review.clear' });
+    gemini.hold = false;
+    gemini.release();
+    await tick(); await tick();
+    assert.deepEqual(reviewer.getState().readings, []);
+    assert.deepEqual(await store.readings(), []);
+    assert.deepEqual(await store.sites(), []);
+    await reviewer.dispatch({ type: 'read', audienceIDs: ['site-tech-lead'] });
+    assert.equal(reviewer.getState().readings[0].state, 'done');
+  } finally {
+    gemini.release();
+    reviewer.close();
+  }
+});
+
 const PLAN = {
   page: `${SITE}/`, lang: 'en', state: 'planned', at: '2026-11-23T09:00:00Z', items: [
     { id: 'p1', action: 'link', target: `${SITE}/guides/snapshots/`, needs: ['tech-lead.host-dies'], text: 'See Snapshots.', reason: 'r', decision: 'accepted',

@@ -23,6 +23,7 @@
 //   putSite(record)                 by record.origin: the last one per site
 //   checks() → [record]             every page's last criteria check ({page, at, results})
 //   putCheck(record)                by record.page
+//   clearReview()                   clears saved work, including pending audience suggestions
 //
 // Version 2 of the database replaced a page's one chat with conversations
 // (the old chat is the conversation `c0`) and the personas with the voice
@@ -34,6 +35,12 @@
 // version 6 the site readings and the criteria checks.
 
 const copy = (value) => (value === undefined ? undefined : structuredClone(value));
+const REVIEW_STORES = ['annotations', 'conversations', 'readings', 'plans', 'sites', 'checks'];
+const GENERATION = 'review-generation';
+const clearedPage = (page) => ({
+  ...page, suggestion: page.audienceIDs == null ? { state: 'none' } : null,
+  state: page.audienceIDs == null ? 'unset' : 'set',
+});
 
 /** A store in memory, for tests. `dump()` is every record as JSON text. */
 export function createMemoryStore() {
@@ -45,9 +52,14 @@ export function createMemoryStore() {
   const plans = new Map();
   const sites = new Map();
   const checks = new Map();
+  const review = [annotations, conversations, readings, plans, sites, checks];
   let settings = {};
   const key = (page, id) => `${page}\n${id}`;
   return {
+    async clearReview() {
+      for (const entries of review) entries.clear();
+      for (const [url, page] of pages) if (page.suggestion) pages.set(url, clearedPage(page));
+    },
     async annotations(page) {
       return [...annotations.values()].filter((r) => page === undefined || r.page === page).map(copy);
     },
@@ -138,42 +150,69 @@ export function createIndexedDBStore({ indexedDB = globalThis.indexedDB, name = 
     open.onerror = () => reject(open.error);
   });
   // One request in a transaction of its own, which commits when it ends.
-  async function run(storeName, mode, fn) {
+  async function transaction(names, mode, fn) {
     const db = await opening;
-    const tx = db.transaction(storeName, mode);
+    const tx = db.transaction(names, mode);
     const done = new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error('IndexedDB aborted the transaction'));
     });
-    const result = await request(fn(tx.objectStore(storeName)));
-    await done;
+    const [result] = await Promise.all([fn(tx), done]);
     return result;
   }
+  const run = (name, mode, fn) => transaction(name, mode, (tx) => request(fn(tx.objectStore(name))));
+  // A widget left open in another tab cannot put erased work back. Check
+  // the generation in the same transaction as every review write.
+  let generation = run('settings', 'readonly', (s) => s.get(GENERATION)).then((r) => r?.value ?? 0);
+  generation.catch(() => {}); // the database error is reported when it is used
+  const writeReview = async (name, fn) => {
+    const expected = await generation;
+    return transaction([name, 'settings'], 'readwrite', async (tx) => {
+      const saved = await request(tx.objectStore('settings').get(GENERATION));
+      if ((saved?.value ?? 0) !== expected) throw new Error('Review work was cleared in another tab. Reopen Copywriter before editing.');
+      return request(fn(tx.objectStore(name)));
+    });
+  };
   return {
+    async clearReview() {
+      const next = await transaction([...REVIEW_STORES, 'pages', 'settings'], 'readwrite', async (tx) => {
+        const settings = tx.objectStore('settings');
+        const value = ((await request(settings.get(GENERATION)))?.value ?? 0) + 1;
+        const pages = tx.objectStore('pages');
+        const stored = await request(pages.getAll());
+        await Promise.all([
+          ...REVIEW_STORES.map((name) => request(tx.objectStore(name).clear())),
+          ...stored.filter((page) => page.suggestion).map((page) => request(pages.put(clearedPage(page)))),
+          request(settings.put({ key: GENERATION, value })),
+        ]);
+        return value;
+      });
+      generation = Promise.resolve(next);
+    },
     annotations(page) {
       return run('annotations', 'readonly', (s) => (page === undefined ? s.getAll() : s.index('page').getAll(page)));
     },
-    putAnnotation(record) { return run('annotations', 'readwrite', (s) => s.put(record)); },
-    deleteAnnotation(page, id) { return run('annotations', 'readwrite', (s) => s.delete([page, id])); },
+    putAnnotation(record) { return writeReview('annotations', (s) => s.put(record)); },
+    deleteAnnotation(page, id) { return writeReview('annotations', (s) => s.delete([page, id])); },
     conversations(page) { return run('conversations', 'readonly', (s) => s.index('page').getAll(page)); },
-    putConversation(record) { return run('conversations', 'readwrite', (s) => s.put(record)); },
+    putConversation(record) { return writeReview('conversations', (s) => s.put(record)); },
     async settings() { return (await run('settings', 'readonly', (s) => s.get('settings')))?.value || {}; },
     putSettings(value) { return run('settings', 'readwrite', (s) => s.put({ key: 'settings', value })); },
     audiences() { return run('audiences', 'readonly', (s) => s.getAll()); },
     putAudience(audience) { return run('audiences', 'readwrite', (s) => s.put(audience)); },
     deleteAudience(id) { return run('audiences', 'readwrite', (s) => s.delete(id)); },
     readings(page) { return run('readings', 'readonly', (s) => (page === undefined ? s.getAll() : s.index('page').getAll(page))); },
-    putReading(record) { return run('readings', 'readwrite', (s) => s.put(record)); },
+    putReading(record) { return writeReview('readings', (s) => s.put(record)); },
     pages() { return run('pages', 'readonly', (s) => s.getAll()); },
-    putPage(record) { return run('pages', 'readwrite', (s) => s.put(record)); },
+    putPage(record) { return writeReview('pages', (s) => s.put(record)); },
     plans() { return run('plans', 'readonly', (s) => s.getAll()); },
-    putPlan(record) { return run('plans', 'readwrite', (s) => s.put(record)); },
-    deleteReading(page, audienceID) { return run('readings', 'readwrite', (s) => s.delete([page, audienceID])); },
+    putPlan(record) { return writeReview('plans', (s) => s.put(record)); },
+    deleteReading(page, audienceID) { return writeReview('readings', (s) => s.delete([page, audienceID])); },
     sites() { return run('sites', 'readonly', (s) => s.getAll()); },
-    putSite(record) { return run('sites', 'readwrite', (s) => s.put(record)); },
+    putSite(record) { return writeReview('sites', (s) => s.put(record)); },
     checks() { return run('checks', 'readonly', (s) => s.getAll()); },
-    putCheck(record) { return run('checks', 'readwrite', (s) => s.put(record)); },
+    putCheck(record) { return writeReview('checks', (s) => s.put(record)); },
     async close() { (await opening).close(); },
   };
 }

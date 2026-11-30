@@ -113,6 +113,42 @@ test('on a phone: select, open, annotate, ask, preview, keep; a reload applies i
   await page.waitForFunction((text) => document.querySelector('#lede')?.textContent.includes(text), REWRITE, { timeout: 10_000 });
   await page.locator('#tinyactors-copywriter .sheet .cw-panel').waitFor();
 
+  // A second widget sharing IndexedDB is still showing the kept edit.
+  const other = await context.newPage();
+  await other.goto(`${origin(server)}/page/page.html`);
+  await other.waitForFunction(() => globalThis.tinyactorsCopywriter?.reviewer.getState().annotations[0]?.state === 'kept');
+  await page.route('**/voices/index.xml', (route) => route.fulfill({
+    contentType: 'application/xml',
+    body: '<voices xmlns="https://www.tinyactors.dev/ns/voice"><item id="dario" href="dario.xml">Dario</item></voices>',
+  }));
+  await page.route('**/audiences/index.xml', (route) => route.fulfill({
+    contentType: 'application/xml',
+    body: '<audiences xmlns="https://www.tinyactors.dev/ns/audience"><item id="lead" href="../page/audiences/tech-lead.xml">Tech lead</item></audiences>',
+  }));
+  await sheet.locator('[data-action=settings]').tap();
+  await sheet.locator('[data-action=refresh-catalogs]').tap();
+  await sheet.locator('[aria-label="Voices from this site"]').getByText('Dario').waitFor();
+  await page.waitForFunction(() => tinyactorsCopywriter.reviewer.getState().settings.audiences.some((a) => a.siteID === 'tech-lead'));
+  await sheet.locator('[data-action=clear-review]').tap();
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).tap();
+  assert.match(await page.locator('#lede').textContent(), /Run millions/);
+  await sheet.locator('[data-action=clear-review]').tap();
+  await sheet.locator('[data-action=confirm-clear-review]').tap();
+  await page.waitForFunction(() => tinyactorsCopywriter.reviewer.getState().maintenance?.state === 'done');
+  assert.ok((await page.locator('#lede').textContent()).startsWith(ORIGINAL));
+  assert.equal(await page.evaluate(() => tinyactorsCopywriter.reviewer.getState().settings.hasKey), true);
+  // The old widget's next write must never bring the erased record back.
+  await other.evaluate(() => {
+    const reviewer = tinyactorsCopywriter.reviewer;
+    return reviewer.dispatch({ type: 'note', id: reviewer.getState().annotations[0].id, text: 'stale tab' });
+  });
+  assert.match(await other.evaluate(() => tinyactorsCopywriter.reviewer.getState().error), /cleared in another tab/);
+  await other.close();
+  await page.reload();
+  await page.waitForFunction(() => globalThis.tinyactorsCopywriter?.reviewer.getState().status === 'ready');
+  assert.equal(await page.evaluate(() => tinyactorsCopywriter.reviewer.getState().annotations.length), 0);
+  assert.ok((await page.locator('#lede').textContent()).startsWith(ORIGINAL));
+
   // The grip closes the sheet: dragged down past half its height.
   const grip = await page.locator('#tinyactors-copywriter .grip').boundingBox();
   await page.mouse.move(grip.x + grip.width / 2, grip.y + 10);

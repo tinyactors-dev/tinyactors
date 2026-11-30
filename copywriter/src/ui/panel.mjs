@@ -268,6 +268,7 @@ export function mountPanel(root, reviewer, { layout = 'sidebar', onTall = null }
     audienceOpen: null,    // the audience whose editor is open ('new' for a new one)
     audienceDraft: null,   // its fields being edited
     refreshing: false,
+    confirmClear: false,
     suggestDraft: null,    // the audiences ticked in the page's suggestion row, before it is accepted
     suggestKey: null,      // the suggestion that draft belongs to
     planOpen: null,        // the plan item unfolded, its id
@@ -352,7 +353,7 @@ export function mountPanel(root, reviewer, { layout = 'sidebar', onTall = null }
 
   function go(view) {
     ui.view = view;
-    if (view !== 'settings') { ui.audienceOpen = null; ui.audienceDraft = null; }
+    if (view !== 'settings') { ui.audienceOpen = null; ui.audienceDraft = null; ui.confirmClear = false; }
     ui.menu = null;
     if (view !== 'settings' && state.activeID) send({ type: 'deselect', id: state.activeID });
     render();
@@ -1521,6 +1522,7 @@ export function mountPanel(root, reviewer, { layout = 'sidebar', onTall = null }
 
   function settingsView() {
     const s = state.settings ?? {};
+    const busy = state.maintenance?.state === 'busy';
     const hasKey = !!s.hasKey;
     const view = h('div', { class: 'cw-view', 'data-view': 'settings' });
     const body = h('div', { class: 'cw-settings' });
@@ -1651,6 +1653,34 @@ export function mountPanel(root, reviewer, { layout = 'sidebar', onTall = null }
           'data-action': 'add-audience', onclick: () => { ui.audienceOpen = 'new'; ui.audienceDraft = null; render(); },
         })),
       audiences.length || ui.audienceOpen === 'new' ? list : h('p', { class: 'cw-fine' }, 'Ask the page chat who the page is for.')));
+    const catalog = s.voiceCatalog ?? [];
+    body.append(h('div', { class: 'cw-group' },
+      button('Refresh voices and audiences', {
+        'data-action': 'refresh-catalogs', disabled: busy,
+        'aria-busy': busy && state.maintenance.operation === 'refresh' ? 'true' : 'false',
+        onclick: () => send({ type: 'catalog.refresh' }).then((r) => r !== FAILED && toast('Voices and audiences refreshed')),
+      }, RefreshCw),
+      catalog.length ? h('ul', { class: 'cw-audiences', role: 'list', 'aria-label': 'Voices from this site' },
+        catalog.map((item) => h('li', null, h('a', { href: item.url, target: '_blank', rel: 'noopener' }, item.name)))) : null));
+    body.append(h('div', { class: 'cw-group' },
+      ui.confirmClear
+        ? h('div', { class: 'cw-group' },
+          h('p', { class: 'cw-hint' }, 'Delete suggestions, notes, conversations, readings and plans for every page on this device? Kept and previewed changes will be removed. Your key, settings and saved audiences stay.'),
+          h('div', { class: 'cw-buttons' },
+            button('Cancel', { onclick: () => { ui.confirmClear = false; render(); } }),
+            button('Delete review work', {
+              'data-action': 'confirm-clear-review', variant: 'cw-btn--danger', disabled: busy,
+              onclick: () => {
+                ui.confirmClear = false;
+                render();
+                send({ type: 'review.clear' }).then((r) => r !== FAILED && toast('Review work cleared'));
+              },
+            }, Trash2)))
+        : button('Clear all suggestions', {
+          'data-action': 'clear-review', disabled: busy,
+          'aria-busy': busy && state.maintenance.operation === 'clear' ? 'true' : 'false',
+          onclick: () => { ui.confirmClear = true; render(); },
+        }, Trash2)));
     return view;
   }
 
@@ -1685,7 +1715,7 @@ export function mountPanel(root, reviewer, { layout = 'sidebar', onTall = null }
   }
 
   function mainKey() {
-    if (ui.view === 'settings') return JSON.stringify(['settings', state.settings, ui.showKey, ui.refreshing, ui.audienceOpen]);
+    if (ui.view === 'settings') return JSON.stringify(['settings', state.settings, state.maintenance, ui.showKey, ui.refreshing, ui.audienceOpen, ui.confirmClear]);
     const a = activeAnnotation();
     if (a) return JSON.stringify(['detail', a, ui.editing === a.id, state.settings?.hasKey, state.recording, state.settings?.audiences, state.settings?.audienceIDs]);
     if (ui.view === 'chat') return JSON.stringify(['chat', state.chat, state.settings?.hasKey, state.annotations?.map((x) => [x.id, x.state, x.chosenID]), state.recording, state.settings?.audiences, state.settings?.audienceIDs]);
