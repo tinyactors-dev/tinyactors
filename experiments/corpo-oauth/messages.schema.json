@@ -1046,7 +1046,19 @@
                 "cimd-documents",
                 "dpop-proofs",
                 "account-attributes",
-                "resource-cache"
+                "resource-cache",
+                "cimd-keys",
+                "claims-source",
+                "client-assertions",
+                "code-ids",
+                "device-codes",
+                "initial-access-tokens",
+                "logos",
+                "pairwise",
+                "profiles",
+                "self-issued-nonces",
+                "software-instances",
+                "user-codes"
               ]
             },
             "key": {
@@ -1093,7 +1105,19 @@
                 "cimd-documents",
                 "dpop-proofs",
                 "account-attributes",
-                "resource-cache"
+                "resource-cache",
+                "cimd-keys",
+                "claims-source",
+                "client-assertions",
+                "code-ids",
+                "device-codes",
+                "initial-access-tokens",
+                "logos",
+                "pairwise",
+                "profiles",
+                "self-issued-nonces",
+                "software-instances",
+                "user-codes"
               ]
             },
             "key": {
@@ -1144,7 +1168,19 @@
                 "cimd-documents",
                 "dpop-proofs",
                 "account-attributes",
-                "resource-cache"
+                "resource-cache",
+                "cimd-keys",
+                "claims-source",
+                "client-assertions",
+                "code-ids",
+                "device-codes",
+                "initial-access-tokens",
+                "logos",
+                "pairwise",
+                "profiles",
+                "self-issued-nonces",
+                "software-instances",
+                "user-codes"
               ]
             },
             "key": {
@@ -1462,7 +1498,19 @@
                 "cimd-documents",
                 "dpop-proofs",
                 "account-attributes",
-                "resource-cache"
+                "resource-cache",
+                "cimd-keys",
+                "claims-source",
+                "client-assertions",
+                "code-ids",
+                "device-codes",
+                "initial-access-tokens",
+                "logos",
+                "pairwise",
+                "profiles",
+                "self-issued-nonces",
+                "software-instances",
+                "user-codes"
               ]
             },
             "key": {

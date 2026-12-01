@@ -1060,6 +1060,18 @@
                 <j:string>dpop-proofs</j:string>
                 <j:string>account-attributes</j:string>
                 <j:string>resource-cache</j:string>
+                <j:string>cimd-keys</j:string>
+                <j:string>claims-source</j:string>
+                <j:string>client-assertions</j:string>
+                <j:string>code-ids</j:string>
+                <j:string>device-codes</j:string>
+                <j:string>initial-access-tokens</j:string>
+                <j:string>logos</j:string>
+                <j:string>pairwise</j:string>
+                <j:string>profiles</j:string>
+                <j:string>self-issued-nonces</j:string>
+                <j:string>software-instances</j:string>
+                <j:string>user-codes</j:string>
               </j:array>
             </j:map>
             <j:map key="key">
@@ -1109,6 +1121,18 @@
                 <j:string>dpop-proofs</j:string>
                 <j:string>account-attributes</j:string>
                 <j:string>resource-cache</j:string>
+                <j:string>cimd-keys</j:string>
+                <j:string>claims-source</j:string>
+                <j:string>client-assertions</j:string>
+                <j:string>code-ids</j:string>
+                <j:string>device-codes</j:string>
+                <j:string>initial-access-tokens</j:string>
+                <j:string>logos</j:string>
+                <j:string>pairwise</j:string>
+                <j:string>profiles</j:string>
+                <j:string>self-issued-nonces</j:string>
+                <j:string>software-instances</j:string>
+                <j:string>user-codes</j:string>
               </j:array>
             </j:map>
             <j:map key="key">
@@ -1162,6 +1186,18 @@
                 <j:string>dpop-proofs</j:string>
                 <j:string>account-attributes</j:string>
                 <j:string>resource-cache</j:string>
+                <j:string>cimd-keys</j:string>
+                <j:string>claims-source</j:string>
+                <j:string>client-assertions</j:string>
+                <j:string>code-ids</j:string>
+                <j:string>device-codes</j:string>
+                <j:string>initial-access-tokens</j:string>
+                <j:string>logos</j:string>
+                <j:string>pairwise</j:string>
+                <j:string>profiles</j:string>
+                <j:string>self-issued-nonces</j:string>
+                <j:string>software-instances</j:string>
+                <j:string>user-codes</j:string>
               </j:array>
             </j:map>
             <j:map key="key">
@@ -1496,6 +1532,18 @@
                 <j:string>dpop-proofs</j:string>
                 <j:string>account-attributes</j:string>
                 <j:string>resource-cache</j:string>
+                <j:string>cimd-keys</j:string>
+                <j:string>claims-source</j:string>
+                <j:string>client-assertions</j:string>
+                <j:string>code-ids</j:string>
+                <j:string>device-codes</j:string>
+                <j:string>initial-access-tokens</j:string>
+                <j:string>logos</j:string>
+                <j:string>pairwise</j:string>
+                <j:string>profiles</j:string>
+                <j:string>self-issued-nonces</j:string>
+                <j:string>software-instances</j:string>
+                <j:string>user-codes</j:string>
               </j:array>
             </j:map>
             <j:map key="key">

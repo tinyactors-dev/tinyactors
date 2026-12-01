@@ -161,7 +161,7 @@ import xml.etree.ElementTree as ET
 profile_scopes={p.get('{http://www.w3.org/XML/1998/namespace}id'):[s.text for s in p.findall('{urn:corpo:profiles}scope')] for p in ET.parse('authorization-profiles.xml').getroot().findall('{urn:corpo:profiles}profile')}
 assert profile_scopes['oauth21']==['mcp:read'] and profile_scopes['oidc-dynamic']==['openid','mcp:read','offline_access']
 configs=Draft202012Validator(schema['$defs']['configuration']);browser=Draft202012Validator(schema['$defs']['browserInput'])
-counts=Counter();events=Counter();engines=set();profiles=set();budget=set();hint_verify=False;configured_compat=False;browser_error=False;error_engines={}
+failures={};counts=Counter();events=Counter();engines=set();profiles=set();budget=set();hint_verify=False;configured_compat=False;browser_error=False;error_engines={}
 for n,record in enumerate(records):
  kind=record['kind'];counts[kind]+=1
  try:
@@ -183,10 +183,13 @@ for n,record in enumerate(records):
     counts['rejectedBrowserInput']+=1
    else:browser.validate(record['data'])
    if not record.get('expectedInvalid') and record['data']['data'].get('error'):browser_error=True
- except Exception as error:raise AssertionError('I/O boundary record '+str(n)+' / '+kind+': '+str(error)) from error
+ except Exception as error:
+  # Every invalid record is reported, once per distinct error, before the stage fails.
+  failures.setdefault(kind+': '+str(error).split('\n')[0],n)
+if failures:raise AssertionError(str(len(failures))+' distinct invalid I/O boundary records:\n'+'\n'.join('record '+str(n)+' / '+e for e,n in list(failures.items())[:60]))
 import os
 assert engines=={{'embedded':'tinyactors-embedded','cli':'tinyactors-cli','xstate':'xstate'}[name.strip()] for name in os.environ.get('CORPO_RUNTIMES','embedded').split(',')},engines
-assert profiles=={'oauth21','oidc-dynamic'},profiles
+assert profiles=={'oauth21','oidc-dynamic','complete'},profiles
 assert {'get','insert','cas'} <= budget,budget
 assert hint_verify and configured_compat and browser_error
 for key in [('urn:corpo:crypto','request-signature'),('urn:corpo:crypto','request-signature.ok'),('urn:corpo:crypto','jwt-decode'),('urn:corpo:crypto','verify.ok'),('urn:corpo:crypto','key-maintain'),('urn:corpo:store','collect-budget'),('urn:corpo:audit','compatibility.applied')]:assert events[key]>0,key
