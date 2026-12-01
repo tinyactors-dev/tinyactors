@@ -17,9 +17,9 @@
     <p>A user reports a bug. How do you make it happen again without affecting real users? With tinyactors, you can run your app’s logic against simulated services.</p>
     <p>Here’s what that looks like for a small app that sends email reminders.</p>
     <playground src="../../examples/reminder-investigation/inbox.mjs">
-      <description>The app schedules one report a day, but a shared inbox gets three copies of a reminder. Try overlapping requests and reopening a finished report. See which run produces the inbox the team saw.</description>
+      <description>Start the morning report and watch the app send one reminder. Open the staff browser and restore a saved tab on the rerun page. Compare the simulated inboxes with the incident.</description>
     </playground>
-    <p>This simulation adapts a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team couldn’t safely reload the report because doing so could send real email. A restored browser tab was their leading explanation.</p>
+    <p>This simulation adapts a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team couldn’t safely reload the report because doing so could send real email.</p>
   </section>
 
   <section id="simulation">

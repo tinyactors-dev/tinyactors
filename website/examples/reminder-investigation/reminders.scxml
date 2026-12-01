@@ -21,13 +21,14 @@
       <send type="urn:reminders:report" event="report.blocked"/>
     </transition>
     <transition event="report.finished" target="idle">
+      <send type="urn:reminders:report" event="report.completed"/>
       <send type="urn:reminders:mail" event="notice.send">
         <param name="recipient" expr="'staff'"/>
-        <param name="staffId" expr="'staff-1'"/>
+        <param name="staffID" expr="'staff-1'"/>
       </send>
       <send type="urn:reminders:mail" event="notice.send">
         <param name="recipient" expr="'shared'"/>
-        <param name="staffId" expr="null"/>
+        <param name="staffID" expr="null"/>
       </send>
     </transition>
   </state>
