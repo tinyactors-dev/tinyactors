@@ -181,7 +181,7 @@ try{
 
   // ---- A Self-Issued OpenID Provider ----
   const device={claims:{name:'Alice on her phone',email:'alice@phone.example',email_verified:false}};
-  others.push(await chartSite('https://self-issued.me','self-issued',{profile:device},{
+  others.push(await chartSite('https://self-issued.me','self-issued',{person:device},{
    '/authorize':request=>({event:'authorize',data:{params:{...Object.fromEntries(request.url.searchParams),_length:request.url.href.length}},fresh:true}),
    '/share':()=>({event:'share',data:{}}),'/decline':()=>({event:'decline',data:{}})}));
   const siopPage=await through(rp+'/siop');

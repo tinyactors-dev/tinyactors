@@ -52910,7 +52910,7 @@ export const model = [
                     "tag": "content",
                     "ns": "http://www.w3.org/2005/07/scxml",
                     "attrs": {
-                      "expr": "({requestId:requestId,status:200,headers:{'Content-Type':'text/html','X-Frame-Options':'DENY'},body:'<!doctype html><title>Share your identity</title><h1>Share your identity with '+String(registration && typeof registration.client_name==='string'?registration.client_name:req.client_id).replace(/[<>&\"]/g,'')+'?</h1><p>Shared: '+Object.keys(selfIssuedClaims(cfg.profile,req)).join(', ').replace(/[<>&\"]/g,'')+'</p><form method=\"post\" action=\"/share\"><button>Share</button></form><form method=\"post\" action=\"/decline\"><button>Decline</button></form>'})"
+                      "expr": "({requestId:requestId,status:200,headers:{'Content-Type':'text/html','X-Frame-Options':'DENY'},body:'<!doctype html><title>Share your identity</title><h1>Share your identity with '+String(registration && typeof registration.client_name==='string'?registration.client_name:req.client_id).replace(/[<>&\"]/g,'')+'?</h1><p>Shared: '+Object.keys(selfIssuedClaims(cfg.person,req)).join(', ').replace(/[<>&\"]/g,'')+'</p><form method=\"post\" action=\"/share\"><button>Share</button></form><form method=\"post\" action=\"/decline\"><button>Decline</button></form>'})"
                     },
                     "text": "",
                     "children": []
@@ -53109,7 +53109,7 @@ export const model = [
                     "tag": "content",
                     "ns": "http://www.w3.org/2005/07/scxml",
                     "attrs": {
-                      "expr": "({keyRef:'self-issued',type:'JWT',claims:Object.assign(selfIssuedClaims(cfg.profile,req),{iss:'https://self-issued.me',sub:sub,aud:req.client_id,iat:currentTime,exp:currentTime+300,sub_jwk:jwk},req.nonce!==undefined?{nonce:req.nonce}:{})})"
+                      "expr": "({keyRef:'self-issued',type:'JWT',claims:Object.assign(selfIssuedClaims(cfg.person,req),{iss:'https://self-issued.me',sub:sub,aud:req.client_id,iat:currentTime,exp:currentTime+300,sub_jwk:jwk},req.nonce!==undefined?{nonce:req.nonce}:{})})"
                     },
                     "text": "",
                     "children": []

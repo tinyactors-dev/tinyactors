@@ -165,7 +165,7 @@ for(const [engine,Type] of actorRuntimes([['tinyactors-embedded',EmbeddedHost]])
   d.cfg=complete;
 
   // ---- OIDC Core 7.4: a Self-Issued OP signs with its device's key ----
-  const siopActor=await h.spawn('self-issued',{cfg:{profile:{claims:{name:'Pat on a phone'}}}});
+  const siopActor=await h.spawn('self-issued',{cfg:{person:{claims:{name:'Pat on a phone'}}}});
   const siopConsent=await d.input(siopActor,'authorize',{params:{response_type:'id_token',client_id:'https://rp.example/cb',scope:'openid profile',nonce:'n-device',state:'s-device',_length:120}});
   const siopShared=await d.input(siopActor,'share',{});
   const siopToken=new URLSearchParams(new URL(siopShared.headers.Location).hash.slice(1)).get('id_token'),siopParts=siopToken.split('.'),siopClaims=JSON.parse(Buffer.from(siopParts[1],'base64url'));

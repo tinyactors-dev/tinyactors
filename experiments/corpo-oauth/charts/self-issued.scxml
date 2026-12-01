@@ -3,7 +3,7 @@
      device, at https://self-issued.me. It signs ID tokens with the device's key,
      names itself as iss and the key's thumbprint as sub, and puts every Claim it
      returns in the ID token. One actor per request.
-     cfg: {profile: the End-User's Claims record}
+     cfg: {person: the End-User's Claims record}
      Events from the device's page: authorize {requestId, params} (params._length
      is the request URL's length), share {requestId}, decline {requestId}. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="self-issued" datamodel="ecmascript" initial="idle">
@@ -131,7 +131,7 @@
   <state id="consent">
     <onentry>
       <send type="urn:corpo:http" event="http.response" id="consent">
-        <content expr="({requestId:requestId,status:200,headers:{'Content-Type':'text/html','X-Frame-Options':'DENY'},body:'&lt;!doctype html&gt;&lt;title&gt;Share your identity&lt;/title&gt;&lt;h1&gt;Share your identity with '+String(registration &amp;&amp; typeof registration.client_name==='string'?registration.client_name:req.client_id).replace(/[&lt;&gt;&amp;&quot;]/g,'')+'?&lt;/h1&gt;&lt;p&gt;Shared: '+Object.keys(selfIssuedClaims(cfg.profile,req)).join(', ').replace(/[&lt;&gt;&amp;&quot;]/g,'')+'&lt;/p&gt;&lt;form method=&quot;post&quot; action=&quot;/share&quot;&gt;&lt;button&gt;Share&lt;/button&gt;&lt;/form&gt;&lt;form method=&quot;post&quot; action=&quot;/decline&quot;&gt;&lt;button&gt;Decline&lt;/button&gt;&lt;/form&gt;'})" />
+        <content expr="({requestId:requestId,status:200,headers:{'Content-Type':'text/html','X-Frame-Options':'DENY'},body:'&lt;!doctype html&gt;&lt;title&gt;Share your identity&lt;/title&gt;&lt;h1&gt;Share your identity with '+String(registration &amp;&amp; typeof registration.client_name==='string'?registration.client_name:req.client_id).replace(/[&lt;&gt;&amp;&quot;]/g,'')+'?&lt;/h1&gt;&lt;p&gt;Shared: '+Object.keys(selfIssuedClaims(cfg.person,req)).join(', ').replace(/[&lt;&gt;&amp;&quot;]/g,'')+'&lt;/p&gt;&lt;form method=&quot;post&quot; action=&quot;/share&quot;&gt;&lt;button&gt;Share&lt;/button&gt;&lt;/form&gt;&lt;form method=&quot;post&quot; action=&quot;/decline&quot;&gt;&lt;button&gt;Decline&lt;/button&gt;&lt;/form&gt;'})" />
       </send>
     </onentry>
     <transition event="share" target="clock">
@@ -158,7 +158,7 @@
   <state id="sign">
     <onentry>
       <send type="urn:corpo:crypto" event="sign" id="sign">
-        <content expr="({keyRef:'self-issued',type:'JWT',claims:Object.assign(selfIssuedClaims(cfg.profile,req),{iss:'https://self-issued.me',sub:sub,aud:req.client_id,iat:currentTime,exp:currentTime+300,sub_jwk:jwk},req.nonce!==undefined?{nonce:req.nonce}:{})})" />
+        <content expr="({keyRef:'self-issued',type:'JWT',claims:Object.assign(selfIssuedClaims(cfg.person,req),{iss:'https://self-issued.me',sub:sub,aud:req.client_id,iat:currentTime,exp:currentTime+300,sub_jwk:jwk},req.nonce!==undefined?{nonce:req.nonce}:{})})" />
       </send>
     </onentry>
     <transition event="sign.ok" target="issued">
