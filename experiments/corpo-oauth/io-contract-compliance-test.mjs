@@ -32,7 +32,10 @@ for(const AdapterType of [Adapters,DeterministicAdapters])replace(AdapterType.pr
  return reply;
 });
 for(const [engine,Host] of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactors-embedded',EmbeddedHost],['xstate',XStateHost]])){
- replace(Host.prototype,'spawn',original=>async function(chart,params){adapterEngines.set(this.adapters,engine);if(chart==='token'){if(!tokenIssuers.has(this.adapters))tokenIssuers.set(this.adapters,new Map());tokenIssuers.get(this.adapters).set(params.req?.requestId,params.cfg.issuer)}records.push({kind:'configuration',engine,profile:params.cfg?.profile,data:structuredClone(params.cfg)});return original.call(this,chart,params)});
+ // Charts of another party, whose cfg is not the provider's configuration: the Self-Issued OP runs on
+ // the End-User's device (OIDC Core 7) and is configured with that person's claims.
+ const notProvider=new Set(['self-issued']);
+ replace(Host.prototype,'spawn',original=>async function(chart,params){adapterEngines.set(this.adapters,engine);if(chart==='token'){if(!tokenIssuers.has(this.adapters))tokenIssuers.set(this.adapters,new Map());tokenIssuers.get(this.adapters).set(params.req?.requestId,params.cfg.issuer)}if(!notProvider.has(chart))records.push({kind:'configuration',engine,profile:params.cfg?.profile,data:structuredClone(params.cfg)});return original.call(this,chart,params)});
  replace(Host.prototype,'send',original=>async function(target,event,data){if(['google.callback','authentication.callback','consent.submit'].includes(event))records.push({kind:'browserInput',engine,expectedInvalid:event==='google.callback'&&data.code!==undefined&&data.error!==undefined,data:{event,data:structuredClone(data)}});return original.call(this,target,event,data)});
 }
 const faultChecks=[],auditChecks=[],timeoutChecks=[],lateAuditChecks=[];
