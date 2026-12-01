@@ -30,7 +30,7 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
 5. **One engine everywhere.** The lab runs the same charts on tinyactors
    compiled to WebAssembly (`@tinyactors/wasm`, the same API as
    `@tinyactors/node`), with deterministic processors written to the processor
-   contract (`contracts/messages.xml`) on WebCrypto, so they run in Node's tests
+   contract (`contracts/messages.xsd`) on WebCrypto, so they run in Node's tests
    and in the browser alike.
 6. **Upstream providers are this provider.** A GitHub-like or Google-like
    upstream in the lab is another instance of the same charts under another
@@ -121,6 +121,20 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
     and one validator. JSON Schema is no longer written by hand; an outside
     consumer gets it as a projection generated from the XSD, where that is
     exact, or not at all.
+18. **The attestation draft's last five** (2026-12-01): the resource server's
+    `use_attestation_challenge` (b0096, a MUST), a client instance tracking
+    which key each bound artifact belongs to (b0179) and using a separate
+    attestation and key per server (b0195) are built; replay detection (b0203)
+    is met by two of its recommended options, the jti list and the challenge
+    endpoint. The trie it recommends for seen values (b0184) is an accepted
+    deviation: a SQLite B-tree index in production and a hash map in the test
+    stores give exact lookup and purge by expiry, which a test proves.
+19. **RFC 9101 applies where OpenID does not decide** (2026-12-01): only a
+    Request Object's own parameters are used, and it must be signed, for
+    requests that are not OpenID requests and for clients or deployments that
+    require signed objects; other OpenID requests keep OIDC Core 6.3.3's
+    merging. RFC 9101 is the later text, but OIDC Core governs OpenID
+    requests and its relying parties depend on the merge.
 
 ## Order
 
