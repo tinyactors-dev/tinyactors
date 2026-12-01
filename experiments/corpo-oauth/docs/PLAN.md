@@ -71,8 +71,9 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
     nothing here offers them and neither OAuth 2.1 nor MCP requires them. They
     are the next candidates, not gaps.
 11. **The verifier becomes a tool** (`verify/`, command `oauth-verify`): one
-    package that needs only Node, with its charts and contracts precompiled, its
-    test certificates made in process, exit codes and JUnit output for CI, and
+    package that needs only Node and `@tinyactors/sxml` (sxml compiled to
+    WebAssembly: its contracts are XSD, decision 17), with its test
+    certificates made in process, exit codes and JUnit output for CI, and
     the polite network and the TLS path check for every target that is not
     declared a test. It is not published until it has verified at least two
     independent providers signed in.
@@ -89,7 +90,8 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
     site stays private on `ta-oauth-lab`.
 14. **Every processor message is checked against its contract where it is
     exercised**: the provider's in the I/O contract test, the lab platform's in
-    the lab tests.
+    the lab tests (under Node; in the browser the check is off, since it would
+    add sxml's 7.7 MB module to the lab page).
 15. **One lab staging**: `site/stage-lab.mjs` replaces `scripts/stage-lab.py`
     (whose inline islands cannot hold a chart that contains `</script`); the
     artifact and the VM publish the same build.
@@ -101,6 +103,16 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
     Amp and Claude pilots) stay out of git: in the run's evidence and the
     private site's owner-only page. Filing anything upstream is the
     maintainer's step.
+17. **Contracts are XSD** (the maintainer, 2026-12-01). A message crosses a
+    processor boundary as JSON; its contract is an XSD 1.1 type over the
+    message's `fn:json-to-xml` form (the W3C's lossless XML for JSON), with
+    conditional type assignment by key and assertions where a field depends
+    on another. Every contract (`contracts/`, `verify/contracts/`) is checked
+    with sxml, in process through `@tinyactors/sxml`: one schema language for
+    everything here (scenarios, profiles, compatibility, targets and messages)
+    and one validator. JSON Schema is no longer written by hand; an outside
+    consumer gets it as a projection generated from the XSD, where that is
+    exact, or not at all.
 
 ## Order
 
@@ -114,3 +126,4 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
    verdict for any deployed server or client.
 6. The ledger for what is built (decision 10), the verifier as a tool (11), the
    public verifier host and signed-in pilots (13).
+7. Contracts as XSD (decision 17), before the verifier is a tool (11).
