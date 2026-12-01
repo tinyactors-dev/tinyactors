@@ -197,7 +197,7 @@ assert {'get','insert','cas'} <= budget,budget
 assert hint_verify and configured_compat and browser_error
 for key in [('urn:corpo:crypto','request-signature'),('urn:corpo:crypto','request-signature.ok'),('urn:corpo:crypto','jwt-decode'),('urn:corpo:crypto','verify.ok'),('urn:corpo:crypto','key-maintain'),('urn:corpo:store','collect-budget'),('urn:corpo:audit','compatibility.applied')]:assert events[key]>0,key
 for processor in ['urn:corpo:authentication','urn:corpo:clock','urn:corpo:crypto','urn:corpo:store','urn:corpo:http','urn:corpo:audit']:assert error_engines.get(processor)==engines,(processor,error_engines.get(processor))
-provider_messages={key for key in messages if key[0]!='urn:corpo:client'}  # client charts' messages are the lab's (lab-client-test.mjs)
+provider_messages={key for key in messages if key[0] not in ('urn:corpo:client','urn:corpo:platform')}  # client charts' and their device platform's messages are the lab's (lab-client-test.mjs, lab-mcp-client-test.mjs, lab-final-flows-test.mjs)
 assert set(events)==provider_messages,'Declared message types not exercised: '+str(provider_messages-set(events))
 def rejected(validator,value):
  try:validator.validate(value)
