@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compile, filename, simulate } from './world.mjs';
+import { canApply, compile, filename, simulate } from './world.mjs';
 
 const compiled = compile(readFileSync(new URL('./upload.scxml', import.meta.url), 'utf8'));
 try {
@@ -17,10 +17,14 @@ try {
   assert.equal(done.world.browser, 'ready');
   assert.equal(done.world.photo.status, 'ready');
 
-  const failed = (await simulate(compiled, ['upload', 'start', 'fail'])).at(-1).world;
+  const failureInputs = ['upload', 'start', 'fail'];
+  const failure = await simulate(compiled, failureInputs);
+  assert.deepEqual(failure, await simulate(compiled, failureInputs));
+  const failed = failure.at(-1).world;
   assert.equal(failed.browser, 'failed');
   assert.equal(failed.photo.status, 'failed');
   assert.equal(failed.queue.length, 0);
+  assert.equal(canApply(failed, 'upload'), false);
   await assert.rejects(simulate(compiled, ['start']), /Input cannot run/);
 
   console.log('The photo stays queued while the wait advances the simulated clock.');

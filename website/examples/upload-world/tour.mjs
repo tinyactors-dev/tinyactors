@@ -1,13 +1,7 @@
 import { canApply, compile, filename, inputLabels, simulate } from './world.mjs';
 
-const guide = [
-  { title: 'Send a profile photo', detail: 'Start in Profile settings. Upload the sample photo and watch the resize job appear in the queue.' },
-  { title: 'Make the queue wait', detail: 'The server accepted the file. The browser says Processing while the resize job waits in the queue. Advance the clock before letting the worker start.', input: 'wait' },
-  { title: 'Five seconds later, it’s still queued', detail: 'The browser is still waiting. You can see exactly why: the same job is sitting in the queue. Let the worker pick it up now.', input: 'start' },
-  { title: 'The worker picked up the job', detail: 'The queue is empty because the worker has the file. Finish the resize to see what the browser does next.', input: 'finish' },
-  { title: 'The photo is ready', detail: 'Replay the upload with the same five-second wait. You’ll see the same queue, worker, and browser states at the same times.' },
-];
-
+const failureScenario = ['upload', 'start', 'fail'];
+const timelineLabels = ['Photo submitted', 'Worker starts resizing', 'Resize fails'];
 const browserLabels = { idle: 'Ready to upload', processing: 'Processing…', ready: 'Photo saved', failed: 'Upload failed' };
 const workerLabels = { idle: 'Idle', working: 'Resizing', failed: 'Failed', ready: 'Finished' };
 
@@ -20,57 +14,18 @@ export async function mount(element) {
   panel.innerHTML = `
     <div class="upload-world__layout">
       <div class="upload-world__simulation">
-        <div class="upload-world__toolbar">
-          <div class="upload-world__modes" role="group" aria-label="Simulation mode">
-            <button type="button" aria-pressed="true">Guided tour</button>
-            <button type="button" aria-pressed="false">Free play</button>
-          </div>
-          <span>Simulated time <time></time></span>
-        </div>
-        <div class="upload-world__guide">
-          <div class="upload-world__story" aria-live="polite">
-            <h3></h3>
-            <p></p>
-          </div>
-          <button class="ta-btn ta-btn--primary" type="button" hidden></button>
-        </div>
-        <div class="upload-world__free" hidden>
-          <p>Upload the sample photo, then choose when the worker starts and how the resize ends.</p>
-          <div class="upload-world__inputs"></div>
-          <button class="upload-world__replay ta-btn ta-btn--secondary" type="button">Replay these events</button>
-        </div>
-        <div class="upload-world__pipeline">
-          <section class="upload-world__device" aria-label="Message queue">
-            <h3>Message queue <span data-count></span></h3>
-            <div class="upload-world__job" data-queued></div>
-          </section>
-          <span class="upload-world__arrow" aria-hidden="true">→</span>
-          <section class="upload-world__device" aria-label="Image worker">
-            <h3>Image worker</h3>
-            <div class="upload-world__job" data-worker></div>
-            <p data-worker-status></p>
-          </section>
-        </div>
-        <div class="upload-world__utilities">
-          <button class="ta-btn ta-btn--secondary" type="button">Start over</button>
+        <h3>A tester’s report</h3>
+        <blockquote>“My photo upload failed and I couldn’t try again.”</blockquote>
+        <div class="upload-world__actions">
+          <button class="ta-btn ta-btn--primary" type="button" data-reproduce>Reproduce the failed upload</button>
           <p role="status"></p>
         </div>
-        <details class="upload-world__services">
-          <summary>Inspect the server and database</summary>
-          <div>
-            <section aria-label="Web server">
-              <h3>Web server</h3>
-              <p data-request></p>
-            </section>
-            <section aria-label="Database">
-              <h3>Database</h3>
-              <table>
-                <thead><tr><th scope="col">File</th><th scope="col">Status</th></tr></thead>
-                <tbody><tr><td data-file></td><td data-photo-status></td></tr></tbody>
-              </table>
-            </section>
-          </div>
-        </details>
+        <ol class="upload-world__timeline" aria-label="What happened" hidden></ol>
+        <div class="upload-world__check" hidden>
+          <h3>Can they try again without refreshing?</h3>
+          <button class="ta-btn ta-btn--primary" type="button">Check recovery</button>
+          <p role="status" hidden></p>
+        </div>
       </div>
       <section class="upload-world__browser" aria-label="Simulated profile settings">
         <div class="upload-world__address"><span aria-hidden="true"></span> your-app.test/settings/profile</div>
@@ -84,34 +39,67 @@ export async function mount(element) {
             <img width="40" height="40" src="/assets/brand/ant.svg" alt="">
             <div><strong>${filename}</strong><span data-browser-status aria-live="polite"></span></div>
           </div>
-          <button class="ta-btn ta-btn--primary" type="button">Upload the sample photo</button>
+          <button class="ta-btn ta-btn--primary" type="button" data-upload>Upload the sample photo</button>
         </div>
       </section>
     </div>
-    <details class="upload-world__history">
-      <summary>See the recorded events</summary>
-      <ol aria-label="Events in order"></ol>
-      <p></p>
+    <details class="upload-world__explore">
+      <summary>Explore the simulation</summary>
+      <div class="upload-world__details">
+        <div class="upload-world__toolbar">
+          <p>Simulated time <time></time></p>
+          <button class="ta-btn ta-btn--secondary" type="button" data-reset>Start over</button>
+        </div>
+        <div class="upload-world__inputs"></div>
+        <div class="upload-world__pipeline">
+          <section class="upload-world__device" aria-label="Message queue">
+            <h4>Message queue <span data-count></span></h4>
+            <div class="upload-world__job" data-queued></div>
+          </section>
+          <span class="upload-world__arrow" aria-hidden="true">→</span>
+          <section class="upload-world__device" aria-label="Image worker">
+            <h4>Image worker</h4>
+            <div class="upload-world__job" data-worker></div>
+            <p data-worker-status></p>
+          </section>
+        </div>
+        <div class="upload-world__services">
+          <section aria-label="Web server">
+            <h4>Web server</h4>
+            <p data-request></p>
+          </section>
+          <section aria-label="Database">
+            <h4>Database</h4>
+            <table>
+              <thead><tr><th scope="col">File</th><th scope="col">Status</th></tr></thead>
+              <tbody><tr><td data-file></td><td data-photo-status></td></tr></tbody>
+            </table>
+          </section>
+        </div>
+        <div class="upload-world__history">
+          <h4>Recorded events</h4>
+          <ol aria-label="Recorded events"></ol>
+          <p></p>
+        </div>
+      </div>
     </details>
   `;
 
+  const reproduce = panel.querySelector('[data-reproduce]');
+  const check = panel.querySelector('.upload-world__check');
+  const checkButton = check.querySelector('button');
+  const checkResult = check.querySelector('p');
+  const status = panel.querySelector('.upload-world__actions p');
+  const timeline = panel.querySelector('.upload-world__timeline');
+  const explore = panel.querySelector('.upload-world__explore');
   const time = panel.querySelector('time');
-  const [guided, freePlay] = panel.querySelectorAll('.upload-world__modes button');
-  const guidePanel = panel.querySelector('.upload-world__guide');
-  const freePanel = panel.querySelector('.upload-world__free');
-  const storyTitle = guidePanel.querySelector('h3');
-  const storyText = guidePanel.querySelector('p');
-  const guideButton = guidePanel.querySelector('button');
-  const replay = panel.querySelector('.upload-world__replay');
-  const reset = panel.querySelector('.upload-world__utilities button');
-  const status = panel.querySelector('[role="status"]');
+  const reset = panel.querySelector('[data-reset]');
   const events = panel.querySelector('.upload-world__history ol');
   const noEvents = panel.querySelector('.upload-world__history p');
-  const browser = panel.querySelector('.upload-world__browser');
-  const upload = browser.querySelector('button');
-  const portrait = browser.querySelector('.upload-world__portrait img');
-  const empty = browser.querySelector('.upload-world__portrait span');
-  const browserStatus = browser.querySelector('[data-browser-status]');
+  const upload = panel.querySelector('[data-upload]');
+  const portrait = panel.querySelector('.upload-world__portrait img');
+  const empty = panel.querySelector('.upload-world__portrait span');
+  const browserStatus = panel.querySelector('[data-browser-status]');
   const count = panel.querySelector('[data-count]');
   const queue = panel.querySelector('[data-queued]');
   const worker = panel.querySelector('[data-worker]');
@@ -120,16 +108,15 @@ export async function mount(element) {
   const file = panel.querySelector('[data-file]');
   const photoStatus = panel.querySelector('[data-photo-status]');
 
-  let mode = 'guided';
   let inputs = [];
   let frames = await simulate(compiled, []);
   let frame = 0;
-  let busy = false;
+  let scenario = false;
+  let playing = false;
 
   function show() {
     const { world, time: now } = frames[frame];
-    const isGuided = mode === 'guided';
-    const current = guide[frame];
+    const canUpload = canApply(world, 'upload');
     time.textContent = `${now / 1000} s`;
     count.textContent = world.queue.length;
     queue.textContent = world.queue[0]?.file ?? 'Empty';
@@ -141,61 +128,57 @@ export async function mount(element) {
     request.textContent = world.request ? `${world.request.method} ${world.request.path} · ${world.request.status} Accepted` : 'No requests yet';
     file.textContent = world.photo?.file ?? '—';
     photoStatus.textContent = world.photo?.status ?? '—';
-
     browserStatus.textContent = browserLabels[world.browser];
     browserStatus.dataset.state = world.browser;
     portrait.hidden = world.browser !== 'ready';
     empty.hidden = !portrait.hidden;
-    upload.disabled = busy || !canApply(world, 'upload');
-    upload.hidden = world.browser !== 'idle';
+    upload.disabled = playing || !canUpload;
+    upload.hidden = !canUpload || !explore.open;
+    reset.disabled = playing || inputs.length === 0;
+    for (const [input, button] of buttons) button.disabled = playing || !canApply(world, input);
 
-    guided.setAttribute('aria-pressed', String(isGuided));
-    freePlay.setAttribute('aria-pressed', String(!isGuided));
-    guidePanel.hidden = !isGuided;
-    freePanel.hidden = isGuided;
-    if (isGuided) {
-      storyTitle.textContent = current.title;
-      storyText.textContent = current.detail;
-      guideButton.textContent = current.input ? inputLabels[current.input] : 'Replay this upload';
-      guideButton.hidden = frame === 0;
-      guideButton.disabled = busy;
-    }
+    reproduce.textContent = playing ? 'Replaying…' : scenario ? 'Replay the failure' : 'Reproduce the failed upload';
+    reproduce.disabled = playing;
+    reproduce.classList.toggle('ta-btn--primary', !scenario);
+    reproduce.classList.toggle('ta-btn--secondary', scenario);
+    check.hidden = !scenario || playing || world.browser !== 'failed';
+    timeline.hidden = !scenario;
+    timeline.replaceChildren(...timelineLabels.map((label, index) => {
+      const row = document.createElement('li');
+      row.textContent = label;
+      row.dataset.reached = String(frame > index);
+      if (frame === index + 1) row.setAttribute('aria-current', 'step');
+      return row;
+    }));
 
-    for (const [input, button] of buttons) button.disabled = busy || !canApply(world, input);
-    replay.disabled = busy || inputs.length === 0;
-    reset.disabled = busy || inputs.length === 0;
-    guided.disabled = busy;
-    freePlay.disabled = busy;
     events.replaceChildren(...inputs.slice(0, frame).map((input, index) => {
       const row = document.createElement('li');
       row.textContent = `${frames[index + 1].time / 1000} s · ${inputLabels[input]}`;
-      if (frame === index + 1) row.setAttribute('aria-current', 'step');
       return row;
     }));
     noEvents.textContent = frame === 0 ? 'No events yet.' : '';
   }
 
-  async function run(next, { animate = false, nextMode = mode } = {}) {
-    busy = true;
+  async function run(next, replay = false) {
+    playing = true;
     show();
-    status.textContent = animate ? 'Replaying the recorded events…' : '';
+    status.textContent = '';
+    if (!replay) checkResult.hidden = true;
     try {
-      const rendered = await simulate(compiled, next);
+      frames = await simulate(compiled, next);
       inputs = next;
-      frames = rendered;
-      mode = nextMode;
-      if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        for (frame = 0; frame < frames.length - 1; frame++) {
+      scenario = replay;
+      if (replay && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        for (frame = 1; frame < frames.length - 1; frame++) {
           show();
-          await new Promise(resolve => setTimeout(resolve, 650));
+          await new Promise(resolve => setTimeout(resolve, 750));
         }
       }
       frame = frames.length - 1;
-      if (animate) status.textContent = 'Replay complete. Same events, same result.';
     } catch {
       status.textContent = 'The simulation did not run. Try the action again.';
     } finally {
-      busy = false;
+      playing = false;
       show();
     }
   }
@@ -211,19 +194,16 @@ export async function mount(element) {
     panel.querySelector('.upload-world__inputs').append(button);
   }
 
-  guided.addEventListener('click', () => { if (mode !== 'guided') run([], { nextMode: 'guided' }); });
-  freePlay.addEventListener('click', () => { if (mode !== 'free') run(inputs, { nextMode: 'free' }); });
-  upload.addEventListener('click', async () => {
-    await run([...inputs, 'upload']);
-    if (mode === 'guided' && !guideButton.hidden) guideButton.focus({ preventScroll: true });
+  reproduce.addEventListener('click', () => run(failureScenario, true));
+  checkButton.addEventListener('click', () => {
+    const passed = canApply(frames[frame].world, 'upload');
+    checkResult.textContent = passed ? 'Passed. The tester can upload again.' : 'Failed. The profile offers no way to upload again.';
+    checkResult.dataset.state = passed ? 'ready' : 'failed';
+    checkResult.hidden = false;
   });
-  replay.addEventListener('click', () => run(inputs, { animate: true }));
+  explore.addEventListener('toggle', show);
+  upload.addEventListener('click', () => run([...inputs, 'upload']));
   reset.addEventListener('click', () => run([]));
-  guideButton.addEventListener('click', () => {
-    const { input } = guide[frame];
-    if (input) run([...inputs, input]);
-    else run(inputs, { animate: true });
-  });
 
   show();
   element.prepend(panel);

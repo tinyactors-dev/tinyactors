@@ -8,22 +8,21 @@
     <headline>Verifiable logic for live systems</headline>
     <lede>tinyactors runs the rules that tell your application how to respond to events. Bugs like a deleted record reappearing after a sync are hard to reproduce. With tinyactors, you can simulate different sequences of events and catch bugs before they reach production.</lede>
     <actions>
-      <action to="preview-simulation" section="simulation">Follow a photo upload</action>
+      <action to="preview-simulation" section="simulation">See a failed upload</action>
     </actions>
   </hero>
 
   <section id="simulation">
-    <heading>Why is the photo still processing?</heading>
-    <p>Upload a sample photo in the app. Choose when the worker starts and see what the person uploading the photo sees.</p>
+    <heading>What happens when an upload fails?</heading>
     <playground src="../../examples/upload-world/tour.mjs">
-      <description>Upload a sample photo and advance the clock five seconds. The browser says Processing while the resize job waits in the queue. Let the worker finish, then replay the same events.</description>
+      <description>Reproduce a tester’s report by making a photo resize fail. The profile shows an error and offers no way to try again. Replay the failure and check whether another upload is possible.</description>
     </playground>
   </section>
 
   <section id="replay">
     <heading>Get back to the same moment</heading>
     <p>When something surprises you, start from the same data and replay the same events. Time advances under your control, so the queue, database, and browser end up in the same state each time.</p>
-    <p>Start a new run with the same app logic. Let the worker start later or make the resize fail, then see what the browser shows.</p>
+    <p>Turn the report into a test. In this example, check whether someone can upload again after the resize fails.</p>
     <actions>
       <action to="guide-testing">Read the simulation guide</action>
     </actions>

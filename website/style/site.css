@@ -1492,19 +1492,33 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
 .upload-world__simulation {
   display: grid; align-content: start; gap: var(--space-4); min-width: 0; padding: var(--space-5);
 }
-.upload-world__toolbar, .upload-world__modes, .upload-world__inputs, .upload-world__utilities {
+.upload-world__simulation > h3, .upload-world__check h3 { margin: 0; font: var(--type-h3); }
+.upload-world__simulation blockquote { margin: 0; font: var(--type-h2); font-size: clamp(24px, 3vw, 36px); }
+.upload-world__actions, .upload-world__toolbar, .upload-world__inputs {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
 }
+.upload-world__actions p, .upload-world__toolbar p, .upload-world__check p, .upload-world__history p { margin: 0; }
+.upload-world__actions p:empty, .upload-world__history p:empty { display: none; }
+.upload-world__timeline {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2);
+  margin: 0; padding: 0; list-style: none;
+}
+.upload-world__timeline li {
+  padding: var(--space-2); border-top: 2px solid var(--border-1); color: var(--fg-2);
+}
+.upload-world__timeline li[data-reached="true"] { border-color: var(--accent); color: var(--fg-1); }
+.upload-world__timeline li[aria-current] { font-weight: var(--fw-semibold); }
+.upload-world__timeline li:last-child[data-reached="true"] { border-color: var(--state-error); color: var(--state-error); }
+.upload-world__check {
+  display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-3);
+  border: 1px solid var(--border-1); background: var(--bg-app);
+}
+.upload-world__check p { font-weight: var(--fw-semibold); }
+.upload-world__explore { padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-1); }
+.upload-world__explore summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.upload-world__details { display: grid; gap: var(--space-3); padding-block: var(--space-3); }
 .upload-world__toolbar { justify-content: space-between; color: var(--fg-2); }
 .upload-world__toolbar time { margin-left: var(--space-1); color: var(--fg-1); font-variant-numeric: tabular-nums; }
-.upload-world__modes button {
-  padding: var(--space-1) var(--space-2); background: var(--bg-app); color: var(--fg-1);
-  border: 1px solid var(--border-1); border-radius: var(--radius-2); font: inherit; cursor: pointer;
-}
-.upload-world__modes button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: var(--fw-semibold); }
-.upload-world__story h3 { margin: 0 0 var(--space-1); font: var(--type-h3); }
-.upload-world__story p, .upload-world__free p { margin: 0; color: var(--fg-2); }
-.upload-world__guide > button, .upload-world__inputs, .upload-world__replay { margin-top: var(--space-3); }
 .upload-world__pipeline {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: var(--space-2); align-items: stretch;
@@ -1513,8 +1527,8 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   min-width: 0; padding: var(--space-3); background: var(--bg-app);
   border: 1px solid var(--border-1); border-radius: var(--radius-2);
 }
-.upload-world__device h3, .upload-world__services h3 { margin: 0 0 var(--space-2); color: var(--fg-2); font: inherit; }
-.upload-world__device h3 [data-count] { float: right; font-variant-numeric: tabular-nums; }
+.upload-world__device h4, .upload-world__services h4, .upload-world__history h4 { margin: 0 0 var(--space-2); color: var(--fg-2); font: inherit; }
+.upload-world__device h4 [data-count] { float: right; font-variant-numeric: tabular-nums; }
 .upload-world__arrow { align-self: center; color: var(--fg-3); font-size: 1rem; }
 .upload-world__job { padding: var(--space-2); border: 1px dashed var(--border-2); color: var(--fg-2); overflow-wrap: anywhere; }
 .upload-world__job[data-has-job="true"] {
@@ -1524,12 +1538,8 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
 .upload-world__device p { margin: var(--space-1) 0 0; color: var(--fg-2); }
 .upload-world [data-state="failed"] { color: var(--state-error); font-weight: var(--fw-semibold); }
 .upload-world [data-state="ready"] { color: var(--accent); font-weight: var(--fw-semibold); }
-.upload-world__utilities p, .upload-world__history p { margin: 0; color: var(--fg-2); }
-.upload-world__utilities p:empty, .upload-world__history p:empty { display: none; }
-.upload-world__services { padding-top: var(--space-2); border-top: 1px solid var(--border-1); }
-.upload-world__services summary, .upload-world__history summary { cursor: pointer; font-weight: var(--fw-semibold); }
-.upload-world__services > div {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); margin-top: var(--space-3);
+.upload-world__services {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3);
 }
 .upload-world__services p { margin: 0; overflow-wrap: anywhere; }
 .upload-world__services table { width: 100%; border-collapse: collapse; text-align: left; }
@@ -1562,9 +1572,7 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
 .upload-world__file [data-browser-status] { display: block; color: var(--fg-2); }
 .upload-world__file [data-browser-status][data-state="ready"] { color: var(--accent); }
 .upload-world__file [data-browser-status][data-state="failed"] { color: var(--state-error); }
-.upload-world__history { padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-1); }
 .upload-world__history ol { margin: var(--space-2) 0; padding-left: var(--space-5); }
-.upload-world__history li[aria-current] { color: var(--accent); font-weight: var(--fw-semibold); }
 
 @media (max-width: 660px) {
   .upload-world__layout { grid-template-columns: minmax(0, 1fr); }
@@ -1575,4 +1583,5 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   .upload-world__portrait { width: 64px; height: 64px; text-align: center; font-size: .65rem; }
   .upload-world__portrait img { width: 64px; height: 64px; }
   .upload-world__device { padding: var(--space-2); }
+  .upload-world__explore { padding-inline: var(--space-3); }
 }
