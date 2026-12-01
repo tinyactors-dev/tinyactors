@@ -1,0 +1,9 @@
+{
+  "name": "tinyactors-website-upload-world",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "dependencies": {
+    "@tinyactors/wasm": "0.4.0"
+  }
+}

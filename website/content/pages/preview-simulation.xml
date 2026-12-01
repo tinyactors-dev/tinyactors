@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="preview-simulation" path="/preview/simulation/" preview="true">
+  <title>tinyactors · Simulation homepage preview</title>
+  <description>Run your app’s logic against simulated services. Follow a photo upload through the browser, queue, worker, and database.</description>
+  <purpose kind="pitch" for="workflow-tester agent-platform tech-lead"/>
+
+  <hero>
+    <headline>Run your logic in a world you control</headline>
+    <lede>Something in your app gets stuck. What’s the browser waiting for? With tinyactors, you can run the app’s rules against a simulated queue, database, and browser, then see what changed after each event.</lede>
+    <playground src="../../examples/upload-world/tour.mjs">
+      <description>Follow a profile photo upload. Send it, start the worker, then make the resize fail. The browser still says Processing while the queue is empty. Add one retry and replay the same events to see what changes.</description>
+    </playground>
+  </hero>
+
+  <section id="replay">
+    <heading>Get back to the same moment</heading>
+    <p>When something surprises you, start from the same data and replay the same events. Time advances under your control, so the queue, database, and browser end up in the same state each time.</p>
+    <p>Change one rule and replay. You can see why the behavior changed because you control what happened around it.</p>
+    <actions>
+      <action to="guide-testing">Read the simulation guide</action>
+    </actions>
+  </section>
+
+  <section id="rules">
+    <heading>Run the same rules in your app</heading>
+    <p>A statechart describes how your app responds to events. In the upload, a worker failure can put a retry in the queue. tinyactors runs that rule in the simulation and in your app.</p>
+    <p>The chart asks for work by sending a message. In the simulation, a stand-in adds the job to a queue you can inspect. In your app, your queue adapter handles the message.</p>
+    <actions>
+      <action to="guide-io-processors">See how charts talk to services</action>
+    </actions>
+  </section>
+
+  <section id="prompt" layout="closing">
+    <heading>Try it on one thing your app does</heading>
+    <p>Paste this prompt into your coding agent. It asks what part of your app you want to understand, then builds a simulation you can replay.</p>
+    <prompt>
+      <label>Copy agent prompt</label>
+      <copied>Prompt copied</copied>
+      <preview>Read the prompt</preview>
+      <text>Model one existing job in this repository as a tinyactors statechart. Build a deterministic simulation and use it to test a rule the job must obey.
+
+Read the repository instructions and the using-tinyactors skill first. If you have the tinyactors support tools, load the skill with get_skill. Otherwise read it here:
+https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-support/skills/using-tinyactors/SKILL.md
+
+Read its testing reference and the getting-started guide for this repo’s runtime. Use the installed version’s docs when checking an API.
+
+1. Find a job worth modeling
+
+   Look for a job that waits for an external result, retries, times out, or can be canceled. Trace how it starts, what wakes it up, what it persists, and which outside actions it requests. Recommend one job small enough to simulate on its own. Show where its behavior lives in the code and why you picked it.
+
+2. Ask what must hold
+
+   Ask one question at a time and wait for the user’s answer. Confirm the job first. Ask what they want to understand about the job and what they expect it to do. If they have a confusing outcome they want to reproduce, ask which one. Use a concrete sequence from the code to resolve any unclear behavior.
+
+   For example, ask what should happen when a result arrives just after a timeout, or whether a retry can repeat an external action. Agree on one rule you can assert in a test. Use the code and existing tests to answer routine questions. If they disagree, show the user the conflict.
+
+3. Model the job
+
+   Write an SCXML chart for the job’s lifecycle. Keep the state and data it needs to decide what happens next. Keep durable records in the application’s database so it can rebuild the actor after a restart. Put external work behind I/O processors. Account for timeouts, duplicate events, and late results where they apply. Compile with warnings treated as errors.
+
+4. Build a simulation you can replay
+
+   Start each run with the same fixture data and a fresh simulated clock. Drive the chart with an explicit sequence of events and clock advances. Make errors, delays, and replies inputs the test can control. Check that running the same sequence from the same starting state produces the same trace.
+
+   Use stateful stand-ins at the I/O boundary. Implement the service behavior this job depends on. A queue stand-in should show which messages are pending, in flight, or acknowledged. A database stand-in should apply writes to its test data and return those updated rows on later reads. Keep every effect inside the simulation.
+
+   After each event and the work it triggers have settled, record the chart state, emitted requests, and changes to the relevant queues or tables. Include the event and simulated time so the user can see what changed and when.
+
+5. Test the rule
+
+   Start with one ordinary sequence. If the user named a confusing outcome, reproduce it. Try reversing the events that can race. Then generate more sequences from the events and clock advances the job can encounter, including retries, duplicate deliveries, and late replies where relevant. Check the agreed rule on every run. Assert on the job’s requests and the resulting service state where they matter to the rule.
+
+   Run the tests and point the user to the chart, the simulation, and the assertions. If a sequence breaks the rule, report the exact sequence or seed, the first step that breaks it, and the queue or database changes at that step. If all runs pass, show one trace that exercises the rule and say which cases were covered. Leave the chart and tests ready for review.</text>
+    </prompt>
+  </section>
+</page>
