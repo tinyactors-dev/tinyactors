@@ -156,6 +156,10 @@ from jsonschema import Draft202012Validator
 data=json.load(sys.stdin);schema=data['schema'];records=data['records']
 Draft202012Validator.check_schema(schema)
 messages={(p['properties']['type']['const'],p['properties']['event']['const']):Draft202012Validator(p) for p in schema['oneOf']}
+import xml.etree.ElementTree as ET
+# Each profile's scopes, in order, from the profiles document every configuration is compiled from.
+profile_scopes={p.get('{http://www.w3.org/XML/1998/namespace}id'):[s.text for s in p.findall('{urn:corpo:profiles}scope')] for p in ET.parse('authorization-profiles.xml').getroot().findall('{urn:corpo:profiles}profile')}
+assert profile_scopes['oauth21']==['mcp:read'] and profile_scopes['oidc-dynamic']==['openid','mcp:read','offline_access']
 configs=Draft202012Validator(schema['$defs']['configuration']);browser=Draft202012Validator(schema['$defs']['browserInput'])
 counts=Counter();events=Counter();engines=set();profiles=set();budget=set();hint_verify=False;configured_compat=False;browser_error=False;error_engines={}
 for n,record in enumerate(records):
@@ -171,8 +175,7 @@ for n,record in enumerate(records):
   elif kind=='configuration':
    configs.validate(record['data']);engines.add(record['engine']);profiles.add(record['profile'])
    features=record['data']['features'];assert record['data']['scopes']==' '.join(features['scopes'])
-   if record['profile']=='oauth21':assert features['oidc'] is False and features['scopes']==['mcp:read']
-   else:assert features['oidc'] is True and features['scopes']==['openid','mcp:read','offline_access']
+   expected=profile_scopes[record['profile']];assert features['oidc'] is ('openid' in expected) and features['scopes']==expected
    if record['data'].get('compatibilityProfiles'):configured_compat=True
   elif kind=='browserInput':
    if record.get('expectedInvalid'):
