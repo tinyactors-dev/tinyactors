@@ -1546,100 +1546,149 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   .upload-world__explore { padding-inline: var(--space-3); }
 }
 
-/* The observed inbox stays above the simulated participants. */
+/* The browser and backend share one world and one mail viewer. */
 .reminder-demo {
-  min-width: 0; background: var(--surface-1); border: 1px solid var(--border-1);
-  border-radius: var(--radius-2); font: var(--type-body-sm);
+  min-width: 0;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  font: var(--type-body-sm);
 }
 .reminder-demo [hidden] { display: none; }
-.reminder-demo__evidence {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: var(--space-2); padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border-1); background: var(--bg-app);
+.reminder-demo button { cursor: pointer; }
+.reminder-demo__clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border-1);
 }
-.reminder-demo__evidence h3, .reminder-demo__story h3 { margin: 0; font: var(--type-h3); }
-.reminder-demo__evidence span, .reminder-demo__scheduled small, .reminder-demo__address { color: var(--fg-2); }
-.reminder-demo__evidence ul {
-  display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none;
+.reminder-demo__clock time {
+  margin-right: auto;
+  font: var(--type-ui);
+  font-size: 1.15rem;
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
 }
-.reminder-demo__evidence li {
-  padding: var(--space-1) var(--space-2); background: var(--surface-1);
-  border: 1px solid var(--border-1); font-variant-numeric: tabular-nums;
+.reminder-demo .ta-btn { min-height: 2rem; padding: 0.3rem 0.6rem; }
+.reminder-demo__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(14rem, 2fr);
 }
-.reminder-demo__story { padding: var(--space-4) var(--space-4) 0; }
-.reminder-demo__story p, .reminder-demo__panel p { margin: var(--space-1) 0 0; }
-.reminder-demo__map {
-  display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem minmax(0, 1fr) 4.5rem minmax(0, 1fr);
-  align-items: start; padding: var(--space-4);
+.reminder-demo__workspace, .reminder-demo__inbox { min-width: 0; padding: var(--space-3); }
+.reminder-demo__inbox { border-left: 1px solid var(--border-1); }
+.reminder-demo__tabs, .reminder-demo__mailboxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+  font: var(--type-ui);
 }
-.reminder-demo__triggers, .reminder-demo__inbox { display: grid; gap: var(--space-3); min-width: 0; }
-.reminder-demo__panel {
-  min-width: 0; padding: var(--space-3); background: var(--bg-app);
-  border: 1px solid var(--border-1); border-radius: var(--radius-2);
+.reminder-demo__tabs button, .reminder-demo__mailboxes button, .reminder-demo__chrome button {
+  min-height: 2rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
 }
-.reminder-demo__panel h4, .reminder-demo__panel h5 { margin: 0; font: var(--type-ui); font-weight: var(--fw-semibold); }
-.reminder-demo__panel button { margin-top: var(--space-3); }
-.reminder-demo__scheduled { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
-.reminder-demo__scheduled time { font: var(--type-h3); font-variant-numeric: tabular-nums; }
-.reminder-demo__browser { padding: 0; overflow: hidden; }
+.reminder-demo__tabs [aria-selected="true"], .reminder-demo__mailboxes [aria-pressed="true"] {
+  background: var(--bg-app);
+  border-color: var(--border-1);
+  color: var(--fg-1);
+  font-weight: var(--fw-semibold);
+}
+.reminder-demo__browser, .reminder-demo__desktop {
+  min-height: 11rem;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+}
+.reminder-demo__chrome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border-1);
+}
+.reminder-demo__chrome button { flex: 0 0 2rem; padding: 0; font-size: 1.15rem; }
+.reminder-demo__chrome button:hover { background: var(--surface-1); }
 .reminder-demo__address {
-  padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-1);
-  background: var(--surface-1); font-size: .75rem; overflow-wrap: anywhere;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+  font: var(--type-ui);
+  font-size: 0.75rem;
 }
-.reminder-demo__address span {
-  display: inline-block; width: .45rem; height: .45rem; margin-right: var(--space-1);
-  border-radius: 50%; background: var(--accent);
+.reminder-demo__desktop {
+  display: grid;
+  place-items: center;
+  background: var(--bg-app);
 }
-.reminder-demo__browser-body { padding: var(--space-3); }
-.reminder-demo__tab {
-  display: grid; gap: var(--space-1); margin-top: var(--space-2); padding: var(--space-2);
-  background: var(--surface-1); border: 1px solid var(--border-1);
+.reminder-demo__page { padding: var(--space-3); }
+.reminder-demo h3 { margin: 0; font: var(--type-ui); font-weight: var(--fw-semibold); }
+.reminder-demo__page h3 { font: var(--type-h3); }
+.reminder-demo p { margin: var(--space-1) 0 var(--space-2); }
+.reminder-demo__report {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0;
+  padding: var(--space-2);
+  background: var(--bg-app);
+  border-left: 2px solid var(--border-1);
 }
-.reminder-demo__tab span, .reminder-demo__mail-head, .reminder-demo__app li span { color: var(--fg-2); }
-.reminder-demo__route {
-  display: grid; gap: var(--space-3); margin-top: var(--space-3); padding: var(--space-1);
-  color: var(--fg-2); text-align: center; font-size: .75rem;
+.reminder-demo__report dt { font-weight: var(--fw-semibold); }
+.reminder-demo__report dd { margin: 0; }
+.reminder-demo__page button {
+  border: 0;
+  padding: 0.25rem 0;
+  margin-right: var(--space-3);
+  background: transparent;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  font: inherit;
 }
-.reminder-demo__route span { display: grid; justify-items: center; gap: var(--space-1); }
-.reminder-demo__route b { font-size: 1.25rem; line-height: 1; }
-.reminder-demo__route [data-active="true"], .reminder-demo__route[data-active="true"] { color: var(--accent); font-weight: var(--fw-semibold); }
-.reminder-demo__app { align-self: stretch; }
-.reminder-demo__app ol, .reminder-demo__inbox ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
-.reminder-demo__app li, .reminder-demo__inbox li, .reminder-demo__mail-head {
-  display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-2);
+.reminder-demo__services { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.reminder-demo__services section {
+  padding: var(--space-2);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--bg-app);
 }
-.reminder-demo__app li, .reminder-demo__inbox li {
-  padding: var(--space-2); border-top: 1px solid var(--border-1); background: var(--surface-1);
+.reminder-demo__services p { margin-bottom: 0; }
+.reminder-demo__services dl { margin: var(--space-1) 0 0; }
+.reminder-demo__services dt { font-weight: var(--fw-semibold); }
+.reminder-demo__services dd { margin: 0; color: var(--fg-2); }
+.reminder-demo__activity { margin-top: var(--space-3); }
+.reminder-demo__activity ol, .reminder-demo__inbox ol { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.reminder-demo__activity ol { max-height: 16rem; overflow: auto; }
+.reminder-demo__activity li, .reminder-demo__inbox li {
+  padding: var(--space-2);
+  border-top: 1px solid var(--border-1);
+  overflow-wrap: anywhere;
 }
-.reminder-demo__inbox li time { font-variant-numeric: tabular-nums; }
-.reminder-demo__inbox li[data-extra] { border-left: 2px solid var(--accent); }
-.reminder-demo__mail-head { margin: var(--space-2) var(--space-2) 0; font-size: .75rem; }
-.reminder-demo__lookups { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-1); }
-.reminder-demo__lookups dl { margin: var(--space-2) 0 0; }
-.reminder-demo__lookups dt { font-weight: var(--fw-semibold); }
-.reminder-demo__lookups dd { margin: 0 0 var(--space-2); }
-.reminder-demo__actions {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
-  padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-1);
+.reminder-demo__activity li {
+  display: grid;
+  grid-template-columns: minmax(3rem, auto) 5rem minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
 }
-@media (min-width: 781px) {
-  .reminder-demo__map {
-    grid-template-areas: 'schedule schedule-path app mail-path inbox' 'browser browser-path app mail-path inbox';
-    row-gap: var(--space-3);
-  }
-  .reminder-demo__triggers, .reminder-demo__incoming { display: contents; }
-  .reminder-demo [data-schedule] { grid-area: schedule; }
-  .reminder-demo__browser { grid-area: browser; }
-  .reminder-demo [data-schedule-route] { grid-area: schedule-path; }
-  .reminder-demo [data-browser-route] { grid-area: browser-path; }
-  .reminder-demo__incoming span { padding: var(--space-3) var(--space-1); }
-  .reminder-demo__app { grid-area: app; }
-  .reminder-demo__outgoing { grid-area: mail-path; }
-  .reminder-demo__inbox { grid-area: inbox; }
+.reminder-demo__inbox li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1); }
+.reminder-demo__inbox li small { flex: 1 1 100%; }
+.reminder-demo__activity time, .reminder-demo__inbox time, .reminder-demo__inbox small {
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
 }
-@media (max-width: 780px) {
-  .reminder-demo__map { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); }
-  .reminder-demo__route { grid-auto-flow: column; justify-content: start; margin: 0; text-align: left; }
-  .reminder-demo__route span { grid-auto-flow: column; align-items: center; }
-  .reminder-demo__route b { transform: rotate(90deg); }
+@media (max-width: 640px) {
+  .reminder-demo__layout { grid-template-columns: minmax(0, 1fr); }
+  .reminder-demo__inbox { border-left: 0; border-top: 1px solid var(--border-1); }
+  .reminder-demo__workspace, .reminder-demo__inbox { padding: var(--space-2); }
 }

@@ -1,12 +1,12 @@
-import { compile, morning, restoredTabs, scenarios, simulate } from './simulation.mjs';
+import { compile, createWorld, monitor, report, rerun } from './simulation.mjs';
 
-const observed = [15240, 36360, 36367];
-const empty = { runs: [], report: [], shared: [], staff: [] };
+const day = 86_400_000;
 
-function formatTime(seconds) {
-  const hour = String(Math.floor(seconds / 3600)).padStart(2, '0');
-  const minute = String(Math.floor(seconds / 60) % 60).padStart(2, '0');
-  return `${hour}:${minute}`;
+function timeLabel(time) {
+  const hour = String(Math.floor(time / 3_600_000) % 24).padStart(2, '0');
+  const minute = String(Math.floor(time / 60_000) % 60).padStart(2, '0');
+  const date = Math.floor(time / day) + 1;
+  return date === 1 ? `${hour}:${minute}` : `Day ${date} · ${hour}:${minute}`;
 }
 
 function textNode(tag, text) {
@@ -19,237 +19,223 @@ export async function mount(element) {
   const response = await fetch(new URL('./reminders.scxml', import.meta.url));
   if (!response.ok) throw new Error('Could not load the reminder chart');
   const chart = compile(await response.text());
+  let world = await createWorld(chart);
+  let mailbox = 'shared';
+  let running = false;
+  let timer = null;
+  let pending = Promise.resolve();
 
   const panel = document.createElement('div');
   panel.className = 'reminder-demo';
   panel.innerHTML = `
-    <div class="reminder-demo__evidence" aria-label="Incident evidence">
-      <div><h3>Incident inbox</h3><span>Verify last month</span></div>
-      <ul aria-label="When the three reminders arrived"></ul>
+    <div class="reminder-demo__clock">
+      <time aria-label="Simulated time"></time>
+      <button class="ta-btn ta-btn--secondary" type="button" data-play>Play</button>
+      <button class="ta-btn ta-btn--secondary" type="button" data-advance="1">+1 min</button>
+      <button class="ta-btn ta-btn--secondary" type="button" data-advance="60">+1 hr</button>
+      <button class="ta-btn ta-btn--secondary" type="button" data-reset>Reset</button>
     </div>
-    <div class="reminder-demo__story">
-      <h3>Recreate the morning</h3>
-      <p class="reminder-demo__status" role="status">Start with the daily schedule. It tells the Monitor app when to run its report.</p>
-    </div>
-    <div class="reminder-demo__map" aria-label="Simulated system">
-      <div class="reminder-demo__triggers">
-        <section class="reminder-demo__panel" data-schedule aria-label="Daily schedule">
-          <h4>Daily schedule</h4>
-          <div class="reminder-demo__scheduled">
-            <time>04:12</time>
-            <span>Monitor report<br><small>Every morning</small></span>
+    <div class="reminder-demo__layout">
+      <div class="reminder-demo__workspace">
+        <div class="reminder-demo__tabs" role="tablist" aria-label="System view">
+          <button type="button" role="tab" id="reminder-browser-tab" aria-controls="reminder-browser-view" aria-selected="true">Browser</button>
+          <button type="button" role="tab" id="reminder-backend-tab" aria-controls="reminder-backend-view" aria-selected="false" tabindex="-1">Backend</button>
+        </div>
+        <div id="reminder-browser-view" role="tabpanel" aria-labelledby="reminder-browser-tab">
+          <div class="reminder-demo__desktop" hidden>
+            <button type="button" class="ta-btn ta-btn--primary" data-open>Open browser</button>
           </div>
-          <button class="ta-btn ta-btn--primary" type="button" data-start>Start the morning run</button>
-        </section>
-        <section class="reminder-demo__panel reminder-demo__browser" aria-label="Staff browser" hidden>
-          <div class="reminder-demo__address"><span></span> staff.example/monitor</div>
-          <div class="reminder-demo__browser-body">
-            <h4>Staff browser</h4>
-            <p>Monitor page</p>
-            <div class="reminder-demo__tab"><span>Saved tab</span><strong>Run again &amp; view report</strong></div>
-            <button class="ta-btn ta-btn--primary" type="button" data-restore>Restore saved tab</button>
+          <div class="reminder-demo__browser">
+            <div class="reminder-demo__chrome">
+              <button type="button" data-home aria-label="Browser home" title="Browser home">⌂</button>
+              <button type="button" data-reload aria-label="Reload page" title="Reload page">↻</button>
+              <span class="reminder-demo__address"></span>
+              <button type="button" data-close aria-label="Close browser" title="Close browser">×</button>
+            </div>
+            <div class="reminder-demo__page">
+              <h3 data-page-title>Monitor</h3>
+              <p data-current-report></p>
+              <dl class="reminder-demo__report" hidden>
+                <dt>Report run</dt><dd data-run></dd>
+                <dt>Generated at</dt><dd data-generated></dd>
+              </dl>
+              <button type="button" data-report>View latest report</button>
+              <button type="button" data-rerun>Run again &amp; view report</button>
+            </div>
           </div>
-        </section>
+        </div>
+        <div id="reminder-backend-view" role="tabpanel" aria-labelledby="reminder-backend-tab" hidden>
+          <div class="reminder-demo__services">
+            <section aria-label="Scheduler"><h3>Scheduler</h3><p data-schedule></p></section>
+            <section aria-label="Report job"><h3>Report job</h3><p data-job></p></section>
+            <section aria-label="Recipient records">
+              <h3>Recipient records</h3>
+              <dl><dt>Staff</dt><dd data-staff></dd><dt>Support Staff</dt><dd>No staff record</dd></dl>
+            </section>
+            <section aria-label="Mail delivery"><h3>Mail delivery</h3><p data-delivery></p></section>
+          </div>
+          <section class="reminder-demo__activity" aria-label="Backend activity">
+            <h3>Activity</h3>
+            <ol></ol>
+          </section>
+        </div>
       </div>
-      <div class="reminder-demo__route reminder-demo__incoming" hidden>
-        <span data-schedule-route>Starts run <b aria-hidden="true">→</b></span>
-        <span data-browser-route hidden>Requests rerun <b aria-hidden="true">→</b></span>
-      </div>
-      <section class="reminder-demo__panel reminder-demo__app" aria-label="Monitor app" hidden>
-        <h4>Monitor app</h4>
-        <p>Report runs</p>
-        <ol aria-label="Report runs"></ol>
-        <button class="ta-btn ta-btn--primary" type="button" data-finish>Finish the report</button>
-        <button class="ta-btn ta-btn--primary" type="button" data-browser hidden>Open the staff browser</button>
-        <section class="reminder-demo__lookups" aria-label="Recipient records" tabindex="-1" hidden>
-          <h5>What the app checked before sending</h5>
-          <dl></dl>
-        </section>
+      <section class="reminder-demo__inbox" aria-label="Mail inbox">
+        <h3>Mail inbox</h3>
+        <div class="reminder-demo__mailboxes" aria-label="Mailboxes" role="group">
+          <button type="button" aria-pressed="true" data-mailbox="shared">Support Staff</button>
+          <button type="button" aria-pressed="false" data-mailbox="staff">Staff</button>
+        </div>
+        <p data-empty>This inbox is empty.</p>
+        <ol aria-label="Reminders" aria-live="polite"></ol>
       </section>
-      <div class="reminder-demo__route reminder-demo__outgoing" hidden>
-        <span>Sends reminder <b aria-hidden="true">→</b></span>
-      </div>
-      <div class="reminder-demo__inbox" hidden>
-        <section class="reminder-demo__panel" aria-label="Simulated shared support inbox">
-          <h4>Shared support inbox</h4>
-          <div class="reminder-demo__mail-head"><span>Subject</span><span>Received</span></div>
-          <ul aria-label="Simulated shared reminders"></ul>
-          <button class="ta-btn ta-btn--secondary" type="button" data-inspect hidden>Why only this inbox?</button>
-        </section>
-        <section class="reminder-demo__panel reminder-demo__staff" aria-label="Simulated staff inbox" hidden>
-          <h4>Staff inbox</h4>
-          <ul aria-label="Simulated staff reminders"></ul>
-        </section>
-      </div>
-    </div>
-    <div class="reminder-demo__actions" hidden>
-      <button class="ta-btn ta-btn--secondary" type="button" data-overlap>Try restoring during the morning run</button>
-      <button class="ta-btn ta-btn--secondary" type="button" data-replay hidden>Replay both restores</button>
-      <button class="ta-btn ta-btn--secondary" type="button" data-reset>Start over</button>
     </div>
   `;
 
   const select = selector => panel.querySelector(selector);
-  const evidence = select('.reminder-demo__evidence ul');
-  evidence.append(...observed.map(seconds => textNode('li', formatTime(seconds))));
-  const status = select('[role="status"]');
-  const browser = select('.reminder-demo__browser');
-  const app = select('.reminder-demo__app');
-  const inbox = select('.reminder-demo__inbox');
-  const start = select('[data-start]');
-  const finish = select('[data-finish]');
-  const open = select('[data-browser]');
-  const restore = select('[data-restore]');
-  const inspect = select('[data-inspect]');
-  const replay = select('[data-replay]');
-  const overlap = select('[data-overlap]');
-  const reset = select('[data-reset]');
-  const lookups = select('.reminder-demo__lookups');
-  const incoming = select('.reminder-demo__incoming');
-  const outgoing = select('.reminder-demo__outgoing');
-  const scheduleRoute = select('[data-schedule-route]');
-  const browserRoute = select('[data-browser-route]');
-  const actions = select('.reminder-demo__actions');
-  const staff = select('.reminder-demo__staff');
+  const tabs = Array.from(panel.querySelectorAll('[role="tab"]'));
+  const mailboxButtons = Array.from(panel.querySelectorAll('[data-mailbox]'));
 
-  let inputs = [];
-  let world = empty;
-  let browserOpen = false;
-  let showLookups = false;
-  let busy = false;
-  let signal = '';
-
+  let shownNotices;
   function show() {
-    const latest = world.runs.at(-1);
-    const copies = world.shared.length;
-    const reruns = world.runs.filter(run => run.origin === 'reopened').length;
-    const extra = copies > 1;
-    const matching = copies === observed.length;
-    const completed = latest?.finish != null;
-    panel.dataset.signal = signal;
-    app.hidden = !latest;
-    incoming.hidden = app.hidden;
-    browser.hidden = !browserOpen;
-    browserRoute.hidden = !browserOpen;
-    outgoing.hidden = copies === 0;
-    inbox.hidden = outgoing.hidden;
-    start.hidden = Boolean(latest);
-    finish.hidden = !latest || completed || latest.origin === 'reopened';
-    open.hidden = !completed || browserOpen;
-    restore.hidden = reruns === restoredTabs.length;
-    restore.textContent = reruns ? 'Restore the tab again' : 'Restore saved tab';
-    inspect.hidden = !extra;
-    inspect.setAttribute('aria-expanded', String(showLookups && extra));
-    lookups.hidden = !showLookups || !extra;
-    staff.hidden = !extra;
-    actions.hidden = !latest;
-    overlap.hidden = !extra && !world.report.some(entry => entry.action === 'blocked');
-    replay.hidden = !matching;
-    scheduleRoute.dataset.active = String(signal === 'report.scheduled');
-    browserRoute.dataset.active = String(signal === 'report.reopened');
-    outgoing.dataset.active = String(signal === 'report.finished');
-    const flowButtons = [start, finish, open, restore, inspect, overlap, replay, reset];
-    flowButtons.forEach(button => { button.disabled = busy; });
+    const state = world.snapshot();
+    const browser = state.browser;
+    const latest = state.runs.findLast(run => run.finish !== null);
+    const notices = state.notices[mailbox];
+    select('.reminder-demo__clock time').textContent = timeLabel(state.time);
+    select('[data-play]').textContent = running ? 'Pause' : 'Play';
+    select('.reminder-demo__desktop').hidden = browser.open;
+    select('.reminder-demo__browser').hidden = !browser.open;
+    select('.reminder-demo__address').textContent = `staff.example${browser.path}`;
+    select('[data-page-title]').textContent = browser.path === monitor ? 'Monitor' : 'Monitor report';
+    select('[data-report]').hidden = browser.path === report;
+    select('[data-current-report]').textContent = state.job
+      ? 'The report is running.'
+      : latest ? 'Latest daily report' : 'No report is available yet.';
+    select('.reminder-demo__report').hidden = !latest || browser.path === monitor;
+    if (latest) {
+      select('[data-run]').textContent = `#${latest.id}`;
+      select('[data-generated]').textContent = timeLabel(latest.finish);
+    }
 
-    app.querySelector('ol').replaceChildren(...world.runs.map(run => {
-      const row = document.createElement('li');
-      const origin = run.origin === 'scheduled' ? 'Daily schedule' : 'Restored tab';
-      row.append(textNode('strong', origin), textNode('span',
-        run.finish == null ? `${formatTime(run.start)} · Running` : `${formatTime(run.finish)} · Finished`));
-      return row;
-    }));
-    inbox.querySelector('ul').replaceChildren(...world.shared.map((seconds, index) => {
-      const row = document.createElement('li');
-      if (index > 0) row.dataset.extra = 'true';
-      row.append(textNode('strong', 'Verify last month'), textNode('time', formatTime(seconds)));
-      return row;
-    }));
-    staff.querySelector('ul').replaceChildren(...world.staff.map(seconds => {
-      const row = document.createElement('li');
-      row.append(textNode('strong', 'Verify last month'), textNode('time', formatTime(seconds)));
-      return row;
-    }));
+    select('[data-schedule]').textContent = `Next daily report at ${timeLabel(state.nextSchedule)}`;
+    select('[data-job]').textContent = state.job
+      ? `Run #${state.job.run} in progress · due at ${timeLabel(state.job.due)}`
+      : 'Idle';
+    const sentToday = state.sent.staff === Math.floor(state.time / day);
+    select('[data-staff]').textContent = sentToday ? 'Reminder sent today' : 'No reminder today';
 
-    if (!lookups.hidden) {
-      // Inspect a completed rerun, including while another is in flight.
-      const delivery = world.runs.filter(run => run.finish != null).at(-1).delivery;
-      lookups.querySelector('dl').replaceChildren(
-        textNode('dt', 'Staff recipient'), textNode('dd', delivery.staff.alreadySent ? 'Sent today. Skips this copy.' : 'No reminder sent today. Sends a copy.'),
-        textNode('dt', 'Shared support inbox'), textNode('dd', delivery.shared.staffRecord ? 'Has a staff record.' : 'No staff record. Sends another copy.'),
-      );
+    select('[data-delivery]').textContent = `${state.notices.shared.length} to Support Staff · ${state.notices.staff.length} to Staff`;
+
+    const events = state.activity.map(event => {
+      const row = textNode('li', '');
+      row.append(textNode('time', timeLabel(event.time)), textNode('strong', event.service), textNode('span', event.message));
+      return row;
+    });
+    select('.reminder-demo__activity ol').replaceChildren(...events.reverse());
+
+    for (const button of mailboxButtons) button.setAttribute('aria-pressed', String(button.dataset.mailbox === mailbox));
+    select('[data-empty]').hidden = notices.length > 0;
+    const noticeKey = JSON.stringify([mailbox, notices]);
+    if (noticeKey !== shownNotices) {
+      shownNotices = noticeKey;
+      const mail = notices.map(notice => {
+        const row = textNode('li', '');
+        row.append(textNode('strong', 'Verify last month'), textNode('time', timeLabel(notice.time)),
+          textNode('small', `Monitor · report run #${notice.run}`));
+        return row;
+      });
+      select('.reminder-demo__inbox ol').replaceChildren(...mail.reverse());
     }
   }
 
-  async function run(next, message, { from = inputs.length, pause = 500 } = {}) {
-    busy = true;
-    show();
-    try {
-      const snapshots = await simulate(chart, next);
-      inputs = next;
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        for (let index = from; index < next.length - 1; index++) {
-          world = snapshots[index];
-          signal = next[index][1];
-          show();
-          await new Promise(resolve => setTimeout(resolve, pause));
-        }
-      }
-      world = snapshots.at(-1);
-      signal = next.at(-1)[1];
-      status.textContent = message;
-    } catch {
-      status.textContent = 'The simulation did not finish. Try the action again.';
-    } finally {
-      busy = false;
+  function apply(action) {
+    pending = pending.then(async () => {
+      await action();
       show();
+    });
+    return pending;
+  }
+
+  function selectTab(selected) {
+    for (const tab of tabs) {
+      const active = tab === selected;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      select(`#${tab.getAttribute('aria-controls')}`).hidden = !active;
     }
   }
 
-  start.addEventListener('click', async () => {
-    await run(morning.slice(0, 1), 'The schedule started the Monitor app’s report. Finish it to see where the reminder goes.');
-    if (!finish.hidden) finish.focus();
-  });
-  finish.addEventListener('click', async () => {
-    await run(morning, 'The app finished the report and sent one reminder to the shared inbox.');
-    if (!open.hidden) open.focus({ preventScroll: true });
-  });
-  open.addEventListener('click', () => {
-    browserOpen = true;
-    status.textContent = 'The saved staff tab is on the rerun page. The team suspected that restoring this tab sent the extra reminders.';
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => selectTab(tab));
+    tab.addEventListener('keydown', event => {
+      const target = { ArrowLeft: tabs.find(other => other !== tab), ArrowRight: tabs.find(other => other !== tab),
+        Home: tabs[0], End: tabs.at(-1) }[event.key];
+      if (!target) return;
+      event.preventDefault();
+      selectTab(target);
+      target.focus();
+    });
+  }
+
+  function tick() {
+    timer = setTimeout(async () => {
+      await apply(() => world.advance(1));
+      if (running) tick();
+    }, 850);
+  }
+
+  function pause() {
+    clearTimeout(timer);
+    running = false;
+  }
+
+  select('[data-play]').addEventListener('click', () => {
+    if (running) pause();
+    else {
+      running = true;
+      tick();
+    }
     show();
-    restore.focus();
   });
-  restore.addEventListener('click', async () => {
-    const index = world.runs.filter(run => run.origin === 'reopened').length;
-    await run([...morning, ...restoredTabs.slice(0, index + 1).flat()], index === 0
-      ? 'Restoring the tab made the Monitor app run again. The shared inbox got a second copy.'
-      : 'The second restore produces three copies in the shared inbox, matching what the team saw.');
-    if (restore.hidden && !inspect.hidden) inspect.focus();
-    else restore.focus({ preventScroll: true });
+  for (const button of panel.querySelectorAll('[data-advance]')) {
+    button.addEventListener('click', () => apply(() => world.advance(Number(button.dataset.advance))));
+  }
+  for (const button of mailboxButtons) {
+    button.addEventListener('click', () => {
+      mailbox = button.dataset.mailbox;
+      show();
+    });
+  }
+
+  select('[data-reset]').addEventListener('click', async () => {
+    pause();
+    await apply(async () => {
+      world.close();
+      world = await createWorld(chart);
+      mailbox = 'shared';
+      selectTab(tabs[0]);
+    });
   });
-  inspect.addEventListener('click', () => {
-    showLookups = !showLookups;
-    show();
-    if (showLookups) lookups.focus();
+
+  const desktop = select('[data-open]');
+  const home = select('[data-home]');
+  desktop.addEventListener('click', async () => {
+    await apply(() => world.openBrowser());
+    home.focus();
   });
-  overlap.addEventListener('click', () => {
-    showLookups = false;
-    run(scenarios.overlap, 'The tab asked to rerun the report before it finished. The app blocked that request. The inbox has one copy.', { from: 0 });
+  select('[data-close]').addEventListener('click', async () => {
+    await apply(() => world.closeBrowser());
+    desktop.focus();
   });
-  replay.addEventListener('click', () => {
-    showLookups = false;
-    run(scenarios.reopen, 'The same schedule and tab restores produce the same three reminders.', { from: 0 });
+  home.addEventListener('click', () => apply(() => world.navigate(monitor)));
+  select('[data-reload]').addEventListener('click', () => apply(() => world.navigate(world.snapshot().browser.path)));
+  select('[data-report]').addEventListener('click', async () => {
+    await apply(() => world.navigate(report));
+    home.focus();
   });
-  reset.addEventListener('click', () => {
-    inputs = [];
-    world = empty;
-    signal = '';
-    browserOpen = false;
-    showLookups = false;
-    status.textContent = 'Start with the daily schedule. It tells the Monitor app when to run its report.';
-    show();
-    start.focus({ preventScroll: true });
-  });
+  select('[data-rerun]').addEventListener('click', () => apply(() => world.navigate(rerun)));
+
   show();
-  element.prepend(panel);
+  element.replaceChildren(panel);
 }

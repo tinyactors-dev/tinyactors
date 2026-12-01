@@ -1,31 +1,67 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compile, morning, scenarios, simulate } from './simulation.mjs';
+import { compile, createWorld, report, rerun } from './simulation.mjs';
 
 const compiled = compile(readFileSync(new URL('./reminders.scxml', import.meta.url), 'utf8'));
+
+async function run(actions) {
+  const world = await createWorld(compiled);
+  try {
+    await actions(world);
+    return world.snapshot();
+  } finally {
+    world.close();
+  }
+}
+
 try {
-  const normal = (await simulate(compiled, morning)).at(-1);
-  assert.deepEqual(normal.staff, [15240]);
-  assert.deepEqual(normal.shared, [15240]);
-  assert.deepEqual(normal.runs.map(run => [run.origin, run.start, run.finish]), [['scheduled', 15120, 15240]]);
-
-  const overlap = (await simulate(compiled, scenarios.overlap)).at(-1);
-  assert.deepEqual(overlap.staff, normal.staff);
-  assert.deepEqual(overlap.shared, normal.shared);
-  assert.deepEqual(overlap.report.map(entry => entry.action), ['scheduled', 'blocked']);
-
-  const replay = await simulate(compiled, scenarios.reopen);
-  assert.deepEqual(replay, await simulate(compiled, scenarios.reopen));
-  const reopened = replay.at(-1);
-  assert.deepEqual(reopened.staff, [15240]);
-  assert.deepEqual(reopened.shared, [15240, 36360, 36367]);
-  assert.deepEqual(reopened.runs.at(-1).delivery, {
-    staff: { staffRecord: true, alreadySent: true },
-    shared: { staffRecord: false, alreadySent: false },
+  const normal = await run(async world => {
+    await world.advance(3);
+    await world.navigate(report);
+    world.closeBrowser();
+    await world.openBrowser();
   });
-  assert.deepEqual(reopened.report.map(entry => entry.action), ['scheduled', 'reopened', 'staff-skipped', 'reopened', 'staff-skipped']);
-  console.log('The overlapping request is blocked. Each inbox receives one reminder.');
-  console.log('Reopening the finished report twice produces one staff reminder and three shared reminders.');
+  assert.equal(normal.runs.length, 1);
+  assert.equal(normal.notices.shared.length, 1);
+  assert.deepEqual(normal.activity.filter(entry => entry.service === 'HTTP').map(entry => entry.message),
+    ['GET /monitor', 'GET /monitor/report', 'GET /monitor/report']);
+
+  const overlap = await run(async world => {
+    await world.advance(1);
+    await world.navigate(rerun);
+    world.closeBrowser();
+    await world.openBrowser();
+    await world.advance(2);
+  });
+  assert.equal(overlap.runs.length, 1);
+  assert.equal(overlap.notices.shared.length, 1);
+  assert.equal(overlap.activity.filter(entry => entry.message.includes('still in progress')).length, 2);
+
+  const repeat = async world => {
+    await world.advance(3);
+    await world.navigate(rerun);
+    await world.advance(2);
+    world.closeBrowser();
+    await world.openBrowser();
+    await world.advance(2);
+  };
+  const duplicate = await run(repeat);
+  assert.deepEqual(duplicate, await run(repeat));
+  assert.deepEqual(duplicate.runs.map(run => run.origin), ['scheduled', 'browser', 'browser']);
+  assert.deepEqual(duplicate.notices.shared.map(mail => mail.run), [1, 2, 3]);
+  assert.deepEqual(duplicate.notices.staff.map(mail => mail.run), [1]);
+
+  const tomorrow = await run(async world => {
+    world.closeBrowser();
+    await world.advance(1443);
+  });
+  assert.equal(tomorrow.browser.open, false);
+  assert.equal(tomorrow.notices.staff.length, 2);
+  assert.equal(tomorrow.notices.shared.length, 2);
+
+  console.log('Reopening the report view leaves one reminder in each inbox.');
+  console.log('An overlapping rerun is blocked. Reopening its page later starts a new run.');
+  console.log('Repeating the same browser actions delivers the same three shared reminders.');
 } finally {
   compiled.close();
 }

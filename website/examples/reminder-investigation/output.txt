@@ -1,2 +1,3 @@
-The overlapping request is blocked. Each inbox receives one reminder.
-Reopening the finished report twice produces one staff reminder and three shared reminders.
+Reopening the report view leaves one reminder in each inbox.
+An overlapping rerun is blocked. Reopening its page later starts a new run.
+Repeating the same browser actions delivers the same three shared reminders.

@@ -1,23 +1,19 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="reminders" initial="idle">
-  <datamodel>
-    <data id="scheduledRunStarted" expr="false"/>
-  </datamodel>
   <state id="idle">
-    <transition event="report.scheduled" cond="!scheduledRunStarted" target="running">
-      <assign location="scheduledRunStarted" expr="true"/>
+    <transition event="report.scheduled" target="running">
       <send type="urn:reminders:report" event="report.started">
         <param name="origin" expr="'scheduled'"/>
       </send>
     </transition>
     <transition event="report.reopened" target="running">
       <send type="urn:reminders:report" event="report.started">
-        <param name="origin" expr="'reopened'"/>
+        <param name="origin" expr="'browser'"/>
       </send>
     </transition>
   </state>
   <state id="running">
-    <transition event="report.reopened">
+    <transition event="report.scheduled report.reopened">
       <send type="urn:reminders:report" event="report.blocked"/>
     </transition>
     <transition event="report.finished" target="idle">

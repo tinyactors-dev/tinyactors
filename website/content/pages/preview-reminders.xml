@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="preview-reminders" path="/preview/reminders/" preview="true">
   <title>tinyactors · Reminder investigation preview</title>
-  <description>Investigate duplicate reminders in a simulation. Run two explanations and see which one matches the inbox.</description>
+  <description>Use a reminder app inside a simulation. Control time, use the browser, and see what the backend does.</description>
   <purpose kind="pitch" for="workflow-tester agent-platform tech-lead"/>
 
   <hero>
     <headline>Verifiable logic for live systems</headline>
     <lede>tinyactors runs the rules that tell your application how to respond to events. Bugs like a deleted record reappearing after a sync are hard to reproduce. With tinyactors, you can simulate different sequences of events and catch bugs before they reach production.</lede>
     <actions>
-      <action to="preview-reminders" section="investigation">Follow an investigation</action>
+      <action to="preview-reminders" section="investigation">Try the simulation</action>
     </actions>
   </hero>
 
   <section id="investigation">
     <heading>Reproduce a bug without affecting users</heading>
     <p>A user reports a bug. How do you make it happen again without affecting real users? With tinyactors, you can run your app’s logic against simulated services.</p>
-    <p>Here’s what that looks like for a small app that sends email reminders.</p>
+    <p>This app runs a daily report and emails a reminder. Advance the clock or use the staff browser. Switch to Backend to see what the app did.</p>
     <playground src="../../examples/reminder-investigation/inbox.mjs">
-      <description>Start the morning report and watch the app send one reminder. Open the staff browser and restore a saved tab on the rerun page. Compare the simulated inboxes with the incident.</description>
+      <description>Each reminder names the report run that sent it. Backend shows what started that run and what the app checked before sending.</description>
     </playground>
-    <p>This simulation adapts a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team couldn’t safely reload the report because doing so could send real email.</p>
+    <p>This simulation adapts a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team expected one reminder. Their shared inbox received three copies.</p>
   </section>
 
   <section id="simulation">
     <heading>Test a hunch without sending email</heading>
     <p>A statechart describes how your app responds to events. The report chart decides when a run can start and when it asks to send a reminder.</p>
-    <p>In the simulation, a stand-in records email in an inbox you can inspect. Reset that inbox, replay the same events, or try a different order with the same app logic.</p>
+    <p>In the simulation, a stand-in records email in an inbox you can inspect. Reset to the start of the morning and try the same actions at a different time.</p>
     <actions>
       <action to="guide-testing">Read the simulation guide</action>
     </actions>
