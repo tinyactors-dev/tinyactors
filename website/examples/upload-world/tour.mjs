@@ -78,11 +78,11 @@ export async function mount(element) {
           <h3>Profile settings</h3>
           <div class="upload-world__portrait">
             <span>No photo yet</span>
-            <img width="112" height="112" src="/assets/images/upload-sample.webp" alt="The uploaded profile photo" hidden>
+            <img width="112" height="112" src="/assets/brand/ant.svg" alt="The uploaded ant avatar" hidden>
           </div>
           <div class="upload-world__file">
-            <img width="40" height="40" src="/assets/images/upload-sample.webp" alt="">
-            <div><strong>photo.jpg</strong><span data-browser-status aria-live="polite"></span></div>
+            <img width="40" height="40" src="/assets/brand/ant.svg" alt="">
+            <div><strong>${filename}</strong><span data-browser-status aria-live="polite"></span></div>
           </div>
           <button class="ta-btn ta-btn--primary" type="button">Upload the sample photo</button>
         </div>

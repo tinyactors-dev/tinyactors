@@ -1,6 +1,6 @@
 import { compileCharts, Host, SimulatedClock } from '@tinyactors/wasm';
 
-export const filename = 'photo.jpg';
+export const filename = 'ant-avatar.svg';
 export const inputLabels = {
   upload: 'Upload the sample photo',
   wait: 'Advance 5 seconds',

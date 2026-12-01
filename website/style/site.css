@@ -1551,8 +1551,9 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   display: grid; place-items: center; width: 112px; height: 112px; border: 1px dashed var(--border-2);
   overflow: hidden; border-radius: 50%; color: var(--fg-2); font-size: .8rem;
 }
-.upload-world__portrait:has(img:not([hidden])) { border-style: solid; }
-.upload-world__portrait img, .upload-world__file img { object-fit: cover; }
+.upload-world__portrait:has(img:not([hidden])) { border-style: solid; background: var(--pine-100); }
+.upload-world__portrait img { object-fit: contain; transform: rotate(20deg); }
+.upload-world__file img { object-fit: contain; background: var(--pine-100); }
 .upload-world__file {
   display: flex; align-items: center; gap: var(--space-2); width: 100%;
   padding: var(--space-2); border: 1px solid var(--border-1); background: var(--surface-1);
