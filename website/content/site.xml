@@ -207,6 +207,7 @@
   <pages>
     <page src="pages/home.xml"/>
     <page src="pages/preview-simulation.xml"/>
+    <page src="pages/preview-reminders.xml"/>
     <page src="pages/docs.xml"/>
     <page src="pages/docs-node.xml"/>
     <page src="pages/docs-python.xml"/>

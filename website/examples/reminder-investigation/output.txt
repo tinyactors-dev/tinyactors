@@ -1,0 +1,2 @@
+The overlapping request is blocked. Each inbox receives one reminder.
+Reopening the finished report twice produces one staff reminder and three shared reminders.
