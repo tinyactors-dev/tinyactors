@@ -8,21 +8,21 @@
     <headline>Verifiable logic for live systems</headline>
     <lede>tinyactors runs the rules that tell your application how to respond to events. Bugs like a deleted record reappearing after a sync are hard to reproduce. With tinyactors, you can simulate different sequences of events and catch bugs before they reach production.</lede>
     <actions>
-      <action to="preview-simulation" section="simulation">See a failed upload</action>
+      <action to="preview-simulation" section="simulation">Investigate a stuck upload</action>
     </actions>
   </hero>
 
   <section id="simulation">
-    <heading>What happens when an upload fails?</heading>
+    <heading>Why did refreshing fix the upload?</heading>
     <playground src="../../examples/upload-world/tour.mjs">
-      <description>Reproduce a tester’s report by making a photo resize fail. The profile shows an error and offers no way to try again. Replay the failure and check whether another upload is possible.</description>
+      <description>Disconnect the browser before the photo is ready. The server saves the photo while the browser is offline. Reconnect and see why the profile still says Processing.</description>
     </playground>
   </section>
 
   <section id="replay">
     <heading>Get back to the same moment</heading>
     <p>When something surprises you, start from the same data and replay the same events. Time advances under your control, so the queue, database, and browser end up in the same state each time.</p>
-    <p>Turn the report into a test. In this example, check whether someone can upload again after the resize fails.</p>
+    <p>Turn the report into a test. After reconnecting, does the profile show the photo that’s already saved?</p>
     <actions>
       <action to="guide-testing">Read the simulation guide</action>
     </actions>
@@ -30,8 +30,8 @@
 
   <section id="rules">
     <heading>Run the same rules in your app</heading>
-    <p>A statechart describes how your app responds to events. In the upload, the worker’s result tells the statechart whether to show the photo or an error. tinyactors runs the same statechart in the simulation and in your app.</p>
-    <p>The chart asks for work by sending a message. In the simulation, a stand-in adds the job to a queue you can inspect. In your app, your queue adapter handles the message.</p>
+    <p>A statechart describes how your app responds to events. When the worker finishes, the upload chart asks to save the photo and notify the browser. tinyactors runs the same chart in the simulation and in your app.</p>
+    <p>The chart sends messages to do that work. In the simulation, you supply the database, connection, and clock. Run the same events at the same times to see the same result.</p>
     <actions>
       <action to="guide-io-processors">See how charts talk to services</action>
     </actions>

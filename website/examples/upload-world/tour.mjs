@@ -1,9 +1,21 @@
-import { canApply, compile, filename, inputLabels, simulate } from './world.mjs';
+import { compile, filename, inputLabels, simulate } from './world.mjs';
 
-const failureScenario = ['upload', 'start', 'fail'];
-const timelineLabels = ['Photo submitted', 'Worker starts resizing', 'Resize fails'];
-const browserLabels = { idle: 'Ready to upload', processing: 'Processing…', ready: 'Photo saved', failed: 'Upload failed' };
-const workerLabels = { idle: 'Idle', working: 'Resizing', failed: 'Failed', ready: 'Finished' };
+const start = ['upload', 'start'];
+const report = [...start, 'disconnect', 'finish', 'reconnect'];
+const connectedRun = [...start, 'stay', 'finish', 'stay'];
+const browserLabels = { processing: 'Processing…', ready: 'Photo saved' };
+
+function explanation(world) {
+  if (world.worker === 'working') {
+    return world.connected
+      ? 'Decide what happens to the browser’s connection before the resize finishes.'
+      : 'The browser is offline. The server can still finish the resize and save the photo.';
+  }
+  if (!world.connected) return 'The photo is saved. The browser missed the update while it was offline.';
+  if (world.browser === 'processing') return 'The browser reconnected. It’s still showing the last status it received.';
+  if (!world.update.delivered) return 'Refreshing reads the saved photo. That’s why it appeared for the tester.';
+  return 'The browser received the update as soon as the photo was saved.';
+}
 
 export async function mount(element) {
   const response = await fetch(new URL('./upload.scxml', import.meta.url));
@@ -15,195 +27,172 @@ export async function mount(element) {
     <div class="upload-world__layout">
       <div class="upload-world__simulation">
         <h3>A tester’s report</h3>
-        <blockquote>“My photo upload failed and I couldn’t try again.”</blockquote>
-        <div class="upload-world__actions">
-          <button class="ta-btn ta-btn--primary" type="button" data-reproduce>Reproduce the failed upload</button>
-          <p role="status"></p>
+        <blockquote>“My photo only showed up after I refreshed.”</blockquote>
+        <div class="upload-world__opening">
+          <p>Is the photo still resizing, or is the app showing an old status?</p>
+          <button class="ta-btn ta-btn--primary" type="button" data-intro>Investigate in the simulator</button>
         </div>
-        <ol class="upload-world__timeline" aria-label="What happened" hidden></ol>
-        <div class="upload-world__check" hidden>
-          <h3>Can they try again without refreshing?</h3>
-          <button class="ta-btn ta-btn--primary" type="button">Check recovery</button>
-          <p role="status" hidden></p>
+        <div class="upload-world__experiment" hidden>
+          <div class="upload-world__signals" aria-label="What happened on the server">
+            <section aria-label="Saved photo">
+              <h4>Saved photo</h4>
+              <p data-saved></p>
+            </section>
+            <section aria-label="Update to the browser">
+              <h4>Update to the browser</h4>
+              <p data-delivery></p>
+            </section>
+          </div>
+          <p class="upload-world__explanation" aria-live="polite"></p>
+          <div class="upload-world__actions">
+            <button class="ta-btn ta-btn--primary" type="button" data-next></button>
+            <button class="ta-btn ta-btn--secondary" type="button" data-alternate hidden></button>
+            <button class="ta-btn ta-btn--secondary" type="button" data-replay hidden>Replay this run</button>
+          </div>
         </div>
+        <p class="upload-world__status" role="status"></p>
       </div>
       <section class="upload-world__browser" aria-label="Simulated profile settings">
-        <div class="upload-world__address"><span aria-hidden="true"></span> your-app.test/settings/profile</div>
+        <div class="upload-world__address"><span>your-app.test/settings/profile</span><strong data-connection hidden></strong></div>
         <div class="upload-world__profile">
           <h3>Profile settings</h3>
           <div class="upload-world__portrait">
             <span>No photo yet</span>
-            <img width="112" height="112" src="/assets/brand/ant.svg" alt="The uploaded ant avatar" hidden>
+            <img width="112" height="112" src="/assets/brand/ant.svg" alt="The saved ant avatar" hidden>
           </div>
           <div class="upload-world__file">
             <img width="40" height="40" src="/assets/brand/ant.svg" alt="">
             <div><strong>${filename}</strong><span data-browser-status aria-live="polite"></span></div>
           </div>
-          <button class="ta-btn ta-btn--primary" type="button" data-upload>Upload the sample photo</button>
         </div>
       </section>
     </div>
-    <details class="upload-world__explore">
-      <summary>Explore the simulation</summary>
+    <details class="upload-world__explore" hidden>
+      <summary>Inspect the recorded events</summary>
       <div class="upload-world__details">
-        <div class="upload-world__toolbar">
-          <p>Simulated time <time></time></p>
-          <button class="ta-btn ta-btn--secondary" type="button" data-reset>Start over</button>
-        </div>
-        <div class="upload-world__inputs"></div>
-        <div class="upload-world__pipeline">
-          <section class="upload-world__device" aria-label="Message queue">
-            <h4>Message queue <span data-count></span></h4>
-            <div class="upload-world__job" data-queued></div>
-          </section>
-          <span class="upload-world__arrow" aria-hidden="true">→</span>
-          <section class="upload-world__device" aria-label="Image worker">
-            <h4>Image worker</h4>
-            <div class="upload-world__job" data-worker></div>
-            <p data-worker-status></p>
-          </section>
-        </div>
-        <div class="upload-world__services">
-          <section aria-label="Web server">
-            <h4>Web server</h4>
-            <p data-request></p>
-          </section>
-          <section aria-label="Database">
-            <h4>Database</h4>
-            <table>
-              <thead><tr><th scope="col">File</th><th scope="col">Status</th></tr></thead>
-              <tbody><tr><td data-file></td><td data-photo-status></td></tr></tbody>
-            </table>
-          </section>
-        </div>
-        <div class="upload-world__history">
-          <h4>Recorded events</h4>
-          <ol aria-label="Recorded events"></ol>
-          <p></p>
-        </div>
+        <p>Simulated time <time></time></p>
+        <ol aria-label="Recorded events"></ol>
       </div>
     </details>
   `;
 
-  const reproduce = panel.querySelector('[data-reproduce]');
-  const check = panel.querySelector('.upload-world__check');
-  const checkButton = check.querySelector('button');
-  const checkResult = check.querySelector('p');
-  const status = panel.querySelector('.upload-world__actions p');
-  const timeline = panel.querySelector('.upload-world__timeline');
+  const intro = panel.querySelector('[data-intro]');
+  const opening = panel.querySelector('.upload-world__opening');
+  const experiment = panel.querySelector('.upload-world__experiment');
   const explore = panel.querySelector('.upload-world__explore');
+  const next = panel.querySelector('[data-next]');
+  const alternate = panel.querySelector('[data-alternate]');
+  const replay = panel.querySelector('[data-replay]');
+  const status = panel.querySelector('[role="status"]');
   const time = panel.querySelector('time');
-  const reset = panel.querySelector('[data-reset]');
-  const events = panel.querySelector('.upload-world__history ol');
-  const noEvents = panel.querySelector('.upload-world__history p');
-  const upload = panel.querySelector('[data-upload]');
+  const events = explore.querySelector('ol');
   const portrait = panel.querySelector('.upload-world__portrait img');
   const empty = panel.querySelector('.upload-world__portrait span');
   const browserStatus = panel.querySelector('[data-browser-status]');
-  const count = panel.querySelector('[data-count]');
-  const queue = panel.querySelector('[data-queued]');
-  const worker = panel.querySelector('[data-worker]');
-  const workerStatus = panel.querySelector('[data-worker-status]');
-  const request = panel.querySelector('[data-request]');
-  const file = panel.querySelector('[data-file]');
-  const photoStatus = panel.querySelector('[data-photo-status]');
+  const connection = panel.querySelector('[data-connection]');
+  const saved = panel.querySelector('[data-saved]');
+  const delivery = panel.querySelector('[data-delivery]');
+  const description = panel.querySelector('.upload-world__explanation');
 
-  let inputs = [];
-  let frames = await simulate(compiled, []);
-  let frame = 0;
-  let scenario = false;
-  let playing = false;
+  let inputs = report;
+  let frames = await simulate(compiled, inputs);
+  let frame = inputs.length;
+  let investigating = false;
+  let busy = false;
 
   function show() {
     const { world, time: now } = frames[frame];
-    const canUpload = canApply(world, 'upload');
-    time.textContent = `${now / 1000} s`;
-    count.textContent = world.queue.length;
-    queue.textContent = world.queue[0]?.file ?? 'Empty';
-    queue.dataset.hasJob = String(world.queue.length > 0);
-    worker.textContent = world.worker === 'idle' ? 'No file' : filename;
-    worker.dataset.hasJob = String(world.worker !== 'idle');
-    workerStatus.textContent = workerLabels[world.worker];
-    workerStatus.dataset.state = world.worker;
-    request.textContent = world.request ? `${world.request.method} ${world.request.path} · ${world.request.status} Accepted` : 'No requests yet';
-    file.textContent = world.photo?.file ?? '—';
-    photoStatus.textContent = world.photo?.status ?? '—';
+    const working = world.worker === 'working';
+    const finished = !working && world.connected;
+    const missed = world.update?.delivered === false;
     browserStatus.textContent = browserLabels[world.browser];
     browserStatus.dataset.state = world.browser;
     portrait.hidden = world.browser !== 'ready';
     empty.hidden = !portrait.hidden;
-    upload.disabled = playing || !canUpload;
-    upload.hidden = !canUpload || !explore.open;
-    reset.disabled = playing || inputs.length === 0;
-    for (const [input, button] of buttons) button.disabled = playing || !canApply(world, input);
+    connection.hidden = !investigating;
+    connection.textContent = world.connected ? 'Connected' : 'Offline';
+    connection.dataset.state = world.connected ? 'ready' : 'failed';
+    opening.hidden = investigating;
+    experiment.hidden = !investigating;
+    explore.hidden = !investigating;
+    intro.disabled = busy;
 
-    reproduce.textContent = playing ? 'Replaying…' : scenario ? 'Replay the failure' : 'Reproduce the failed upload';
-    reproduce.disabled = playing;
-    reproduce.classList.toggle('ta-btn--primary', !scenario);
-    reproduce.classList.toggle('ta-btn--secondary', scenario);
-    check.hidden = !scenario || playing || world.browser !== 'failed';
-    timeline.hidden = !scenario;
-    timeline.replaceChildren(...timelineLabels.map((label, index) => {
-      const row = document.createElement('li');
-      row.textContent = label;
-      row.dataset.reached = String(frame > index);
-      if (frame === index + 1) row.setAttribute('aria-current', 'step');
-      return row;
-    }));
+    if (!investigating) return;
+    saved.textContent = world.photo.status === 'ready' ? 'Ready' : 'Resizing';
+    saved.dataset.state = world.photo.status;
+    delivery.textContent = world.update ? (missed ? 'Missed while offline' : 'Delivered') : 'Waiting for the resize';
+    delivery.dataset.state = missed ? 'failed' : world.update ? 'ready' : 'processing';
+    description.textContent = explanation(world);
 
+    if (working) {
+      next.textContent = world.connected ? 'Disconnect the browser' : 'Finish the resize';
+      alternate.textContent = 'Finish while connected';
+    } else if (!world.connected) {
+      next.textContent = 'Reconnect the browser';
+    } else if (world.browser === 'processing') {
+      next.textContent = 'Refresh the page';
+      alternate.textContent = 'Try it connected';
+    } else {
+      next.textContent = 'Start over';
+      alternate.textContent = missed ? 'Try it connected' : 'Start a new investigation';
+    }
+
+    alternate.hidden = busy || !world.connected || (finished && !missed);
+    replay.hidden = busy || !finished;
+    next.disabled = busy;
+    time.textContent = `${now / 1000} s`;
     events.replaceChildren(...inputs.slice(0, frame).map((input, index) => {
       const row = document.createElement('li');
       row.textContent = `${frames[index + 1].time / 1000} s · ${inputLabels[input]}`;
       return row;
     }));
-    noEvents.textContent = frame === 0 ? 'No events yet.' : '';
   }
 
-  async function run(next, replay = false) {
-    playing = true;
+  async function run(nextInputs, { animate = false, message = '' } = {}) {
+    busy = true;
     show();
-    status.textContent = '';
-    if (!replay) checkResult.hidden = true;
+    status.textContent = animate ? 'Replaying the recorded events…' : '';
     try {
-      frames = await simulate(compiled, next);
-      inputs = next;
-      scenario = replay;
-      if (replay && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        for (frame = 1; frame < frames.length - 1; frame++) {
+      frames = await simulate(compiled, nextInputs);
+      inputs = nextInputs;
+      investigating = true;
+      if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        for (frame = start.length; frame < inputs.length; frame++) {
           show();
-          await new Promise(resolve => setTimeout(resolve, 750));
+          await new Promise(resolve => setTimeout(resolve, 650));
         }
       }
-      frame = frames.length - 1;
+      frame = inputs.length;
+      status.textContent = message;
     } catch {
       status.textContent = 'The simulation did not run. Try the action again.';
     } finally {
-      playing = false;
+      busy = false;
       show();
     }
   }
 
-  const buttons = new Map();
-  for (const input of ['wait', 'start', 'finish', 'fail']) {
-    const button = document.createElement('button');
-    button.className = 'ta-btn ta-btn--secondary';
-    button.type = 'button';
-    button.textContent = inputLabels[input];
-    button.addEventListener('click', () => run([...inputs, input]));
-    buttons.set(input, button);
-    panel.querySelector('.upload-world__inputs').append(button);
-  }
-
-  reproduce.addEventListener('click', () => run(failureScenario, true));
-  checkButton.addEventListener('click', () => {
-    const passed = canApply(frames[frame].world, 'upload');
-    checkResult.textContent = passed ? 'Passed. The tester can upload again.' : 'Failed. The profile offers no way to upload again.';
-    checkResult.dataset.state = passed ? 'ready' : 'failed';
-    checkResult.hidden = false;
+  intro.addEventListener('click', async () => {
+    await run(start);
+    if (investigating) next.focus({ preventScroll: true });
   });
-  explore.addEventListener('toggle', show);
-  upload.addEventListener('click', () => run([...inputs, 'upload']));
-  reset.addEventListener('click', () => run([]));
+  next.addEventListener('click', () => {
+    const { world } = frames[frame];
+    if (world.worker === 'working') run([...inputs, world.connected ? 'disconnect' : 'finish']);
+    else if (!world.connected) run([...inputs, 'reconnect']);
+    else if (world.browser === 'processing') run([...inputs, 'refresh']);
+    else run(start);
+  });
+  alternate.addEventListener('click', () => {
+    run(connectedRun, {
+      animate: true,
+      message: 'The resize finished at the same time. This time the browser stayed connected.',
+    });
+  });
+  replay.addEventListener('click', () => run(inputs, {
+    animate: true,
+    message: 'Same events, same result.',
+  }));
 
   show();
   element.prepend(panel);

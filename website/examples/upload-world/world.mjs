@@ -7,6 +7,10 @@ export const inputLabels = {
   start: 'Let the worker start',
   finish: 'Finish resizing',
   fail: 'Fail the resize',
+  disconnect: 'Disconnect the browser',
+  reconnect: 'Reconnect the browser',
+  refresh: 'Refresh the page',
+  stay: 'Keep the browser connected',
 };
 
 export function compile(source) {
@@ -16,6 +20,10 @@ export function compile(source) {
 export function canApply(world, input) {
   switch (input) {
     case 'wait': return true;
+    case 'stay': return world.connected;
+    case 'disconnect': return world.connected;
+    case 'reconnect': return !world.connected;
+    case 'refresh': return world.connected && world.photo !== null;
     case 'upload': return world.request === null;
     case 'start': return world.queue.length > 0;
     case 'fail':
@@ -28,10 +36,12 @@ export async function simulate(compiled, inputs) {
   const clock = new SimulatedClock();
   const world = {
     browser: 'idle',
+    connected: true,
     request: null,
     queue: [],
     worker: 'idle',
     photo: null,
+    update: null,
   };
   const host = new Host(compiled, {
     system: 'upload-world',
@@ -49,7 +59,9 @@ export async function simulate(compiled, inputs) {
       },
       'urn:upload:browser': {
         receive(send) {
-          world.browser = send.event.slice('photo.'.length);
+          const status = send.event.slice('photo.'.length);
+          if (status !== 'processing') world.update = { status, delivered: world.connected };
+          if (world.connected) world.browser = status;
         },
       },
     },
@@ -63,6 +75,9 @@ export async function simulate(compiled, inputs) {
       if (!canApply(world, input)) throw new Error(`Input cannot run in this world: ${input}`);
       clock.increment(input === 'wait' ? 5000 : 1000);
       switch (input) {
+        case 'disconnect': world.connected = false; break;
+        case 'reconnect': world.connected = true; break;
+        case 'refresh': world.browser = world.photo.status; break;
         case 'upload':
           world.request = { method: 'POST', path: '/photos', status: 202 };
           actor.send('upload.requested');

@@ -25,6 +25,21 @@ try {
   assert.equal(failed.photo.status, 'failed');
   assert.equal(failed.queue.length, 0);
   assert.equal(canApply(failed, 'upload'), false);
+
+  const offlineInputs = ['upload', 'start', 'disconnect', 'finish', 'reconnect'];
+  const offline = await simulate(compiled, offlineInputs);
+  assert.deepEqual(offline, await simulate(compiled, offlineInputs));
+  assert.equal(offline[4].world.connected, false);
+  assert.deepEqual(offline[4].world.update, { status: 'ready', delivered: false });
+  assert.equal(offline[5].world.connected, true);
+  assert.equal(offline[5].world.browser, 'processing');
+  assert.equal(offline[5].world.photo.status, 'ready');
+  assert.equal((await simulate(compiled, [...offlineInputs, 'refresh'])).at(-1).world.browser, 'ready');
+
+  const online = await simulate(compiled, ['upload', 'start', 'stay', 'finish', 'stay']);
+  assert.equal(online[4].time, offline[4].time);
+  assert.equal(online[5].world.browser, 'ready');
+  assert.deepEqual(online[4].world.update, { status: 'ready', delivered: true });
   await assert.rejects(simulate(compiled, ['start']), /Input cannot run/);
 
   console.log('The photo stays queued while the wait advances the simulated clock.');
