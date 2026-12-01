@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase C of the pilot (verify/pilot/PHASES.md): Claude as an MCP client,
+     pointed at the client verifier on the public verifier host as a custom
+     connector (https://ta-oauth-public.exe.xyz/verifier/mcp). A person drives
+     Claude from the run's operator page; site/public/client-run.mjs runs it
+     (site/public/pilot.sh client). Claude's Client ID Metadata Document is
+     https://claude.ai/oauth/mcp-oauth-client-metadata (phase A). It claims no
+     optional feature of the chart's (a web application's registration type, a
+     software statement, STDIO). -->
+<v:target xmlns:v="urn:corpo:verify" name="pilot-claude-mcp" version="1">
+  <v:description>Claude (claude.ai) as an MCP client, through a custom connector to the public verifier host, a person driving it</v:description>
+  <v:role>mcp-client</v:role>
+  <v:address purpose="public-base">https://ta-oauth-public.exe.xyz/verifier</v:address>
+  <v:profile>MCP 2025-11-25 authorization, as Claude implements it</v:profile>
+  <v:features/>
+  <v:credentials>
+    <v:client purpose="cimd-public" id="https://claude.ai/oauth/mcp-oauth-client-metadata" auth-method="none" redirect-uri="https://claude.ai/api/mcp/auth_callback"/>
+  </v:credentials>
+  <v:conduct kind="production">
+    <v:host name="claude.ai" budget="6"/>
+  </v:conduct>
+  <v:bindings/>
+</v:target>

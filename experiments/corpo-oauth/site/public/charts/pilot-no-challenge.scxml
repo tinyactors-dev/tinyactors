@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase B's open question (verify/pilot/PHASES.md): a public client's
+     authorization request without code_challenge, made through a person who
+     is signed in. OAuth 2.1 4.1.1 has the server refuse it; phase A saw Amp's
+     server go on to sign-in. This chart makes that one request (server-grant,
+     pkce 'none', through the sign-in binding), judges it as
+     server-authorization's challengeRequired state does, and when a code came
+     back tries to redeem it without a code_verifier. Tokens such a redemption
+     returns go to the context's revoke list: the runner revokes them.
+     params: target, context (metadata, clients.public).
+     donedata: {verdicts, observations, context: {revoke: [{token, hint}]}, aborted}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="pilot-no-challenge" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="observations" expr="[]" />
+    <data id="client" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="response" expr="null" />
+    <data id="revoke" expr="[]" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!context.metadata || !context.clients || !context.clients.public" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'challengeRequired', ['oauth21-17-b0287', 'oauth21-13-b0273'], 'not-observable', 'no public client and metadata to make the request with')" />
+      </transition>
+      <transition target="noChallenge">
+        <assign location="client" expr="context.clients.public" />
+      </transition>
+    </state>
+    <!-- One authorization request with no code_challenge, through the person. -->
+    <state id="noChallenge">
+      <invoke id="noChallengeGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="pkce" expr="'none'" />
+      </invoke>
+      <transition event="done.invoke.noChallengeGrant" cond="codeIssued(_event.data)" target="redeemWithoutVerifier">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.noChallengeGrant" target="challengeRequired">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <!-- A code came back: is it redeemable with no code_verifier at all? -->
+    <state id="redeemWithoutVerifier">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, client, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: client.redirect_uri}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="challengeRequired">
+        <assign location="response" expr="_event.data" />
+        <assign location="revoke" expr="jsonObject(response) ? [['access_token', 'access_token'], ['refresh_token', 'refresh_token']].filter(function (pair) { return typeof jsonObject(response)[pair[0]] === 'string'; }).map(function (pair) { return {token: jsonObject(response)[pair[0]], hint: pair[1]}; }) : []" />
+      </transition>
+    </state>
+    <state id="challengeRequired">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(grant, verdicts, 'challengeRequired', ['oauth21-17-b0287', 'oauth21-13-b0273', 'oauth21-17-b0268', 'rfc7636-b0132', 'oauth21-17-b0254', 'oauth21-13-b0240', 'oauth21-17-b0253', 'oauth21-17-b0461', 'oauth21-17-b0464', 'oauth21-13-b0255', 'oauth21-17-b0462', 'oauth21-17-b0463', 'rfc7636-b0125', 'oauth21-13-b0445', 'oauth21-13-b0446', 'oauth21-13-b0447', 'oauth21-13-b0448'], grant.ok &amp;&amp; !codeIssued(grant), outcome(grant) + (response ? '; the code redeemed with no code_verifier: ' + describe(response) : ''))" />
+        <assign location="observations" expr="!response ? observations : observations.concat([{state: 'challengeRequired', topic: 'code-without-challenge-redeemed', status: response.status === 200 ? 'failed' : 'consistent', text: response.status === 200 ? 'a code issued to a request without code_challenge was redeemed with no code_verifier: tokens were issued (they are revoked at the end of the run)' : 'a code issued to a request without code_challenge was not redeemable with no code_verifier: ' + describe(response)}])" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0287">oauth21-17-b0287</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0273">oauth21-13-b0273</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7636-b0132">rfc7636-b0132</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0254">oauth21-17-b0254</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0240">oauth21-13-b0240</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0253">oauth21-17-b0253</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0461">oauth21-17-b0461</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0464">oauth21-17-b0464</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0255">oauth21-13-b0255</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0462">oauth21-17-b0462</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0463">oauth21-17-b0463</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7636-b0125">rfc7636-b0125</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0445">oauth21-13-b0445</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0446">oauth21-13-b0446</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0447">oauth21-13-b0447</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0448">oauth21-13-b0448</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, observations: observations, context: {revoke: revoke}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

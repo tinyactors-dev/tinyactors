@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The stand-in for phase B: this public host's own test provider
+     (site/provider.mjs, complete profile, fixture sign-in), run exactly as
+     pilot-amp-signed-in.xml is run, to prove the path end to end before a
+     person signs in at Amp: the client metadata document and redirect URI on
+     this host (site/public/clients/standin.json), the operator page, the
+     callback, the charts, the cleanup. With - -person-bot the test user Alice
+     signs in and approves, through the public origin. -->
+<v:target xmlns:v="urn:corpo:verify" name="pilot-standin-signed-in" version="1">
+  <v:description>The public verifier host's own test provider (ta-oauth-public.exe.xyz, complete profile, fixture sign-in)</v:description>
+  <v:role>authorization-server</v:role>
+  <v:role>openid-provider</v:role>
+  <v:role>resource-server</v:role>
+  <v:issuer>https://ta-oauth-public.exe.xyz</v:issuer>
+  <v:resource>https://ta-oauth-public.exe.xyz/mcp</v:resource>
+  <v:profile>complete</v:profile>
+  <v:features>
+    <v:feature name="authorization-server-metadata"/>
+    <v:feature name="openid-discovery"/>
+    <v:feature name="protected-resource-metadata"/>
+    <v:feature name="client-id-metadata-documents"/>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="refresh-tokens"/>
+    <!-- Not advertised: OAuth 2.1 (4.3.1) has a server rotate a public client's
+         refresh tokens unless they are sender-constrained, and the verifier's
+         client is public, so rotation is judged. -->
+    <v:feature name="refresh-rotation"/>
+    <v:feature name="revocation"/>
+    <v:feature name="introspection"/>
+    <v:feature name="openid"/>
+    <v:feature name="userinfo"/>
+  </v:features>
+  <v:scope purpose="resource">mcp:read</v:scope>
+  <v:scope purpose="refresh">offline_access</v:scope>
+  <v:credentials>
+    <v:client purpose="cimd-own" id="https://ta-oauth-public.exe.xyz/pilot/standin/client.json" auth-method="none" redirect-uri="https://ta-oauth-public.exe.xyz/pilot/standin/callback"/>
+  </v:credentials>
+  <v:conduct kind="production">
+    <v:host name="ta-oauth-public.exe.xyz" budget="150"/>
+  </v:conduct>
+  <v:bindings/>
+</v:target>

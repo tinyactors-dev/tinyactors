@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The proof of the public client verifier with this project's own MCP
+     client: charts/mcp-client.scxml in the lab's world, driven by
+     verify/bindings/client-lab.mjs, its requests to the verifier crossing the
+     internet path to the public URL (site/public/client-run.mjs - -driver lab).
+     The lab's person has no consent page to press: in this mode the verifier
+     answers the authorization request at once. -->
+<v:target xmlns:v="urn:corpo:verify" name="pilot-lab-mcp" version="1">
+  <v:description>This project's MCP client chart (lab binding), over the public URL</v:description>
+  <v:role>mcp-client</v:role>
+  <v:address purpose="public-base">https://ta-oauth-public.exe.xyz/verifier</v:address>
+  <v:profile>MCP 2025-11-25 authorization</v:profile>
+  <v:features/>
+  <v:bindings/>
+</v:target>

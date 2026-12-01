@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The proof of the public client verifier before Claude is pointed at it:
+     site/public/auto-client.mjs, an MCP client that follows the MCP
+     authorization specification, through the public URL and its consent page
+     (site/public/client-run.mjs - -driver auto). -->
+<v:target xmlns:v="urn:corpo:verify" name="pilot-verifier-auto" version="1">
+  <v:description>The public host's own proof client (site/public/auto-client.mjs), over the public URL</v:description>
+  <v:role>mcp-client</v:role>
+  <v:address purpose="public-base">https://ta-oauth-public.exe.xyz/verifier</v:address>
+  <v:profile>MCP 2025-11-25 authorization</v:profile>
+  <v:features/>
+  <v:bindings/>
+</v:target>

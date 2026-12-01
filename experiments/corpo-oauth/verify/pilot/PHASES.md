@@ -32,10 +32,17 @@ Outputs: `evidence/verify-pilot-*.xml`, `build/verify/pilot-*.html`.
 
 ## Phase B: Amp with a person signed in (designed, not run)
 
+**Ready on the public verifier host** (docs/PLAN.md, decision 13;
+`site/public/README.md`): the client metadata document and redirect URI are
+`https://ta-oauth-public.exe.xyz/pilot/amp/...`, the sign-in goes through a
+callback there instead of a pasted URL (`site/public/callback-sign-in.mjs`,
+the `sign-in` contract), and `site/public/pilot.sh b amp` runs the server
+charts against Amp. The design below is what it replaced.
+
 The verifier holds no Amp account and cannot be reached from the internet. A
 person who has an Amp account signs in on their own device, and the verifier
 talks to them through the **manual-sign-in** binding: its contract is
-`verify/pilot/contracts/manual-sign-in.xml` (in processors.xml's format), and
+in `verify/contracts/processors.xsd` (processor `manual-sign-in`), and
 `verify/bindings/pilot-manual-sign-in.mjs` implements it in a terminal.
 
 | Message | Direction | What it does |
@@ -120,6 +127,12 @@ The binding never sees the person's credentials or pages.
   OAuth phishing considerations: SHOULD), the redirect URI's host shown (MCP security best practices).
 
 ## Phase C: Claude as an MCP client (designed, not run)
+
+**Ready on the public verifier host** (`site/public/README.md`): the client
+verifier's chart answers at `https://ta-oauth-public.exe.xyz/verifier/mcp`
+(no tunnel: exe.dev's proxy terminates TLS), with a consent page and an
+operator page that tells the person each round's steps
+(`site/public/pilot.sh c claude`).
 
 The client verifier (`verify/run-client.mjs`, `verify/charts/client-mcp.scxml`)
 plays the MCP server and its authorization server; Claude is pointed at it as

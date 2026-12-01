@@ -100,3 +100,10 @@ start it (it makes new keys).
 SITE_TRUST_LOCAL=1 PORT=8000 node site/server.mjs     # owner pages without exe.dev's headers
 PUBLIC_ORIGIN=https://localhost:8443 PROVIDER_DATA=/tmp/provider node site/provider.mjs
 ```
+
+## The public verifier host
+
+A second VM, `ta-oauth-public`, is public: a test provider with an MCP server,
+the client metadata documents and redirect URIs of the signed-in pilots, and
+the MCP client verifier while a run is in progress. Its setup and the pilots'
+steps are in `site/public/README.md`.

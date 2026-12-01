@@ -1,0 +1,9 @@
+{
+  "client_id": "{{ORIGIN}}/pilot/verifier-auto/client.json",
+  "client_name": "Verifier proof client (test deployment)",
+  "client_uri": "{{ORIGIN}}/",
+  "redirect_uris": ["{{ORIGIN}}/pilot/verifier-auto/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

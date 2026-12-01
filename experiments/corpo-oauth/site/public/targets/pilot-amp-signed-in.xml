@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase B of the pilot (verify/pilot/PHASES.md): Amp's MCP server and its
+     authorization server, in production, with a person signed in. The phase A
+     descriptor (verify/targets/pilot-amp.xml) with the verifier's own client:
+     a public client known by its Client ID Metadata Document on the public
+     verifier host, its redirect URI there too (site/public/clients/amp.json).
+     Run it on that host with site/public/signed-in.mjs (site/public/pilot.sh
+     start amp), which supplies the sign-in binding: the person signs in at
+     Amp in their own browser, from the run's operator page. -->
+<v:target xmlns:v="urn:corpo:verify" name="pilot-amp-signed-in" version="1">
+  <v:description>Amp (ampcode.com) MCP server with its authorization server auth.ampcode.com, production, a person signed in</v:description>
+  <v:role>authorization-server</v:role>
+  <v:role>openid-provider</v:role>
+  <v:role>resource-server</v:role>
+  <v:issuer>https://auth.ampcode.com</v:issuer>
+  <v:resource>https://ampcode.com/mcp</v:resource>
+  <v:profile>as advertised by its metadata (MCP 2025-11-25 authorization, CIMD)</v:profile>
+  <v:features>
+    <v:feature name="authorization-server-metadata"/>
+    <v:feature name="openid-discovery"/>
+    <v:feature name="protected-resource-metadata"/>
+    <v:feature name="client-id-metadata-documents"/>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="refresh-tokens"/>
+    <!-- Not advertised: OAuth 2.1 (4.3.1) has a server rotate a public client's
+         refresh tokens unless they are sender-constrained, and the verifier's
+         client is public, so rotation is judged. -->
+    <v:feature name="refresh-rotation"/>
+    <v:feature name="revocation"/>
+    <v:feature name="introspection"/>
+    <v:feature name="openid"/>
+    <v:feature name="userinfo"/>
+  </v:features>
+  <v:scope purpose="openid">openid</v:scope>
+  <v:scope purpose="refresh">offline_access</v:scope>
+  <v:credentials>
+    <v:client purpose="cimd-own" id="https://ta-oauth-public.exe.xyz/pilot/amp/client.json" auth-method="none" redirect-uri="https://ta-oauth-public.exe.xyz/pilot/amp/callback"/>
+  </v:credentials>
+  <v:conduct kind="production">
+    <v:host name="auth.ampcode.com" budget="70"/>
+    <v:host name="ampcode.com" budget="25"/>
+  </v:conduct>
+  <v:bindings/>
+</v:target>
