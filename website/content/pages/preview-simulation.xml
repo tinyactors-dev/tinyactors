@@ -5,12 +5,20 @@
   <purpose kind="pitch" for="workflow-tester agent-platform tech-lead"/>
 
   <hero>
-    <headline>Run your logic in a world you control</headline>
-    <lede>Something in your app gets stuck. What’s the browser waiting for? With tinyactors, you can run the app’s rules against a simulated queue, database, and browser, then see what changed after each event.</lede>
+    <headline>Verifiable logic for live systems</headline>
+    <lede>tinyactors runs the rules that tell your application how to respond to events. Bugs like a deleted record reappearing after a sync are hard to reproduce. With tinyactors, you can simulate different sequences of events and catch bugs before they reach production.</lede>
+    <actions>
+      <action to="preview-simulation" section="simulation">Follow a photo upload</action>
+    </actions>
+  </hero>
+
+  <section id="simulation">
+    <heading>Why is the photo still processing?</heading>
+    <p>Follow a photo from the browser to the worker that resizes it. You decide what happens at each step and see what the app does next.</p>
     <playground src="../../examples/upload-world/tour.mjs">
       <description>Follow a profile photo upload. Send it, start the worker, then make the resize fail. The browser still says Processing while the queue is empty. Add one retry and replay the same events to see what changes.</description>
     </playground>
-  </hero>
+  </section>
 
   <section id="replay">
     <heading>Get back to the same moment</heading>

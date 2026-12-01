@@ -1,13 +1,15 @@
 import { canApply, compile, filename, inputLabels, simulate } from './world.mjs';
 
 const guide = [
-  { title: 'Send a photo from the browser', detail: 'Start with an empty database and queue. Follow what changes when the upload reaches the server.', button: 'Upload a photo', input: 'upload' },
-  { title: 'The server accepts the upload', detail: 'The database says Processing. The queue holds a job to resize the photo. The worker can pick it up now.', button: 'Start the worker', input: 'start' },
-  { title: 'The worker takes the job', detail: 'The job leaves the queue. Make the resize fail and see what the person in the browser sees.', button: 'Make the worker fail', input: 'fail' },
-  { title: 'The app looks busy, but nothing is running', detail: 'The resize failed and the queue is empty. The browser still says Processing. Add a rule to queue one retry, then replay the same upload and failure.', button: 'Retry once and replay' },
-  { title: 'The same failure now leaves a retry', detail: 'The upload and failure happened in the same order. This time the queue holds a second attempt.', button: 'Start the retry', input: 'start' },
-  { title: 'The worker is resizing again', detail: 'Finish the resize. Watch the database and browser update together.', button: 'Finish the resize', input: 'finish' },
-  { title: 'The photo appears', detail: 'You made the failure happen on demand, inspected what each service held, then replayed it with one new rule.', button: 'Try free play' },
+  { title: 'Start in the browser', detail: 'Send a photo to the server.', button: 'Upload a photo', cards: ['browser'], input: 'upload' },
+  { title: 'The server receives the photo', detail: 'It saves a record so the app can tell whether the photo is ready.', button: 'See the saved record', cards: ['request'], action: 'look' },
+  { title: 'The database records the upload', detail: 'The photo still needs resizing. The server left a job in the message queue.', button: 'See the queued job', cards: ['photo'], action: 'look' },
+  { title: 'The resize job is waiting', detail: 'The queue holds the job until a worker picks it up.', button: 'Give the job to the worker', cards: ['queue'], input: 'start' },
+  { title: 'The job moves to the worker', detail: 'The worker took the job out of the queue and is resizing the photo now.', button: 'Make the resize fail', cards: ['queue', 'worker'], handoff: true, input: 'fail' },
+  { title: 'The browser is still waiting', detail: 'The worker failed. The browser never heard about it, so it still says Processing.', button: 'Retry once and replay', cards: ['worker', 'browser'], action: 'retry' },
+  { title: 'The same failure now queues a retry', detail: 'The upload and failure happened in the same order. The new rule put the job back in the queue.', button: 'Give the retry to the worker', cards: ['queue'], input: 'start' },
+  { title: 'The worker tries again', detail: 'The queue handed over the job for attempt two.', button: 'Finish the resize', cards: ['queue', 'worker'], handoff: true, input: 'finish' },
+  { title: 'The photo appears', detail: 'You could see where the upload got stuck and replay it with one rule changed.', button: 'Try free play', cards: ['browser'], action: 'free' },
 ];
 
 const browserLabels = { idle: 'Ready to upload', processing: 'Processing…', ready: 'Photo ready', failed: 'Upload failed' };
@@ -22,10 +24,6 @@ export async function mount(element) {
   const panel = document.createElement('div');
   panel.className = 'upload-world';
   panel.innerHTML = `
-    <div class="upload-world__bar">
-      <strong>Profile photo upload</strong>
-      <span>Simulated time <time>0 s</time></span>
-    </div>
     <div class="upload-world__layout">
       <div class="upload-world__map" aria-label="State of the simulated app and services">
         <section class="upload-world__service upload-world__browser" data-service="browser" aria-label="Browser session">
@@ -54,6 +52,7 @@ export async function mount(element) {
           <span data-value></span><small data-detail></small>
         </section>
         <span class="upload-world__wire upload-world__wire--worker" aria-hidden="true">→</span>
+        <span class="upload-world__handoff" aria-hidden="true" hidden>→</span>
         <section class="upload-world__service upload-world__worker" data-service="worker" aria-label="Image worker">
           <h3>Image worker</h3>
           <span data-value></span><small data-detail></small>
@@ -73,6 +72,7 @@ export async function mount(element) {
           <button class="ta-btn ta-btn--primary" type="button"></button>
         </div>
         <div class="upload-world__free" hidden>
+          <p>Simulated time <time>0 s</time></p>
           <div class="upload-world__rule">
             <label><input type="checkbox"> Retry a failed resize once</label>
           </div>
@@ -95,6 +95,7 @@ export async function mount(element) {
 
   const time = panel.querySelector('time');
   const services = new Map(Array.from(panel.querySelectorAll('[data-service]'), card => [card.dataset.service, card]));
+  const handoff = panel.querySelector('.upload-world__handoff');
   const [guided, freePlay] = panel.querySelectorAll('.upload-world__modes button');
   const guidePanel = panel.querySelector('.upload-world__guide');
   const freePanel = panel.querySelector('.upload-world__free');
@@ -123,7 +124,6 @@ export async function mount(element) {
     const line = card.querySelector('[data-detail]');
     if (line) line.textContent = detail;
     card.dataset.state = state;
-    card.dataset.changed = String(frame > 0 && JSON.stringify(frames[frame - 1].world[name]) !== JSON.stringify(frames[frame].world[name]));
   }
 
   function show() {
@@ -135,17 +135,25 @@ export async function mount(element) {
     const [job] = world.queue;
     service('queue', job ? `Resize ${job.file}` : 'No jobs waiting', job ? `Attempt ${job.attempt}` : '', job ? 'processing' : '');
     services.get('queue').querySelector('[data-count]').textContent = world.queue.length;
-    service('worker', workerLabels[world.worker.status], world.worker.attempt ? `Attempt ${world.worker.attempt}` : '', world.worker.status);
+    service('worker', workerLabels[world.worker.status], world.worker.attempt ? `${filename} · Attempt ${world.worker.attempt}` : '', world.worker.status);
 
     const isGuided = mode === 'guided';
+    const current = guide[step];
+    panel.dataset.mode = mode;
+    for (const [name, card] of services) {
+      const position = current.cards.indexOf(name);
+      card.hidden = isGuided && position === -1;
+      card.style.order = isGuided ? 2 * position : '';
+    }
+    handoff.hidden = !isGuided || !current.handoff;
     guided.setAttribute('aria-pressed', String(isGuided));
     freePlay.setAttribute('aria-pressed', String(!isGuided));
     guidePanel.hidden = !isGuided;
     freePanel.hidden = isGuided;
     stepCount.textContent = `Step ${step + 1} of ${guide.length}`;
-    storyTitle.textContent = guide[step].title;
-    storyText.textContent = guide[step].detail;
-    guideButton.textContent = guide[step].button;
+    storyTitle.textContent = current.title;
+    storyText.textContent = current.detail;
+    guideButton.textContent = current.button;
     checkbox.checked = retryOnce;
     checkbox.disabled = busy || world.request !== null;
     for (const [input, button] of buttons) button.disabled = busy || !canApply(world, input);
@@ -212,9 +220,11 @@ export async function mount(element) {
   replay.addEventListener('click', () => run(inputs, retryOnce, 0, { animate: true, message: 'Replay complete. Same events, same result.' }));
   reset.addEventListener('click', () => run([], mode === 'free' && retryOnce, 0));
   guideButton.addEventListener('click', () => {
-    if (step === guide.length - 1) changeMode('free');
-    else if (guide[step].input) run([...inputs, guide[step].input], retryOnce, step + 1);
-    else run(inputs, true, step + 1, { animate: true, message: 'Replay complete with one retry enabled.' });
+    const current = guide[step];
+    if (current.input) run([...inputs, current.input], retryOnce, step + 1);
+    else if (current.action === 'look') { step++; show(); }
+    else if (current.action === 'retry') run(inputs, true, step + 1);
+    else changeMode('free');
   });
 
   show();

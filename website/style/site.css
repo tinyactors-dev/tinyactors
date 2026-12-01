@@ -1483,29 +1483,14 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
 }
 
 /* A simulation with the service state and the action that changes it. */
-.hero--scene .hero__body:has(> ta-playground[src$="/upload-world/tour.mjs"]) {
-  display: flex; flex-direction: column; padding-block: var(--space-10);
+.upload-world {
+  min-width: 0; background: var(--surface-1); border: 1px solid var(--border-1);
+  border-radius: var(--radius-2); font: var(--type-body-sm);
 }
-.hero--scene .hero__body:has(> ta-playground[src$="/upload-world/tour.mjs"]) .hero__headline {
-  max-width: 24ch;
-}
-.hero--scene .hero__body:has(> ta-playground[src$="/upload-world/tour.mjs"]) .hero__lede {
-  max-width: 62ch;
-}
-ta-playground.hero__scene[src$="/upload-world/tour.mjs"] {
-  display: block; align-self: stretch; margin-top: var(--space-6); padding: 0; aspect-ratio: auto;
-}
-ta-playground.hero__scene[src$="/upload-world/tour.mjs"] > .playground__description { padding: var(--space-4); }
-.upload-world { min-width: 0; font: var(--type-body-sm); }
 .upload-world [hidden] { display: none; }
-.upload-world__bar {
-  display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2);
-  align-items: baseline; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-1);
-}
-.upload-world__bar strong { font: var(--type-h3); }
-.upload-world__bar > span { color: var(--fg-2); }
-.upload-world__bar time { margin-left: var(--space-1); font-variant-numeric: tabular-nums; color: var(--fg-1); }
+.upload-world time { margin-left: var(--space-1); font-variant-numeric: tabular-nums; color: var(--fg-1); }
 .upload-world__layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.upload-world[data-mode="guided"] .upload-world__layout { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
 .upload-world__map {
   display: grid; grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-areas: 'browser request server write database' '. . down . .' '. . queue pull worker';
@@ -1516,7 +1501,6 @@ ta-playground.hero__scene[src$="/upload-world/tour.mjs"] > .playground__descript
   min-width: 0; padding: var(--space-3); background: var(--surface-1);
   border: 1px solid var(--border-1); border-radius: var(--radius-2);
 }
-.upload-world__service[data-changed="true"] { border-color: var(--accent); }
 .upload-world__service[data-state="failed"] { background: var(--state-error-bg); border-color: var(--state-error); }
 .upload-world__service h3 { margin: 0 0 var(--space-2); color: var(--fg-2); font: inherit; }
 .upload-world__service [data-value] { display: block; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
@@ -1533,6 +1517,13 @@ ta-playground.hero__scene[src$="/upload-world/tour.mjs"] > .playground__descript
 .upload-world__wire--database { grid-area: write; }
 .upload-world__wire--queue { grid-area: down; }
 .upload-world__wire--worker { grid-area: pull; }
+.upload-world[data-mode="guided"] .upload-world__map {
+  grid-column: 2; grid-row: 1; display: flex; justify-content: center; align-items: center;
+  gap: var(--space-2);
+}
+.upload-world[data-mode="guided"] .upload-world__service { flex: 1 1 0; max-width: 16rem; }
+.upload-world[data-mode="guided"] .upload-world__wire { display: none; }
+.upload-world__handoff { order: 1; color: var(--accent); font-size: 1.25rem; }
 .upload-world__screen { border: 1px solid var(--border-1); border-radius: var(--radius-2); overflow: hidden; }
 .upload-world__address {
   padding: var(--space-1); border-bottom: 1px solid var(--border-1); color: var(--fg-2);
@@ -1550,6 +1541,9 @@ ta-playground.hero__scene[src$="/upload-world/tour.mjs"] > .playground__descript
 .upload-world__controls {
   display: grid; align-content: start; gap: var(--space-3); min-width: 0;
   padding: var(--space-4); border-left: 1px solid var(--border-1);
+}
+.upload-world[data-mode="guided"] .upload-world__controls {
+  grid-column: 1; grid-row: 1; border-left: 0; border-right: 1px solid var(--border-1);
 }
 .upload-world__modes { display: flex; align-items: center; gap: var(--space-2); }
 .upload-world__modes button {
@@ -1576,13 +1570,12 @@ ta-playground.hero__scene[src$="/upload-world/tour.mjs"] > .playground__descript
   .upload-world__layout { grid-template-columns: minmax(0, 1fr); }
   .upload-world__controls { border-left: 0; border-top: 1px solid var(--border-1); }
 }
+@media (max-width: 640px) {
+  .upload-world[data-mode="guided"] .upload-world__layout { grid-template-columns: minmax(0, 1fr); }
+  .upload-world[data-mode="guided"] .upload-world__controls { border: 0; }
+  .upload-world[data-mode="guided"] .upload-world__map { grid-column: 1; grid-row: 2; border-top: 1px solid var(--border-1); }
+}
 @media (max-width: 540px) {
-  .hero--scene .hero__body:has(> ta-playground[src$="/upload-world/tour.mjs"]) { padding-block: var(--space-6); }
-  .hero--scene .hero__body:has(> ta-playground[src$="/upload-world/tour.mjs"]) .hero__headline { font-size: 34px; }
-  .hero--scene .hero__body:has(> ta-playground[src$="/upload-world/tour.mjs"]) .hero__lede { font-size: 16px; }
-  .upload-world__bar { padding: var(--space-2) var(--space-3); }
-  .upload-world__bar strong { font-size: 16px; }
-  .upload-world__bar > span { font-size: 12px; }
   .upload-world__controls {
     grid-row: 1; padding: var(--space-3); border-top: 0; border-bottom: 1px solid var(--border-1);
   }
