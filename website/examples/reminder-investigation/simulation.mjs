@@ -6,18 +6,22 @@ export const monitor = '/monitor';
 export const report = '/monitor/report';
 export const rerun = '/monitor/report?run=again';
 
+const mailboxName = { staff: 'Staff', shared: 'Support Staff' };
+
 function browserTab(id) {
   return { id, history: [monitor], index: 0, loaded: false };
 }
 
-export function compile(source, propertySource) {
-  return compileCharts([
+export function compile(source, propertySource, policySource) {
+  const sources = [
     { name: 'reminders.scxml', text: source },
     { name: 'reminder-property.scxml', text: propertySource },
-  ], { warningsAsErrors: true });
+  ];
+  if (policySource) sources.push({ name: 'delivery-policy.scxml', text: policySource });
+  return compileCharts(sources, { warningsAsErrors: true });
 }
 
-export async function createWorld(compiled) {
+export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
   const clock = new SimulatedClock();
   clock.increment((4 * 60 + 11) * minute);
   const state = {
@@ -41,6 +45,13 @@ export async function createWorld(compiled) {
     const event = { time: clock.now, service, message, run };
     state.activity.push(event);
     return event;
+  }
+
+  function deliver(recipient, run) {
+    const address = mailboxName[recipient];
+    state.notices[recipient].push({ time: clock.now, run });
+    record('Mail', `Delivered a reminder to ${address} from run #${run}.`, run);
+    property.send('notice.delivered', { recipient: address, day: Math.floor(clock.now / day), run });
   }
 
   const host = new Host(compiled, {
@@ -73,19 +84,28 @@ export async function createWorld(compiled) {
       'urn:reminders:mail': {
         receive(send) {
           const { recipient, staffID } = send.data;
-          const address = recipient === 'staff' ? 'Staff' : 'Support Staff';
-          const hasStaffRecord = staffID || state.sharedStaffRecord && recipient === 'shared';
+          const address = mailboxName[recipient];
           const today = Math.floor(clock.now / day);
           const run = state.runs.at(-1).id;
+          if (policy) {
+            policy.send('delivery.requested', { recipient, day: today, run });
+            return;
+          }
+          const hasStaffRecord = staffID || state.sharedStaffRecord && recipient === 'shared';
           if (hasStaffRecord && state.sent[recipient] === today) {
             record('Recipients', `${address} already received a reminder today.`, run);
             return;
           }
           record('Recipients', hasStaffRecord ? `${address} has no reminder today.` : `${address} has no staff record.`, run);
           if (hasStaffRecord) state.sent[recipient] = today;
-          state.notices[recipient].push({ time: clock.now, run });
-          record('Mail', `Delivered a reminder to ${address} from run #${run}.`, run);
-          property.send('notice.delivered', { recipient: address, day: Math.floor(clock.now / day), run });
+          deliver(recipient, run);
+        },
+      },
+      'urn:reminders:delivery': {
+        receive(send) {
+          const { recipient, run } = send.data;
+          if (send.event === 'delivery.approved') deliver(recipient, run);
+          else record('Mail', `Skipped delivery to ${mailboxName[recipient]}. A reminder was already sent today.`, run);
         },
       },
       'urn:reminders:property': {
@@ -102,6 +122,7 @@ export async function createWorld(compiled) {
     },
   });
   const property = host.spawn('reminder-property');
+  const policy = useMailboxPolicy ? host.spawn('delivery-policy') : null;
   const actor = host.spawn('reminders');
 
   async function send(event) {

@@ -1755,3 +1755,21 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   text-decoration: underline;
   font: var(--type-ui);
 }
+.reminder-fix {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+  font: var(--type-body-sm);
+}
+.reminder-fix h3 { margin: 0; font: var(--type-ui); font-weight: var(--fw-semibold); }
+.reminder-fix ol { display: grid; gap: var(--space-1); padding: 0; margin: var(--space-2) 0 0; list-style: none; }
+.reminder-fix li time { margin-right: var(--space-2); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.reminder-fix__controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.reminder-fix__result:empty { display: none; }
+.reminder-fix__result { padding: var(--space-2); border-top: 1px solid var(--border-1); }
+.reminder-fix__result[data-outcome="failed"] > strong { color: var(--state-error); }
+.reminder-fix__result[data-outcome="held"] > strong { color: var(--accent); }
+.reminder-fix__result > p { margin: var(--space-1) 0; }

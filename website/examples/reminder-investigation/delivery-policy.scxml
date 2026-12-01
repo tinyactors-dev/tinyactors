@@ -1,0 +1,21 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="delivery-policy" initial="ready">
+  <datamodel>
+    <data id="lastSentDay" expr="({})"/>
+  </datamodel>
+  <state id="ready">
+    <transition event="delivery.requested" cond="lastSentDay[_event.data.recipient] === _event.data.day">
+      <send type="urn:reminders:delivery" event="delivery.skipped">
+        <param name="recipient" expr="_event.data.recipient"/>
+        <param name="run" expr="_event.data.run"/>
+      </send>
+    </transition>
+    <transition event="delivery.requested">
+      <assign location="lastSentDay[_event.data.recipient]" expr="_event.data.day"/>
+      <send type="urn:reminders:delivery" event="delivery.approved">
+        <param name="recipient" expr="_event.data.recipient"/>
+        <param name="run" expr="_event.data.run"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

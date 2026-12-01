@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile, createWorld, report, rerun } from './simulation.mjs';
+import { replayReminders } from './replay.mjs';
 
 const chartSource = name => readFileSync(new URL(name, import.meta.url), 'utf8');
-const compiled = compile(chartSource('./reminders.scxml'), chartSource('./reminder-property.scxml'));
+const compiled = compile(
+  chartSource('./reminders.scxml'),
+  chartSource('./reminder-property.scxml'),
+  chartSource('./delivery-policy.scxml'),
+);
 
 async function run(actions) {
   const world = await createWorld(compiled);
@@ -42,18 +47,8 @@ try {
   assert.equal(overlap.notices.shared.length, 1);
   assert.equal(overlap.activity.filter(entry => entry.message.includes('still in progress')).length, 2);
 
-  const repeat = async world => {
-    await world.advance(3);
-    await world.navigate(rerun);
-    assert.deepEqual(world.snapshot().property, { status: 'holding' });
-    await world.advance(2);
-    assert.equal(world.snapshot().property.status, 'failed');
-    world.closeBrowser();
-    await world.openBrowser();
-    await world.advance(2);
-  };
-  const duplicate = await run(repeat);
-  assert.deepEqual(duplicate, await run(repeat));
+  const duplicate = await replayReminders(compiled, false);
+  assert.deepEqual(duplicate, await replayReminders(compiled, false));
   assert.deepEqual(duplicate.runs.map(run => run.origin), ['scheduled', 'browser', 'browser']);
   assert.deepEqual(duplicate.notices.shared.map(mail => mail.run), [1, 2, 3]);
   assert.deepEqual(duplicate.notices.staff.map(mail => mail.run), [1]);
@@ -61,6 +56,25 @@ try {
     status: 'failed', recipient: 'Support Staff', run: 2, time: duplicate.notices.shared[1].time,
   });
   assert.equal(duplicate.activity.filter(entry => entry.service === 'Property check').length, 1);
+
+  const fixed = await replayReminders(compiled, true);
+  assert.deepEqual(fixed, await replayReminders(compiled, true));
+  assert.deepEqual(fixed.runs, duplicate.runs);
+  assert.deepEqual(fixed.notices.staff, duplicate.notices.staff);
+  assert.deepEqual(fixed.notices.shared, duplicate.notices.shared.slice(0, 1));
+  assert.deepEqual(fixed.property, { status: 'holding' });
+  assert.deepEqual(fixed.activity.filter(event => event.service === 'HTTP'), duplicate.activity.filter(event => event.service === 'HTTP'));
+  assert.deepEqual(fixed.activity.filter(event => event.message.startsWith('Skipped delivery to Support Staff')).map(event => event.run), [2, 3]);
+
+  const fixedTomorrow = await createWorld(compiled, { useMailboxPolicy: true });
+  try {
+    await fixedTomorrow.advance(1443);
+    const nextDay = fixedTomorrow.snapshot();
+    assert.equal(nextDay.notices.shared.length, 2);
+    assert.deepEqual(nextDay.property, { status: 'holding' });
+  } finally {
+    fixedTomorrow.close();
+  }
 
   const tomorrow = await run(async world => {
     world.closeBrowser();
@@ -108,6 +122,7 @@ try {
   console.log('Reopening the report view leaves one reminder in each inbox.');
   console.log('An overlapping rerun is blocked. Reopening its page later starts a new run.');
   console.log('Repeating the same browser actions delivers the same three shared reminders.');
+  console.log('With the mailbox rule, the same three reports finish and Support Staff receives one reminder.');
 } finally {
   compiled.close();
 }

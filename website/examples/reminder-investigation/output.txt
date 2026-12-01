@@ -1,3 +1,4 @@
 Reopening the report view leaves one reminder in each inbox.
 An overlapping rerun is blocked. Reopening its page later starts a new run.
 Repeating the same browser actions delivers the same three shared reminders.
+With the mailbox rule, the same three reports finish and Support Staff receives one reminder.

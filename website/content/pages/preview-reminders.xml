@@ -15,11 +15,21 @@
   <section id="investigation">
     <heading>Reproduce a bug without affecting users</heading>
     <p>A user reports a bug. How do you make it happen again without affecting real users? With tinyactors, you can run your app’s logic against simulated services.</p>
-    <p>This app runs a daily report and emails a reminder. Advance the clock or use the staff browser. Switch to Backend to see what the app did.</p>
+    <p>Monitor runs a daily report and emails a reminder. Advance the clock or use the staff browser. Switch to Backend to see what the app did.</p>
     <playground src="../../examples/reminder-investigation/inbox.mjs">
       <description>Open a reminder’s report run to trace it through the backend. Run the scheduler on demand or change the support mailbox’s recipient record and see what happens.</description>
     </playground>
     <p>This simulation adapts a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team expected one reminder. Their shared inbox received three copies.</p>
+  </section>
+
+  <section id="fix">
+    <heading>Replay the failure with a fix</heading>
+    <p>Monitor used the staff record to check whether a reminder had already gone out. The shared inbox had no staff record, so it got another email each time the report ran.</p>
+    <p>Fix the delivery rule by tracking the last day a reminder went out to each inbox. Replay the same actions and check that each inbox receives at most one reminder per day.</p>
+    <playground src="../../examples/reminder-investigation/fix.mjs">
+      <description>The saved sequence starts with the daily schedule, then runs the report from the browser and reopens its page. Replay it with the original rule or the fix.</description>
+    </playground>
+    <p>Both replays finish three reports. The original sends three reminders to Support Staff and fails the check. The fix sends one and passes.</p>
   </section>
 
   <section id="simulation">
