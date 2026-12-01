@@ -6,8 +6,11 @@ export const monitor = '/monitor';
 export const report = '/monitor/report';
 export const rerun = '/monitor/report?run=again';
 
-export function compile(source) {
-  return compileCharts([{ name: 'reminders.scxml', text: source }], { warningsAsErrors: true });
+export function compile(source, propertySource) {
+  return compileCharts([
+    { name: 'reminders.scxml', text: source },
+    { name: 'reminder-property.scxml', text: propertySource },
+  ], { warningsAsErrors: true });
 }
 
 export async function createWorld(compiled) {
@@ -21,6 +24,7 @@ export async function createWorld(compiled) {
     notices: { staff: [], shared: [] },
     sent: { staff: null },
     activity: [],
+    property: { status: 'waiting' },
   };
 
   function record(service, message) {
@@ -67,10 +71,23 @@ export async function createWorld(compiled) {
           const run = state.runs.at(-1).id;
           state.notices[recipient].push({ time: clock.now, run });
           record('Mail', `Delivered a reminder to ${address} from run #${run}.`);
+          property.send('notice.delivered', { recipient: address, day: Math.floor(clock.now / day), run });
+        },
+      },
+      'urn:reminders:property': {
+        receive(send) {
+          if (send.event === 'property.holding') {
+            state.property = { status: 'holding' };
+            return;
+          }
+          const { recipient, run } = send.data;
+          state.property = { status: 'failed', recipient, run, time: clock.now };
+          record('Property check', `${recipient} received a second reminder today from run #${run}.`);
         },
       },
     },
   });
+  const property = host.spawn('reminder-property');
   const actor = host.spawn('reminders');
 
   async function send(event) {

@@ -1,0 +1,24 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="reminder-property" initial="waiting">
+  <datamodel>
+    <data id="lastDay" expr="({})"/>
+  </datamodel>
+  <state id="waiting">
+    <transition event="notice.delivered" target="holding">
+      <assign location="lastDay[_event.data.recipient]" expr="_event.data.day"/>
+      <send type="urn:reminders:property" event="property.holding"/>
+    </transition>
+  </state>
+  <state id="holding">
+    <transition event="notice.delivered" cond="lastDay[_event.data.recipient] === _event.data.day" target="failed">
+      <send type="urn:reminders:property" event="property.failed">
+        <param name="recipient" expr="_event.data.recipient"/>
+        <param name="run" expr="_event.data.run"/>
+      </send>
+    </transition>
+    <transition event="notice.delivered">
+      <assign location="lastDay[_event.data.recipient]" expr="_event.data.day"/>
+    </transition>
+  </state>
+  <state id="failed"/>
+</scxml>

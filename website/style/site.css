@@ -1573,6 +1573,27 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   font-variant-numeric: tabular-nums;
 }
 .reminder-demo .ta-btn { min-height: 2rem; padding: 0.3rem 0.6rem; }
+.reminder-demo__property {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-1);
+}
+.reminder-demo__property [role="status"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+.reminder-demo__property[data-status="holding"] [data-check-label] { color: var(--accent); }
+.reminder-demo__property[data-status="failed"] {
+  background: var(--state-error-bg);
+  border-bottom-color: var(--state-error);
+}
+.reminder-demo__property[data-status="failed"] [data-check-label] { color: var(--state-error); }
 .reminder-demo__layout {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(14rem, 2fr);

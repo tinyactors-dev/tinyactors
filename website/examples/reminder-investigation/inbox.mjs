@@ -16,9 +16,12 @@ function textNode(tag, text) {
 }
 
 export async function mount(element) {
-  const response = await fetch(new URL('./reminders.scxml', import.meta.url));
-  if (!response.ok) throw new Error('Could not load the reminder chart');
-  const chart = compile(await response.text());
+  const sources = await Promise.all(['reminders.scxml', 'reminder-property.scxml'].map(async name => {
+    const response = await fetch(new URL(name, import.meta.url));
+    if (!response.ok) throw new Error(`Could not load ${name}`);
+    return response.text();
+  }));
+  const chart = compile(...sources);
   let world = await createWorld(chart);
   let mailbox = 'shared';
   let running = false;
@@ -35,6 +38,10 @@ export async function mount(element) {
       <button class="ta-btn ta-btn--secondary" type="button" data-advance="60">+1 hr</button>
       <button class="ta-btn ta-btn--secondary" type="button" data-reset>Reset</button>
     </div>
+    <section class="reminder-demo__property" aria-label="Property check" data-check>
+      <h3>At most one reminder per inbox per day</h3>
+      <div role="status" aria-atomic="true"><strong data-check-label></strong><span data-check-details></span></div>
+    </section>
     <div class="reminder-demo__layout">
       <div class="reminder-demo__workspace">
         <div class="reminder-demo__tabs" role="tablist" aria-label="System view">
@@ -96,12 +103,30 @@ export async function mount(element) {
   const tabs = Array.from(panel.querySelectorAll('[role="tab"]'));
   const mailboxButtons = Array.from(panel.querySelectorAll('[data-mailbox]'));
 
+  const propertyPanel = select('[data-check]');
+  const checkLabel = select('[data-check-label]');
+  const checkDetails = select('[data-check-details]');
+
+  function showProperty(property) {
+    if (propertyPanel.dataset.status === property.status) return;
+    propertyPanel.dataset.status = property.status;
+    checkLabel.textContent = {
+      waiting: 'Waiting for first delivery',
+      holding: 'Holding so far',
+      failed: 'Property failed',
+    }[property.status];
+    checkDetails.textContent = property.status === 'failed'
+      ? `${property.recipient} received a second reminder at ${timeLabel(property.time)} from run #${property.run}.`
+      : '';
+  }
+
   let shownNotices;
   function show() {
     const state = world.snapshot();
     const browser = state.browser;
     const latest = state.runs.findLast(run => run.finish !== null);
     const notices = state.notices[mailbox];
+    showProperty(state.property);
     select('.reminder-demo__clock time').textContent = timeLabel(state.time);
     select('[data-play]').textContent = running ? 'Pause' : 'Play';
     select('.reminder-demo__desktop').hidden = browser.open;
