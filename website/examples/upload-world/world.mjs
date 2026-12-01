@@ -2,11 +2,11 @@ import { compileCharts, Host, SimulatedClock } from '@tinyactors/wasm';
 
 export const filename = 'photo.jpg';
 export const inputLabels = {
-  upload: 'Upload a photo',
-  start: 'Start the worker',
-  fail: 'Make the worker fail',
-  finish: 'Finish the resize',
+  upload: 'Upload the sample photo',
   wait: 'Advance 5 seconds',
+  start: 'Let the worker start',
+  finish: 'Finish resizing',
+  fail: 'Fail the resize',
 };
 
 export function compile(source) {
@@ -17,20 +17,20 @@ export function canApply(world, input) {
   switch (input) {
     case 'wait': return true;
     case 'upload': return world.request === null;
-    case 'start': return world.queue.length > 0 && world.worker.status !== 'working';
+    case 'start': return world.queue.length > 0;
     case 'fail':
-    case 'finish': return world.worker.status === 'working';
+    case 'finish': return world.worker === 'working';
     default: return false;
   }
 }
 
-export async function simulate(compiled, inputs, retryOnce) {
+export async function simulate(compiled, inputs) {
   const clock = new SimulatedClock();
   const world = {
     browser: 'idle',
     request: null,
     queue: [],
-    worker: { status: 'idle', attempt: null },
+    worker: 'idle',
     photo: null,
   };
   const host = new Host(compiled, {
@@ -43,8 +43,8 @@ export async function simulate(compiled, inputs, retryOnce) {
         },
       },
       'urn:upload:queue': {
-        receive(send) {
-          world.queue.push({ file: filename, attempt: send.data.attempt });
+        receive() {
+          world.queue.push({ file: filename });
         },
       },
       'urn:upload:browser': {
@@ -56,7 +56,7 @@ export async function simulate(compiled, inputs, retryOnce) {
   });
   const frames = [];
   try {
-    const actor = host.spawn('upload', { params: { retryOnce } });
+    const actor = host.spawn('upload');
     await host.idle();
     frames.push({ time: clock.now, world: structuredClone(world) });
     for (const input of inputs) {
@@ -67,18 +67,17 @@ export async function simulate(compiled, inputs, retryOnce) {
           world.request = { method: 'POST', path: '/photos', status: 202 };
           actor.send('upload.requested');
           break;
-        case 'start': {
-          const job = world.queue.shift();
-          world.worker = { status: 'working', attempt: job.attempt };
+        case 'start':
+          world.queue.shift();
+          world.worker = 'working';
           actor.send('worker.started');
           break;
-        }
         case 'fail':
-          world.worker.status = 'failed';
+          world.worker = 'failed';
           actor.send('worker.failed');
           break;
         case 'finish':
-          world.worker.status = 'ready';
+          world.worker = 'ready';
           actor.send('worker.finished');
           break;
       }

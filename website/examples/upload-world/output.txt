@@ -1,3 +1,3 @@
-The worker failed. The queue is empty and the browser still says Processing.
-Replay with the retry rule. Attempt 2 is queued, then the photo appears.
-A second failure updates the browser and database. The job does not retry again.
+The photo stays queued while the wait advances the simulated clock.
+The worker takes the queued job, finishes, and the photo appears in the browser.
+Replaying the same inputs produces the same trace. A worker failure updates the browser and database.

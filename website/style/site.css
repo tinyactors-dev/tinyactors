@@ -1482,109 +1482,96 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   .hero--scene .hero__body > .hero__scene { order: 3; }
 }
 
-/* A simulation with the service state and the action that changes it. */
+/* The upload simulator pairs the services with the app the user sees. */
 .upload-world {
   min-width: 0; background: var(--surface-1); border: 1px solid var(--border-1);
   border-radius: var(--radius-2); font: var(--type-body-sm);
 }
 .upload-world [hidden] { display: none; }
-.upload-world time { margin-left: var(--space-1); font-variant-numeric: tabular-nums; color: var(--fg-1); }
-.upload-world__layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-.upload-world[data-mode="guided"] .upload-world__layout { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.upload-world__map {
-  display: grid; grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-areas: 'browser request server write database' '. . down . .' '. . queue pull worker';
-  grid-template-rows: auto auto auto; align-content: center; align-items: stretch;
-  padding: var(--space-4); background: var(--bg-app);
+.upload-world__layout { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.upload-world__simulation {
+  display: grid; align-content: start; gap: var(--space-4); min-width: 0; padding: var(--space-5);
 }
-.upload-world__service {
-  min-width: 0; padding: var(--space-3); background: var(--surface-1);
-  border: 1px solid var(--border-1); border-radius: var(--radius-2);
+.upload-world__toolbar, .upload-world__modes, .upload-world__inputs, .upload-world__utilities {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
 }
-.upload-world__service[data-state="failed"] { background: var(--state-error-bg); border-color: var(--state-error); }
-.upload-world__service h3 { margin: 0 0 var(--space-2); color: var(--fg-2); font: inherit; }
-.upload-world__service [data-value] { display: block; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.upload-world__service [data-detail] { display: block; margin-top: var(--space-1); color: var(--fg-2); font: inherit; }
-.upload-world__service [data-detail]:empty { display: none; }
-.upload-world__service h3 [data-count] { float: right; font-variant-numeric: tabular-nums; }
-.upload-world__browser { grid-area: browser; }
-.upload-world__server { grid-area: server; }
-.upload-world__database { grid-area: database; }
-.upload-world__queue { grid-area: queue; }
-.upload-world__worker { grid-area: worker; }
-.upload-world__wire { place-self: center; padding-inline: var(--space-1); color: var(--fg-3); }
-.upload-world__wire--request { grid-area: request; }
-.upload-world__wire--database { grid-area: write; }
-.upload-world__wire--queue { grid-area: down; }
-.upload-world__wire--worker { grid-area: pull; }
-.upload-world[data-mode="guided"] .upload-world__map {
-  grid-column: 2; grid-row: 1; display: flex; justify-content: center; align-items: center;
-  gap: var(--space-2);
-}
-.upload-world[data-mode="guided"] .upload-world__service { flex: 1 1 0; max-width: 16rem; }
-.upload-world[data-mode="guided"] .upload-world__wire { display: none; }
-.upload-world__handoff { order: 1; color: var(--accent); font-size: 1.25rem; }
-.upload-world__screen { border: 1px solid var(--border-1); border-radius: var(--radius-2); overflow: hidden; }
-.upload-world__address {
-  padding: var(--space-1); border-bottom: 1px solid var(--border-1); color: var(--fg-2);
-  font-size: .75rem; overflow-wrap: anywhere;
-}
-.upload-world__profile { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1); }
-.upload-world__profile strong { display: block; font-weight: var(--fw-semibold); }
-.upload-world__profile [data-value] { font-weight: normal; color: var(--fg-2); }
-.upload-world__avatar {
-  display: block; flex: 0 0 1.5rem; height: 1.5rem; border: 1px dashed var(--border-2);
-  border-radius: 50%; background: var(--bg-app);
-}
-.upload-world__browser[data-state="processing"] .upload-world__avatar { border-color: var(--accent); }
-.upload-world__browser[data-state="ready"] .upload-world__avatar { border-style: solid; border-color: var(--accent); background: var(--accent); }
-.upload-world__controls {
-  display: grid; align-content: start; gap: var(--space-3); min-width: 0;
-  padding: var(--space-4); border-left: 1px solid var(--border-1);
-}
-.upload-world[data-mode="guided"] .upload-world__controls {
-  grid-column: 1; grid-row: 1; border-left: 0; border-right: 1px solid var(--border-1);
-}
-.upload-world__modes { display: flex; align-items: center; gap: var(--space-2); }
+.upload-world__toolbar { justify-content: space-between; color: var(--fg-2); }
+.upload-world__toolbar time { margin-left: var(--space-1); color: var(--fg-1); font-variant-numeric: tabular-nums; }
 .upload-world__modes button {
   padding: var(--space-1) var(--space-2); background: var(--bg-app); color: var(--fg-1);
   border: 1px solid var(--border-1); border-radius: var(--radius-2); font: inherit; cursor: pointer;
 }
 .upload-world__modes button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: var(--fw-semibold); }
-.upload-world__position { margin: 0 0 var(--space-1); color: var(--fg-2); }
 .upload-world__story h3 { margin: 0 0 var(--space-1); font: var(--type-h3); }
-.upload-world__story p, .upload-world__free p { margin: 0 0 var(--space-3); color: var(--fg-2); }
-.upload-world__rule { margin-bottom: var(--space-2); }
-.upload-world__rule input { accent-color: var(--accent); }
-.upload-world__inputs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
-.upload-world__utilities { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
-.upload-world__utilities p { margin: 0; color: var(--fg-2); }
+.upload-world__story p, .upload-world__free p { margin: 0; color: var(--fg-2); }
+.upload-world__guide > button, .upload-world__inputs, .upload-world__replay { margin-top: var(--space-3); }
+.upload-world__pipeline {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2); align-items: stretch;
+}
+.upload-world__device {
+  min-width: 0; padding: var(--space-3); background: var(--bg-app);
+  border: 1px solid var(--border-1); border-radius: var(--radius-2);
+}
+.upload-world__device h3, .upload-world__services h3 { margin: 0 0 var(--space-2); color: var(--fg-2); font: inherit; }
+.upload-world__device h3 [data-count] { float: right; font-variant-numeric: tabular-nums; }
+.upload-world__arrow { align-self: center; color: var(--fg-3); font-size: 1rem; }
+.upload-world__job { padding: var(--space-2); border: 1px dashed var(--border-2); color: var(--fg-2); overflow-wrap: anywhere; }
+.upload-world__job[data-has-job="true"] {
+  border-style: solid; border-left: 3px solid var(--accent); background: var(--surface-1); color: var(--fg-1);
+  font-weight: var(--fw-semibold);
+}
+.upload-world__device p { margin: var(--space-1) 0 0; color: var(--fg-2); }
+.upload-world [data-state="failed"] { color: var(--state-error); font-weight: var(--fw-semibold); }
+.upload-world [data-state="ready"] { color: var(--accent); font-weight: var(--fw-semibold); }
+.upload-world__utilities p, .upload-world__history p { margin: 0; color: var(--fg-2); }
 .upload-world__utilities p:empty, .upload-world__history p:empty { display: none; }
-.upload-world__history { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-1); }
-.upload-world__history summary { cursor: pointer; font-weight: var(--fw-semibold); }
-.upload-world__history ol { margin: var(--space-2) 0 0; padding-left: var(--space-5); }
-.upload-world__history p { margin: var(--space-1) 0 0; color: var(--fg-2); }
+.upload-world__services { padding-top: var(--space-2); border-top: 1px solid var(--border-1); }
+.upload-world__services summary, .upload-world__history summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.upload-world__services > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); margin-top: var(--space-3);
+}
+.upload-world__services p { margin: 0; overflow-wrap: anywhere; }
+.upload-world__services table { width: 100%; border-collapse: collapse; text-align: left; }
+.upload-world__services th, .upload-world__services td { padding: var(--space-1); border-bottom: 1px solid var(--border-1); }
+.upload-world__browser {
+  min-width: 0; border-left: 1px solid var(--border-1); background: var(--bg-app);
+}
+.upload-world__address {
+  padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-1);
+  background: var(--surface-1); color: var(--fg-2); font-size: .75rem; overflow-wrap: anywhere;
+}
+.upload-world__address > span {
+  display: inline-block; width: .45rem; height: .45rem; margin-right: var(--space-2);
+  background: var(--accent); border-radius: 50%;
+}
+.upload-world__profile { display: grid; justify-items: start; gap: var(--space-3); padding: var(--space-5); }
+.upload-world__profile h3 { margin: 0; font: var(--type-h3); }
+.upload-world__portrait {
+  display: grid; place-items: center; width: 112px; height: 112px; border: 1px dashed var(--border-2);
+  overflow: hidden; border-radius: 50%; color: var(--fg-2); font-size: .8rem;
+}
+.upload-world__portrait:has(img:not([hidden])) { border-style: solid; }
+.upload-world__portrait img, .upload-world__file img { object-fit: cover; }
+.upload-world__file {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  padding: var(--space-2); border: 1px solid var(--border-1); background: var(--surface-1);
+}
+.upload-world__file img { border-radius: var(--radius-2); }
+.upload-world__file [data-browser-status] { display: block; color: var(--fg-2); }
+.upload-world__file [data-browser-status][data-state="ready"] { color: var(--accent); }
+.upload-world__file [data-browser-status][data-state="failed"] { color: var(--state-error); }
+.upload-world__history { padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-1); }
+.upload-world__history ol { margin: var(--space-2) 0; padding-left: var(--space-5); }
 .upload-world__history li[aria-current] { color: var(--accent); font-weight: var(--fw-semibold); }
 
-@media (max-width: 960px) {
+@media (max-width: 660px) {
   .upload-world__layout { grid-template-columns: minmax(0, 1fr); }
-  .upload-world__controls { border-left: 0; border-top: 1px solid var(--border-1); }
-}
-@media (max-width: 640px) {
-  .upload-world[data-mode="guided"] .upload-world__layout { grid-template-columns: minmax(0, 1fr); }
-  .upload-world[data-mode="guided"] .upload-world__controls { border: 0; }
-  .upload-world[data-mode="guided"] .upload-world__map { grid-column: 1; grid-row: 2; border-top: 1px solid var(--border-1); }
-}
-@media (max-width: 540px) {
-  .upload-world__controls {
-    grid-row: 1; padding: var(--space-3); border-top: 0; border-bottom: 1px solid var(--border-1);
-  }
-  .upload-world__map {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2);
-    grid-template-areas: 'browser server' 'queue worker' 'database database';
-    grid-template-rows: auto; padding: var(--space-3);
-  }
-  .upload-world__wire { display: none; }
-  .upload-world__service { padding: var(--space-2); }
-  .upload-world__avatar { display: none; }
+  .upload-world__browser { grid-row: 1; border-left: 0; border-bottom: 1px solid var(--border-1); }
+  .upload-world__simulation, .upload-world__profile { padding: var(--space-3); }
+  .upload-world__profile { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .upload-world__profile h3, .upload-world__profile > button { grid-column: 1 / -1; }
+  .upload-world__portrait { width: 64px; height: 64px; text-align: center; font-size: .65rem; }
+  .upload-world__portrait img { width: 64px; height: 64px; }
+  .upload-world__device { padding: var(--space-2); }
 }

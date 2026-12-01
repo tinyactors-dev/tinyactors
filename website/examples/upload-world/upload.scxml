@@ -1,15 +1,9 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="upload" initial="idle">
-  <datamodel>
-    <data id="retryOnce" expr="false"/>
-    <data id="attempt" expr="1"/>
-  </datamodel>
   <state id="idle">
     <transition event="upload.requested" target="waiting">
       <send type="urn:upload:database" event="photo.processing"/>
-      <send type="urn:upload:queue" event="resize.enqueue">
-        <param name="attempt" expr="attempt"/>
-      </send>
+      <send type="urn:upload:queue" event="resize.enqueue"/>
       <send type="urn:upload:browser" event="photo.processing"/>
     </transition>
   </state>
@@ -21,19 +15,11 @@
       <send type="urn:upload:database" event="photo.ready"/>
       <send type="urn:upload:browser" event="photo.ready"/>
     </transition>
-    <transition event="worker.failed" cond="retryOnce &amp;&amp; attempt === 1" target="waiting">
-      <assign location="attempt" expr="2"/>
-      <send type="urn:upload:queue" event="resize.enqueue">
-        <param name="attempt" expr="attempt"/>
-      </send>
-    </transition>
-    <transition event="worker.failed" cond="retryOnce" target="failed">
+    <transition event="worker.failed" target="failed">
       <send type="urn:upload:database" event="photo.failed"/>
       <send type="urn:upload:browser" event="photo.failed"/>
     </transition>
-    <transition event="worker.failed" target="stalled"/>
   </state>
   <state id="ready"/>
   <state id="failed"/>
-  <state id="stalled"/>
 </scxml>

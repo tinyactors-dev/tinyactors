@@ -14,16 +14,16 @@
 
   <section id="simulation">
     <heading>Why is the photo still processing?</heading>
-    <p>Follow a photo from the browser to the worker that resizes it. You decide what happens at each step and see what the app does next.</p>
+    <p>Upload a sample photo in the app. Choose when the worker starts and see what the person uploading the photo sees.</p>
     <playground src="../../examples/upload-world/tour.mjs">
-      <description>Follow a profile photo upload. Send it, start the worker, then make the resize fail. The browser still says Processing while the queue is empty. Add one retry and replay the same events to see what changes.</description>
+      <description>Upload a sample photo and advance the clock five seconds. The browser says Processing while the resize job waits in the queue. Let the worker finish, then replay the same events.</description>
     </playground>
   </section>
 
   <section id="replay">
     <heading>Get back to the same moment</heading>
     <p>When something surprises you, start from the same data and replay the same events. Time advances under your control, so the queue, database, and browser end up in the same state each time.</p>
-    <p>Change one rule and replay. You can see why the behavior changed because you control what happened around it.</p>
+    <p>Start a new run with the same app logic. Let the worker start later or make the resize fail, then see what the browser shows.</p>
     <actions>
       <action to="guide-testing">Read the simulation guide</action>
     </actions>
@@ -31,7 +31,7 @@
 
   <section id="rules">
     <heading>Run the same rules in your app</heading>
-    <p>A statechart describes how your app responds to events. In the upload, a worker failure can put a retry in the queue. tinyactors runs that rule in the simulation and in your app.</p>
+    <p>A statechart describes how your app responds to events. In the upload, the worker’s result tells the statechart whether to show the photo or an error. tinyactors runs the same statechart in the simulation and in your app.</p>
     <p>The chart asks for work by sending a message. In the simulation, a stand-in adds the job to a queue you can inspect. In your app, your queue adapter handles the message.</p>
     <actions>
       <action to="guide-io-processors">See how charts talk to services</action>
