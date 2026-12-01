@@ -34,6 +34,7 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
     notices: { staff: [], shared: [] },
     sent: { staff: null, shared: null },
     activity: [],
+    deliveryDecisions: [],
     property: { status: 'waiting' },
   };
 
@@ -103,8 +104,10 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
       },
       'urn:reminders:delivery': {
         receive(send) {
-          const { recipient, run } = send.data;
-          if (send.event === 'delivery.approved') deliver(recipient, run);
+          const { recipient, run, day: requestDay, previousDay } = send.data;
+          const approved = send.event === 'delivery.approved';
+          state.deliveryDecisions.push({ recipient, run, day: requestDay, previousDay, approved });
+          if (approved) deliver(recipient, run);
           else record('Mail', `Skipped delivery to ${mailboxName[recipient]}. A reminder was already sent today.`, run);
         },
       },

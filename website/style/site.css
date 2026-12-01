@@ -1757,6 +1757,7 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
 }
 .reminder-fix {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--border-1);
@@ -1768,8 +1769,49 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
 .reminder-fix ol { display: grid; gap: var(--space-1); padding: 0; margin: var(--space-2) 0 0; list-style: none; }
 .reminder-fix li time { margin-right: var(--space-2); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .reminder-fix__controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.reminder-fix__result:empty { display: none; }
+.reminder-fix__result:empty { padding: 0; border: 0; }
 .reminder-fix__result { padding: var(--space-2); border-top: 1px solid var(--border-1); }
 .reminder-fix__result[data-outcome="failed"] > strong { color: var(--state-error); }
 .reminder-fix__result[data-outcome="held"] > strong { color: var(--accent); }
 .reminder-fix__result > p { margin: var(--space-1) 0; }
+.reminder-fix__rule {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.reminder-fix__rule legend { margin-bottom: var(--space-2); padding: 0; font-weight: var(--fw-semibold); }
+.reminder-fix__rule label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  cursor: pointer;
+}
+.reminder-fix__rule label:has(:checked) { border-color: var(--accent); background: var(--bg-app); }
+.reminder-fix__rule small { color: var(--fg-2); }
+.reminder-fix__logic {
+  padding: var(--space-2);
+  border-inline-start: 2px solid var(--accent);
+  background: var(--bg-app);
+}
+.reminder-fix__logic[hidden] { display: none; }
+.reminder-fix__logic p { margin: 0 0 var(--space-1); }
+.reminder-fix__logic p:last-child { margin: 0; }
+.reminder-fix__logic > code { overflow-wrap: anywhere; }
+.reminder-fix__logic summary { margin-top: var(--space-2); cursor: pointer; }
+.reminder-fix__logic pre { max-width: 100%; overflow: auto; }
+.reminder-fix__result li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-1);
+  border-bottom: 1px solid var(--border-1);
+}
+.reminder-fix__result li span { color: var(--fg-2); }

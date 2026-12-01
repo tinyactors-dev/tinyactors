@@ -63,6 +63,11 @@ try {
   assert.deepEqual(fixed.notices.staff, duplicate.notices.staff);
   assert.deepEqual(fixed.notices.shared, duplicate.notices.shared.slice(0, 1));
   assert.deepEqual(fixed.property, { status: 'holding' });
+  assert.deepEqual(fixed.deliveryDecisions.filter(decision => decision.recipient === 'shared'), [
+    { recipient: 'shared', run: 1, day: 0, previousDay: null, approved: true },
+    { recipient: 'shared', run: 2, day: 0, previousDay: 0, approved: false },
+    { recipient: 'shared', run: 3, day: 0, previousDay: 0, approved: false },
+  ]);
   assert.deepEqual(fixed.activity.filter(event => event.service === 'HTTP'), duplicate.activity.filter(event => event.service === 'HTTP'));
   assert.deepEqual(fixed.activity.filter(event => event.message.startsWith('Skipped delivery to Support Staff')).map(event => event.run), [2, 3]);
 

@@ -8,14 +8,18 @@
       <send type="urn:reminders:delivery" event="delivery.skipped">
         <param name="recipient" expr="_event.data.recipient"/>
         <param name="run" expr="_event.data.run"/>
+        <param name="day" expr="_event.data.day"/>
+        <param name="previousDay" expr="lastSentDay[_event.data.recipient] ?? null"/>
       </send>
     </transition>
     <transition event="delivery.requested">
-      <assign location="lastSentDay[_event.data.recipient]" expr="_event.data.day"/>
       <send type="urn:reminders:delivery" event="delivery.approved">
         <param name="recipient" expr="_event.data.recipient"/>
         <param name="run" expr="_event.data.run"/>
+        <param name="day" expr="_event.data.day"/>
+        <param name="previousDay" expr="lastSentDay[_event.data.recipient] ?? null"/>
       </send>
+      <assign location="lastSentDay[_event.data.recipient]" expr="_event.data.day"/>
     </transition>
   </state>
 </scxml>

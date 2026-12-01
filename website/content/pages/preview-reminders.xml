@@ -27,7 +27,7 @@
     <p>Monitor used the staff record to check whether a reminder had already gone out. The shared inbox had no staff record, so it got another email each time the report ran.</p>
     <p>Fix the delivery rule by tracking the last day a reminder went out to each inbox. Replay the same actions and check that each inbox receives at most one reminder per day.</p>
     <playground src="../../examples/reminder-investigation/fix.mjs">
-      <description>The saved sequence starts with the daily schedule, then runs the report from the browser and reopens its page. Replay it with the original rule or the fix.</description>
+      <description>The scheduler runs the report, a staff member reruns it, then reopens the browser on that page. Choose a delivery rule and replay to see what it checked.</description>
     </playground>
     <p>Both replays finish three reports. The original sends three reminders to Support Staff and fails the check. The fix sends one and passes.</p>
   </section>
