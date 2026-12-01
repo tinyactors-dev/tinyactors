@@ -197,3 +197,5 @@ variantId                                                          experiments/*
 verificationUri                                                    experiments/**/*  # corpo-oauth experiment
 verificationUriComplete                                            experiments/**/*  # corpo-oauth experiment
 wVHclKh6GcALX8l                                                    experiments/**/*  # corpo-oauth experiment
+byId                                                               experiments/**/*  # corpo-oauth experiment
+pointerId                                                          experiments/**/*  # corpo-oauth experiment
