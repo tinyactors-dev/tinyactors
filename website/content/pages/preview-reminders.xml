@@ -17,17 +17,17 @@
     <p>A user reports a bug. How do you make it happen again without affecting real users? With tinyactors, you can run your app’s logic against simulated services.</p>
     <p>This app runs a daily report and emails a reminder. Advance the clock or use the staff browser. Switch to Backend to see what the app did.</p>
     <playground src="../../examples/reminder-investigation/inbox.mjs">
-      <description>Each reminder names the report run that sent it. Backend shows what started that run and what the app checked before sending.</description>
+      <description>Open a reminder’s report run to trace it through the backend. Run the scheduler on demand or change the support mailbox’s recipient record and see what happens.</description>
     </playground>
     <p>This simulation adapts a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team expected one reminder. Their shared inbox received three copies.</p>
   </section>
 
   <section id="simulation">
-    <heading>Test a hunch without sending email</heading>
-    <p>A statechart describes how your app responds to events. The report chart decides when a run can start and when it asks to send a reminder.</p>
-    <p>In the simulation, a stand-in records email in an inbox you can inspect. Reset to the start of the morning and try the same actions at a different time.</p>
+    <heading>Test a workflow in your app</heading>
+    <p>Pick a background job and write down one rule it must follow. The rule here is at most one reminder per inbox per day.</p>
+    <p>Run the job’s statechart with a simulated clock and a stand-in for a service like email. When a sequence breaks the rule, keep it as a test you can run again after a fix.</p>
     <actions>
-      <action to="guide-testing">Read the simulation guide</action>
+      <action to="guide-testing">Build your first simulation test</action>
     </actions>
   </section>
 </page>

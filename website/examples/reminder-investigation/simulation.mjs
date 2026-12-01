@@ -6,6 +6,10 @@ export const monitor = '/monitor';
 export const report = '/monitor/report';
 export const rerun = '/monitor/report?run=again';
 
+function browserTab(id) {
+  return { id, history: [monitor], index: 0, loaded: false };
+}
+
 export function compile(source, propertySource) {
   return compileCharts([
     { name: 'reminders.scxml', text: source },
@@ -17,18 +21,26 @@ export async function createWorld(compiled) {
   const clock = new SimulatedClock();
   clock.increment((4 * 60 + 11) * minute);
   const state = {
-    browser: { open: true, path: monitor },
+    browser: { open: true, tabs: [browserTab(1)], active: 1 },
+    schedulerPaused: false,
+    sharedStaffRecord: false,
     nextSchedule: clock.now + minute,
     job: null,
     runs: [],
     notices: { staff: [], shared: [] },
-    sent: { staff: null },
+    sent: { staff: null, shared: null },
     activity: [],
     property: { status: 'waiting' },
   };
 
-  function record(service, message) {
-    state.activity.push({ time: clock.now, service, message });
+  const browser = state.browser;
+  let nextTab = 2;
+  const activeTab = () => browser.tabs.find(tab => tab.id === browser.active);
+
+  function record(service, message, run) {
+    const event = { time: clock.now, service, message, run };
+    state.activity.push(event);
+    return event;
   }
 
   const host = new Host(compiled, {
@@ -42,17 +54,17 @@ export async function createWorld(compiled) {
               const run = { id: state.runs.length + 1, origin: send.data.origin, start: clock.now, finish: null };
               state.runs.push(run);
               state.job = { run: run.id, due: clock.now + 2 * minute };
-              record('Monitor', `Run #${run.id} started (${run.origin}).`);
+              record('Monitor', `Run #${run.id} started (${run.origin}).`, run.id);
               break;
             }
             case 'report.blocked':
-              record('Monitor', `Request skipped. Run #${state.job.run} is still in progress.`);
+              record('Monitor', `Request skipped. Run #${state.job.run} is still in progress.`, state.job.run);
               break;
             case 'report.completed': {
               const run = state.runs.at(-1);
               run.finish = clock.now;
               state.job = null;
-              record('Monitor', `Run #${run.id} finished.`);
+              record('Monitor', `Run #${run.id} finished.`, run.id);
               break;
             }
           }
@@ -62,15 +74,17 @@ export async function createWorld(compiled) {
         receive(send) {
           const { recipient, staffID } = send.data;
           const address = recipient === 'staff' ? 'Staff' : 'Support Staff';
-          if (staffID && state.sent.staff === Math.floor(clock.now / day)) {
-            record('Recipients', `${address} already received a reminder today.`);
+          const hasStaffRecord = staffID || state.sharedStaffRecord && recipient === 'shared';
+          const today = Math.floor(clock.now / day);
+          const run = state.runs.at(-1).id;
+          if (hasStaffRecord && state.sent[recipient] === today) {
+            record('Recipients', `${address} already received a reminder today.`, run);
             return;
           }
-          record('Recipients', staffID ? `${address} has no reminder today.` : `${address} has no staff record.`);
-          if (staffID) state.sent.staff = Math.floor(clock.now / day);
-          const run = state.runs.at(-1).id;
+          record('Recipients', hasStaffRecord ? `${address} has no reminder today.` : `${address} has no staff record.`, run);
+          if (hasStaffRecord) state.sent[recipient] = today;
           state.notices[recipient].push({ time: clock.now, run });
-          record('Mail', `Delivered a reminder to ${address} from run #${run}.`);
+          record('Mail', `Delivered a reminder to ${address} from run #${run}.`, run);
           property.send('notice.delivered', { recipient: address, day: Math.floor(clock.now / day), run });
         },
       },
@@ -82,7 +96,7 @@ export async function createWorld(compiled) {
           }
           const { recipient, run } = send.data;
           state.property = { status: 'failed', recipient, run, time: clock.now };
-          record('Property check', `${recipient} received a second reminder today from run #${run}.`);
+          record('Property check', `${recipient} received a second reminder today from run #${run}.`, run);
         },
       },
     },
@@ -95,10 +109,20 @@ export async function createWorld(compiled) {
     await host.idle();
   }
 
-  async function request(path) {
-    state.browser.path = path;
-    record('HTTP', `GET ${path}`);
-    if (path === rerun) await send('report.reopened');
+  async function load(tab) {
+    tab.loaded = true;
+    const path = tab.history[tab.index];
+    const request = record('HTTP', `GET ${path}`);
+    if (path === rerun) {
+      await send('report.reopened');
+      request.run = state.job.run;
+    }
+  }
+
+  async function triggerSchedule(message) {
+    const trigger = record('Scheduler', message);
+    await send('report.scheduled');
+    trigger.run = state.job.run;
   }
 
   async function advance(minutes) {
@@ -111,25 +135,94 @@ export async function createWorld(compiled) {
       if (finish === next) await send('report.finished');
       if (state.nextSchedule === next) {
         state.nextSchedule += day;
-        record('Scheduler', 'Daily report due.');
-        await send('report.scheduled');
+        if (state.schedulerPaused) record('Scheduler', 'Daily report skipped while paused.');
+        else await triggerSchedule('Daily report due.');
       }
     }
     clock.increment(until - clock.now);
   }
 
   await host.idle();
-  await request(monitor);
+  await load(activeTab());
   return {
-    snapshot: () => structuredClone({ ...state, time: clock.now }),
-    navigate: path => state.browser.open && request(path),
+    snapshot() {
+      const tab = activeTab();
+      return structuredClone({
+        ...state,
+        time: clock.now,
+        browser: {
+          ...browser,
+          path: tab.history[tab.index],
+          canBack: tab.index > 0,
+          canForward: tab.index < tab.history.length - 1,
+        },
+      });
+    },
+    async navigate(path) {
+      if (!browser.open) return;
+      const tab = activeTab();
+      if (path !== tab.history[tab.index]) {
+        tab.history.splice(tab.index + 1, Infinity, path);
+        tab.index += 1;
+      }
+      await load(tab);
+    },
+    async traverse(offset) {
+      if (!browser.open) return;
+      const tab = activeTab();
+      const index = tab.index + offset;
+      if (index < 0 || index >= tab.history.length) return;
+      tab.index = index;
+      await load(tab);
+    },
+    async newTab() {
+      if (!browser.open) return;
+      const tab = browserTab(nextTab++);
+      browser.tabs.push(tab);
+      browser.active = tab.id;
+      await load(tab);
+    },
+    async selectTab(id) {
+      if (!browser.open) return;
+      const tab = browser.tabs.find(entry => entry.id === id);
+      if (!tab) return;
+      browser.active = tab.id;
+      if (!tab.loaded) await load(tab);
+    },
+    async closeTab(id) {
+      if (!browser.open) return;
+      const index = browser.tabs.findIndex(tab => tab.id === id);
+      if (index < 0) return;
+      browser.tabs.splice(index, 1);
+      if (browser.tabs.length === 0) {
+        const tab = browserTab(nextTab++);
+        browser.tabs.push(tab);
+        browser.active = tab.id;
+        browser.open = false;
+      } else if (browser.active === id) {
+        const tab = browser.tabs[Math.min(index, browser.tabs.length - 1)];
+        browser.active = tab.id;
+        if (!tab.loaded) await load(tab);
+      }
+    },
     closeBrowser() {
-      state.browser.open = false;
+      browser.open = false;
+      for (const tab of browser.tabs) tab.loaded = false;
     },
     async openBrowser() {
-      if (state.browser.open) return;
-      state.browser.open = true;
-      await request(state.browser.path);
+      if (browser.open) return;
+      browser.open = true;
+      await load(activeTab());
+    },
+    toggleScheduler() {
+      state.schedulerPaused = !state.schedulerPaused;
+      record('Scheduler', state.schedulerPaused ? 'Daily schedule paused.' : 'Daily schedule resumed.');
+    },
+    runSchedule: () => triggerSchedule('Manual run requested.'),
+    toggleSharedStaffRecord() {
+      state.sharedStaffRecord = !state.sharedStaffRecord;
+      if (!state.sharedStaffRecord) state.sent.shared = null;
+      record('Recipients', state.sharedStaffRecord ? 'Linked Support Staff to a staff record.' : 'Removed the Support Staff record.');
     },
     advance,
     close: () => host.close(),

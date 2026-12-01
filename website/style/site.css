@@ -1713,3 +1713,45 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   .reminder-demo__inbox { border-left: 0; border-top: 1px solid var(--border-1); }
   .reminder-demo__workspace, .reminder-demo__inbox { padding: var(--space-2); }
 }
+.reminder-demo__browser-bar, .reminder-demo__browser-tabs, .reminder-demo__service-actions,
+.reminder-demo__activity-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.reminder-demo__browser-bar {
+  padding: var(--space-1);
+  border-bottom: 1px solid var(--border-1);
+  background: var(--bg-app);
+}
+.reminder-demo__browser-tabs { margin-right: auto; }
+.reminder-demo__browser-tabs span {
+  display: inline-flex;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+}
+.reminder-demo__browser-tabs span:has([aria-pressed="true"]) { background: var(--surface-1); }
+.reminder-demo__browser-bar button {
+  min-height: 1.8rem;
+  padding: 0.25rem 0.45rem;
+  border: 0;
+  background: transparent;
+  color: var(--fg-1);
+  font: var(--type-ui);
+}
+.reminder-demo__browser-bar button:hover { background: var(--surface-1); }
+.reminder-demo__chrome button:disabled { opacity: 0.45; cursor: default; }
+.reminder-demo__service-actions { margin-top: var(--space-2); }
+.reminder-demo__activity-heading { justify-content: space-between; }
+.reminder-demo__activity-heading select { font: inherit; max-width: 100%; }
+.reminder-demo__inbox li button {
+  flex: 0 0 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  font: var(--type-ui);
+}

@@ -24,6 +24,7 @@ export async function mount(element) {
   const chart = compile(...sources);
   let world = await createWorld(chart);
   let mailbox = 'shared';
+  let selectedRun = '';
   let running = false;
   let timer = null;
   let pending = Promise.resolve();
@@ -53,11 +54,17 @@ export async function mount(element) {
             <button type="button" class="ta-btn ta-btn--primary" data-open>Open browser</button>
           </div>
           <div class="reminder-demo__browser">
+            <div class="reminder-demo__browser-bar">
+              <div class="reminder-demo__browser-tabs" role="group" aria-label="Browser tabs"></div>
+              <button type="button" data-new-tab aria-label="New tab" title="New tab">+</button>
+              <button type="button" data-close aria-label="Close browser" title="Close browser">×</button>
+            </div>
             <div class="reminder-demo__chrome">
+              <button type="button" data-back aria-label="Back" title="Back">←</button>
+              <button type="button" data-forward aria-label="Forward" title="Forward">→</button>
               <button type="button" data-home aria-label="Browser home" title="Browser home">⌂</button>
               <button type="button" data-reload aria-label="Reload page" title="Reload page">↻</button>
               <span class="reminder-demo__address"></span>
-              <button type="button" data-close aria-label="Close browser" title="Close browser">×</button>
             </div>
             <div class="reminder-demo__page">
               <h3 data-page-title>Monitor</h3>
@@ -73,16 +80,28 @@ export async function mount(element) {
         </div>
         <div id="reminder-backend-view" role="tabpanel" aria-labelledby="reminder-backend-tab" hidden>
           <div class="reminder-demo__services">
-            <section aria-label="Scheduler"><h3>Scheduler</h3><p data-schedule></p></section>
+            <section aria-label="Scheduler">
+              <h3>Scheduler</h3><p data-schedule></p>
+              <div class="reminder-demo__service-actions">
+                <button class="ta-btn ta-btn--secondary" type="button" data-run-now>Run now</button>
+                <button class="ta-btn ta-btn--secondary" type="button" data-toggle-scheduler></button>
+              </div>
+            </section>
             <section aria-label="Report job"><h3>Report job</h3><p data-job></p></section>
             <section aria-label="Recipient records">
               <h3>Recipient records</h3>
-              <dl><dt>Staff</dt><dd data-staff></dd><dt>Support Staff</dt><dd>No staff record</dd></dl>
+              <dl><dt>Staff</dt><dd data-staff></dd><dt>Support Staff</dt><dd data-shared-record></dd></dl>
+              <div class="reminder-demo__service-actions">
+                <button class="ta-btn ta-btn--secondary" type="button" data-toggle-record></button>
+              </div>
             </section>
             <section aria-label="Mail delivery"><h3>Mail delivery</h3><p data-delivery></p></section>
           </div>
           <section class="reminder-demo__activity" aria-label="Backend activity">
-            <h3>Activity</h3>
+            <div class="reminder-demo__activity-heading">
+              <h3>Activity</h3>
+              <label>Report run <select data-run-filter><option value="">All runs</option></select></label>
+            </div>
             <ol></ol>
           </section>
         </div>
@@ -120,13 +139,55 @@ export async function mount(element) {
       : '';
   }
 
+  const tabStrip = select('.reminder-demo__browser-tabs');
+  const runFilter = select('[data-run-filter]');
+  let shownTabs;
   let shownNotices;
+
+  function showBrowserTabs(browser) {
+    const key = JSON.stringify([browser.tabs, browser.active]);
+    if (key === shownTabs) return;
+    shownTabs = key;
+    const groups = browser.tabs.map(tab => {
+      const current = tab.history[tab.index];
+      const label = current === monitor ? 'Monitor' : 'Monitor report';
+      const group = document.createElement('span');
+      const activate = textNode('button', label);
+      activate.type = 'button';
+      activate.dataset.browserTab = tab.id;
+      activate.setAttribute('aria-label', `Tab ${tab.id}: ${label}`);
+      activate.setAttribute('aria-pressed', String(tab.id === browser.active));
+      activate.addEventListener('click', async () => {
+        await apply(() => world.selectTab(tab.id));
+        focusBrowserTab();
+      });
+      const close = textNode('button', '×');
+      close.type = 'button';
+      close.setAttribute('aria-label', `Close tab ${tab.id}`);
+      close.addEventListener('click', async () => {
+        await apply(() => world.closeTab(tab.id));
+        focusBrowserTab();
+      });
+      group.append(activate, close);
+      return group;
+    });
+    tabStrip.replaceChildren(...groups);
+  }
+
+  function focusBrowserTab() {
+    const browser = world.snapshot().browser;
+    const target = browser.open ? select(`[data-browser-tab="${browser.active}"]`) : select('[data-open]');
+    target.focus();
+  }
   function show() {
     const state = world.snapshot();
     const browser = state.browser;
     const latest = state.runs.findLast(run => run.finish !== null);
     const notices = state.notices[mailbox];
     showProperty(state.property);
+    showBrowserTabs(browser);
+    select('[data-back]').disabled = !browser.canBack;
+    select('[data-forward]').disabled = !browser.canForward;
     select('.reminder-demo__clock time').textContent = timeLabel(state.time);
     select('[data-play]').textContent = running ? 'Pause' : 'Play';
     select('.reminder-demo__desktop').hidden = browser.open;
@@ -143,16 +204,26 @@ export async function mount(element) {
       select('[data-generated]').textContent = timeLabel(latest.finish);
     }
 
-    select('[data-schedule]').textContent = `Next daily report at ${timeLabel(state.nextSchedule)}`;
+    select('[data-schedule]').textContent = state.schedulerPaused
+      ? 'Daily schedule paused'
+      : `Next daily report at ${timeLabel(state.nextSchedule)}`;
+    select('[data-toggle-scheduler]').textContent = state.schedulerPaused ? 'Resume schedule' : 'Pause schedule';
     select('[data-job]').textContent = state.job
       ? `Run #${state.job.run} in progress · due at ${timeLabel(state.job.due)}`
       : 'Idle';
-    const sentToday = state.sent.staff === Math.floor(state.time / day);
-    select('[data-staff]').textContent = sentToday ? 'Reminder sent today' : 'No reminder today';
+    const today = Math.floor(state.time / day);
+    select('[data-staff]').textContent = state.sent.staff === today ? 'Reminder sent today' : 'No reminder today';
+    select('[data-shared-record]').textContent = !state.sharedStaffRecord ? 'No staff record'
+      : state.sent.shared === today ? 'Reminder sent today' : 'No reminder today';
+    select('[data-toggle-record]').textContent = state.sharedStaffRecord ? 'Remove support staff record' : 'Add support staff record';
 
     select('[data-delivery]').textContent = `${state.notices.shared.length} to Support Staff · ${state.notices.staff.length} to Staff`;
 
-    const events = state.activity.map(event => {
+    if (runFilter.options.length !== state.runs.length + 1) {
+      runFilter.replaceChildren(new Option('All runs', ''), ...state.runs.map(run => new Option(`Run #${run.id}`, run.id)));
+    }
+    runFilter.value = selectedRun;
+    const events = state.activity.filter(event => !selectedRun || event.run === Number(selectedRun)).map(event => {
       const row = textNode('li', '');
       row.append(textNode('time', timeLabel(event.time)), textNode('strong', event.service), textNode('span', event.message));
       return row;
@@ -166,8 +237,15 @@ export async function mount(element) {
       shownNotices = noticeKey;
       const mail = notices.map(notice => {
         const row = textNode('li', '');
-        row.append(textNode('strong', 'Verify last month'), textNode('time', timeLabel(notice.time)),
-          textNode('small', `Monitor · report run #${notice.run}`));
+        const trace = textNode('button', `Report run #${notice.run}`);
+        trace.type = 'button';
+        trace.addEventListener('click', () => {
+          selectedRun = String(notice.run);
+          selectTab(tabs[1]);
+          show();
+          runFilter.focus();
+        });
+        row.append(textNode('strong', 'Verify last month'), textNode('time', timeLabel(notice.time)), trace);
         return row;
       });
       select('.reminder-demo__inbox ol').replaceChildren(...mail.reverse());
@@ -239,6 +317,7 @@ export async function mount(element) {
       world.close();
       world = await createWorld(chart);
       mailbox = 'shared';
+      selectedRun = '';
       selectTab(tabs[0]);
     });
   });
@@ -252,6 +331,19 @@ export async function mount(element) {
   select('[data-close]').addEventListener('click', async () => {
     await apply(() => world.closeBrowser());
     desktop.focus();
+  });
+  select('[data-new-tab]').addEventListener('click', async () => {
+    await apply(() => world.newTab());
+    focusBrowserTab();
+  });
+  select('[data-back]').addEventListener('click', () => apply(() => world.traverse(-1)));
+  select('[data-forward]').addEventListener('click', () => apply(() => world.traverse(1)));
+  select('[data-run-now]').addEventListener('click', () => apply(() => world.runSchedule()));
+  select('[data-toggle-scheduler]').addEventListener('click', () => apply(() => world.toggleScheduler()));
+  select('[data-toggle-record]').addEventListener('click', () => apply(() => world.toggleSharedStaffRecord()));
+  runFilter.addEventListener('change', () => {
+    selectedRun = runFilter.value;
+    show();
   });
   home.addEventListener('click', () => apply(() => world.navigate(monitor)));
   select('[data-reload]').addEventListener('click', () => apply(() => world.navigate(world.snapshot().browser.path)));

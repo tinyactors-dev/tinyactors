@@ -71,6 +71,40 @@ try {
   assert.equal(tomorrow.notices.shared.length, 2);
   assert.deepEqual(tomorrow.property, { status: 'holding' });
 
+  const tabs = await run(async world => {
+    await world.navigate(report);
+    await world.newTab();
+    await world.navigate(rerun);
+    await world.traverse(-1);
+    assert.equal(world.snapshot().browser.path, '/monitor');
+    await world.traverse(1);
+    assert.equal(world.snapshot().browser.path, rerun);
+    await world.selectTab(1);
+    assert.equal(world.snapshot().browser.path, report);
+    world.closeBrowser();
+    await world.openBrowser();
+    await world.advance(2);
+    await world.selectTab(2);
+    await world.advance(2);
+  });
+  assert.equal(tabs.notices.shared.length, 2);
+  assert.equal(tabs.browser.tabs.length, 2);
+
+  const linked = await run(async world => {
+    world.toggleScheduler();
+    world.toggleSharedStaffRecord();
+    await world.advance(3);
+    assert.equal(world.snapshot().runs.length, 0);
+    await world.runSchedule();
+    await world.advance(2);
+    world.toggleScheduler();
+    await world.runSchedule();
+    await world.advance(2);
+  });
+  assert.deepEqual(linked.notices.shared.map(mail => mail.run), [1]);
+  assert.deepEqual(linked.property, { status: 'holding' });
+  assert.ok(linked.activity.some(entry => entry.run === 2 && entry.message === 'Support Staff already received a reminder today.'));
+
   console.log('Reopening the report view leaves one reminder in each inbox.');
   console.log('An overlapping rerun is blocked. Reopening its page later starts a new run.');
   console.log('Repeating the same browser actions delivers the same three shared reminders.');
