@@ -41,8 +41,6 @@ node compile-xstate.mjs
 python3 build-progress.py
 
 step "Stage the lab and the dashboard"
-# site/stage-lab.mjs, not scripts/stage-lab.py: that one refuses charts that
-# hold "</script" (four do now); see the head of site/stage-lab.mjs.
 node site/stage-lab.mjs
 python3 scripts/stage-dashboard.py
 

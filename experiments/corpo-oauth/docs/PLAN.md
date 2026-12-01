@@ -60,6 +60,47 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
    the target, or not observable from outside (with the reason). The verifier
    is proven by passing this project's own deployment, and by failing
    deliberately broken ones.
+10. **The ledger holds the specifications of what is built** (2026-12-01, the
+    maintainer delegated the call). Device authorization (RFC 8628), DPoP
+    (RFC 9449), mutual TLS (RFC 8705), JWT-secured authorization requests
+    (RFC 9101), JWT client authentication and grants (RFC 7523) and
+    attestation-based client authentication (the pinned IETF draft) join
+    `specs/catalog.xml`; their paragraphs become claims, built and proven like
+    the rest. Token exchange (RFC 8693), pushed authorization requests
+    (RFC 9126), JARM and OpenID's session and logout specifications stay out:
+    nothing here offers them and neither OAuth 2.1 nor MCP requires them. They
+    are the next candidates, not gaps.
+11. **The verifier becomes a tool** (`verify/`, command `oauth-verify`): one
+    package that needs only Node, with its charts and contracts precompiled, its
+    test certificates made in process, exit codes and JUnit output for CI, and
+    the polite network and the TLS path check for every target that is not
+    declared a test. It is not published until it has verified at least two
+    independent providers signed in.
+12. **An error at the authorization endpoint redirects when it can** (RFC 6749
+    4.1.2.1, OAuth 2.1 4.1.2.1): once the client and its redirect URI are
+    known and valid, every other error goes back to the client; an error page
+    is only for an unknown client or an invalid redirect URI. The verifier's
+    findings against this provider are triaged by that rule.
+13. **A public verifier host.** A second exe.dev VM, `ta-oauth-public`, is
+    public: it serves a test provider with an MCP server (fixture sign-in, a
+    test tool, no real data), client metadata documents the pilots need, and
+    redirect URIs that receive a pilot's authorization codes, so a signed-in
+    pilot needs from the maintainer only a sign-in at the third party. The lab
+    site stays private on `ta-oauth-lab`.
+14. **Every processor message is checked against its contract where it is
+    exercised**: the provider's in the I/O contract test, the lab platform's in
+    the lab tests.
+15. **One lab staging**: `site/stage-lab.mjs` replaces `scripts/stage-lab.py`
+    (whose inline islands cannot hold a chart that contains `</script`); the
+    artifact and the VM publish the same build.
+16. **Findings about other projects are written down, not filed.** The
+    repository is public, so `docs/FINDINGS.md` holds findings about this
+    provider and about open-source projects (oidc-provider, oauth4webapi,
+    scxmljs's diagram view), each with the specification text and how to
+    reproduce it. Findings about other companies' production services (the
+    Amp and Claude pilots) stay out of git: in the run's evidence and the
+    private site's owner-only page. Filing anything upstream is the
+    maintainer's step.
 
 ## Order
 
@@ -71,3 +112,5 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
 4. The remaining optional server features of the OAuth family, each behind a flag.
 5. The verifier: counterparty charts, processor and binding schemas, and a
    verdict for any deployed server or client.
+6. The ledger for what is built (decision 10), the verifier as a tool (11), the
+   public verifier host and signed-in pilots (13).

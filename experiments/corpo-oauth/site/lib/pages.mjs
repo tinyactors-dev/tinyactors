@@ -334,7 +334,7 @@ export function aboutPage() {
 <p class="lede">One Node server with no framework and no build step (<code>site/server.mjs</code>), reading the project's own files on each request (cached by modification time), on an exe.dev VM.</p>
 <dl class="kv">
 <dt>Home, Tests</dt><dd><code>inspector/data/progress.xml</code> (from <code>build-progress.py</code>), <code>test-stages.json</code>, <code>evidence/stages.json</code></dd>
-<dt>Lab</dt><dd><code>build/site-lab/</code>, staged by <code>site/stage-lab.mjs</code> (as <code>scripts/stage-lab.py</code> does, with the sources added by a script instead of inline); tinyactors in WebAssembly runs in your browser</dd>
+<dt>Lab</dt><dd><code>build/site-lab/</code>, staged by <code>site/stage-lab.mjs</code>; tinyactors in WebAssembly runs in your browser</dd>
 <dt>Claims</dt><dd><code>build/dashboard/</code>, staged by <code>scripts/stage-dashboard.py</code>; without the artifact database its live layer is absent</dd>
 <dt>Charts</dt><dd><code>charts/*.scxml</code>, diagrams from <code>tinyactors graph -f svg --theme auto</code></dd>
 <dt>Verifier</dt><dd><code>build/verify/*.html</code>, <code>work/verify-*-coverage.xml</code>, <code>evidence/verify-pilot-*.xml</code>; runs by <code>site/verifier/run-target.mjs</code></dd>

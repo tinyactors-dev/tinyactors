@@ -1,13 +1,12 @@
 // Stage the lab for the site: node site/stage-lab.mjs  ->  build/site-lab/
 //
-// The same page as scripts/stage-lab.py makes (lab/page.html, the lab's modules
-// and everything they import, a diagram of each chart drawn by tinyactors, the
-// WebAssembly engine), with one difference: the charts, scenarios and policy
-// script are not inline XML islands. stage-lab.py refuses a chart that holds
-// "</script" (an HTML script element cannot contain it), and four charts now do
-// (their <script> elements). Here sources.js, a classic script loaded before the
-// lab's module, creates the same islands with the DOM (#sources script[data-path],
-// whose .text is the file), which no text can break.
+// The lab's page (lab/page.html), its modules and everything they import, a
+// diagram of each chart drawn by tinyactors, and the WebAssembly engine. The
+// charts, scenarios and policy script reach the page through sources.js, a
+// classic script loaded before the lab's module, which creates the islands with
+// the DOM (#sources script[data-path], whose .text is the file): inline islands
+// cannot hold a chart that contains "</script". The claude.ai artifact and the
+// VM publish this one build (docs/PLAN.md, decision 15).
 import {execFileSync} from 'node:child_process';
 import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join, relative, resolve} from 'node:path';
@@ -44,7 +43,7 @@ const tag = '<script type="module" src="lab/app.js"></script>';
 if (!page.includes(tag)) throw Error('lab/page.html no longer loads lab/app.js as expected');
 writeFileSync(join(out, 'lab.html'), page.replace(tag, '<div id="sources" hidden></div>\n<script src="sources.js"></script>\n' + tag));
 
-// The islands, as data: [path, kind, flag] in the order stage-lab.py writes them.
+// The islands, as data: [path, kind, flag], charts first, then scenarios (the upstream story first), then the policy script.
 const strip = text => { const declaration = /^\s*<\?xml[^?]*\?>/.exec(text); const head = declaration ? declaration[0] : ''; return head + text.slice(head.length).replace(/<\?(?!xml[\s?])[\s\S]*?\?>/g, ''); };
 const charts = readdirSync(join(root, 'charts')).filter(name => name.endsWith('.scxml')).sort();
 const scenarios = readdirSync(join(root, 'lab/scenarios')).filter(name => name.endsWith('.xml')).sort((a, b) => (a !== 'upstream-login.xml') - (b !== 'upstream-login.xml') || a.localeCompare(b));
