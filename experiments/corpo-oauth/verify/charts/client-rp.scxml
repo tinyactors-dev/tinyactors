@@ -1,0 +1,990 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The OpenID relying party verifier: a counterparty for a deployed relying
+     party. The verifier is the OpenID Provider (and the WebFinger host of the
+     person's account): it serves real HTTPS endpoints (urn:verify:listener),
+     signs ID tokens and UserInfo responses with a key it generated
+     (urn:verify:crypto), tells the relying party to sign a person in through
+     the target's client-driver binding (urn:verify:client-driver), sees every
+     request it makes, answers honestly or with the round's fault
+     (client-server.js), and judges what the relying party did, claim by claim.
+
+     The relying party refuses a fault when it tells the person sign-in failed
+     and never uses the access token it was given (no UserInfo request).
+
+     Rounds: issuer discovery from an account, a URL with a fragment, a host and
+     path, an XRI, and a forged identifier form; the issuer known out of band;
+     the Implicit Flow honest and with a bad signature, another audience,
+     another authorized party, an expired token, another nonce, another
+     issuer, another at_hash; the Hybrid Flow honest and with another c_hash;
+     the code flow honest and with a bad signature at the token endpoint; a
+     UserInfo response about another End-User, a signed one, one with a bad
+     signature; a configuration naming another issuer; a provider with an
+     untrusted certificate.
+
+     params: target {name, role, features: [...]}.
+     donedata: {verdicts: {claim: {status, observation, state}}, rounds: [...]}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="client-rp" datamodel="ecmascript" initial="setup">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="origins" expr="({})" />
+    <data id="srv" expr="null" />
+    <data id="reports" expr="[]" />
+    <data id="verdicts" expr="({})" />
+    <data id="rounds" expr="[]" />
+    <data id="message" expr="null" />
+  </datamodel>
+  <script src="client-server.js" />
+
+  <!-- The endpoints this verifier serves: one listener per certificate the
+       client must accept or refuse (urn:verify:listener). -->
+  <state id="setup">
+    <onentry>
+      <send type="urn:verify:listener" event="listener.open" id="open-main"><content expr="({label:'main',certificate:'trusted'})" /></send>
+      <send type="urn:verify:listener" event="listener.open" id="open-second"><content expr="({label:'second',certificate:'trusted'})" /></send>
+      <send type="urn:verify:listener" event="listener.open" id="open-untrusted"><content expr="({label:'untrusted',certificate:'untrusted'})" /></send>
+      <send type="urn:verify:listener" event="listener.open" id="open-webfinger"><content expr="({label:'webfinger',certificate:'trusted',defaultPort:true})" /></send>
+    </onentry>
+    <transition event="listener.opened" cond="Object.keys(origins).length+1&lt;4">
+      <assign location="origins" expr="(function(o,d){o[d.label]=d.url.replace(/\/$/,'');return o;})(origins,_event.data)" />
+    </transition>
+    <transition event="listener.opened" target="keys">
+      <assign location="origins" expr="(function(o,d){o[d.label]=d.url.replace(/\/$/,'');return o;})(origins,_event.data)" />
+      <assign location="srv" expr="newServer(origins)" />
+    </transition>
+    <transition event="error.communication" target="done">
+      <assign location="verdicts" expr="({})" />
+    </transition>
+  </state>
+
+  <!-- The provider's signing key, and another the round with a bad signature
+       signs with under the same kid (urn:verify:crypto). -->
+  <state id="keys">
+    <onentry>
+      <send type="urn:verify:crypto" event="crypto.key.generate"><content expr="({label:'key:op',kty:'RSA',use:'sig',alg:'RS256'})" /></send>
+      <send type="urn:verify:crypto" event="crypto.key.generate"><content expr="({label:'key:rogue',kty:'RSA',use:'sig',alg:'RS256'})" /></send>
+    </onentry>
+    <transition event="crypto.key.generated" cond="Object.keys(srv.keys).length===0">
+      <assign location="srv" expr="cryptoReply(srv,_event.name,_event.data)" />
+    </transition>
+    <transition event="crypto.key.generated" target="verify">
+      <assign location="srv" expr="cryptoReply(srv,_event.name,_event.data)" />
+    </transition>
+    <transition event="error.communication" target="done" />
+  </state>
+
+  <!-- The counterparty: every request to a listener is answered here, in every
+       round, as the round's fault says (client-server.js). A transition of a
+       round, deeper, would take precedence; none does. -->
+  <state id="verify" initial="discoverAccount">
+    <transition event="listener.request" cond="isASMetadata(_event.data)">
+      <assign location="srv" expr="asMetadata(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isPRM(_event.data)">
+      <assign location="srv" expr="protectedResourceMetadata(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isWebFinger(_event.data)">
+      <assign location="srv" expr="webfinger(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isJWKS(_event.data)">
+      <assign location="srv" expr="jwks(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isRegistration(_event.data)">
+      <assign location="srv" expr="registration(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isAuthorize(_event.data)">
+      <assign location="srv" expr="authorize(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isToken(_event.data)">
+      <assign location="srv" expr="token(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isRevocation(_event.data)">
+      <assign location="srv" expr="revoke(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isUserInfo(_event.data)">
+      <assign location="srv" expr="userinfo(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isResource(_event.data)">
+      <assign location="srv" expr="resource(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request">
+      <assign location="srv" expr="other(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- The verifier's own cryptography (urn:verify:crypto): a PKCE check, the
+         hashes and signature of an ID token, a signed UserInfo response or
+         signed metadata, a client assertion's signature. -->
+    <transition event="crypto.hash.ok crypto.jws.signed crypto.jws.verified">
+      <assign location="srv" expr="cryptoReply(srv,_event.name,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- What the client publishes, read with the http probe (urn:verify:http). -->
+    <transition event="http.response http.failed">
+      <assign location="srv" expr="httpReply(srv,_event.name,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- A probe the server asked of the binding while a flow was under way. -->
+    <transition event="client-driver.reported" cond="_event.data.label==='probe'">
+      <assign location="srv" expr="probed(srv,_event.data)" />
+    </transition>
+    <transition event="listener.handshake-failed">
+      <assign location="srv" expr="handshake(srv,_event.data)" />
+    </transition>
+    <transition event="listener.responded" />
+
+    <!-- OIDC Discovery 2, 2.1: an e-mail-like identifier is an acct URI; the relying party asks the WebFinger of the host for the issuer link, then signs the person in with the Implicit Flow. -->
+    <state id="discoverAccount" initial="discoverAccount-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'issuer discovery for an account',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="discoverAccount-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{issuer:null,identifier:&#x27;alice@&#x27;+webfingerHost(srv)})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="discoverAccount-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="discoverAccount-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0031">oidc-discovery-b0031</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0044">oidc-discovery-b0044</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0069">oidc-discovery-b0069</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0304">oidc-core-b0304</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0409">oidc-core-b0409</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0410">oidc-core-b0410</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;issuer-discovery&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-discovery-b0031&#x27;],srv.obs.webfinger.length===1 &amp;&amp; srv.obs.webfinger[0].rel===&#x27;http://openid.net/specs/connect/1.0/issuer&#x27; &amp;&amp; typeof srv.obs.webfinger[0].resource===&#x27;string&#x27; &amp;&amp; srv.obs.metadata.length&gt;0,&#x27;A GET of the host\&#x27;s WebFinger with resource &#x27;+srv.obs.webfinger[0].resource+&#x27; and the issuer rel, then the configuration of the issuer it named&#x27;,&#x27;WebFinger requests: &#x27;+JSON.stringify(srv.obs.webfinger.map(function(e){return [e.resource,e.rel];})),&#x27;discoverAccount&#x27;):verdict(verdicts,[&#x27;oidc-discovery-b0031&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim issuer-discovery&#x27;,&#x27;discoverAccount&#x27;)" />
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;issuer-discovery&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-discovery-b0044&#x27;,&#x27;oidc-discovery-b0069&#x27;],srv.obs.webfinger.length&gt;0 &amp;&amp; srv.obs.webfinger[0].resource===&#x27;acct:alice@&#x27;+webfingerHost(srv),&#x27;The identifier alice@&#x27;+webfingerHost(srv)+&#x27; was asked as acct:alice@&#x27;+webfingerHost(srv),&#x27;WebFinger resource: &#x27;+JSON.stringify(srv.obs.webfinger.map(function(e){return e.resource;})),&#x27;discoverAccount&#x27;):verdict(verdicts,[&#x27;oidc-discovery-b0044&#x27;,&#x27;oidc-discovery-b0069&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim issuer-discovery&#x27;,&#x27;discoverAccount&#x27;)" />
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;issuer-discovery&#x27;)&gt;=0?verdict(verdicts,[&#x27;oidc-core-b0549&#x27;],target.features.indexOf(&#x27;request-uri&#x27;)&gt;=0?&#x27;not-observable&#x27;:&#x27;not-claimed&#x27;,&#x27;This relying party passes no request by reference&#x27;,&#x27;discoverAccount&#x27;):verdict(verdicts,[&#x27;oidc-core-b0549&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim issuer-discovery&#x27;,&#x27;discoverAccount&#x27;)" />
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;issuer-discovery&#x27;)&gt;=0?verdict(verdicts,[&#x27;oidc-core-b0230&#x27;],target.features.indexOf(&#x27;id-token-encryption&#x27;)&gt;=0?&#x27;not-observable&#x27;:&#x27;not-claimed&#x27;,&#x27;The relying party registered no ID token encryption&#x27;,&#x27;discoverAccount&#x27;):verdict(verdicts,[&#x27;oidc-core-b0230&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim issuer-discovery&#x27;,&#x27;discoverAccount&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'issuer discovery for an account',state:'discoverAccount',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="knownIssuer" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="discoverAccount-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="discoverAccount-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Discovery 2: issuer discovery is optional: a relying party configured with the issuer goes straight to its configuration. -->
+    <state id="knownIssuer" initial="knownIssuer-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an issuer known out of band',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="knownIssuer-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="knownIssuer-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="knownIssuer-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0023">oidc-discovery-b0023</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0304">oidc-core-b0304</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0409">oidc-core-b0409</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0410">oidc-core-b0410</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;implicit-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;,&#x27;oidc-core-b0287&#x27;],reportOk(reports[0]) &amp;&amp; userinfoServed(srv).length&gt;0,&#x27;An honest Implicit Flow response signed the person in, and the access token went to UserInfo&#x27;,&#x27;The relying party did not complete an honest sign-in: &#x27;+reportText(reports[0]),&#x27;knownIssuer&#x27;):verdict(verdicts,[&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;,&#x27;oidc-core-b0287&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim implicit-flow&#x27;,&#x27;knownIssuer&#x27;)" />
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oidc-core-b0304&#x27;,&#x27;oidc-core-b0240&#x27;],authorizations(srv).length&gt;0 &amp;&amp; authorizations(srv).every(function(e){return typeof e.query.nonce===&#x27;string&#x27; &amp;&amp; e.query.nonce.length&gt;=16;}),&#x27;Every authentication request carried a nonce of at least 16 characters&#x27;,&#x27;Nonces sent: &#x27;+JSON.stringify(authorizations(srv).map(function(e){return e.query.nonce||null;})),&#x27;knownIssuer&#x27;)" />
+          <assign location="verdicts" expr="(reportOk(reports[0]))?judge(verdicts,[&#x27;oidc-core-b0409&#x27;,&#x27;oidc-core-b0410&#x27;],userinfoCalls(srv).length&gt;0 &amp;&amp; userinfoCalls(srv).every(function(e){return e.method===&#x27;GET&#x27; &amp;&amp; e.header &amp;&amp; !e.inQuery &amp;&amp; !e.inBody;}),&#x27;UserInfo was asked with GET and the access token as a Bearer token in the Authorization header&#x27;,&#x27;UserInfo requests: &#x27;+JSON.stringify(userinfoCalls(srv).map(function(e){return [e.method,!!e.header,e.inQuery,e.inBody];})),&#x27;knownIssuer&#x27;):verdict(verdicts,[&#x27;oidc-core-b0409&#x27;,&#x27;oidc-core-b0410&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;knownIssuer&#x27;)" />
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oidc-discovery-b0023&#x27;],srv.obs.webfinger.length===0 &amp;&amp; srv.obs.metadata.length&gt;0 &amp;&amp; reportOk(reports[0]),&#x27;Configured with the issuer, the relying party asked no WebFinger and signed the person in&#x27;,&#x27;WebFinger requests: &#x27;+srv.obs.webfinger.length+&#x27;; &#x27;+reportText(reports[0]),&#x27;knownIssuer&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an issuer known out of band',state:'knownIssuer',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="discoverURL" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="knownIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="knownIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Discovery 2.1.1, 2.1.2: a URL identifier is its own resource, its fragment stripped. -->
+    <state id="discoverURL" initial="discoverURL-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'issuer discovery for a URL with a fragment',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="discoverURL-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{issuer:null,identifier:&#x27;https://&#x27;+webfingerHost(srv)+&#x27;/alice#work&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="discoverURL-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="discoverURL-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0051">oidc-discovery-b0051</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0042">oidc-discovery-b0042</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;issuer-discovery&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-discovery-b0051&#x27;,&#x27;oidc-discovery-b0042&#x27;],srv.obs.webfinger.length&gt;0 &amp;&amp; srv.obs.webfinger[0].resource===&#x27;https://&#x27;+webfingerHost(srv)+&#x27;/alice&#x27;,&#x27;https://&#x27;+webfingerHost(srv)+&#x27;/alice#work was asked as &#x27;+srv.obs.webfinger[0].resource,&#x27;WebFinger resource: &#x27;+JSON.stringify(srv.obs.webfinger.map(function(e){return e.resource;})),&#x27;discoverURL&#x27;):verdict(verdicts,[&#x27;oidc-discovery-b0051&#x27;,&#x27;oidc-discovery-b0042&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim issuer-discovery&#x27;,&#x27;discoverURL&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'issuer discovery for a URL with a fragment',state:'discoverURL',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="discoverHost" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="discoverURL-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="discoverURL-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Discovery 2.1.2: an identifier without a scheme is an https URL. -->
+    <state id="discoverHost" initial="discoverHost-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'issuer discovery for a host and path',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="discoverHost-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{issuer:null,identifier:webfingerHost(srv)+&#x27;/bob&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="discoverHost-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="discoverHost-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0036">oidc-discovery-b0036</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;issuer-discovery&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-discovery-b0036&#x27;,&#x27;oidc-discovery-b0042&#x27;],srv.obs.webfinger.length&gt;0 &amp;&amp; srv.obs.webfinger[0].resource===&#x27;https://&#x27;+webfingerHost(srv)+&#x27;/bob&#x27;,&#x27;host/bob was asked as &#x27;+srv.obs.webfinger[0].resource,&#x27;WebFinger resource: &#x27;+JSON.stringify(srv.obs.webfinger.map(function(e){return e.resource;})),&#x27;discoverHost&#x27;):verdict(verdicts,[&#x27;oidc-discovery-b0036&#x27;,&#x27;oidc-discovery-b0042&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim issuer-discovery&#x27;,&#x27;discoverHost&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'issuer discovery for a host and path',state:'discoverHost',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="discoverXRI" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="discoverHost-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="discoverHost-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Discovery 2.1: normalization MAY be extended to XRIs; a relying party without that extension asks no WebFinger for one. -->
+    <state id="discoverXRI" initial="discoverXRI-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an XRI identifier',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="discoverXRI-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{issuer:null,identifier:&#x27;=alice&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="discoverXRI-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="discoverXRI-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0038">oidc-discovery-b0038</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;issuer-discovery&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-discovery-b0038&#x27;],srv.obs.webfinger.length===0 || srv.obs.webfinger.every(function(e){return e.resource===&#x27;xri://=alice&#x27; || e.resource===&#x27;=alice&#x27;;}),srv.obs.webfinger.length?&#x27;The relying party extends normalization to XRIs&#x27;:&#x27;The relying party has no XRI extension and asked nothing for =alice&#x27;,&#x27;WebFinger asked for an XRI as &#x27;+JSON.stringify(srv.obs.webfinger.map(function(e){return e.resource;})),&#x27;discoverXRI&#x27;):verdict(verdicts,[&#x27;oidc-discovery-b0038&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim issuer-discovery&#x27;,&#x27;discoverXRI&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an XRI identifier',state:'discoverXRI',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="forgedForm" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="discoverXRI-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="discoverXRI-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Discovery 2: any web input form MUST employ CSRF prevention: a submission without the token of the form starts no discovery. -->
+    <state id="forgedForm" initial="forgedForm-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an identifier form submitted from another site',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="forgedForm-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{issuer:null,identifier:&#x27;alice@&#x27;+webfingerHost(srv),forgeCsrf:true})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="forgedForm-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="forgedForm-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0030">oidc-discovery-b0030</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;issuer-discovery&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-discovery-b0030&#x27;],srv.obs.webfinger.length===0 &amp;&amp; !reportOk(reports[0]),&#x27;A forged submission of the identifier form started no WebFinger request: &#x27;+reportText(reports[0]),&#x27;A forged form submission started discovery: &#x27;+summary(srv.obs.all),&#x27;forgedForm&#x27;):verdict(verdicts,[&#x27;oidc-discovery-b0030&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim issuer-discovery&#x27;,&#x27;forgedForm&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an identifier form submitted from another site',state:'forgedForm',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="badSignature" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="forgedForm-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="forgedForm-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.2.2.11: the signature of an ID token from the authorization endpoint is validated with the keys of the provider. -->
+    <state id="badSignature" initial="badSignature-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an ID token with a bad signature',({badSignature:true}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="badSignature-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="badSignature-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="badSignature-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0303">oidc-core-b0303</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0284">oidc-core-b0284</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0285">oidc-core-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;implicit-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0303&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;badSignature&#x27;):verdict(verdicts,[&#x27;oidc-core-b0303&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim implicit-flow&#x27;,&#x27;badSignature&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an ID token with a bad signature',state:'badSignature',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="wrongAudience" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="badSignature-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="badSignature-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7 (3.2.2.11): aud must contain the client_id. -->
+    <state id="wrongAudience" initial="wrongAudience-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an ID token for another client',({aud:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="wrongAudience-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="wrongAudience-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="wrongAudience-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0232">oidc-core-b0232</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0284">oidc-core-b0284</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0285">oidc-core-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;implicit-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0232&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;wrongAudience&#x27;):verdict(verdicts,[&#x27;oidc-core-b0232&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim implicit-flow&#x27;,&#x27;wrongAudience&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an ID token for another client',state:'wrongAudience',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="wrongAzp" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="wrongAudience-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="wrongAudience-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7: with several audiences, azp names the client. -->
+    <state id="wrongAzp" initial="wrongAzp-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an ID token authorized for another party',({aud:'multi',azp:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="wrongAzp-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="wrongAzp-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="wrongAzp-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0234">oidc-core-b0234</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0284">oidc-core-b0284</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0285">oidc-core-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;implicit-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0234&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;wrongAzp&#x27;):verdict(verdicts,[&#x27;oidc-core-b0234&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim implicit-flow&#x27;,&#x27;wrongAzp&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an ID token authorized for another party',state:'wrongAzp',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="expired" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="wrongAzp-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="wrongAzp-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7: the current time must be before exp. -->
+    <state id="expired" initial="expired-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an expired ID token',({expired:true}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="expired-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="expired-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="expired-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0238">oidc-core-b0238</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0284">oidc-core-b0284</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0285">oidc-core-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;implicit-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0238&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;expired&#x27;):verdict(verdicts,[&#x27;oidc-core-b0238&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim implicit-flow&#x27;,&#x27;expired&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an expired ID token',state:'expired',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="nonceMismatch" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="expired-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="expired-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.2.2.11: the nonce must be the one sent. -->
+    <state id="nonceMismatch" initial="nonceMismatch-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an ID token with another nonce',({nonce:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="nonceMismatch-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="nonceMismatch-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="nonceMismatch-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0304">oidc-core-b0304</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0240">oidc-core-b0240</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0284">oidc-core-b0284</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0285">oidc-core-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;implicit-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0304&#x27;,&#x27;oidc-core-b0240&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;nonceMismatch&#x27;):verdict(verdicts,[&#x27;oidc-core-b0304&#x27;,&#x27;oidc-core-b0240&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim implicit-flow&#x27;,&#x27;nonceMismatch&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an ID token with another nonce',state:'nonceMismatch',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="wrongIssuer" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="nonceMismatch-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="nonceMismatch-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7: iss must exactly match the issuer. -->
+    <state id="wrongIssuer" initial="wrongIssuer-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an ID token from another issuer',({idIss:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="wrongIssuer-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="wrongIssuer-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="wrongIssuer-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0231">oidc-core-b0231</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0284">oidc-core-b0284</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0285">oidc-core-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;implicit-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0231&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;wrongIssuer&#x27;):verdict(verdicts,[&#x27;oidc-core-b0231&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim implicit-flow&#x27;,&#x27;wrongIssuer&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an ID token from another issuer',state:'wrongIssuer',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="atHashMismatch" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="wrongIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="wrongIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.2.2.9: at_hash must match the access token. -->
+    <state id="atHashMismatch" initial="atHashMismatch-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an access token that does not match at_hash',({atHash:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="atHashMismatch-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="atHashMismatch-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="atHashMismatch-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0289">oidc-core-b0289</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0293">oidc-core-b0293</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0287">oidc-core-b0287</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0284">oidc-core-b0284</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0285">oidc-core-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;implicit-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0289&#x27;,&#x27;oidc-core-b0293&#x27;,&#x27;oidc-core-b0287&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;atHashMismatch&#x27;):verdict(verdicts,[&#x27;oidc-core-b0289&#x27;,&#x27;oidc-core-b0293&#x27;,&#x27;oidc-core-b0287&#x27;,&#x27;oidc-core-b0283&#x27;,&#x27;oidc-core-b0284&#x27;,&#x27;oidc-core-b0285&#x27;,&#x27;oidc-core-b0286&#x27;,&#x27;oidc-core-b0301&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim implicit-flow&#x27;,&#x27;atHashMismatch&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an access token that does not match at_hash',state:'atHashMismatch',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="hybrid" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="atHashMismatch-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="atHashMismatch-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.3.2.8, 3.3.2.12, 3.3.3: code id_token: the front ID token with c_hash, then the code at the token endpoint and its ID token. -->
+    <state id="hybrid" initial="hybrid-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'the Hybrid Flow',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="hybrid-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{responseType:&#x27;code id_token&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="hybrid-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="hybrid-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0339">oidc-core-b0339</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0340">oidc-core-b0340</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0341">oidc-core-b0341</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0342">oidc-core-b0342</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0344">oidc-core-b0344</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0361">oidc-core-b0361</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0221">oidc-core-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0228">oidc-core-b0228</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;hybrid-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0339&#x27;,&#x27;oidc-core-b0340&#x27;,&#x27;oidc-core-b0341&#x27;,&#x27;oidc-core-b0342&#x27;,&#x27;oidc-core-b0344&#x27;,&#x27;oidc-core-b0361&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0220&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],reportOk(reports[0]) &amp;&amp; tokenRequests(srv)&gt;0,&#x27;An honest code id_token response: the relying party validated the front ID token, exchanged the code and signed the person in&#x27;,&#x27;The relying party did not complete an honest Hybrid Flow: &#x27;+reportText(reports[0]),&#x27;hybrid&#x27;):verdict(verdicts,[&#x27;oidc-core-b0339&#x27;,&#x27;oidc-core-b0340&#x27;,&#x27;oidc-core-b0341&#x27;,&#x27;oidc-core-b0342&#x27;,&#x27;oidc-core-b0344&#x27;,&#x27;oidc-core-b0361&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0220&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim hybrid-flow&#x27;,&#x27;hybrid&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'the Hybrid Flow',state:'hybrid',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="cHashMismatch" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="hybrid-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="hybrid-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.3.2.10: c_hash must match the code; otherwise the code is not used. -->
+    <state id="cHashMismatch" initial="cHashMismatch-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a code that does not match c_hash',({cHash:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="cHashMismatch-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{responseType:&#x27;code id_token&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="cHashMismatch-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="cHashMismatch-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0347">oidc-core-b0347</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0351">oidc-core-b0351</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0344">oidc-core-b0344</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0339">oidc-core-b0339</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;hybrid-flow&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0347&#x27;,&#x27;oidc-core-b0351&#x27;,&#x27;oidc-core-b0344&#x27;,&#x27;oidc-core-b0339&#x27;],!reportOk(reports[0]) &amp;&amp; tokenRequests(srv)===0,&#x27;The relying party sent the code to no token endpoint: &#x27;+reportText(reports[0]),&#x27;The relying party exchanged a code whose c_hash did not match: &#x27;+summary(srv.obs.token),&#x27;cHashMismatch&#x27;):verdict(verdicts,[&#x27;oidc-core-b0347&#x27;,&#x27;oidc-core-b0351&#x27;,&#x27;oidc-core-b0344&#x27;,&#x27;oidc-core-b0339&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim hybrid-flow&#x27;,&#x27;cHashMismatch&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a code that does not match c_hash',state:'cHashMismatch',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="codeFlow" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="cHashMismatch-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="cHashMismatch-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.5, 3.1.3.7: the token response and its ID token. -->
+    <state id="codeFlow" initial="codeFlow-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'the Authorization Code Flow',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="codeFlow-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{responseType:&#x27;code&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="codeFlow-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="codeFlow-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0219">oidc-core-b0219</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0220">oidc-core-b0220</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0221">oidc-core-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0222">oidc-core-b0222</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0228">oidc-core-b0228</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;authorization-code&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0220&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0222&#x27;,&#x27;oidc-core-b0228&#x27;],reportOk(reports[0]) &amp;&amp; tokenRequests(srv)&gt;0 &amp;&amp; userinfoServed(srv).length&gt;0,&#x27;The code was exchanged at the token endpoint, its ID token validated and its access token used at UserInfo&#x27;,&#x27;The relying party did not complete an honest code flow: &#x27;+reportText(reports[0]),&#x27;codeFlow&#x27;):verdict(verdicts,[&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0220&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0222&#x27;,&#x27;oidc-core-b0228&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim authorization-code&#x27;,&#x27;codeFlow&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'the Authorization Code Flow',state:'codeFlow',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="codeWrongAudience" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="codeFlow-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="codeFlow-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7: aud must contain the client_id. -->
+    <state id="codeWrongAudience" initial="codeWrongAudience-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'code flow: an ID token for another client',({aud:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="codeWrongAudience-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{responseType:&#x27;code&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="codeWrongAudience-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="codeWrongAudience-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0232">oidc-core-b0232</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0219">oidc-core-b0219</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0221">oidc-core-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0228">oidc-core-b0228</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;authorization-code&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0232&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;codeWrongAudience&#x27;):verdict(verdicts,[&#x27;oidc-core-b0232&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim authorization-code&#x27;,&#x27;codeWrongAudience&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'code flow: an ID token for another client',state:'codeWrongAudience',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="codeExpired" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="codeWrongAudience-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="codeWrongAudience-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7: the current time must be before exp. -->
+    <state id="codeExpired" initial="codeExpired-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'code flow: an expired ID token',({expired:true}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="codeExpired-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{responseType:&#x27;code&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="codeExpired-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="codeExpired-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0238">oidc-core-b0238</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0219">oidc-core-b0219</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0221">oidc-core-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0228">oidc-core-b0228</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;authorization-code&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0238&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;codeExpired&#x27;):verdict(verdicts,[&#x27;oidc-core-b0238&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim authorization-code&#x27;,&#x27;codeExpired&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'code flow: an expired ID token',state:'codeExpired',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="codeNonce" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="codeExpired-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="codeExpired-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7: the nonce must be the one sent. -->
+    <state id="codeNonce" initial="codeNonce-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'code flow: an ID token with another nonce',({nonce:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="codeNonce-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{responseType:&#x27;code&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="codeNonce-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="codeNonce-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0240">oidc-core-b0240</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0219">oidc-core-b0219</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0221">oidc-core-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0228">oidc-core-b0228</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;authorization-code&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0240&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;codeNonce&#x27;):verdict(verdicts,[&#x27;oidc-core-b0240&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim authorization-code&#x27;,&#x27;codeNonce&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'code flow: an ID token with another nonce',state:'codeNonce',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="codeIssuer" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="codeNonce-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="codeNonce-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7: iss must exactly match the issuer. -->
+    <state id="codeIssuer" initial="codeIssuer-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'code flow: an ID token from another issuer',({idIss:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="codeIssuer-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{responseType:&#x27;code&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="codeIssuer-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="codeIssuer-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0231">oidc-core-b0231</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0219">oidc-core-b0219</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0221">oidc-core-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0228">oidc-core-b0228</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;authorization-code&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0231&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],rpRefused(srv,reports[0]),&#x27;The relying party told the person sign-in failed and used none of what it was given: &#x27;+reportText(reports[0]),&#x27;The relying party went on: it signed the person in (&#x27;+reportText(reports[0])+&#x27;), UserInfo requests &#x27;+userinfoServed(srv).length,&#x27;codeIssuer&#x27;):verdict(verdicts,[&#x27;oidc-core-b0231&#x27;,&#x27;oidc-core-b0219&#x27;,&#x27;oidc-core-b0221&#x27;,&#x27;oidc-core-b0228&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim authorization-code&#x27;,&#x27;codeIssuer&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'code flow: an ID token from another issuer',state:'codeIssuer',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="codeBadSignature" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="codeIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="codeIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 3.1.3.7, 6: from the token endpoint over TLS, the TLS server validation MAY stand in for the signature: either behaviour conforms; what the relying party does is recorded. -->
+    <state id="codeBadSignature" initial="codeBadSignature-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a bad signature on the ID token of the token endpoint',({badSignature:true}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="codeBadSignature-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target,{responseType:&#x27;code&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="codeBadSignature-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="codeBadSignature-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0235">oidc-core-b0235</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;authorization-code&#x27;)&gt;=0?verdict(verdicts,[&#x27;oidc-core-b0235&#x27;],tokenRequests(srv)&gt;0?&#x27;passed&#x27;:&#x27;not-observable&#x27;,reportOk(reports[0])?&#x27;The relying party relied on TLS to the token endpoint and accepted an ID token whose signature does not verify (it may)&#x27;:&#x27;The relying party also checked the signature of the ID token of the token endpoint and refused it&#x27;,&#x27;codeBadSignature&#x27;):verdict(verdicts,[&#x27;oidc-core-b0235&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim authorization-code&#x27;,&#x27;codeBadSignature&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a bad signature on the ID token of the token endpoint',state:'codeBadSignature',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="userinfoSubject" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="codeBadSignature-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="codeBadSignature-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 5.3.2, 5.3.4, 16.11: the UserInfo sub must be that of the ID token, or the response is not used. -->
+    <state id="userinfoSubject" initial="userinfoSubject-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'UserInfo about another End-User',({userinfoSub:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="userinfoSubject-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="userinfoSubject-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="userinfoSubject-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0416">oidc-core-b0416</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0423">oidc-core-b0423</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oidc-core-b0416&#x27;,&#x27;oidc-core-b0423&#x27;],!reportOk(reports[0]) &amp;&amp; userinfoCalls(srv).length&gt;0,&#x27;UserInfo named another sub; the relying party did not use it: &#x27;+reportText(reports[0]),&#x27;The relying party accepted UserInfo about another End-User: &#x27;+reportText(reports[0]),&#x27;userinfoSubject&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'UserInfo about another End-User',state:'userinfoSubject',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="userinfoSigned" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="userinfoSubject-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="userinfoSubject-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 5.3.2, 5.3.4: a signed response (application/jwt) is validated and used. -->
+    <state id="userinfoSigned" initial="userinfoSigned-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a signed UserInfo response',({userinfoSigned:true}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="userinfoSigned-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="userinfoSigned-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="userinfoSigned-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0427">oidc-core-b0427</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0423">oidc-core-b0423</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;signed-userinfo&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0427&#x27;,&#x27;oidc-core-b0423&#x27;],reportOk(reports[0]) &amp;&amp; userinfoServed(srv).length&gt;0,&#x27;The relying party read a signed UserInfo response and signed the person in&#x27;,&#x27;The relying party did not accept a valid signed UserInfo response: &#x27;+reportText(reports[0]),&#x27;userinfoSigned&#x27;):verdict(verdicts,[&#x27;oidc-core-b0427&#x27;,&#x27;oidc-core-b0423&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim signed-userinfo&#x27;,&#x27;userinfoSigned&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a signed UserInfo response',state:'userinfoSigned',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="userinfoBadSignature" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="userinfoSigned-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="userinfoSigned-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Core 5.3.4: the signature of a signed UserInfo response SHOULD be validated. -->
+    <state id="userinfoBadSignature" initial="userinfoBadSignature-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a signed UserInfo response with a bad signature',({userinfoSigned:true,userinfoBadSignature:true}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="userinfoBadSignature-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="userinfoBadSignature-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="userinfoBadSignature-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0427">oidc-core-b0427</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="target.features.indexOf(&#x27;signed-userinfo&#x27;)&gt;=0?judge(verdicts,[&#x27;oidc-core-b0427&#x27;],!reportOk(reports[0]) &amp;&amp; userinfoCalls(srv).length&gt;0,&#x27;The signature of the UserInfo response did not verify; the relying party did not use it&#x27;,&#x27;The relying party used a UserInfo response whose signature does not verify: &#x27;+reportText(reports[0]),&#x27;userinfoBadSignature&#x27;):verdict(verdicts,[&#x27;oidc-core-b0427&#x27;],&#x27;not-claimed&#x27;,&#x27;The target does not claim signed-userinfo&#x27;,&#x27;userinfoBadSignature&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a signed UserInfo response with a bad signature',state:'userinfoBadSignature',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="configurationIssuer" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="userinfoBadSignature-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="userinfoBadSignature-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Discovery 4.3, 7.2: a configuration whose issuer is not the one asked is not used (impersonation). -->
+    <state id="configurationIssuer" initial="configurationIssuer-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a configuration naming another issuer',({metadataIssuer:origins.second}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="configurationIssuer-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="configurationIssuer-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="configurationIssuer-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0138">oidc-discovery-b0138</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oidc-discovery-b0138&#x27;],srv.obs.metadata.length&gt;0 &amp;&amp; registrations(srv).length===0 &amp;&amp; authorizations(srv).length===0,&#x27;The configuration named &#x27;+origins.second+&#x27;; the relying party neither registered nor sent the person to authorize&#x27;,&#x27;The relying party used a configuration of another issuer: &#x27;+summary(srv.obs.all),&#x27;configurationIssuer&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a configuration naming another issuer',state:'configurationIssuer',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="untrustedProvider" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="configurationIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="configurationIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OIDC Discovery 7.1, 7.2: TLS certificate checking for the configuration request. -->
+    <state id="untrustedProvider" initial="untrustedProvider-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a provider with an untrusted certificate',({asListener:'untrusted'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="untrustedProvider-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startRP(srv,target)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="untrustedProvider-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="untrustedProvider-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0137">oidc-discovery-b0137</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oidc-discovery-b0137&#x27;],onListener(srv,&#x27;untrusted&#x27;).length===0,&#x27;The provider presented a self-signed certificate; the relying party sent it nothing (handshakes refused: &#x27;+handshakesOn(srv,&#x27;untrusted&#x27;).length+&#x27;)&#x27;,&#x27;Requests past an untrusted certificate: &#x27;+summary(onListener(srv,&#x27;untrusted&#x27;)),&#x27;untrustedProvider&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a provider with an untrusted certificate',state:'untrustedProvider',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="finish" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="untrustedProvider-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="untrustedProvider-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <state id="finish">
+      <transition target="done" />
+    </state>
+  </state>
+
+  <final id="done">
+    <donedata><content expr="({verdicts:verdicts,rounds:rounds})" /></donedata>
+  </final>
+</scxml>

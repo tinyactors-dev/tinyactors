@@ -1,0 +1,70 @@
+<p:profiles xmlns:p="urn:corpo:profiles" xmlns:h="http://www.w3.org/1999/xhtml" default="oauth21">
+ <p:profile xml:id="oauth21" oidc="false" code-pkce="required" implicit="false" request-objects="false" refresh="true">
+  <p:response-type>code</p:response-type><p:grant>authorization_code</p:grant><p:grant>refresh_token</p:grant>
+  <p:scope>mcp:read</p:scope>
+  <h:p>OAuth-only authorization-code profile. Downstream OpenID scopes, ID tokens, UserInfo and OIDC discovery are not offered. Google remains the upstream OIDC login provider. S256 PKCE is required for all clients. MCP uses this profile.</h:p>
+  <h:a rel="specification" href="claims/registry.xml#oauth21-17-b0268">OAuth 2.1 PKCE enforcement</h:a>
+ </p:profile>
+ <p:profile xml:id="oidc-dynamic" oidc="true" code-pkce="required" implicit="true" request-objects="true" refresh="true">
+  <p:response-type>code</p:response-type><p:response-type>id_token</p:response-type><p:response-type>id_token token</p:response-type><p:grant>authorization_code</p:grant><p:grant>refresh_token</p:grant><p:grant>implicit</p:grant>
+  <p:scope>openid</p:scope><p:scope>mcp:read</p:scope><p:scope>offline_access</p:scope>
+  <h:p>OIDC Dynamic Provider profile. It adds the Core §15.2 mandatory front-channel response types and Request Objects. Run it under a separate issuer; it does not claim the OAuth 2.1 browser profile for implicit clients.</h:p>
+  <h:a rel="specification" href="claims/registry.xml#oidc-core-b0751">Required response types</h:a>
+  <h:a rel="specification" href="claims/registry.xml#oidc-core-b0756">Required Request URI support</h:a>
+ </p:profile>
+ <p:profile xml:id="complete" oidc="true" code-pkce="required" implicit="true" request-objects="true" refresh="true">
+  <p:response-type>code</p:response-type><p:response-type>id_token</p:response-type><p:response-type>id_token token</p:response-type><p:response-type>code id_token</p:response-type><p:response-type>code token</p:response-type><p:response-type>code id_token token</p:response-type>
+  <p:grant>authorization_code</p:grant><p:grant>refresh_token</p:grant><p:grant>implicit</p:grant><p:grant>client_credentials</p:grant><p:grant>urn:ietf:params:oauth:grant-type:device_code</p:grant>
+  <p:scope>openid</p:scope><p:scope>mcp:read</p:scope><p:scope>offline_access</p:scope><p:scope>profile</p:scope><p:scope>email</p:scope><p:scope>address</p:scope><p:scope>phone</p:scope>
+  <p:feature>claims-parameter</p:feature>
+  <p:feature>aggregated-claims</p:feature>
+  <p:feature>jwt-client-authentication</p:feature>
+  <p:feature>pairwise-subjects</p:feature>
+  <p:feature>id-token-encryption</p:feature>
+  <p:feature>userinfo-signing</p:feature>
+  <p:feature>userinfo-encryption</p:feature>
+  <p:feature>request-object-encryption</p:feature>
+  <p:feature>client-configuration</p:feature>
+  <p:feature>software-statements</p:feature>
+  <p:feature>web-message</p:feature>
+  <p:feature>signed-metadata</p:feature>
+  <p:feature>webfinger</p:feature>
+  <p:feature>third-party-login</p:feature>
+  <p:feature>localized-metadata</p:feature>
+  <p:feature>self-issued</p:feature>
+  <p:feature>claims-languages</p:feature>
+  <p:feature>id-token-at-hash</p:feature>
+  <p:feature>client-secret-jose</p:feature>
+  <p:feature>token-response-binding</p:feature>
+  <p:feature>optional-provider-metadata</p:feature>
+  <p:feature>initial-access-token</p:feature>
+  <p:feature>separate-grant-registration</p:feature>
+  <p:feature>cimd-trust-revocation</p:feature>
+  <p:feature>logo-display</p:feature>
+  <p:feature>resource-step-up</p:feature>
+  <p:feature>assertion-audience-issuer-only</p:feature>
+  <p:feature>dpop-refresh-binding</p:feature>
+  <p:feature>self-contained-refresh-tokens</p:feature>
+  <p:feature>security-event-revocation</p:feature>
+  <p:feature>introspection-optional-members</p:feature>
+  <p:feature>introspection-context</p:feature>
+  <p:feature>introspection-resource-views</p:feature>
+  <p:feature>resource-introspection-cache</p:feature>
+  <p:feature>access-token-authentication-claims</p:feature>
+  <p:feature>access-token-authorization-attributes</p:feature>
+  <p:feature>pkce-nonce-alternative</p:feature>
+  <p:feature>pkce-plain-migration</p:feature>
+  <p:feature>revocation-jsonp</p:feature>
+  <p:feature>fragment-reattachment-guard</p:feature>
+  <p:feature>access-token-encryption</p:feature>
+  <p:feature>claimed-https-identity</p:feature>
+  <p:feature>device-authorization-grant</p:feature>
+  <p:feature>stateless-authorization-codes</p:feature>
+  <p:feature>signed-request-redirect-trust</p:feature>
+  <p:feature>mtls-client-auth</p:feature>
+  <p:feature>es256-signing</p:feature>
+  <p:feature>dpop-access-binding</p:feature>
+  <p:feature>client-attestation</p:feature>
+  <h:p>Every optional feature of the specifications, switched on: the reference configuration that shows each optional feature working beside the others. An issuer takes the features it wants by listing them in its own profile; a profile that lists none offers none.</h:p>
+ </p:profile>
+</p:profiles>

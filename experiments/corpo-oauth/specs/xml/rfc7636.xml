@@ -1,0 +1,975 @@
+<s:spec xmlns:s="urn:corpo:specs" xml:id="rfc7636" title="PKCE" source="https://www.rfc-editor.org/rfc/rfc7636.txt" sha256="1972e5d81cbaba7066cfd46374207bc2b4546b085ed5dd9b034e79e023e0ca31" format="text"><s:block xml:id="rfc7636-b0004" source-fragment="" source-path="paragraph[4]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Internet Engineering Task Force (IETF)                  N. Sakimura, Ed.
+Request for Comments: 7636                     Nomura Research Institute
+Category: Standards Track                                     J. Bradley
+ISSN: 2070-1721                                            Ping Identity
+                                                              N. Agarwal
+                                                                  Google
+                                                          September 2015</h:blockquote><s:original><p>Internet Engineering Task Force (IETF)                  N. Sakimura, Ed.
+Request for Comments: 7636                     Nomura Research Institute
+Category: Standards Track                                     J. Bradley
+ISSN: 2070-1721                                            Ping Identity
+                                                              N. Agarwal
+                                                                  Google
+                                                          September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0005" source-fragment="" source-path="paragraph[5]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          Proof Key for Code Exchange by OAuth Public Clients</h:blockquote><s:original><p>
+          Proof Key for Code Exchange by OAuth Public Clients</p></s:original></s:block><s:block xml:id="rfc7636-b0006" source-fragment="" source-path="paragraph[6]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Abstract</h:blockquote><s:original><p>Abstract</p></s:original></s:block><s:block xml:id="rfc7636-b0007" source-fragment="" source-path="paragraph[7]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   OAuth 2.0 public clients utilizing the Authorization Code Grant are
+   susceptible to the authorization code interception attack.  This
+   specification describes the attack as well as a technique to mitigate
+   against the threat through the use of Proof Key for Code Exchange
+   (PKCE, pronounced "pixy").</h:blockquote><s:original><p>   OAuth 2.0 public clients utilizing the Authorization Code Grant are
+   susceptible to the authorization code interception attack.  This
+   specification describes the attack as well as a technique to mitigate
+   against the threat through the use of Proof Key for Code Exchange
+   (PKCE, pronounced "pixy").</p></s:original></s:block><s:block xml:id="rfc7636-b0008" source-fragment="" source-path="paragraph[8]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Status of This Memo</h:blockquote><s:original><p>Status of This Memo</p></s:original></s:block><s:block xml:id="rfc7636-b0009" source-fragment="" source-path="paragraph[9]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This is an Internet Standards Track document.</h:blockquote><s:original><p>   This is an Internet Standards Track document.</p></s:original></s:block><s:block xml:id="rfc7636-b0010" source-fragment="" source-path="paragraph[10]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document is a product of the Internet Engineering Task Force
+   (IETF).  It represents the consensus of the IETF community.  It has
+   received public review and has been approved for publication by the
+   Internet Engineering Steering Group (IESG).  Further information on
+   Internet Standards is available in Section 2 of RFC 5741.</h:blockquote><s:original><p>   This document is a product of the Internet Engineering Task Force
+   (IETF).  It represents the consensus of the IETF community.  It has
+   received public review and has been approved for publication by the
+   Internet Engineering Steering Group (IESG).  Further information on
+   Internet Standards is available in Section 2 of RFC 5741.</p></s:original></s:block><s:block xml:id="rfc7636-b0011" source-fragment="" source-path="paragraph[11]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Information about the current status of this document, any errata,
+   and how to provide feedback on it may be obtained at
+   http://www.rfc-editor.org/info/rfc7636.</h:blockquote><s:original><p>   Information about the current status of this document, any errata,
+   and how to provide feedback on it may be obtained at
+   http://www.rfc-editor.org/info/rfc7636.</p></s:original></s:block><s:block xml:id="rfc7636-b0012" source-fragment="" source-path="paragraph[12]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Copyright Notice</h:blockquote><s:original><p>Copyright Notice</p></s:original></s:block><s:block xml:id="rfc7636-b0013" source-fragment="" source-path="paragraph[13]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Copyright (c) 2015 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.</h:blockquote><s:original><p>   Copyright (c) 2015 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.</p></s:original></s:block><s:block xml:id="rfc7636-b0014" source-fragment="" source-path="paragraph[14]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents
+   (http://trustee.ietf.org/license-info) in effect on the date of
+   publication of this document.  Please review these documents
+   carefully, as they describe your rights and restrictions with respect
+   to this document.  Code Components extracted from this document must
+   include Simplified BSD License text as described in Section 4.e of
+   the Trust Legal Provisions and are provided without warranty as
+   described in the Simplified BSD License.</h:blockquote><s:original><p>   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents
+   (http://trustee.ietf.org/license-info) in effect on the date of
+   publication of this document.  Please review these documents
+   carefully, as they describe your rights and restrictions with respect
+   to this document.  Code Components extracted from this document must
+   include Simplified BSD License text as described in Section 4.e of
+   the Trust Legal Provisions and are provided without warranty as
+   described in the Simplified BSD License.</p></s:original></s:block><s:block xml:id="rfc7636-b0016" source-fragment="" source-path="paragraph[16]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                    [Page 1]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                    [Page 1]</p></s:original></s:block><s:block xml:id="rfc7636-b0017" source-fragment="" source-path="paragraph[17]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0018" source-fragment="" source-path="paragraph[18]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Table of Contents</h:blockquote><s:original><p>
+Table of Contents</p></s:original></s:block><s:block xml:id="rfc7636-b0019" source-fragment="" source-path="paragraph[19]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   1. Introduction ....................................................3
+      1.1. Protocol Flow ..............................................5
+   2. Notational Conventions ..........................................6
+   3. Terminology .....................................................7
+      3.1. Abbreviations ..............................................7
+   4. Protocol ........................................................8
+      4.1. Client Creates a Code Verifier .............................8
+      4.2. Client Creates the Code Challenge ..........................8
+      4.3. Client Sends the Code Challenge with the
+           Authorization Request ......................................9
+      4.4. Server Returns the Code ....................................9
+           4.4.1. Error Response ......................................9
+      4.5. Client Sends the Authorization Code and the Code
+           Verifier to the Token Endpoint ............................10
+      4.6. Server Verifies code_verifier before Returning the
+           Tokens ....................................................10
+   5. Compatibility ..................................................11
+   6. IANA Considerations ............................................11
+      6.1. OAuth Parameters Registry .................................11
+      6.2. PKCE Code Challenge Method Registry .......................11
+           6.2.1. Registration Template ..............................12
+           6.2.2. Initial Registry Contents ..........................13
+   7. Security Considerations ........................................13
+      7.1. Entropy of the code_verifier ..............................13
+      7.2. Protection against Eavesdroppers ..........................13
+      7.3. Salting the code_challenge ................................14
+      7.4. OAuth Security Considerations .............................14
+      7.5. TLS Security Considerations ...............................15
+   8. References .....................................................15
+      8.1. Normative References ......................................15
+      8.2. Informative References ....................................16
+   Appendix A.  Notes on Implementing Base64url Encoding without
+                Padding  .............................................17
+   Appendix B.  Example for the S256 code_challenge_method ...........17
+   Acknowledgements ..................................................19
+   Authors' Addresses ................................................20</h:blockquote><s:original><p>   1. Introduction ....................................................3
+      1.1. Protocol Flow ..............................................5
+   2. Notational Conventions ..........................................6
+   3. Terminology .....................................................7
+      3.1. Abbreviations ..............................................7
+   4. Protocol ........................................................8
+      4.1. Client Creates a Code Verifier .............................8
+      4.2. Client Creates the Code Challenge ..........................8
+      4.3. Client Sends the Code Challenge with the
+           Authorization Request ......................................9
+      4.4. Server Returns the Code ....................................9
+           4.4.1. Error Response ......................................9
+      4.5. Client Sends the Authorization Code and the Code
+           Verifier to the Token Endpoint ............................10
+      4.6. Server Verifies code_verifier before Returning the
+           Tokens ....................................................10
+   5. Compatibility ..................................................11
+   6. IANA Considerations ............................................11
+      6.1. OAuth Parameters Registry .................................11
+      6.2. PKCE Code Challenge Method Registry .......................11
+           6.2.1. Registration Template ..............................12
+           6.2.2. Initial Registry Contents ..........................13
+   7. Security Considerations ........................................13
+      7.1. Entropy of the code_verifier ..............................13
+      7.2. Protection against Eavesdroppers ..........................13
+      7.3. Salting the code_challenge ................................14
+      7.4. OAuth Security Considerations .............................14
+      7.5. TLS Security Considerations ...............................15
+   8. References .....................................................15
+      8.1. Normative References ......................................15
+      8.2. Informative References ....................................16
+   Appendix A.  Notes on Implementing Base64url Encoding without
+                Padding  .............................................17
+   Appendix B.  Example for the S256 code_challenge_method ...........17
+   Acknowledgements ..................................................19
+   Authors' Addresses ................................................20</p></s:original></s:block><s:block xml:id="rfc7636-b0026" source-fragment="" source-path="paragraph[26]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                    [Page 2]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                    [Page 2]</p></s:original></s:block><s:block xml:id="rfc7636-b0027" source-fragment="" source-path="paragraph[27]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0028" source-fragment="" source-path="paragraph[28]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+1.  Introduction</h:blockquote><s:original><p>
+1.  Introduction</p></s:original></s:block><s:block xml:id="rfc7636-b0029" source-fragment="" source-path="paragraph[29]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   OAuth 2.0 [RFC6749] public clients are susceptible to the
+   authorization code interception attack.</h:blockquote><s:original><p>   OAuth 2.0 [RFC6749] public clients are susceptible to the
+   authorization code interception attack.</p></s:original></s:block><s:block xml:id="rfc7636-b0030" source-fragment="" source-path="paragraph[30]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   In this attack, the attacker intercepts the authorization code
+   returned from the authorization endpoint within a communication path
+   not protected by Transport Layer Security (TLS), such as inter-
+   application communication within the client's operating system.</h:blockquote><s:original><p>   In this attack, the attacker intercepts the authorization code
+   returned from the authorization endpoint within a communication path
+   not protected by Transport Layer Security (TLS), such as inter-
+   application communication within the client's operating system.</p></s:original></s:block><s:block xml:id="rfc7636-b0031" source-fragment="" source-path="paragraph[31]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Once the attacker has gained access to the authorization code, it can
+   use it to obtain the access token.</h:blockquote><s:original><p>   Once the attacker has gained access to the authorization code, it can
+   use it to obtain the access token.</p></s:original></s:block><s:block xml:id="rfc7636-b0032" source-fragment="" source-path="paragraph[32]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Figure 1 shows the attack graphically.  In step (1), the native
+   application running on the end device, such as a smartphone, issues
+   an OAuth 2.0 Authorization Request via the browser/operating system.
+   The Redirection Endpoint URI in this case typically uses a custom URI
+   scheme.  Step (1) happens through a secure API that cannot be
+   intercepted, though it may potentially be observed in advanced attack
+   scenarios.  The request then gets forwarded to the OAuth 2.0
+   authorization server in step (2).  Because OAuth requires the use of
+   TLS, this communication is protected by TLS and cannot be
+   intercepted.  The authorization server returns the authorization code
+   in step (3).  In step (4), the Authorization Code is returned to the
+   requester via the Redirection Endpoint URI that was provided in step
+   (1).</h:blockquote><s:original><p>   Figure 1 shows the attack graphically.  In step (1), the native
+   application running on the end device, such as a smartphone, issues
+   an OAuth 2.0 Authorization Request via the browser/operating system.
+   The Redirection Endpoint URI in this case typically uses a custom URI
+   scheme.  Step (1) happens through a secure API that cannot be
+   intercepted, though it may potentially be observed in advanced attack
+   scenarios.  The request then gets forwarded to the OAuth 2.0
+   authorization server in step (2).  Because OAuth requires the use of
+   TLS, this communication is protected by TLS and cannot be
+   intercepted.  The authorization server returns the authorization code
+   in step (3).  In step (4), the Authorization Code is returned to the
+   requester via the Redirection Endpoint URI that was provided in step
+   (1).</p></s:original></s:block><s:block xml:id="rfc7636-b0033" source-fragment="" source-path="paragraph[33]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Note that it is possible for a malicious app to register itself as a
+   handler for the custom scheme in addition to the legitimate OAuth 2.0
+   app.  Once it does so, the malicious app is now able to intercept the
+   authorization code in step (4).  This allows the attacker to request
+   and obtain an access token in steps (5) and (6), respectively.</h:blockquote><s:original><p>   Note that it is possible for a malicious app to register itself as a
+   handler for the custom scheme in addition to the legitimate OAuth 2.0
+   app.  Once it does so, the malicious app is now able to intercept the
+   authorization code in step (4).  This allows the attacker to request
+   and obtain an access token in steps (5) and (6), respectively.</p></s:original></s:block><s:block xml:id="rfc7636-b0043" source-fragment="" source-path="paragraph[43]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                    [Page 3]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                    [Page 3]</p></s:original></s:block><s:block xml:id="rfc7636-b0044" source-fragment="" source-path="paragraph[44]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0045" source-fragment="" source-path="paragraph[45]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+    +~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~+
+    | End Device (e.g., Smartphone)  |
+    |                                |
+    | +-------------+   +----------+ | (6) Access Token  +----------+
+    | |Legitimate   |   | Malicious|&lt;--------------------|          |
+    | |OAuth 2.0 App|   | App      |--------------------&gt;|          |
+    | +-------------+   +----------+ | (5) Authorization |          |
+    |        |    ^          ^       |        Grant      |          |
+    |        |     \         |       |                   |          |
+    |        |      \   (4)  |       |                   |          |
+    |    (1) |       \  Authz|       |                   |          |
+    |   Authz|        \ Code |       |                   |  Authz   |
+    | Request|         \     |       |                   |  Server  |
+    |        |          \    |       |                   |          |
+    |        |           \   |       |                   |          |
+    |        v            \  |       |                   |          |
+    | +----------------------------+ |                   |          |
+    | |                            | | (3) Authz Code    |          |
+    | |     Operating System/      |&lt;--------------------|          |
+    | |         Browser            |--------------------&gt;|          |
+    | |                            | | (2) Authz Request |          |
+    | +----------------------------+ |                   +----------+
+    +~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~+</h:blockquote><s:original><p>
+    +~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~+
+    | End Device (e.g., Smartphone)  |
+    |                                |
+    | +-------------+   +----------+ | (6) Access Token  +----------+
+    | |Legitimate   |   | Malicious|&lt;--------------------|          |
+    | |OAuth 2.0 App|   | App      |--------------------&gt;|          |
+    | +-------------+   +----------+ | (5) Authorization |          |
+    |        |    ^          ^       |        Grant      |          |
+    |        |     \         |       |                   |          |
+    |        |      \   (4)  |       |                   |          |
+    |    (1) |       \  Authz|       |                   |          |
+    |   Authz|        \ Code |       |                   |  Authz   |
+    | Request|         \     |       |                   |  Server  |
+    |        |          \    |       |                   |          |
+    |        |           \   |       |                   |          |
+    |        v            \  |       |                   |          |
+    | +----------------------------+ |                   |          |
+    | |                            | | (3) Authz Code    |          |
+    | |     Operating System/      |&lt;--------------------|          |
+    | |         Browser            |--------------------&gt;|          |
+    | |                            | | (2) Authz Request |          |
+    | +----------------------------+ |                   +----------+
+    +~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~+</p></s:original></s:block><s:block xml:id="rfc7636-b0046" source-fragment="" source-path="paragraph[46]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">             Figure 1: Authorization Code Interception Attack</h:blockquote><s:original><p>             Figure 1: Authorization Code Interception Attack</p></s:original></s:block><s:block xml:id="rfc7636-b0047" source-fragment="" source-path="paragraph[47]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   A number of pre-conditions need to hold for this attack to work:</h:blockquote><s:original><p>   A number of pre-conditions need to hold for this attack to work:</p></s:original></s:block><s:block xml:id="rfc7636-b0048" source-fragment="" source-path="paragraph[48]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   1. The attacker manages to register a malicious application on the
+      client device and registers a custom URI scheme that is also used
+      by another application.  The operating systems must allow a custom
+      URI scheme to be registered by multiple applications.</h:blockquote><s:original><p>   1. The attacker manages to register a malicious application on the
+      client device and registers a custom URI scheme that is also used
+      by another application.  The operating systems must allow a custom
+      URI scheme to be registered by multiple applications.</p></s:original></s:block><s:block xml:id="rfc7636-b0049" source-fragment="" source-path="paragraph[49]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   2. The OAuth 2.0 authorization code grant is used.</h:blockquote><s:original><p>   2. The OAuth 2.0 authorization code grant is used.</p></s:original></s:block><s:block xml:id="rfc7636-b0050" source-fragment="" source-path="paragraph[50]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   3. The attacker has access to the OAuth 2.0 [RFC6749] "client_id" and
+      "client_secret" (if provisioned).  All OAuth 2.0 native app
+      client-instances use the same "client_id".  Secrets provisioned in
+      client binary applications cannot be considered confidential.</h:blockquote><s:original><p>   3. The attacker has access to the OAuth 2.0 [RFC6749] "client_id" and
+      "client_secret" (if provisioned).  All OAuth 2.0 native app
+      client-instances use the same "client_id".  Secrets provisioned in
+      client binary applications cannot be considered confidential.</p></s:original></s:block><s:block xml:id="rfc7636-b0051" source-fragment="" source-path="paragraph[51]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   4. Either one of the following condition is met:</h:blockquote><s:original><p>   4. Either one of the following condition is met:</p></s:original></s:block><s:block xml:id="rfc7636-b0052" source-fragment="" source-path="paragraph[52]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">      4a. The attacker (via the installed application) is able to
+          observe only the responses from the authorization endpoint.
+          When "code_challenge_method" value is "plain", only this
+          attack is mitigated.</h:blockquote><s:original><p>      4a. The attacker (via the installed application) is able to
+          observe only the responses from the authorization endpoint.
+          When "code_challenge_method" value is "plain", only this
+          attack is mitigated.</p></s:original></s:block><s:block xml:id="rfc7636-b0055" source-fragment="" source-path="paragraph[55]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                    [Page 4]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                    [Page 4]</p></s:original></s:block><s:block xml:id="rfc7636-b0056" source-fragment="" source-path="paragraph[56]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0057" source-fragment="" source-path="paragraph[57]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      4b. A more sophisticated attack scenario allows the attacker to
+          observe requests (in addition to responses) to the
+          authorization endpoint.  The attacker is, however, not able to
+          act as a man in the middle.  This was caused by leaking http
+          log information in the OS.  To mitigate this,
+          "code_challenge_method" value must be set either to "S256" or
+          a value defined by a cryptographically secure
+          "code_challenge_method" extension.</h:blockquote><s:original><p>
+      4b. A more sophisticated attack scenario allows the attacker to
+          observe requests (in addition to responses) to the
+          authorization endpoint.  The attacker is, however, not able to
+          act as a man in the middle.  This was caused by leaking http
+          log information in the OS.  To mitigate this,
+          "code_challenge_method" value must be set either to "S256" or
+          a value defined by a cryptographically secure
+          "code_challenge_method" extension.</p></s:original></s:block><s:block xml:id="rfc7636-b0058" source-fragment="" source-path="paragraph[58]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   While this is a long list of pre-conditions, the described attack has
+   been observed in the wild and has to be considered in OAuth 2.0
+   deployments.  While the OAuth 2.0 threat model (Section 4.4.1 of
+   [RFC6819]) describes mitigation techniques, they are, unfortunately,
+   not applicable since they rely on a per-client instance secret or a
+   per-client instance redirect URI.</h:blockquote><s:original><p>   While this is a long list of pre-conditions, the described attack has
+   been observed in the wild and has to be considered in OAuth 2.0
+   deployments.  While the OAuth 2.0 threat model (Section 4.4.1 of
+   [RFC6819]) describes mitigation techniques, they are, unfortunately,
+   not applicable since they rely on a per-client instance secret or a
+   per-client instance redirect URI.</p></s:original></s:block><s:block xml:id="rfc7636-b0059" source-fragment="" source-path="paragraph[59]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To mitigate this attack, this extension utilizes a dynamically
+   created cryptographically random key called "code verifier".  A
+   unique code verifier is created for every authorization request, and
+   its transformed value, called "code challenge", is sent to the
+   authorization server to obtain the authorization code.  The
+   authorization code obtained is then sent to the token endpoint with
+   the "code verifier", and the server compares it with the previously
+   received request code so that it can perform the proof of possession
+   of the "code verifier" by the client.  This works as the mitigation
+   since the attacker would not know this one-time key, since it is sent
+   over TLS and cannot be intercepted.</h:blockquote><s:original><p>   To mitigate this attack, this extension utilizes a dynamically
+   created cryptographically random key called "code verifier".  A
+   unique code verifier is created for every authorization request, and
+   its transformed value, called "code challenge", is sent to the
+   authorization server to obtain the authorization code.  The
+   authorization code obtained is then sent to the token endpoint with
+   the "code verifier", and the server compares it with the previously
+   received request code so that it can perform the proof of possession
+   of the "code verifier" by the client.  This works as the mitigation
+   since the attacker would not know this one-time key, since it is sent
+   over TLS and cannot be intercepted.</p></s:original></s:block><s:block xml:id="rfc7636-b0060" source-fragment="" source-path="paragraph[60]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">1.1.  Protocol Flow</h:blockquote><s:original><p>1.1.  Protocol Flow</p></s:original></s:block><s:block xml:id="rfc7636-b0061" source-fragment="" source-path="paragraph[61]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">                                                 +-------------------+
+                                                 |   Authz Server    |
+       +--------+                                | +---------------+ |
+       |        |--(A)- Authorization Request ----&gt;|               | |
+       |        |       + t(code_verifier), t_m  | | Authorization | |
+       |        |                                | |    Endpoint   | |
+       |        |&lt;-(B)---- Authorization Code -----|               | |
+       |        |                                | +---------------+ |
+       | Client |                                |                   |
+       |        |                                | +---------------+ |
+       |        |--(C)-- Access Token Request ----&gt;|               | |
+       |        |          + code_verifier       | |    Token      | |
+       |        |                                | |   Endpoint    | |
+       |        |&lt;-(D)------ Access Token ---------|               | |
+       +--------+                                | +---------------+ |
+                                                 +-------------------+</h:blockquote><s:original><p>                                                 +-------------------+
+                                                 |   Authz Server    |
+       +--------+                                | +---------------+ |
+       |        |--(A)- Authorization Request ----&gt;|               | |
+       |        |       + t(code_verifier), t_m  | | Authorization | |
+       |        |                                | |    Endpoint   | |
+       |        |&lt;-(B)---- Authorization Code -----|               | |
+       |        |                                | +---------------+ |
+       | Client |                                |                   |
+       |        |                                | +---------------+ |
+       |        |--(C)-- Access Token Request ----&gt;|               | |
+       |        |          + code_verifier       | |    Token      | |
+       |        |                                | |   Endpoint    | |
+       |        |&lt;-(D)------ Access Token ---------|               | |
+       +--------+                                | +---------------+ |
+                                                 +-------------------+</p></s:original></s:block><s:block xml:id="rfc7636-b0062" source-fragment="" source-path="paragraph[62]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">                     Figure 2: Abstract Protocol Flow</h:blockquote><s:original><p>                     Figure 2: Abstract Protocol Flow</p></s:original></s:block><s:block xml:id="rfc7636-b0064" source-fragment="" source-path="paragraph[64]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                    [Page 5]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                    [Page 5]</p></s:original></s:block><s:block xml:id="rfc7636-b0065" source-fragment="" source-path="paragraph[65]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0066" source-fragment="" source-path="paragraph[66]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   This specification adds additional parameters to the OAuth 2.0
+   Authorization and Access Token Requests, shown in abstract form in
+   Figure 2.</h:blockquote><s:original><p>
+   This specification adds additional parameters to the OAuth 2.0
+   Authorization and Access Token Requests, shown in abstract form in
+   Figure 2.</p></s:original></s:block><s:block xml:id="rfc7636-b0067" source-fragment="" source-path="paragraph[67]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   A. The client creates and records a secret named the "code_verifier"
+      and derives a transformed version "t(code_verifier)" (referred to
+      as the "code_challenge"), which is sent in the OAuth 2.0
+      Authorization Request along with the transformation method "t_m".</h:blockquote><s:original><p>   A. The client creates and records a secret named the "code_verifier"
+      and derives a transformed version "t(code_verifier)" (referred to
+      as the "code_challenge"), which is sent in the OAuth 2.0
+      Authorization Request along with the transformation method "t_m".</p></s:original></s:block><s:block xml:id="rfc7636-b0068" source-fragment="" source-path="paragraph[68]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   B. The Authorization Endpoint responds as usual but records
+      "t(code_verifier)" and the transformation method.</h:blockquote><s:original><p>   B. The Authorization Endpoint responds as usual but records
+      "t(code_verifier)" and the transformation method.</p></s:original></s:block><s:block xml:id="rfc7636-b0069" source-fragment="" source-path="paragraph[69]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   C. The client then sends the authorization code in the Access Token
+      Request as usual but includes the "code_verifier" secret generated
+      at (A).</h:blockquote><s:original><p>   C. The client then sends the authorization code in the Access Token
+      Request as usual but includes the "code_verifier" secret generated
+      at (A).</p></s:original></s:block><s:block xml:id="rfc7636-b0070" source-fragment="" source-path="paragraph[70]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   D. The authorization server transforms "code_verifier" and compares
+      it to "t(code_verifier)" from (B).  Access is denied if they are
+      not equal.</h:blockquote><s:original><p>   D. The authorization server transforms "code_verifier" and compares
+      it to "t(code_verifier)" from (B).  Access is denied if they are
+      not equal.</p></s:original></s:block><s:block xml:id="rfc7636-b0071" source-fragment="" source-path="paragraph[71]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   An attacker who intercepts the authorization code at (B) is unable to
+   redeem it for an access token, as they are not in possession of the
+   "code_verifier" secret.</h:blockquote><s:original><p>   An attacker who intercepts the authorization code at (B) is unable to
+   redeem it for an access token, as they are not in possession of the
+   "code_verifier" secret.</p></s:original></s:block><s:block xml:id="rfc7636-b0072" source-fragment="" source-path="paragraph[72]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">2.  Notational Conventions</h:blockquote><s:original><p>2.  Notational Conventions</p></s:original></s:block><s:block xml:id="rfc7636-b0073" source-fragment="" source-path="paragraph[73]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+   "OPTIONAL" in this document are to be interpreted as described in
+   "Key words for use in RFCs to Indicate Requirement Levels" [RFC2119].
+   If these words are used without being spelled in uppercase, then they
+   are to be interpreted with their natural language meanings.</h:blockquote><s:original><p>   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+   "OPTIONAL" in this document are to be interpreted as described in
+   "Key words for use in RFCs to Indicate Requirement Levels" [RFC2119].
+   If these words are used without being spelled in uppercase, then they
+   are to be interpreted with their natural language meanings.</p></s:original></s:block><s:block xml:id="rfc7636-b0074" source-fragment="" source-path="paragraph[74]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification uses the Augmented Backus-Naur Form (ABNF)
+   notation of [RFC5234].</h:blockquote><s:original><p>   This specification uses the Augmented Backus-Naur Form (ABNF)
+   notation of [RFC5234].</p></s:original></s:block><s:block xml:id="rfc7636-b0075" source-fragment="" source-path="paragraph[75]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   STRING denotes a sequence of zero or more ASCII [RFC20] characters.</h:blockquote><s:original><p>   STRING denotes a sequence of zero or more ASCII [RFC20] characters.</p></s:original></s:block><s:block xml:id="rfc7636-b0076" source-fragment="" source-path="paragraph[76]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   OCTETS denotes a sequence of zero or more octets.</h:blockquote><s:original><p>   OCTETS denotes a sequence of zero or more octets.</p></s:original></s:block><s:block xml:id="rfc7636-b0077" source-fragment="" source-path="paragraph[77]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   ASCII(STRING) denotes the octets of the ASCII [RFC20] representation
+   of STRING where STRING is a sequence of zero or more ASCII
+   characters.</h:blockquote><s:original><p>   ASCII(STRING) denotes the octets of the ASCII [RFC20] representation
+   of STRING where STRING is a sequence of zero or more ASCII
+   characters.</p></s:original></s:block><s:block xml:id="rfc7636-b0078" source-fragment="" source-path="paragraph[78]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   BASE64URL-ENCODE(OCTETS) denotes the base64url encoding of OCTETS,
+   per Appendix A, producing a STRING.</h:blockquote><s:original><p>   BASE64URL-ENCODE(OCTETS) denotes the base64url encoding of OCTETS,
+   per Appendix A, producing a STRING.</p></s:original></s:block><s:block xml:id="rfc7636-b0081" source-fragment="" source-path="paragraph[81]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                    [Page 6]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                    [Page 6]</p></s:original></s:block><s:block xml:id="rfc7636-b0082" source-fragment="" source-path="paragraph[82]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0083" source-fragment="" source-path="paragraph[83]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   BASE64URL-DECODE(STRING) denotes the base64url decoding of STRING,
+   per Appendix A, producing a sequence of octets.</h:blockquote><s:original><p>
+   BASE64URL-DECODE(STRING) denotes the base64url decoding of STRING,
+   per Appendix A, producing a sequence of octets.</p></s:original></s:block><s:block xml:id="rfc7636-b0084" source-fragment="" source-path="paragraph[84]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   SHA256(OCTETS) denotes a SHA2 256-bit hash [RFC6234] of OCTETS.</h:blockquote><s:original><p>   SHA256(OCTETS) denotes a SHA2 256-bit hash [RFC6234] of OCTETS.</p></s:original></s:block><s:block xml:id="rfc7636-b0085" source-fragment="" source-path="paragraph[85]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">3.  Terminology</h:blockquote><s:original><p>3.  Terminology</p></s:original></s:block><s:block xml:id="rfc7636-b0086" source-fragment="" source-path="paragraph[86]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   In addition to the terms defined in OAuth 2.0 [RFC6749], this
+   specification defines the following terms:</h:blockquote><s:original><p>   In addition to the terms defined in OAuth 2.0 [RFC6749], this
+   specification defines the following terms:</p></s:original></s:block><s:block xml:id="rfc7636-b0087" source-fragment="" source-path="paragraph[87]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code verifier
+      A cryptographically random string that is used to correlate the
+      authorization request to the token request.</h:blockquote><s:original><p>   code verifier
+      A cryptographically random string that is used to correlate the
+      authorization request to the token request.</p></s:original></s:block><s:block xml:id="rfc7636-b0088" source-fragment="" source-path="paragraph[88]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code challenge
+      A challenge derived from the code verifier that is sent in the
+      authorization request, to be verified against later.</h:blockquote><s:original><p>   code challenge
+      A challenge derived from the code verifier that is sent in the
+      authorization request, to be verified against later.</p></s:original></s:block><s:block xml:id="rfc7636-b0089" source-fragment="" source-path="paragraph[89]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code challenge method
+      A method that was used to derive code challenge.</h:blockquote><s:original><p>   code challenge method
+      A method that was used to derive code challenge.</p></s:original></s:block><s:block xml:id="rfc7636-b0090" source-fragment="" source-path="paragraph[90]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Base64url Encoding
+      Base64 encoding using the URL- and filename-safe character set
+      defined in Section 5 of [RFC4648], with all trailing '='
+      characters omitted (as permitted by Section 3.2 of [RFC4648]) and
+      without the inclusion of any line breaks, whitespace, or other
+      additional characters.  (See Appendix A for notes on implementing
+      base64url encoding without padding.)</h:blockquote><s:original><p>   Base64url Encoding
+      Base64 encoding using the URL- and filename-safe character set
+      defined in Section 5 of [RFC4648], with all trailing '='
+      characters omitted (as permitted by Section 3.2 of [RFC4648]) and
+      without the inclusion of any line breaks, whitespace, or other
+      additional characters.  (See Appendix A for notes on implementing
+      base64url encoding without padding.)</p></s:original></s:block><s:block xml:id="rfc7636-b0091" source-fragment="" source-path="paragraph[91]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">3.1.  Abbreviations</h:blockquote><s:original><p>3.1.  Abbreviations</p></s:original></s:block><s:block xml:id="rfc7636-b0092" source-fragment="" source-path="paragraph[92]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   ABNF   Augmented Backus-Naur Form</h:blockquote><s:original><p>   ABNF   Augmented Backus-Naur Form</p></s:original></s:block><s:block xml:id="rfc7636-b0093" source-fragment="" source-path="paragraph[93]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Authz  Authorization</h:blockquote><s:original><p>   Authz  Authorization</p></s:original></s:block><s:block xml:id="rfc7636-b0094" source-fragment="" source-path="paragraph[94]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   PKCE   Proof Key for Code Exchange</h:blockquote><s:original><p>   PKCE   Proof Key for Code Exchange</p></s:original></s:block><s:block xml:id="rfc7636-b0095" source-fragment="" source-path="paragraph[95]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   MITM   Man-in-the-middle</h:blockquote><s:original><p>   MITM   Man-in-the-middle</p></s:original></s:block><s:block xml:id="rfc7636-b0096" source-fragment="" source-path="paragraph[96]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   MTI    Mandatory To Implement</h:blockquote><s:original><p>   MTI    Mandatory To Implement</p></s:original></s:block><s:block xml:id="rfc7636-b0102" source-fragment="" source-path="paragraph[102]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                    [Page 7]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                    [Page 7]</p></s:original></s:block><s:block xml:id="rfc7636-b0103" source-fragment="" source-path="paragraph[103]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0104" source-fragment="" source-path="paragraph[104]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+4.  Protocol</h:blockquote><s:original><p>
+4.  Protocol</p></s:original></s:block><s:block xml:id="rfc7636-b0105" source-fragment="" source-path="paragraph[105]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">4.1.  Client Creates a Code Verifier</h:blockquote><s:original><p>4.1.  Client Creates a Code Verifier</p></s:original></s:block><s:block xml:id="rfc7636-b0106" source-fragment="" source-path="paragraph[106]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The client first creates a code verifier, "code_verifier", for each
+   OAuth 2.0 [RFC6749] Authorization Request, in the following manner:</h:blockquote><s:original><p>   The client first creates a code verifier, "code_verifier", for each
+   OAuth 2.0 [RFC6749] Authorization Request, in the following manner:</p></s:original></s:block><s:block xml:id="rfc7636-b0107" source-fragment="" source-path="paragraph[107]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code_verifier = high-entropy cryptographic random STRING using the
+   unreserved characters [A-Z] / [a-z] / [0-9] / "-" / "." / "_" / "~"
+   from Section 2.3 of [RFC3986], with a minimum length of 43 characters
+   and a maximum length of 128 characters.</h:blockquote><s:original><p>   code_verifier = high-entropy cryptographic random STRING using the
+   unreserved characters [A-Z] / [a-z] / [0-9] / "-" / "." / "_" / "~"
+   from Section 2.3 of [RFC3986], with a minimum length of 43 characters
+   and a maximum length of 128 characters.</p></s:original></s:block><s:block xml:id="rfc7636-b0108" source-fragment="" source-path="paragraph[108]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   ABNF for "code_verifier" is as follows.</h:blockquote><s:original><p>   ABNF for "code_verifier" is as follows.</p></s:original></s:block><s:block xml:id="rfc7636-b0109" source-fragment="" source-path="paragraph[109]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code-verifier = 43*128unreserved
+   unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
+   ALPHA = %x41-5A / %x61-7A
+   DIGIT = %x30-39</h:blockquote><s:original><p>   code-verifier = 43*128unreserved
+   unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
+   ALPHA = %x41-5A / %x61-7A
+   DIGIT = %x30-39</p></s:original></s:block><s:block xml:id="rfc7636-b0110" source-fragment="" source-path="paragraph[110]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   NOTE: The code verifier SHOULD have enough entropy to make it
+   impractical to guess the value.  It is RECOMMENDED that the output of
+   a suitable random number generator be used to create a 32-octet
+   sequence.  The octet sequence is then base64url-encoded to produce a
+   43-octet URL safe string to use as the code verifier.</h:blockquote><s:original><p>   NOTE: The code verifier SHOULD have enough entropy to make it
+   impractical to guess the value.  It is RECOMMENDED that the output of
+   a suitable random number generator be used to create a 32-octet
+   sequence.  The octet sequence is then base64url-encoded to produce a
+   43-octet URL safe string to use as the code verifier.</p></s:original></s:block><s:block xml:id="rfc7636-b0111" source-fragment="" source-path="paragraph[111]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">4.2.  Client Creates the Code Challenge</h:blockquote><s:original><p>4.2.  Client Creates the Code Challenge</p></s:original></s:block><s:block xml:id="rfc7636-b0112" source-fragment="" source-path="paragraph[112]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The client then creates a code challenge derived from the code
+   verifier by using one of the following transformations on the code
+   verifier:</h:blockquote><s:original><p>   The client then creates a code challenge derived from the code
+   verifier by using one of the following transformations on the code
+   verifier:</p></s:original></s:block><s:block xml:id="rfc7636-b0113" source-fragment="" source-path="paragraph[113]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   plain
+      code_challenge = code_verifier</h:blockquote><s:original><p>   plain
+      code_challenge = code_verifier</p></s:original></s:block><s:block xml:id="rfc7636-b0114" source-fragment="" source-path="paragraph[114]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   S256
+      code_challenge = BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))</h:blockquote><s:original><p>   S256
+      code_challenge = BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))</p></s:original></s:block><s:block xml:id="rfc7636-b0115" source-fragment="" source-path="paragraph[115]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the client is capable of using "S256", it MUST use "S256", as
+   "S256" is Mandatory To Implement (MTI) on the server.  Clients are
+   permitted to use "plain" only if they cannot support "S256" for some
+   technical reason and know via out-of-band configuration that the
+   server supports "plain".</h:blockquote><s:original><p>   If the client is capable of using "S256", it MUST use "S256", as
+   "S256" is Mandatory To Implement (MTI) on the server.  Clients are
+   permitted to use "plain" only if they cannot support "S256" for some
+   technical reason and know via out-of-band configuration that the
+   server supports "plain".</p></s:original></s:block><s:block xml:id="rfc7636-b0116" source-fragment="" source-path="paragraph[116]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The plain transformation is for compatibility with existing
+   deployments and for constrained environments that can't use the S256
+   transformation.</h:blockquote><s:original><p>   The plain transformation is for compatibility with existing
+   deployments and for constrained environments that can't use the S256
+   transformation.</p></s:original></s:block><s:block xml:id="rfc7636-b0119" source-fragment="" source-path="paragraph[119]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                    [Page 8]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                    [Page 8]</p></s:original></s:block><s:block xml:id="rfc7636-b0120" source-fragment="" source-path="paragraph[120]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0121" source-fragment="" source-path="paragraph[121]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   ABNF for "code_challenge" is as follows.</h:blockquote><s:original><p>
+   ABNF for "code_challenge" is as follows.</p></s:original></s:block><s:block xml:id="rfc7636-b0122" source-fragment="" source-path="paragraph[122]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code-challenge = 43*128unreserved
+   unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
+   ALPHA = %x41-5A / %x61-7A
+   DIGIT = %x30-39</h:blockquote><s:original><p>   code-challenge = 43*128unreserved
+   unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
+   ALPHA = %x41-5A / %x61-7A
+   DIGIT = %x30-39</p></s:original></s:block><s:block xml:id="rfc7636-b0123" source-fragment="" source-path="paragraph[123]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">4.3.  Client Sends the Code Challenge with the Authorization Request</h:blockquote><s:original><p>4.3.  Client Sends the Code Challenge with the Authorization Request</p></s:original></s:block><s:block xml:id="rfc7636-b0124" source-fragment="" source-path="paragraph[124]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The client sends the code challenge as part of the OAuth 2.0
+   Authorization Request (Section 4.1.1 of [RFC6749]) using the
+   following additional parameters:</h:blockquote><s:original><p>   The client sends the code challenge as part of the OAuth 2.0
+   Authorization Request (Section 4.1.1 of [RFC6749]) using the
+   following additional parameters:</p></s:original></s:block><s:block xml:id="rfc7636-b0125" source-fragment="" source-path="paragraph[125]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code_challenge
+      REQUIRED.  Code challenge.</h:blockquote><s:original><p>   code_challenge
+      REQUIRED.  Code challenge.</p></s:original></s:block><s:block xml:id="rfc7636-b0126" source-fragment="" source-path="paragraph[126]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code_challenge_method
+      OPTIONAL, defaults to "plain" if not present in the request.  Code
+      verifier transformation method is "S256" or "plain".</h:blockquote><s:original><p>   code_challenge_method
+      OPTIONAL, defaults to "plain" if not present in the request.  Code
+      verifier transformation method is "S256" or "plain".</p></s:original></s:block><s:block xml:id="rfc7636-b0127" source-fragment="" source-path="paragraph[127]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">4.4.  Server Returns the Code</h:blockquote><s:original><p>4.4.  Server Returns the Code</p></s:original></s:block><s:block xml:id="rfc7636-b0128" source-fragment="" source-path="paragraph[128]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   When the server issues the authorization code in the authorization
+   response, it MUST associate the "code_challenge" and
+   "code_challenge_method" values with the authorization code so it can
+   be verified later.</h:blockquote><s:original><p>   When the server issues the authorization code in the authorization
+   response, it MUST associate the "code_challenge" and
+   "code_challenge_method" values with the authorization code so it can
+   be verified later.</p></s:original></s:block><s:block xml:id="rfc7636-b0129" source-fragment="" source-path="paragraph[129]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Typically, the "code_challenge" and "code_challenge_method" values
+   are stored in encrypted form in the "code" itself but could
+   alternatively be stored on the server associated with the code.  The
+   server MUST NOT include the "code_challenge" value in client requests
+   in a form that other entities can extract.</h:blockquote><s:original><p>   Typically, the "code_challenge" and "code_challenge_method" values
+   are stored in encrypted form in the "code" itself but could
+   alternatively be stored on the server associated with the code.  The
+   server MUST NOT include the "code_challenge" value in client requests
+   in a form that other entities can extract.</p></s:original></s:block><s:block xml:id="rfc7636-b0130" source-fragment="" source-path="paragraph[130]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The exact method that the server uses to associate the
+   "code_challenge" with the issued "code" is out of scope for this
+   specification.</h:blockquote><s:original><p>   The exact method that the server uses to associate the
+   "code_challenge" with the issued "code" is out of scope for this
+   specification.</p></s:original></s:block><s:block xml:id="rfc7636-b0131" source-fragment="" source-path="paragraph[131]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">4.4.1.  Error Response</h:blockquote><s:original><p>4.4.1.  Error Response</p></s:original></s:block><s:block xml:id="rfc7636-b0132" source-fragment="" source-path="paragraph[132]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the server requires Proof Key for Code Exchange (PKCE) by OAuth
+   public clients and the client does not send the "code_challenge" in
+   the request, the authorization endpoint MUST return the authorization
+   error response with the "error" value set to "invalid_request".  The
+   "error_description" or the response of "error_uri" SHOULD explain the
+   nature of error, e.g., code challenge required.</h:blockquote><s:original><p>   If the server requires Proof Key for Code Exchange (PKCE) by OAuth
+   public clients and the client does not send the "code_challenge" in
+   the request, the authorization endpoint MUST return the authorization
+   error response with the "error" value set to "invalid_request".  The
+   "error_description" or the response of "error_uri" SHOULD explain the
+   nature of error, e.g., code challenge required.</p></s:original></s:block><s:block xml:id="rfc7636-b0135" source-fragment="" source-path="paragraph[135]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                    [Page 9]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                    [Page 9]</p></s:original></s:block><s:block xml:id="rfc7636-b0136" source-fragment="" source-path="paragraph[136]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0137" source-fragment="" source-path="paragraph[137]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   If the server supporting PKCE does not support the requested
+   transformation, the authorization endpoint MUST return the
+   authorization error response with "error" value set to
+   "invalid_request".  The "error_description" or the response of
+   "error_uri" SHOULD explain the nature of error, e.g., transform
+   algorithm not supported.</h:blockquote><s:original><p>
+   If the server supporting PKCE does not support the requested
+   transformation, the authorization endpoint MUST return the
+   authorization error response with "error" value set to
+   "invalid_request".  The "error_description" or the response of
+   "error_uri" SHOULD explain the nature of error, e.g., transform
+   algorithm not supported.</p></s:original></s:block><s:block xml:id="rfc7636-b0138" source-fragment="" source-path="paragraph[138]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">4.5.  Client Sends the Authorization Code and the Code Verifier to the
+      Token Endpoint</h:blockquote><s:original><p>4.5.  Client Sends the Authorization Code and the Code Verifier to the
+      Token Endpoint</p></s:original></s:block><s:block xml:id="rfc7636-b0139" source-fragment="" source-path="paragraph[139]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Upon receipt of the Authorization Code, the client sends the Access
+   Token Request to the token endpoint.  In addition to the parameters
+   defined in the OAuth 2.0 Access Token Request (Section 4.1.3 of
+   [RFC6749]), it sends the following parameter:</h:blockquote><s:original><p>   Upon receipt of the Authorization Code, the client sends the Access
+   Token Request to the token endpoint.  In addition to the parameters
+   defined in the OAuth 2.0 Access Token Request (Section 4.1.3 of
+   [RFC6749]), it sends the following parameter:</p></s:original></s:block><s:block xml:id="rfc7636-b0140" source-fragment="" source-path="paragraph[140]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code_verifier
+      REQUIRED.  Code verifier</h:blockquote><s:original><p>   code_verifier
+      REQUIRED.  Code verifier</p></s:original></s:block><s:block xml:id="rfc7636-b0141" source-fragment="" source-path="paragraph[141]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The "code_challenge_method" is bound to the Authorization Code when
+   the Authorization Code is issued.  That is the method that the token
+   endpoint MUST use to verify the "code_verifier".</h:blockquote><s:original><p>   The "code_challenge_method" is bound to the Authorization Code when
+   the Authorization Code is issued.  That is the method that the token
+   endpoint MUST use to verify the "code_verifier".</p></s:original></s:block><s:block xml:id="rfc7636-b0142" source-fragment="" source-path="paragraph[142]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">4.6.  Server Verifies code_verifier before Returning the Tokens</h:blockquote><s:original><p>4.6.  Server Verifies code_verifier before Returning the Tokens</p></s:original></s:block><s:block xml:id="rfc7636-b0143" source-fragment="" source-path="paragraph[143]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Upon receipt of the request at the token endpoint, the server
+   verifies it by calculating the code challenge from the received
+   "code_verifier" and comparing it with the previously associated
+   "code_challenge", after first transforming it according to the
+   "code_challenge_method" method specified by the client.</h:blockquote><s:original><p>   Upon receipt of the request at the token endpoint, the server
+   verifies it by calculating the code challenge from the received
+   "code_verifier" and comparing it with the previously associated
+   "code_challenge", after first transforming it according to the
+   "code_challenge_method" method specified by the client.</p></s:original></s:block><s:block xml:id="rfc7636-b0144" source-fragment="" source-path="paragraph[144]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the "code_challenge_method" from Section 4.3 was "S256", the
+   received "code_verifier" is hashed by SHA-256, base64url-encoded, and
+   then compared to the "code_challenge", i.e.:</h:blockquote><s:original><p>   If the "code_challenge_method" from Section 4.3 was "S256", the
+   received "code_verifier" is hashed by SHA-256, base64url-encoded, and
+   then compared to the "code_challenge", i.e.:</p></s:original></s:block><s:block xml:id="rfc7636-b0145" source-fragment="" source-path="paragraph[145]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   BASE64URL-ENCODE(SHA256(ASCII(code_verifier))) == code_challenge</h:blockquote><s:original><p>   BASE64URL-ENCODE(SHA256(ASCII(code_verifier))) == code_challenge</p></s:original></s:block><s:block xml:id="rfc7636-b0146" source-fragment="" source-path="paragraph[146]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the "code_challenge_method" from Section 4.3 was "plain", they are
+   compared directly, i.e.:</h:blockquote><s:original><p>   If the "code_challenge_method" from Section 4.3 was "plain", they are
+   compared directly, i.e.:</p></s:original></s:block><s:block xml:id="rfc7636-b0147" source-fragment="" source-path="paragraph[147]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   code_verifier == code_challenge.</h:blockquote><s:original><p>   code_verifier == code_challenge.</p></s:original></s:block><s:block xml:id="rfc7636-b0148" source-fragment="" source-path="paragraph[148]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the values are equal, the token endpoint MUST continue processing
+   as normal (as defined by OAuth 2.0 [RFC6749]).  If the values are not
+   equal, an error response indicating "invalid_grant" as described in
+   Section 5.2 of [RFC6749] MUST be returned.</h:blockquote><s:original><p>   If the values are equal, the token endpoint MUST continue processing
+   as normal (as defined by OAuth 2.0 [RFC6749]).  If the values are not
+   equal, an error response indicating "invalid_grant" as described in
+   Section 5.2 of [RFC6749] MUST be returned.</p></s:original></s:block><s:block xml:id="rfc7636-b0151" source-fragment="" source-path="paragraph[151]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                   [Page 10]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                   [Page 10]</p></s:original></s:block><s:block xml:id="rfc7636-b0152" source-fragment="" source-path="paragraph[152]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0153" source-fragment="" source-path="paragraph[153]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+5.  Compatibility</h:blockquote><s:original><p>
+5.  Compatibility</p></s:original></s:block><s:block xml:id="rfc7636-b0154" source-fragment="" source-path="paragraph[154]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Server implementations of this specification MAY accept OAuth2.0
+   clients that do not implement this extension.  If the "code_verifier"
+   is not received from the client in the Authorization Request, servers
+   supporting backwards compatibility revert to the OAuth 2.0 [RFC6749]
+   protocol without this extension.</h:blockquote><s:original><p>   Server implementations of this specification MAY accept OAuth2.0
+   clients that do not implement this extension.  If the "code_verifier"
+   is not received from the client in the Authorization Request, servers
+   supporting backwards compatibility revert to the OAuth 2.0 [RFC6749]
+   protocol without this extension.</p></s:original></s:block><s:block xml:id="rfc7636-b0155" source-fragment="" source-path="paragraph[155]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   As the OAuth 2.0 [RFC6749] server responses are unchanged by this
+   specification, client implementations of this specification do not
+   need to know if the server has implemented this specification or not
+   and SHOULD send the additional parameters as defined in Section 4 to
+   all servers.</h:blockquote><s:original><p>   As the OAuth 2.0 [RFC6749] server responses are unchanged by this
+   specification, client implementations of this specification do not
+   need to know if the server has implemented this specification or not
+   and SHOULD send the additional parameters as defined in Section 4 to
+   all servers.</p></s:original></s:block><s:block xml:id="rfc7636-b0156" source-fragment="" source-path="paragraph[156]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.  IANA Considerations</h:blockquote><s:original><p>6.  IANA Considerations</p></s:original></s:block><s:block xml:id="rfc7636-b0157" source-fragment="" source-path="paragraph[157]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   IANA has made the following registrations per this document.</h:blockquote><s:original><p>   IANA has made the following registrations per this document.</p></s:original></s:block><s:block xml:id="rfc7636-b0158" source-fragment="" source-path="paragraph[158]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.1.  OAuth Parameters Registry</h:blockquote><s:original><p>6.1.  OAuth Parameters Registry</p></s:original></s:block><s:block xml:id="rfc7636-b0159" source-fragment="" source-path="paragraph[159]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification registers the following parameters in the IANA
+   "OAuth Parameters" registry defined in OAuth 2.0 [RFC6749].</h:blockquote><s:original><p>   This specification registers the following parameters in the IANA
+   "OAuth Parameters" registry defined in OAuth 2.0 [RFC6749].</p></s:original></s:block><s:block xml:id="rfc7636-b0160" source-fragment="" source-path="paragraph[160]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  Parameter name: code_verifier
+   o  Parameter usage location: token request
+   o  Change controller: IESG
+   o  Specification document(s): RFC 7636 (this document)</h:blockquote><s:original><p>   o  Parameter name: code_verifier
+   o  Parameter usage location: token request
+   o  Change controller: IESG
+   o  Specification document(s): RFC 7636 (this document)</p></s:original></s:block><s:block xml:id="rfc7636-b0161" source-fragment="" source-path="paragraph[161]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  Parameter name: code_challenge
+   o  Parameter usage location: authorization request
+   o  Change controller: IESG
+   o  Specification document(s): RFC 7636 (this document)</h:blockquote><s:original><p>   o  Parameter name: code_challenge
+   o  Parameter usage location: authorization request
+   o  Change controller: IESG
+   o  Specification document(s): RFC 7636 (this document)</p></s:original></s:block><s:block xml:id="rfc7636-b0162" source-fragment="" source-path="paragraph[162]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  Parameter name: code_challenge_method
+   o  Parameter usage location: authorization request
+   o  Change controller: IESG
+   o  Specification document(s): RFC 7636 (this document)</h:blockquote><s:original><p>   o  Parameter name: code_challenge_method
+   o  Parameter usage location: authorization request
+   o  Change controller: IESG
+   o  Specification document(s): RFC 7636 (this document)</p></s:original></s:block><s:block xml:id="rfc7636-b0163" source-fragment="" source-path="paragraph[163]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.2.  PKCE Code Challenge Method Registry</h:blockquote><s:original><p>6.2.  PKCE Code Challenge Method Registry</p></s:original></s:block><s:block xml:id="rfc7636-b0164" source-fragment="" source-path="paragraph[164]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification establishes the "PKCE Code Challenge Methods"
+   registry.  The new registry should be a sub-registry of the "OAuth
+   Parameters" registry.</h:blockquote><s:original><p>   This specification establishes the "PKCE Code Challenge Methods"
+   registry.  The new registry should be a sub-registry of the "OAuth
+   Parameters" registry.</p></s:original></s:block><s:block xml:id="rfc7636-b0165" source-fragment="" source-path="paragraph[165]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Additional "code_challenge_method" types for use with the
+   authorization endpoint are registered using the Specification
+   Required policy [RFC5226], which includes review of the request by
+   one or more Designated Experts (DEs).  The DEs will ensure that there</h:blockquote><s:original><p>   Additional "code_challenge_method" types for use with the
+   authorization endpoint are registered using the Specification
+   Required policy [RFC5226], which includes review of the request by
+   one or more Designated Experts (DEs).  The DEs will ensure that there</p></s:original></s:block><s:block xml:id="rfc7636-b0167" source-fragment="" source-path="paragraph[167]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                   [Page 11]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                   [Page 11]</p></s:original></s:block><s:block xml:id="rfc7636-b0168" source-fragment="" source-path="paragraph[168]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0169" source-fragment="" source-path="paragraph[169]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   is at least a two-week review of the request on the oauth-ext-
+   review@ietf.org mailing list and that any discussion on that list
+   converges before they respond to the request.  To allow for the
+   allocation of values prior to publication, the Designated Expert(s)
+   may approve registration once they are satisfied that an acceptable
+   specification will be published.</h:blockquote><s:original><p>
+   is at least a two-week review of the request on the oauth-ext-
+   review@ietf.org mailing list and that any discussion on that list
+   converges before they respond to the request.  To allow for the
+   allocation of values prior to publication, the Designated Expert(s)
+   may approve registration once they are satisfied that an acceptable
+   specification will be published.</p></s:original></s:block><s:block xml:id="rfc7636-b0170" source-fragment="" source-path="paragraph[170]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Registration requests and discussion on the oauth-ext-review@ietf.org
+   mailing list should use an appropriate subject, such as "Request for
+   PKCE code_challenge_method: example").</h:blockquote><s:original><p>   Registration requests and discussion on the oauth-ext-review@ietf.org
+   mailing list should use an appropriate subject, such as "Request for
+   PKCE code_challenge_method: example").</p></s:original></s:block><s:block xml:id="rfc7636-b0171" source-fragment="" source-path="paragraph[171]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The Designated Expert(s) should consider the discussion on the
+   mailing list, as well as the overall security properties of the
+   challenge method when evaluating registration requests.  New methods
+   should not disclose the value of the code_verifier in the request to
+   the Authorization endpoint.  Denials should include an explanation
+   and, if applicable, suggestions as to how to make the request
+   successful.</h:blockquote><s:original><p>   The Designated Expert(s) should consider the discussion on the
+   mailing list, as well as the overall security properties of the
+   challenge method when evaluating registration requests.  New methods
+   should not disclose the value of the code_verifier in the request to
+   the Authorization endpoint.  Denials should include an explanation
+   and, if applicable, suggestions as to how to make the request
+   successful.</p></s:original></s:block><s:block xml:id="rfc7636-b0172" source-fragment="" source-path="paragraph[172]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.2.1.  Registration Template</h:blockquote><s:original><p>6.2.1.  Registration Template</p></s:original></s:block><s:block xml:id="rfc7636-b0173" source-fragment="" source-path="paragraph[173]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Code Challenge Method Parameter Name:
+      The name requested (e.g., "example").  Because a core goal of this
+      specification is for the resulting representations to be compact,
+      it is RECOMMENDED that the name be short -- not to exceed 8
+      characters without a compelling reason to do so.  This name is
+      case-sensitive.  Names may not match other registered names in a
+      case-insensitive manner unless the Designated Expert(s) states
+      that there is a compelling reason to allow an exception in this
+      particular case.</h:blockquote><s:original><p>   Code Challenge Method Parameter Name:
+      The name requested (e.g., "example").  Because a core goal of this
+      specification is for the resulting representations to be compact,
+      it is RECOMMENDED that the name be short -- not to exceed 8
+      characters without a compelling reason to do so.  This name is
+      case-sensitive.  Names may not match other registered names in a
+      case-insensitive manner unless the Designated Expert(s) states
+      that there is a compelling reason to allow an exception in this
+      particular case.</p></s:original></s:block><s:block xml:id="rfc7636-b0174" source-fragment="" source-path="paragraph[174]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Change Controller:
+      For Standards Track RFCs, state "IESG".  For others, give the name
+      of the responsible party.  Other details (e.g., postal address,
+      email address, and home page URI) may also be included.</h:blockquote><s:original><p>   Change Controller:
+      For Standards Track RFCs, state "IESG".  For others, give the name
+      of the responsible party.  Other details (e.g., postal address,
+      email address, and home page URI) may also be included.</p></s:original></s:block><s:block xml:id="rfc7636-b0175" source-fragment="" source-path="paragraph[175]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Specification Document(s):
+      Reference to the document(s) that specifies the parameter,
+      preferably including URI(s) that can be used to retrieve copies of
+      the document(s).  An indication of the relevant sections may also
+      be included but is not required.</h:blockquote><s:original><p>   Specification Document(s):
+      Reference to the document(s) that specifies the parameter,
+      preferably including URI(s) that can be used to retrieve copies of
+      the document(s).  An indication of the relevant sections may also
+      be included but is not required.</p></s:original></s:block><s:block xml:id="rfc7636-b0180" source-fragment="" source-path="paragraph[180]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                   [Page 12]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                   [Page 12]</p></s:original></s:block><s:block xml:id="rfc7636-b0181" source-fragment="" source-path="paragraph[181]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0182" source-fragment="" source-path="paragraph[182]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+6.2.2.  Initial Registry Contents</h:blockquote><s:original><p>
+6.2.2.  Initial Registry Contents</p></s:original></s:block><s:block xml:id="rfc7636-b0183" source-fragment="" source-path="paragraph[183]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Per this document, IANA has registered the Code Challenge Method
+   Parameter Names defined in Section 4.2 in this registry.</h:blockquote><s:original><p>   Per this document, IANA has registered the Code Challenge Method
+   Parameter Names defined in Section 4.2 in this registry.</p></s:original></s:block><s:block xml:id="rfc7636-b0184" source-fragment="" source-path="paragraph[184]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  Code Challenge Method Parameter Name: plain
+   o  Change Controller: IESG
+   o  Specification Document(s): Section 4.2 of RFC 7636 (this document)</h:blockquote><s:original><p>   o  Code Challenge Method Parameter Name: plain
+   o  Change Controller: IESG
+   o  Specification Document(s): Section 4.2 of RFC 7636 (this document)</p></s:original></s:block><s:block xml:id="rfc7636-b0185" source-fragment="" source-path="paragraph[185]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  Code Challenge Method Parameter Name: S256
+   o  Change Controller: IESG
+   o  Specification Document(s): Section 4.2 of RFC 7636 (this document)</h:blockquote><s:original><p>   o  Code Challenge Method Parameter Name: S256
+   o  Change Controller: IESG
+   o  Specification Document(s): Section 4.2 of RFC 7636 (this document)</p></s:original></s:block><s:block xml:id="rfc7636-b0186" source-fragment="" source-path="paragraph[186]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">7.  Security Considerations</h:blockquote><s:original><p>7.  Security Considerations</p></s:original></s:block><s:block xml:id="rfc7636-b0187" source-fragment="" source-path="paragraph[187]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">7.1.  Entropy of the code_verifier</h:blockquote><s:original><p>7.1.  Entropy of the code_verifier</p></s:original></s:block><s:block xml:id="rfc7636-b0188" source-fragment="" source-path="paragraph[188]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The security model relies on the fact that the code verifier is not
+   learned or guessed by the attacker.  It is vitally important to
+   adhere to this principle.  As such, the code verifier has to be
+   created in such a manner that it is cryptographically random and has
+   high entropy that it is not practical for the attacker to guess.</h:blockquote><s:original><p>   The security model relies on the fact that the code verifier is not
+   learned or guessed by the attacker.  It is vitally important to
+   adhere to this principle.  As such, the code verifier has to be
+   created in such a manner that it is cryptographically random and has
+   high entropy that it is not practical for the attacker to guess.</p></s:original></s:block><s:block xml:id="rfc7636-b0189" source-fragment="" source-path="paragraph[189]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The client SHOULD create a "code_verifier" with a minimum of 256 bits
+   of entropy.  This can be done by having a suitable random number
+   generator create a 32-octet sequence.  The octet sequence can then be
+   base64url-encoded to produce a 43-octet URL safe string to use as a
+   "code_challenge" that has the required entropy.</h:blockquote><s:original><p>   The client SHOULD create a "code_verifier" with a minimum of 256 bits
+   of entropy.  This can be done by having a suitable random number
+   generator create a 32-octet sequence.  The octet sequence can then be
+   base64url-encoded to produce a 43-octet URL safe string to use as a
+   "code_challenge" that has the required entropy.</p></s:original></s:block><s:block xml:id="rfc7636-b0190" source-fragment="" source-path="paragraph[190]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">7.2.  Protection against Eavesdroppers</h:blockquote><s:original><p>7.2.  Protection against Eavesdroppers</p></s:original></s:block><s:block xml:id="rfc7636-b0191" source-fragment="" source-path="paragraph[191]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Clients MUST NOT downgrade to "plain" after trying the "S256" method.
+   Servers that support PKCE are required to support "S256", and servers
+   that do not support PKCE will simply ignore the unknown
+   "code_verifier".  Because of this, an error when "S256" is presented
+   can only mean that the server is faulty or that a MITM attacker is
+   trying a downgrade attack.</h:blockquote><s:original><p>   Clients MUST NOT downgrade to "plain" after trying the "S256" method.
+   Servers that support PKCE are required to support "S256", and servers
+   that do not support PKCE will simply ignore the unknown
+   "code_verifier".  Because of this, an error when "S256" is presented
+   can only mean that the server is faulty or that a MITM attacker is
+   trying a downgrade attack.</p></s:original></s:block><s:block xml:id="rfc7636-b0192" source-fragment="" source-path="paragraph[192]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The "S256" method protects against eavesdroppers observing or
+   intercepting the "code_challenge", because the challenge cannot be
+   used without the verifier.  With the "plain" method, there is a
+   chance that "code_challenge" will be observed by the attacker on the
+   device or in the http request.  Since the code challenge is the same
+   as the code verifier in this case, the "plain" method does not
+   protect against the eavesdropping of the initial request.</h:blockquote><s:original><p>   The "S256" method protects against eavesdroppers observing or
+   intercepting the "code_challenge", because the challenge cannot be
+   used without the verifier.  With the "plain" method, there is a
+   chance that "code_challenge" will be observed by the attacker on the
+   device or in the http request.  Since the code challenge is the same
+   as the code verifier in this case, the "plain" method does not
+   protect against the eavesdropping of the initial request.</p></s:original></s:block><s:block xml:id="rfc7636-b0193" source-fragment="" source-path="paragraph[193]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The use of "S256" protects against disclosure of the "code_verifier"
+   value to an attacker.</h:blockquote><s:original><p>   The use of "S256" protects against disclosure of the "code_verifier"
+   value to an attacker.</p></s:original></s:block><s:block xml:id="rfc7636-b0195" source-fragment="" source-path="paragraph[195]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                   [Page 13]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                   [Page 13]</p></s:original></s:block><s:block xml:id="rfc7636-b0196" source-fragment="" source-path="paragraph[196]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0197" source-fragment="" source-path="paragraph[197]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   Because of this, "plain" SHOULD NOT be used and exists only for
+   compatibility with deployed implementations where the request path is
+   already protected.  The "plain" method SHOULD NOT be used in new
+   implementations, unless they cannot support "S256" for some technical
+   reason.</h:blockquote><s:original><p>
+   Because of this, "plain" SHOULD NOT be used and exists only for
+   compatibility with deployed implementations where the request path is
+   already protected.  The "plain" method SHOULD NOT be used in new
+   implementations, unless they cannot support "S256" for some technical
+   reason.</p></s:original></s:block><s:block xml:id="rfc7636-b0198" source-fragment="" source-path="paragraph[198]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The "S256" code challenge method or other cryptographically secure
+   code challenge method extension SHOULD be used.  The "plain" code
+   challenge method relies on the operating system and transport
+   security not to disclose the request to an attacker.</h:blockquote><s:original><p>   The "S256" code challenge method or other cryptographically secure
+   code challenge method extension SHOULD be used.  The "plain" code
+   challenge method relies on the operating system and transport
+   security not to disclose the request to an attacker.</p></s:original></s:block><s:block xml:id="rfc7636-b0199" source-fragment="" source-path="paragraph[199]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the code challenge method is "plain" and the code challenge is to
+   be returned inside authorization "code" to achieve a stateless
+   server, it MUST be encrypted in such a manner that only the server
+   can decrypt and extract it.</h:blockquote><s:original><p>   If the code challenge method is "plain" and the code challenge is to
+   be returned inside authorization "code" to achieve a stateless
+   server, it MUST be encrypted in such a manner that only the server
+   can decrypt and extract it.</p></s:original></s:block><s:block xml:id="rfc7636-b0200" source-fragment="" source-path="paragraph[200]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">7.3.  Salting the code_challenge</h:blockquote><s:original><p>7.3.  Salting the code_challenge</p></s:original></s:block><s:block xml:id="rfc7636-b0201" source-fragment="" source-path="paragraph[201]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To reduce implementation complexity, salting is not used in the
+   production of the code challenge, as the code verifier contains
+   sufficient entropy to prevent brute-force attacks.  Concatenating a
+   publicly known value to a code verifier (containing 256 bits of
+   entropy) and then hashing it with SHA256 to produce a code challenge
+   would not increase the number of attempts necessary to brute force a
+   valid value for code verifier.</h:blockquote><s:original><p>   To reduce implementation complexity, salting is not used in the
+   production of the code challenge, as the code verifier contains
+   sufficient entropy to prevent brute-force attacks.  Concatenating a
+   publicly known value to a code verifier (containing 256 bits of
+   entropy) and then hashing it with SHA256 to produce a code challenge
+   would not increase the number of attempts necessary to brute force a
+   valid value for code verifier.</p></s:original></s:block><s:block xml:id="rfc7636-b0202" source-fragment="" source-path="paragraph[202]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   While the "S256" transformation is like hashing a password, there are
+   important differences.  Passwords tend to be relatively low-entropy
+   words that can be hashed offline and the hash looked up in a
+   dictionary.  By concatenating a unique though public value to each
+   password prior to hashing, the dictionary space that an attacker
+   needs to search is greatly expanded.</h:blockquote><s:original><p>   While the "S256" transformation is like hashing a password, there are
+   important differences.  Passwords tend to be relatively low-entropy
+   words that can be hashed offline and the hash looked up in a
+   dictionary.  By concatenating a unique though public value to each
+   password prior to hashing, the dictionary space that an attacker
+   needs to search is greatly expanded.</p></s:original></s:block><s:block xml:id="rfc7636-b0203" source-fragment="" source-path="paragraph[203]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Modern graphics processors now allow attackers to calculate hashes in
+   real time faster than they could be looked up from a disk.  This
+   eliminates the value of the salt in increasing the complexity of a
+   brute-force attack for even low-entropy passwords.</h:blockquote><s:original><p>   Modern graphics processors now allow attackers to calculate hashes in
+   real time faster than they could be looked up from a disk.  This
+   eliminates the value of the salt in increasing the complexity of a
+   brute-force attack for even low-entropy passwords.</p></s:original></s:block><s:block xml:id="rfc7636-b0204" source-fragment="" source-path="paragraph[204]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">7.4.  OAuth Security Considerations</h:blockquote><s:original><p>7.4.  OAuth Security Considerations</p></s:original></s:block><s:block xml:id="rfc7636-b0205" source-fragment="" source-path="paragraph[205]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   All the OAuth security analysis presented in [RFC6819] applies, so
+   readers SHOULD carefully follow it.</h:blockquote><s:original><p>   All the OAuth security analysis presented in [RFC6819] applies, so
+   readers SHOULD carefully follow it.</p></s:original></s:block><s:block xml:id="rfc7636-b0210" source-fragment="" source-path="paragraph[210]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                   [Page 14]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                   [Page 14]</p></s:original></s:block><s:block xml:id="rfc7636-b0211" source-fragment="" source-path="paragraph[211]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0212" source-fragment="" source-path="paragraph[212]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+7.5.  TLS Security Considerations</h:blockquote><s:original><p>
+7.5.  TLS Security Considerations</p></s:original></s:block><s:block xml:id="rfc7636-b0213" source-fragment="" source-path="paragraph[213]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Current security considerations can be found in "Recommendations for
+   Secure Use of Transport Layer Security (TLS) and Datagram Transport
+   Layer Security (DTLS)" [BCP195].  This supersedes the TLS version
+   recommendations in OAuth 2.0 [RFC6749].</h:blockquote><s:original><p>   Current security considerations can be found in "Recommendations for
+   Secure Use of Transport Layer Security (TLS) and Datagram Transport
+   Layer Security (DTLS)" [BCP195].  This supersedes the TLS version
+   recommendations in OAuth 2.0 [RFC6749].</p></s:original></s:block><s:block xml:id="rfc7636-b0214" source-fragment="" source-path="paragraph[214]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">8.  References</h:blockquote><s:original><p>8.  References</p></s:original></s:block><s:block xml:id="rfc7636-b0215" source-fragment="" source-path="paragraph[215]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">8.1.  Normative References</h:blockquote><s:original><p>8.1.  Normative References</p></s:original></s:block><s:block xml:id="rfc7636-b0216" source-fragment="" source-path="paragraph[216]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [BCP195]   Sheffer, Y., Holz, R., and P. Saint-Andre,
+              "Recommendations for Secure Use of Transport Layer
+              Security (TLS) and Datagram Transport Layer Security
+              (DTLS)", BCP 195, RFC 7525, May 2015,
+              &lt;http://www.rfc-editor.org/info/bcp195&gt;.</h:blockquote><s:original><p>   [BCP195]   Sheffer, Y., Holz, R., and P. Saint-Andre,
+              "Recommendations for Secure Use of Transport Layer
+              Security (TLS) and Datagram Transport Layer Security
+              (DTLS)", BCP 195, RFC 7525, May 2015,
+              &lt;http://www.rfc-editor.org/info/bcp195&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0217" source-fragment="" source-path="paragraph[217]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC20]    Cerf, V., "ASCII format for network interchange", STD 80,
+              RFC 20, DOI 10.17487/RFC0020, October 1969,
+              &lt;http://www.rfc-editor.org/info/rfc20&gt;.</h:blockquote><s:original><p>   [RFC20]    Cerf, V., "ASCII format for network interchange", STD 80,
+              RFC 20, DOI 10.17487/RFC0020, October 1969,
+              &lt;http://www.rfc-editor.org/info/rfc20&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0218" source-fragment="" source-path="paragraph[218]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              &lt;http://www.rfc-editor.org/info/rfc2119&gt;.</h:blockquote><s:original><p>   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              &lt;http://www.rfc-editor.org/info/rfc2119&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0219" source-fragment="" source-path="paragraph[219]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC3986]  Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform
+              Resource Identifier (URI): Generic Syntax", STD 66, RFC
+              3986, DOI 10.17487/RFC3986, January 2005,
+              &lt;http://www.rfc-editor.org/info/rfc3986&gt;.</h:blockquote><s:original><p>   [RFC3986]  Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform
+              Resource Identifier (URI): Generic Syntax", STD 66, RFC
+              3986, DOI 10.17487/RFC3986, January 2005,
+              &lt;http://www.rfc-editor.org/info/rfc3986&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0220" source-fragment="" source-path="paragraph[220]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC4648]  Josefsson, S., "The Base16, Base32, and Base64 Data
+              Encodings", RFC 4648, DOI 10.17487/RFC4648, October 2006,
+              &lt;http://www.rfc-editor.org/info/rfc4648&gt;.</h:blockquote><s:original><p>   [RFC4648]  Josefsson, S., "The Base16, Base32, and Base64 Data
+              Encodings", RFC 4648, DOI 10.17487/RFC4648, October 2006,
+              &lt;http://www.rfc-editor.org/info/rfc4648&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0221" source-fragment="" source-path="paragraph[221]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC5226]  Narten, T. and H. Alvestrand, "Guidelines for Writing an
+              IANA Considerations Section in RFCs", BCP 26, RFC 5226,
+              DOI 10.17487/RFC5226, May 2008,
+              &lt;http://www.rfc-editor.org/info/rfc5226&gt;.</h:blockquote><s:original><p>   [RFC5226]  Narten, T. and H. Alvestrand, "Guidelines for Writing an
+              IANA Considerations Section in RFCs", BCP 26, RFC 5226,
+              DOI 10.17487/RFC5226, May 2008,
+              &lt;http://www.rfc-editor.org/info/rfc5226&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0222" source-fragment="" source-path="paragraph[222]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC5234]  Crocker, D., Ed. and P. Overell, "Augmented BNF for Syntax
+              Specifications: ABNF", STD 68, RFC 5234,
+              DOI 10.17487/RFC5234, January 2008,
+              &lt;http://www.rfc-editor.org/info/rfc5234&gt;.</h:blockquote><s:original><p>   [RFC5234]  Crocker, D., Ed. and P. Overell, "Augmented BNF for Syntax
+              Specifications: ABNF", STD 68, RFC 5234,
+              DOI 10.17487/RFC5234, January 2008,
+              &lt;http://www.rfc-editor.org/info/rfc5234&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0226" source-fragment="" source-path="paragraph[226]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Sakimura, et al.             Standards Track                   [Page 15]</h:blockquote><s:original><p>Sakimura, et al.             Standards Track                   [Page 15]</p></s:original></s:block><s:block xml:id="rfc7636-b0227" source-fragment="" source-path="paragraph[227]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0228" source-fragment="" source-path="paragraph[228]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   [RFC6234]  Eastlake 3rd, D. and T. Hansen, "US Secure Hash Algorithms
+              (SHA and SHA-based HMAC and HKDF)", RFC 6234,
+              DOI 10.17487/RFC6234, May 2011,
+              &lt;http://www.rfc-editor.org/info/rfc6234&gt;.</h:blockquote><s:original><p>
+   [RFC6234]  Eastlake 3rd, D. and T. Hansen, "US Secure Hash Algorithms
+              (SHA and SHA-based HMAC and HKDF)", RFC 6234,
+              DOI 10.17487/RFC6234, May 2011,
+              &lt;http://www.rfc-editor.org/info/rfc6234&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0229" source-fragment="" source-path="paragraph[229]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC6749]  Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+              RFC 6749, DOI 10.17487/RFC6749, October 2012,
+              &lt;http://www.rfc-editor.org/info/rfc6749&gt;.</h:blockquote><s:original><p>   [RFC6749]  Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+              RFC 6749, DOI 10.17487/RFC6749, October 2012,
+              &lt;http://www.rfc-editor.org/info/rfc6749&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0230" source-fragment="" source-path="paragraph[230]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">8.2.  Informative References</h:blockquote><s:original><p>8.2.  Informative References</p></s:original></s:block><s:block xml:id="rfc7636-b0231" source-fragment="" source-path="paragraph[231]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC6819]  Lodderstedt, T., Ed., McGloin, M., and P. Hunt, "OAuth 2.0
+              Threat Model and Security Considerations", RFC 6819,
+              DOI 10.17487/RFC6819, January 2013,
+              &lt;http://www.rfc-editor.org/info/rfc6819&gt;.</h:blockquote><s:original><p>   [RFC6819]  Lodderstedt, T., Ed., McGloin, M., and P. Hunt, "OAuth 2.0
+              Threat Model and Security Considerations", RFC 6819,
+              DOI 10.17487/RFC6819, January 2013,
+              &lt;http://www.rfc-editor.org/info/rfc6819&gt;.</p></s:original></s:block><s:block xml:id="rfc7636-b0249" source-fragment="" source-path="paragraph[249]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                   [Page 16]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                   [Page 16]</p></s:original></s:block><s:block xml:id="rfc7636-b0250" source-fragment="" source-path="paragraph[250]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0251" source-fragment="" source-path="paragraph[251]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Appendix A.  Notes on Implementing Base64url Encoding without Padding</h:blockquote><s:original><p>
+Appendix A.  Notes on Implementing Base64url Encoding without Padding</p></s:original></s:block><s:block xml:id="rfc7636-b0252" source-fragment="" source-path="paragraph[252]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This appendix describes how to implement a base64url-encoding
+   function without padding, based upon the standard base64-encoding
+   function that uses padding.</h:blockquote><s:original><p>   This appendix describes how to implement a base64url-encoding
+   function without padding, based upon the standard base64-encoding
+   function that uses padding.</p></s:original></s:block><s:block xml:id="rfc7636-b0253" source-fragment="" source-path="paragraph[253]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To be concrete, example C# code implementing these functions is shown
+   below.  Similar code could be used in other languages.</h:blockquote><s:original><p>   To be concrete, example C# code implementing these functions is shown
+   below.  Similar code could be used in other languages.</p></s:original></s:block><s:block xml:id="rfc7636-b0254" source-fragment="" source-path="paragraph[254]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     static string base64urlencode(byte [] arg)
+     {
+       string s = Convert.ToBase64String(arg); // Regular base64 encoder
+       s = s.Split('=')[0]; // Remove any trailing '='s
+       s = s.Replace('+', '-'); // 62nd char of encoding
+       s = s.Replace('/', '_'); // 63rd char of encoding
+       return s;
+     }</h:blockquote><s:original><p>     static string base64urlencode(byte [] arg)
+     {
+       string s = Convert.ToBase64String(arg); // Regular base64 encoder
+       s = s.Split('=')[0]; // Remove any trailing '='s
+       s = s.Replace('+', '-'); // 62nd char of encoding
+       s = s.Replace('/', '_'); // 63rd char of encoding
+       return s;
+     }</p></s:original></s:block><s:block xml:id="rfc7636-b0255" source-fragment="" source-path="paragraph[255]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   An example correspondence between unencoded and encoded values
+   follows.  The octet sequence below encodes into the string below,
+   which when decoded, reproduces the octet sequence.</h:blockquote><s:original><p>   An example correspondence between unencoded and encoded values
+   follows.  The octet sequence below encodes into the string below,
+   which when decoded, reproduces the octet sequence.</p></s:original></s:block><s:block xml:id="rfc7636-b0256" source-fragment="" source-path="paragraph[256]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   3 236 255 224 193</h:blockquote><s:original><p>   3 236 255 224 193</p></s:original></s:block><s:block xml:id="rfc7636-b0257" source-fragment="" source-path="paragraph[257]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   A-z_4ME</h:blockquote><s:original><p>   A-z_4ME</p></s:original></s:block><s:block xml:id="rfc7636-b0258" source-fragment="" source-path="paragraph[258]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Appendix B.  Example for the S256 code_challenge_method</h:blockquote><s:original><p>Appendix B.  Example for the S256 code_challenge_method</p></s:original></s:block><s:block xml:id="rfc7636-b0259" source-fragment="" source-path="paragraph[259]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The client uses output of a suitable random number generator to
+   create a 32-octet sequence.  The octets representing the value in
+   this example (using JSON array notation) are:</h:blockquote><s:original><p>   The client uses output of a suitable random number generator to
+   create a 32-octet sequence.  The octets representing the value in
+   this example (using JSON array notation) are:</p></s:original></s:block><s:block xml:id="rfc7636-b0260" source-fragment="" source-path="paragraph[260]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">      [116, 24, 223, 180, 151, 153, 224, 37, 79, 250, 96, 125, 216, 173,
+      187, 186, 22, 212, 37, 77, 105, 214, 191, 240, 91, 88, 5, 88, 83,
+      132, 141, 121]</h:blockquote><s:original><p>      [116, 24, 223, 180, 151, 153, 224, 37, 79, 250, 96, 125, 216, 173,
+      187, 186, 22, 212, 37, 77, 105, 214, 191, 240, 91, 88, 5, 88, 83,
+      132, 141, 121]</p></s:original></s:block><s:block xml:id="rfc7636-b0261" source-fragment="" source-path="paragraph[261]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Encoding this octet sequence as base64url provides the value of the
+   code_verifier:</h:blockquote><s:original><p>   Encoding this octet sequence as base64url provides the value of the
+   code_verifier:</p></s:original></s:block><s:block xml:id="rfc7636-b0262" source-fragment="" source-path="paragraph[262]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">       dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk</h:blockquote><s:original><p>       dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk</p></s:original></s:block><s:block xml:id="rfc7636-b0263" source-fragment="" source-path="paragraph[263]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The code_verifier is then hashed via the SHA256 hash function to
+   produce:</h:blockquote><s:original><p>   The code_verifier is then hashed via the SHA256 hash function to
+   produce:</p></s:original></s:block><s:block xml:id="rfc7636-b0264" source-fragment="" source-path="paragraph[264]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     [19, 211, 30, 150, 26, 26, 216, 236, 47, 22, 177, 12, 76, 152, 46,
+      8, 118, 168, 120, 173, 109, 241, 68, 86, 110, 225, 137, 74, 203,
+      112, 249, 195]</h:blockquote><s:original><p>     [19, 211, 30, 150, 26, 26, 216, 236, 47, 22, 177, 12, 76, 152, 46,
+      8, 118, 168, 120, 173, 109, 241, 68, 86, 110, 225, 137, 74, 203,
+      112, 249, 195]</p></s:original></s:block><s:block xml:id="rfc7636-b0266" source-fragment="" source-path="paragraph[266]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                   [Page 17]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                   [Page 17]</p></s:original></s:block><s:block xml:id="rfc7636-b0267" source-fragment="" source-path="paragraph[267]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0268" source-fragment="" source-path="paragraph[268]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   Encoding this octet sequence as base64url provides the value of the
+   code_challenge:</h:blockquote><s:original><p>
+   Encoding this octet sequence as base64url provides the value of the
+   code_challenge:</p></s:original></s:block><s:block xml:id="rfc7636-b0269" source-fragment="" source-path="paragraph[269]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">       E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM</h:blockquote><s:original><p>       E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM</p></s:original></s:block><s:block xml:id="rfc7636-b0270" source-fragment="" source-path="paragraph[270]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The authorization request includes:</h:blockquote><s:original><p>   The authorization request includes:</p></s:original></s:block><s:block xml:id="rfc7636-b0271" source-fragment="" source-path="paragraph[271]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">       code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+       &amp;code_challenge_method=S256</h:blockquote><s:original><p>       code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+       &amp;code_challenge_method=S256</p></s:original></s:block><s:block xml:id="rfc7636-b0272" source-fragment="" source-path="paragraph[272]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The authorization server then records the code_challenge and
+   code_challenge_method along with the code that is granted to the
+   client.</h:blockquote><s:original><p>   The authorization server then records the code_challenge and
+   code_challenge_method along with the code that is granted to the
+   client.</p></s:original></s:block><s:block xml:id="rfc7636-b0273" source-fragment="" source-path="paragraph[273]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   In the request to the token_endpoint, the client includes the code
+   received in the authorization response as well as the additional
+   parameter:</h:blockquote><s:original><p>   In the request to the token_endpoint, the client includes the code
+   received in the authorization response as well as the additional
+   parameter:</p></s:original></s:block><s:block xml:id="rfc7636-b0274" source-fragment="" source-path="paragraph[274]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">       code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk</h:blockquote><s:original><p>       code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk</p></s:original></s:block><s:block xml:id="rfc7636-b0275" source-fragment="" source-path="paragraph[275]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The authorization server retrieves the information for the code
+   grant.  Based on the recorded code_challenge_method being S256, it
+   then hashes and base64url-encodes the value of code_verifier:</h:blockquote><s:original><p>   The authorization server retrieves the information for the code
+   grant.  Based on the recorded code_challenge_method being S256, it
+   then hashes and base64url-encodes the value of code_verifier:</p></s:original></s:block><s:block xml:id="rfc7636-b0276" source-fragment="" source-path="paragraph[276]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))</h:blockquote><s:original><p>   BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))</p></s:original></s:block><s:block xml:id="rfc7636-b0277" source-fragment="" source-path="paragraph[277]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The calculated value is then compared with the value of
+   "code_challenge":</h:blockquote><s:original><p>   The calculated value is then compared with the value of
+   "code_challenge":</p></s:original></s:block><s:block xml:id="rfc7636-b0278" source-fragment="" source-path="paragraph[278]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   BASE64URL-ENCODE(SHA256(ASCII(code_verifier))) == code_challenge</h:blockquote><s:original><p>   BASE64URL-ENCODE(SHA256(ASCII(code_verifier))) == code_challenge</p></s:original></s:block><s:block xml:id="rfc7636-b0279" source-fragment="" source-path="paragraph[279]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the two values are equal, then the authorization server can
+   provide the tokens as long as there are no other errors in the
+   request.  If the values are not equal, then the request must be
+   rejected, and an error returned.</h:blockquote><s:original><p>   If the two values are equal, then the authorization server can
+   provide the tokens as long as there are no other errors in the
+   request.  If the values are not equal, then the request must be
+   rejected, and an error returned.</p></s:original></s:block><s:block xml:id="rfc7636-b0287" source-fragment="" source-path="paragraph[287]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                   [Page 18]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                   [Page 18]</p></s:original></s:block><s:block xml:id="rfc7636-b0288" source-fragment="" source-path="paragraph[288]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0289" source-fragment="" source-path="paragraph[289]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Acknowledgements</h:blockquote><s:original><p>
+Acknowledgements</p></s:original></s:block><s:block xml:id="rfc7636-b0290" source-fragment="" source-path="paragraph[290]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The initial draft version of this specification was created by the
+   OpenID AB/Connect Working Group of the OpenID Foundation.</h:blockquote><s:original><p>   The initial draft version of this specification was created by the
+   OpenID AB/Connect Working Group of the OpenID Foundation.</p></s:original></s:block><s:block xml:id="rfc7636-b0291" source-fragment="" source-path="paragraph[291]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification is the work of the OAuth Working Group, which
+   includes dozens of active and dedicated participants.  In particular,
+   the following individuals contributed ideas, feedback, and wording
+   that shaped and formed the final specification:</h:blockquote><s:original><p>   This specification is the work of the OAuth Working Group, which
+   includes dozens of active and dedicated participants.  In particular,
+   the following individuals contributed ideas, feedback, and wording
+   that shaped and formed the final specification:</p></s:original></s:block><s:block xml:id="rfc7636-b0292" source-fragment="" source-path="paragraph[292]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">      Anthony Nadalin, Microsoft
+      Axel Nenker, Deutsche Telekom
+      Breno de Medeiros, Google
+      Brian Campbell, Ping Identity
+      Chuck Mortimore, Salesforce
+      Dirk Balfanz, Google
+      Eduardo Gueiros, Jive Communications
+      Hannes Tschonfenig, ARM
+      James Manger, Telstra
+      Justin Richer, MIT Kerberos
+      Josh Mandel, Boston Children's Hospital
+      Lewis Adam, Motorola Solutions
+      Madjid Nakhjiri, Samsung
+      Michael B. Jones, Microsoft
+      Paul Madsen, Ping Identity
+      Phil Hunt, Oracle
+      Prateek Mishra, Oracle
+      Ryo Ito, mixi
+      Scott Tomilson, Ping Identity
+      Sergey Beryozkin
+      Takamichi Saito
+      Torsten Lodderstedt, Deutsche Telekom
+      William Denniss, Google</h:blockquote><s:original><p>      Anthony Nadalin, Microsoft
+      Axel Nenker, Deutsche Telekom
+      Breno de Medeiros, Google
+      Brian Campbell, Ping Identity
+      Chuck Mortimore, Salesforce
+      Dirk Balfanz, Google
+      Eduardo Gueiros, Jive Communications
+      Hannes Tschonfenig, ARM
+      James Manger, Telstra
+      Justin Richer, MIT Kerberos
+      Josh Mandel, Boston Children's Hospital
+      Lewis Adam, Motorola Solutions
+      Madjid Nakhjiri, Samsung
+      Michael B. Jones, Microsoft
+      Paul Madsen, Ping Identity
+      Phil Hunt, Oracle
+      Prateek Mishra, Oracle
+      Ryo Ito, mixi
+      Scott Tomilson, Ping Identity
+      Sergey Beryozkin
+      Takamichi Saito
+      Torsten Lodderstedt, Deutsche Telekom
+      William Denniss, Google</p></s:original></s:block><s:block xml:id="rfc7636-b0301" source-fragment="" source-path="paragraph[301]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                   [Page 19]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                   [Page 19]</p></s:original></s:block><s:block xml:id="rfc7636-b0302" source-fragment="" source-path="paragraph[302]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7636                       OAUTH PKCE                 September 2015</h:blockquote><s:original><p>RFC 7636                       OAUTH PKCE                 September 2015</p></s:original></s:block><s:block xml:id="rfc7636-b0303" source-fragment="" source-path="paragraph[303]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Authors' Addresses</h:blockquote><s:original><p>
+Authors' Addresses</p></s:original></s:block><s:block xml:id="rfc7636-b0304" source-fragment="" source-path="paragraph[304]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Nat Sakimura (editor)
+   Nomura Research Institute
+   1-6-5 Marunouchi, Marunouchi Kitaguchi Bldg.
+   Chiyoda-ku, Tokyo  100-0005
+   Japan</h:blockquote><s:original><p>   Nat Sakimura (editor)
+   Nomura Research Institute
+   1-6-5 Marunouchi, Marunouchi Kitaguchi Bldg.
+   Chiyoda-ku, Tokyo  100-0005
+   Japan</p></s:original></s:block><s:block xml:id="rfc7636-b0305" source-fragment="" source-path="paragraph[305]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Phone: +81-3-5533-2111
+   Email: n-sakimura@nri.co.jp
+   URI:   http://nat.sakimura.org/</h:blockquote><s:original><p>   Phone: +81-3-5533-2111
+   Email: n-sakimura@nri.co.jp
+   URI:   http://nat.sakimura.org/</p></s:original></s:block><s:block xml:id="rfc7636-b0306" source-fragment="" source-path="paragraph[306]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   John Bradley
+   Ping Identity
+   Casilla 177, Sucursal Talagante
+   Talagante, RM
+   Chile</h:blockquote><s:original><p>
+   John Bradley
+   Ping Identity
+   Casilla 177, Sucursal Talagante
+   Talagante, RM
+   Chile</p></s:original></s:block><s:block xml:id="rfc7636-b0307" source-fragment="" source-path="paragraph[307]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Phone: +44 20 8133 3718
+   Email: ve7jtb@ve7jtb.com
+   URI:   http://www.thread-safe.com/</h:blockquote><s:original><p>   Phone: +44 20 8133 3718
+   Email: ve7jtb@ve7jtb.com
+   URI:   http://www.thread-safe.com/</p></s:original></s:block><s:block xml:id="rfc7636-b0308" source-fragment="" source-path="paragraph[308]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   Naveen Agarwal
+   Google
+   1600 Amphitheatre Parkway
+   Mountain View, CA  94043
+   United States</h:blockquote><s:original><p>
+   Naveen Agarwal
+   Google
+   1600 Amphitheatre Parkway
+   Mountain View, CA  94043
+   United States</p></s:original></s:block><s:block xml:id="rfc7636-b0309" source-fragment="" source-path="paragraph[309]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Phone: +1 650-253-0000
+   Email: naa@google.com
+   URI:   http://google.com/</h:blockquote><s:original><p>   Phone: +1 650-253-0000
+   Email: naa@google.com
+   URI:   http://google.com/</p></s:original></s:block><s:block xml:id="rfc7636-b0318" source-fragment="" source-path="paragraph[318]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Sakimura, et al.             Standards Track                   [Page 20]</h:blockquote><s:original><p>
+Sakimura, et al.             Standards Track                   [Page 20]</p></s:original></s:block></s:spec>

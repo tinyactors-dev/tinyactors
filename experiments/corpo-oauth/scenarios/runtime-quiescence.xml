@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="shared" version="1">
+ <t:scenario xml:id="runtime-never-settling"><h:section><h:p>Processor completion is separate from runnable mailbox quiescence. A promise that never settles cannot prevent a parent deadline cancelling its child.</h:p></h:section><t:check name="Idle and logical deadlines complete despite a never-settling processor promise"/></t:scenario>
+ <t:scenario xml:id="runtime-stop-late-reply"><h:section><h:p>Stopping a parent cancels its invoked children and ignores replies that complete after stop.</h:p></h:section><t:check name="Stop is idempotent and cancelled replies cannot resume chart effects"/></t:scenario>
+ <t:scenario xml:id="runtime-close-pending"><h:section><h:p>Host close aborts and detaches pending external work without awaiting its completion.</h:p></h:section><t:check name="Close returns with external work pending and suppresses late completion"/></t:scenario>
+</t:feature-suite>

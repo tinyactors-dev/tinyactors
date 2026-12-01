@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Transport security when the verifier cannot see the target's own TLS. For a
+     production target the runner first checks the path to the issuer
+     (verify/run.mjs, pathTo): one handshake trusting only Node's built-in
+     roots. When the certificate shown does not chain to one of them (a
+     TLS-intercepting egress proxy re-terminates the connection), or the path
+     could not be checked, every handshake would show the interceptor's TLS,
+     not the target's, so the runner runs this chart in place of
+     server-transport: it judges the same claims not observable and says why. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-path" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="why" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="compute">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="compute">
+      <onentry>
+        <assign location="why" expr="(context.paths || []).map(function (path) { return path.host + ': ' + (path.observed ? (path.intercepted ? 'the certificate shown chains to ' + JSON.stringify(path.chain &amp;&amp; path.chain.length ? path.chain[path.chain.length - 1].subject : '?') + ', not to a public root: the path is intercepted, and what a handshake shows is the interceptor\'s TLS' : 'a public root') : 'the path could not be checked (' + path.reason + ')'); }).join('; ') + '; run from a network without TLS interception'" />
+      </onentry>
+      <transition target="judged" />
+    </state>
+    <state id="judged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'judged', ['oauth21-17-b0080', 'oauth21-13-b0078', 'mcp-security-b0014', 'rfc8414-b0136', 'rfc6750-b0150', 'oidc-core-b0825', 'oidc-discovery-b0134', 'rfc7009-b0048', 'oidc-registration-b0144', 'rfc7662-b0160', 'oauth21-17-b0079', 'oidc-core-b0827', 'oidc-discovery-b0136', 'oidc-registration-b0146', 'oauth21-17-b0062', 'oauth21-13-b0061', 'oauth21-17-b0074', 'oauth21-13-b0072', 'oauth21-17-b0330', 'oauth21-13-b0316', 'oauth21-13-b0077', 'rfc9728-b0114', 'rfc8414-b0137', 'oidc-core-b0826', 'rfc6750-b0151', 'oidc-registration-b0145', 'oidc-discovery-b0135', 'rfc7009-b0049', 'rfc6750-b0157', 'rfc9700-b0140'], ('unseen'), ('transport not judged: ' + why))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0080">oauth21-17-b0080</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0078">oauth21-13-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-security-b0014">mcp-security-b0014</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0136">rfc8414-b0136</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0150">rfc6750-b0150</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0825">oidc-core-b0825</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0134">oidc-discovery-b0134</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0048">rfc7009-b0048</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0144">oidc-registration-b0144</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0160">rfc7662-b0160</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0079">oauth21-17-b0079</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0827">oidc-core-b0827</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0136">oidc-discovery-b0136</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0146">oidc-registration-b0146</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0062">oauth21-17-b0062</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0061">oauth21-13-b0061</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0074">oauth21-17-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0072">oauth21-13-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0330">oauth21-17-b0330</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0316">oauth21-13-b0316</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0077">oauth21-13-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0114">rfc9728-b0114</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0137">rfc8414-b0137</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0826">oidc-core-b0826</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0151">rfc6750-b0151</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0145">oidc-registration-b0145</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0135">oidc-discovery-b0135</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0049">rfc7009-b0049</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0157">rfc6750-b0157</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0140">rfc9700-b0140</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

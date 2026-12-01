@@ -1,0 +1,63 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="oidc-client-secret-jwt">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0650">oidc-core-b0650</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0651">oidc-core-b0651</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0652">oidc-core-b0652</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0653">oidc-core-b0653</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0654">oidc-core-b0654</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0655">oidc-core-b0655</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0656">oidc-core-b0656</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0657">oidc-core-b0657</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0658">oidc-core-b0658</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0659">oidc-core-b0659</h:a>
+    </h:section>
+    <t:check name="A client authenticates with a JWT whose HMAC key is its client_secret" />
+    <t:check name="An HMAC made with another secret is refused" />
+    <t:check name="client_secret_jwt: an assertion whose iss is not the client_id is refused" />
+    <t:check name="client_secret_jwt: an assertion whose sub is not the client_id is refused" />
+    <t:check name="client_secret_jwt: the server verifies it is an intended audience" />
+    <t:check name="client_secret_jwt: a jti is used once" />
+    <t:check name="client_secret_jwt: an expired assertion is not accepted" />
+    <t:check name="client_secret_jwt: iat is optional" />
+    <t:check name="client_secret_jwt: Claims the server does not understand are ignored" />
+    <t:check name="client_secret_jwt: another client_assertion_type is refused" />
+    <t:check name="client_secret_jwt: the assertion is the one mechanism, never with the secret beside it" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-private-key-jwt">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0660">oidc-core-b0660</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0661">oidc-core-b0661</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0662">oidc-core-b0662</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0663">oidc-core-b0663</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0664">oidc-core-b0664</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0665">oidc-core-b0665</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0666">oidc-core-b0666</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0667">oidc-core-b0667</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0668">oidc-core-b0668</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0669">oidc-core-b0669</h:a>
+    </h:section>
+    <t:check name="A client that registered a public key authenticates with a JWT it signs with that key" />
+    <t:check name="The assertion is sent as client_assertion, with the jwt-bearer client_assertion_type" />
+    <t:check name="An assertion signed with another key is refused" />
+    <t:check name="private_key_jwt: an assertion whose iss is not the client_id is refused" />
+    <t:check name="private_key_jwt: an assertion whose sub is not the client_id is refused" />
+    <t:check name="private_key_jwt: the server verifies it is an intended audience (its issuer identifier; the token endpoint refused under RFC 7523bis)" />
+    <t:check name="private_key_jwt: a jti is used once" />
+    <t:check name="private_key_jwt: an assertion at or after its exp, or without one, is not accepted" />
+    <t:check name="private_key_jwt: an assertion without a jti is refused" />
+    <t:check name="private_key_jwt: iat is optional" />
+    <t:check name="private_key_jwt: Claims the server does not understand are ignored" />
+    <t:check name="private_key_jwt: another client_assertion_type is refused" />
+    <t:check name="private_key_jwt: an assertion in any parameter but client_assertion authenticates nobody" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-jwt-client-authentication-not-offered">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0650">oidc-core-b0650</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0660">oidc-core-b0660</h:a>
+    </h:section>
+    <t:check name="An issuer that does not offer JWT client authentication does not register it" />
+    <t:check name="Nor does it authenticate a client by an assertion" />
+  </t:scenario>
+</t:feature-suite>

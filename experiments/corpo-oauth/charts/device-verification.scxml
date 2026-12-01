@@ -1,0 +1,251 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The verification page of the device authorization grant (RFC 8628 3.3), the
+     second endpoint the extension grant defines: the person, on a device with a
+     browser, enters the user code the device shows (or follows
+     verification_uri_complete), signs in, sees which client asks for what and the
+     code to compare with the device's (RFC 8628 5.4), and approves or denies. The
+     device code record then holds the decision the token endpoint answers polls
+     with (device-token.scxml). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="device-verification" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="userCode" expr="''" />
+    <data id="deviceHash" expr="''" />
+    <data id="device" expr="null" />
+    <data id="deviceVersion" expr="0" />
+    <data id="client" expr="null" />
+    <data id="session" expr="null" />
+    <data id="identity" expr="null" />
+    <data id="subject" expr="''" />
+    <data id="sessionEpoch" expr="''" />
+    <data id="csrf" expr="''" />
+    <data id="approved" expr="false" />
+    <data id="currentTime" expr="0" />
+    <data id="pageError" expr="''" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="offered">
+    <onentry>
+      <send event="transaction.expired" id="transactionDeadline" delay="300s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="transactionDeadline" />
+    </onexit>
+    <transition event="transaction.expired" target="failure" />
+    <transition event="error.communication error.execution" target="failure" />
+    <state id="offered">
+      <transition cond="!deviceGrantOffered(cfg)" target="notFound" />
+      <transition cond="req.user_code===undefined || req.user_code===''" target="entry" />
+      <transition cond="normalizeUserCode(req.user_code)===''" target="entry">
+        <assign location="pageError" expr="'invalid_user_code'" />
+      </transition>
+      <transition target="loadUserCode">
+        <assign location="userCode" expr="normalizeUserCode(req.user_code)" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a></h:p></h:aside>
+    </state>
+    <state id="loadUserCode">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="loadUserCode">
+          <content expr="({namespace:'user-codes',key:userCode})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="loadDevice">
+        <assign location="deviceHash" expr="_event.data.value.device" />
+      </transition>
+      <transition event="get.ok" target="entry">
+        <assign location="pageError" expr="'invalid_user_code'" />
+      </transition>
+    </state>
+    <state id="loadDevice">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="loadDevice">
+          <content expr="({namespace:'device-codes',key:deviceHash})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="deviceTime">
+        <assign location="device" expr="_event.data.value" />
+        <assign location="deviceVersion" expr="_event.data.version" />
+      </transition>
+      <transition event="get.ok" target="entry">
+        <assign location="pageError" expr="'invalid_user_code'" />
+      </transition>
+    </state>
+    <state id="deviceTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="deviceTime">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <!-- A user code is good once, while its device code lives. -->
+      <transition event="now.ok" cond="device.user_code===userCode &amp;&amp; device.status==='pending' &amp;&amp; device.expires&gt;_event.data.seconds" target="session">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="entry">
+        <assign location="pageError" expr="'expired_user_code'" />
+      </transition>
+    </state>
+    <!-- The person who decides is the one signed in to this browser, or signs in now. -->
+    <state id="session">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="session">
+          <content expr="({namespace:'sessions',key:req.browserBinding})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value.expires&gt;currentTime &amp;&amp; typeof _event.data.value.subject==='string'" target="resolveClient">
+        <assign location="subject" expr="_event.data.value.subject" />
+        <assign location="sessionEpoch" expr="typeof _event.data.value.id==='string'?_event.data.value.id:''" />
+      </transition>
+      <transition event="get.ok" target="login" />
+    </state>
+    <state id="login">
+      <invoke id="login" src="authentication.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="google.callback">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <send target="#_login" event="google.callback">
+          <content expr="_event.data" />
+        </send>
+      </transition>
+      <transition event="authentication.callback">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <send target="#_login" event="authentication.callback">
+          <content expr="_event.data" />
+        </send>
+      </transition>
+      <transition event="done.invoke.login" cond="_event.data.ok" target="account">
+        <assign location="identity" expr="_event.data" />
+        <assign location="req.requestId" expr="_event.data.requestId" />
+      </transition>
+      <transition event="done.invoke.login" target="failure" />
+    </state>
+    <state id="account">
+      <invoke id="account" src="account.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="identity" expr="identity" />
+      </invoke>
+      <transition event="done.invoke.account" cond="_event.data.ok" target="saveSession">
+        <assign location="subject" expr="_event.data.subject" />
+      </transition>
+      <transition event="done.invoke.account" target="failure" />
+    </state>
+    <state id="saveSession">
+      <onentry>
+        <send type="urn:corpo:store" event="put" id="saveSession">
+          <content expr="({namespace:'sessions',key:req.browserBinding,value:{id:req.flow,subject:subject,auth_time:typeof identity.auth_time==='number'?identity.auth_time:null,auth_time_verified:typeof identity.auth_time==='number',created_at:currentTime,expires:currentTime+3600}})" />
+        </send>
+      </onentry>
+      <transition event="put.ok" target="resolveClient">
+        <assign location="sessionEpoch" expr="req.flow" />
+      </transition>
+    </state>
+    <state id="resolveClient">
+      <invoke id="resolveClient" src="client-resolve.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="({requestId:req.requestId,client_id:device.client_id})" />
+      </invoke>
+      <transition event="done.invoke.resolveClient" cond="_event.data.ok" target="csrf">
+        <assign location="client" expr="_event.data.client" />
+      </transition>
+      <transition event="done.invoke.resolveClient" target="entry">
+        <assign location="pageError" expr="'invalid_user_code'" />
+      </transition>
+    </state>
+    <state id="csrf">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="csrf">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="consent">
+        <assign location="csrf" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <!-- RFC 8628 5.4: remote phishing. The page names the client and the access,
+         and shows the user code for the person to compare with the device's; a
+         verification_uri_complete link never skips this confirmation. -->
+    <state id="consent">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'device_consent',flow:req.flow,csrf:csrf,clientName:typeof client.client_name==='string'?client.client_name:client.client_id,clientIdentifier:client.client_id,scope:device.scope,resource:device.resource,userCode:displayUserCode(userCode)}})" />
+        </send>
+      </onentry>
+      <transition event="consent.submit" cond="_event.data.browserBinding===req.browserBinding &amp;&amp; _event.data.csrf===csrf" target="reload">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <assign location="approved" expr="_event.data.approve===true" />
+      </transition>
+      <transition event="consent.submit">
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:_event.data.requestId,status:403,headers:{'Cache-Control':'no-store'},body:{error:'invalid_consent_binding'}})" />
+        </send>
+      </transition>
+    </state>
+    <!-- The decision is written with compare-and-swap on the record as it is now:
+         a device code decided, expired or used meanwhile is not decided again. -->
+    <state id="reload">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="reload">
+          <content expr="({namespace:'device-codes',key:deviceHash})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value.status==='pending'" target="decide">
+        <assign location="device" expr="_event.data.value" />
+        <assign location="deviceVersion" expr="_event.data.version" />
+      </transition>
+      <transition event="get.ok" target="entry">
+        <assign location="pageError" expr="'expired_user_code'" />
+      </transition>
+    </state>
+    <state id="decide">
+      <onentry>
+        <assign location="device.status" expr="approved?'approved':'denied'" />
+        <assign location="device.subject" expr="approved?subject:undefined" />
+        <!-- As for any grant to a client that is not native: without offline_access
+             its refresh token lives while the approving person's browser session does. -->
+        <assign location="device.sessionBinding" expr="approved &amp;&amp; sessionEpoch?req.browserBinding:undefined" />
+        <assign location="device.sessionEpoch" expr="approved &amp;&amp; sessionEpoch?sessionEpoch:undefined" />
+        <send type="urn:corpo:store" event="cas" id="decide">
+          <content expr="({namespace:'device-codes',key:deviceHash,version:deviceVersion,value:device})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="decided" />
+      <transition event="cas.ok" target="reload" />
+    </state>
+    <final id="decided">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'device_decided',approved:approved,clientName:typeof client.client_name==='string'?client.client_name:client.client_id}})" />
+        </send>
+      </onentry>
+    </final>
+    <!-- The page that asks for the user code (RFC 8628 3.3), with why the last one
+         was not accepted. -->
+    <final id="entry">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:pageError?400:200,headers:{'Cache-Control':'no-store'},body:Object.assign({view:'device_code'},pageError?{error:pageError}:{})})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="notFound">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:404,headers:{'Cache-Control':'no-store'},body:{error:'not_found'}})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="done.state.active" target="completed" />
+  </state>
+  <final id="completed" />
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="({requestId:req.requestId,status:503,headers:{'Cache-Control':'no-store'},body:{error:'temporarily_unavailable'}})" />
+      </send>
+    </onentry>
+  </final>
+</scxml>

@@ -1,0 +1,39 @@
+<title>OAuth Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="lab/style.css">
+<header class="bar">
+  <div class="brand"><strong>OAuth Lab</strong><span>statecharts on the wire</span></div>
+  <label class="pick"><span class="sr">Scenario</span><select id="scenario" aria-label="Scenario"></select></label>
+  <div class="controls">
+    <button id="reset" type="button" title="Start the scenario again">Reset</button>
+    <button id="step" type="button" class="primary" title="Run the next step">Step</button>
+    <button id="run" type="button" title="Run every remaining step">Run</button>
+  </div>
+  <div class="clock"><span id="clock">—</span><span id="progress"></span></div>
+</header>
+<section class="story">
+  <p id="description">Loading the charts and the engine…</p>
+  <p id="say" class="say" aria-live="polite"></p>
+</section>
+<main class="lab">
+  <section class="panel wire-panel">
+    <div class="panel-head"><h2>The wire</h2><span id="wire-count"></span></div>
+    <div class="wire-scroll"><div id="wire-lanes" class="wire lanes"></div><div id="wire" class="wire"></div></div>
+  </section>
+  <section class="panel people-panel">
+    <div class="panel-head"><h2>People</h2></div>
+    <div id="people" class="people"></div>
+  </section>
+  <section class="panel actors-panel">
+    <div class="panel-head"><h2>Actors</h2><div id="parties" class="chips" role="tablist"></div></div>
+    <ol id="actors" class="actors"></ol>
+  </section>
+  <section class="panel chart-panel">
+    <div class="panel-head"><h2 id="chart-name">Chart</h2><span id="chart-state"></span><button id="zoom" type="button" aria-pressed="false" title="Show the chart at full size">Full size</button></div>
+    <div id="chart" class="chart"><p class="hint">Select an actor to see its chart and the states it is in.</p></div>
+  </section>
+</main>
+<footer class="foot">Every party is a statechart running on tinyactors (WebAssembly) with simulated processors: the same charts, gateway and scenarios the tests replay. Specifications linked from each state; sample people and hosts.</footer>
+<script type="module" src="lab/app.js"></script>

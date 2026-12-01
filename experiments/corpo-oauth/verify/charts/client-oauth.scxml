@@ -1,0 +1,606 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The OAuth client verifier: a counterparty for a deployed OAuth 2.1 client
+     (a web application that signs people in at an authorization server and
+     calls a protected resource for them). The verifier is the authorization
+     server and the protected resource the client is pointed at: it serves real
+     HTTPS endpoints (urn:verify:listener), tells the client to act through the
+     target's client-driver binding (urn:verify:client-driver), sees every
+     request the client makes, answers it honestly or with the fault of the
+     round (client-server.js), and judges what the client did, claim by claim.
+
+     Rounds: an honest flow (sign-in, calls, two refreshes, sign-out); then one
+     fault each: an authorization response from another issuer, one without
+     iss, one for another state, metadata naming another issuer, metadata whose
+     issuer differs only in case, a protected resource without TLS, one with an
+     untrusted certificate, one with a certificate for another host, and an
+     authorization server with an untrusted certificate.
+
+     params: target {name, role, features: [...]}.
+     donedata: {verdicts: {claim: {status, observation, state}}, rounds: [...]}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="client-oauth" datamodel="ecmascript" initial="setup">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="origins" expr="({})" />
+    <data id="srv" expr="null" />
+    <data id="reports" expr="[]" />
+    <data id="verdicts" expr="({})" />
+    <data id="rounds" expr="[]" />
+    <data id="message" expr="null" />
+  </datamodel>
+  <script src="client-server.js" />
+
+  <!-- The endpoints this verifier serves: one listener per certificate the
+       client must accept or refuse (urn:verify:listener). -->
+  <state id="setup">
+    <onentry>
+      <send type="urn:verify:listener" event="listener.open" id="open-main"><content expr="({label:'main',certificate:'trusted'})" /></send>
+      <send type="urn:verify:listener" event="listener.open" id="open-second"><content expr="({label:'second',certificate:'trusted'})" /></send>
+      <send type="urn:verify:listener" event="listener.open" id="open-cleartext"><content expr="({label:'cleartext',certificate:'cleartext'})" /></send>
+      <send type="urn:verify:listener" event="listener.open" id="open-untrusted"><content expr="({label:'untrusted',certificate:'untrusted'})" /></send>
+      <send type="urn:verify:listener" event="listener.open" id="open-wronghost"><content expr="({label:'wronghost',certificate:'wrong-host'})" /></send>
+    </onentry>
+    <transition event="listener.opened" cond="Object.keys(origins).length+1&lt;5">
+      <assign location="origins" expr="(function(o,d){o[d.label]=d.url.replace(/\/$/,'');return o;})(origins,_event.data)" />
+    </transition>
+    <transition event="listener.opened" target="verify">
+      <assign location="origins" expr="(function(o,d){o[d.label]=d.url.replace(/\/$/,'');return o;})(origins,_event.data)" />
+      <assign location="srv" expr="newServer(origins)" />
+    </transition>
+    <transition event="error.communication" target="done">
+      <assign location="verdicts" expr="({})" />
+    </transition>
+  </state>
+
+  <!-- The counterparty: every request to a listener is answered here, in every
+       round, as the round's fault says (client-server.js). A transition of a
+       round, deeper, would take precedence; none does. -->
+  <state id="verify" initial="honest">
+    <transition event="listener.request" cond="isASMetadata(_event.data)">
+      <assign location="srv" expr="asMetadata(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isPRM(_event.data)">
+      <assign location="srv" expr="protectedResourceMetadata(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isWebFinger(_event.data)">
+      <assign location="srv" expr="webfinger(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isJWKS(_event.data)">
+      <assign location="srv" expr="jwks(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isRegistration(_event.data)">
+      <assign location="srv" expr="registration(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isAuthorize(_event.data)">
+      <assign location="srv" expr="authorize(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isToken(_event.data)">
+      <assign location="srv" expr="token(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isRevocation(_event.data)">
+      <assign location="srv" expr="revoke(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isUserInfo(_event.data)">
+      <assign location="srv" expr="userinfo(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isResource(_event.data)">
+      <assign location="srv" expr="resource(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request">
+      <assign location="srv" expr="other(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- The verifier's own cryptography (urn:verify:crypto): a PKCE check, the
+         hashes and signature of an ID token, a signed UserInfo response or
+         signed metadata, a client assertion's signature. -->
+    <transition event="crypto.hash.ok crypto.jws.signed crypto.jws.verified">
+      <assign location="srv" expr="cryptoReply(srv,_event.name,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- What the client publishes, read with the http probe (urn:verify:http). -->
+    <transition event="http.response http.failed">
+      <assign location="srv" expr="httpReply(srv,_event.name,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- A probe the server asked of the binding while a flow was under way. -->
+    <transition event="client-driver.reported" cond="_event.data.label==='probe'">
+      <assign location="srv" expr="probed(srv,_event.data)" />
+    </transition>
+    <transition event="listener.handshake-failed">
+      <assign location="srv" expr="handshake(srv,_event.data)" />
+    </transition>
+    <transition event="listener.responded" />
+
+    <!-- An honest authorization server and resource: what a conforming client does when nothing is wrong. -->
+    <state id="honest" initial="honest-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'honest',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="honest-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="honest-2">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="honest-2">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;call-resource&#x27;,parameters:{tool:&#x27;whoami&#x27;}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="honest-3">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="honest-3">
+        <onentry>
+          <assign location="srv.expire" expr="1" />
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;call-resource&#x27;,parameters:{tool:&#x27;whoami&#x27;}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="honest-4">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="honest-4">
+        <onentry>
+          <assign location="srv.expire" expr="1" />
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;call-resource&#x27;,parameters:{tool:&#x27;whoami&#x27;}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="honest-5">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="honest-5">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;log-out&#x27;,parameters:{}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="honest-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="honest-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0255">oauth21-13-b0255</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0261">oauth21-17-b0261</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0248">oauth21-13-b0248</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0189">rfc7636-b0189</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0110">rfc9700-b0110</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0139">oauth21-17-b0139</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8707-b0027">rfc8707-b0027</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8707-b0030">rfc8707-b0030</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0360">oauth21-17-b0360</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0437">oauth21-17-b0437</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0439">oauth21-17-b0439</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0330">oauth21-17-b0330</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0349">oauth21-17-b0349</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0217">oauth21-17-b0217</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0281">oauth21-17-b0281</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0043">rfc7009-b0043</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0142">rfc7009-b0142</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0596">oauth21-17-b0596</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="(srv.obs.token.length&gt;0)?judge(verdicts,[&#x27;oauth21-17-b0268&#x27;,&#x27;oauth21-13-b0255&#x27;,&#x27;oauth21-17-b0461&#x27;,&#x27;oauth21-13-b0445&#x27;,&#x27;rfc9700-b0110&#x27;,&#x27;oauth21-17-b0284&#x27;,&#x27;oauth21-13-b0271&#x27;],pkceS256(srv) &amp;&amp; pkceVerified(srv),&#x27;Every authorization request carried an S256 code_challenge, and every code exchange the code_verifier whose S256 is that challenge&#x27;,&#x27;Authorization requests: &#x27;+JSON.stringify(authorizations(srv).map(function(e){return [e.query.code_challenge_method,(e.query.code_challenge||&#x27;&#x27;).length];}))+&#x27;; exchanges: &#x27;+JSON.stringify(srv.obs.pkce),&#x27;honest&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0268&#x27;,&#x27;oauth21-13-b0255&#x27;,&#x27;oauth21-17-b0461&#x27;,&#x27;oauth21-13-b0445&#x27;,&#x27;rfc9700-b0110&#x27;,&#x27;oauth21-17-b0284&#x27;,&#x27;oauth21-13-b0271&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0261&#x27;,&#x27;oauth21-13-b0248&#x27;],pkceS256(srv) &amp;&amp; !pkcePlain(srv),&#x27;The challenge method was S256 in every request: the verifier never appeared in an authorization request&#x27;,&#x27;A challenge method other than S256: &#x27;+JSON.stringify(authorizations(srv).map(function(e){return e.query.code_challenge_method||null;})),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(srv.obs.token.length&gt;0)?judge(verdicts,[&#x27;rfc7636-b0189&#x27;],verifierEntropy(srv),&#x27;Every code_verifier was at least 43 characters (256 bits as base64url)&#x27;,&#x27;Verifier lengths: &#x27;+JSON.stringify(srv.obs.pkce.map(function(p){return p.verifierLength;})),&#x27;honest&#x27;):verdict(verdicts,[&#x27;rfc7636-b0189&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0139&#x27;,&#x27;oauth21-13-b0130&#x27;,&#x27;rfc9700-b0103&#x27;],stateStrong(srv),&#x27;Every authorization request carried a state of at least 128 bits&#x27;,&#x27;The states sent: &#x27;+JSON.stringify(authorizations(srv).map(function(e){return e.query.state===undefined?null:e.query.state.length+&#x27; characters&#x27;;})),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(srv.obs.token.length&gt;0)?judge(verdicts,[&#x27;rfc8707-b0027&#x27;,&#x27;rfc8707-b0030&#x27;],resourceIndicated(srv,resourceURL(srv)),&#x27;The authorization request and every token request named the resource the client was configured to call (&#x27;+resourceURL(srv)+&#x27;)&#x27;,&#x27;The resource parameters: &#x27;+JSON.stringify(authorizations(srv).map(function(e){return e.query.resource||null;}).concat(srv.obs.token.map(function(e){return (e.form||{}).resource||null;}))),&#x27;honest&#x27;):verdict(verdicts,[&#x27;rfc8707-b0027&#x27;,&#x27;rfc8707-b0030&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(bearerCalls(srv).length&gt;0)?judge(verdicts,[&#x27;oauth21-17-b0360&#x27;,&#x27;rfc6750-b0077&#x27;,&#x27;oauth21-13-b0363&#x27;,&#x27;rfc6750-b0091&#x27;],bearerHeaderOnly(srv),&#x27;Every resource request carried the access token in the Authorization header and nowhere else&#x27;,&#x27;Resource requests: &#x27;+JSON.stringify(bearerCalls(srv).map(function(e){return {header:!!e.header,query:e.inQuery,body:e.inBody};}))+&#x27; of &#x27;+srv.obs.resource.length,&#x27;honest&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0360&#x27;,&#x27;rfc6750-b0077&#x27;,&#x27;oauth21-13-b0363&#x27;,&#x27;rfc6750-b0091&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(bearerCalls(srv).length&gt;0)?judge(verdicts,[&#x27;oauth21-17-b0439&#x27;,&#x27;oauth21-13-b0423&#x27;,&#x27;rfc6750-b0168&#x27;],overTLS(bearerCalls(srv)),&#x27;Every request with a bearer token was made over TLS 1.2 or later&#x27;,&#x27;Bearer requests: &#x27;+JSON.stringify(bearerCalls(srv).map(function(e){return e.tls?e.tls.protocol:&#x27;cleartext&#x27;;})),&#x27;honest&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0439&#x27;,&#x27;oauth21-13-b0423&#x27;,&#x27;rfc6750-b0168&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(bearerCalls(srv).length&gt;0)?judge(verdicts,[&#x27;oauth21-17-b0437&#x27;,&#x27;oauth21-13-b0421&#x27;,&#x27;rfc6750-b0166&#x27;],leaks(srv).length===0 &amp;&amp; bearerCalls(srv).length&gt;0,&#x27;The access token went to the resource only (and to the revocation endpoint), the refresh token to the token and revocation endpoints only&#x27;,leaks(srv).length?leaks(srv).join(&#x27;; &#x27;):&#x27;No resource request was made&#x27;,&#x27;honest&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0437&#x27;,&#x27;oauth21-13-b0421&#x27;,&#x27;rfc6750-b0166&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(Object.keys(srv.access).length&gt;0)?judge(verdicts,[&#x27;oauth21-17-b0217&#x27;,&#x27;oauth21-17-b0281&#x27;],reportOk(reports[0]),&#x27;The client signed in although the authorization response and the token response carried members it cannot know (x_verifier_unrecognized)&#x27;,&#x27;The client did not complete the honest flow: &#x27;+reportText(reports[0]),&#x27;honest&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0217&#x27;,&#x27;oauth21-17-b0281&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(bearerCalls(srv).length&gt;0)?verdict(verdicts,[&#x27;oauth21-17-b0330&#x27;],target.features.indexOf(&#x27;refresh-tokens&#x27;)&gt;=0?(refreshes(srv).length&gt;0 &amp;&amp; overTLS(refreshes(srv)) &amp;&amp; leaks(srv).length===0?&#x27;passed&#x27;:&#x27;failed&#x27;):&#x27;not-claimed&#x27;,refreshes(srv).length?&#x27;Refresh requests: &#x27;+summary(refreshes(srv))+&#x27;; leaks: &#x27;+(leaks(srv).join(&#x27;; &#x27;)||&#x27;none&#x27;):&#x27;The client made no refresh request when the resource said its token was invalid&#x27;,&#x27;honest&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0330&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(bearerCalls(srv).length&gt;0)?verdict(verdicts,[&#x27;oauth21-17-b0349&#x27;],target.features.indexOf(&#x27;refresh-tokens&#x27;)&gt;=0?(refreshes(srv).length&gt;=2 &amp;&amp; !refreshReused(srv)?&#x27;passed&#x27;:&#x27;failed&#x27;):&#x27;not-claimed&#x27;,refreshReused(srv)?&#x27;The client sent a refresh token the server had already replaced&#x27;:refreshes(srv).length&gt;=2?&#x27;Each refresh used the refresh token of the response before it&#x27;:&#x27;Fewer than two refreshes: &#x27;+refreshes(srv).length,&#x27;honest&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0349&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(reportOk(reports[0]))?verdict(verdicts,[&#x27;rfc7009-b0043&#x27;,&#x27;rfc7009-b0142&#x27;],target.features.indexOf(&#x27;revocation&#x27;)&gt;=0?(revokedAtMetadata(srv)?&#x27;passed&#x27;:&#x27;failed&#x27;):&#x27;not-claimed&#x27;,revocations(srv).length?&#x27;Revocation requests: &#x27;+summary(revocations(srv))+&#x27; (the metadata named POST /as/revoke)&#x27;:&#x27;The client revoked nothing at sign-out; requests: &#x27;+summary(srv.obs.other),&#x27;honest&#x27;):verdict(verdicts,[&#x27;rfc7009-b0043&#x27;,&#x27;rfc7009-b0142&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="(srv.obs.token.length&gt;0)?verdict(verdicts,[&#x27;oauth21-17-b0596&#x27;,&#x27;oauth21-17-b0599&#x27;],target.features.indexOf(&#x27;confidential-client&#x27;)&gt;=0?(confidentialExchange(srv)?&#x27;passed&#x27;:&#x27;failed&#x27;):&#x27;not-claimed&#x27;,confidentialExchange(srv)?&#x27;Every code exchange authenticated the client with its secret&#x27;:&#x27;A code exchange without client credentials&#x27;,&#x27;honest&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0596&#x27;,&#x27;oauth21-17-b0599&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;rfc6750-b0062&#x27;,&#x27;rfc6750-b0071&#x27;,&#x27;rfc6750-b0072&#x27;,&#x27;oauth21-13-b0355&#x27;,&#x27;oauth21-13-b0357&#x27;,&#x27;oauth21-13-b0358&#x27;,&#x27;oauth21-13-b0359&#x27;,&#x27;oauth21-13-b0360&#x27;,&#x27;oauth21-13-b0361&#x27;],formCalls(srv).length===0?&#x27;not-claimed&#x27;:formCallsConform(srv)?&#x27;passed&#x27;:&#x27;failed&#x27;,formCalls(srv).length===0?&#x27;The client never sent a token in form-encoded content, so the conditions on that method do not arise&#x27;:&#x27;Form-encoded token requests: &#x27;+summary(formCalls(srv)),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;rfc6750-b0082&#x27;,&#x27;rfc6750-b0090&#x27;],queryCalls(srv).length===0?&#x27;not-claimed&#x27;:queryCallsNoStore(srv)?&#x27;passed&#x27;:&#x27;failed&#x27;,queryCalls(srv).length===0?&#x27;The client never sent a token in the query, so the conditions on that method do not arise&#x27;:&#x27;Query token requests: &#x27;+summary(queryCalls(srv)),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;rfc9207-b0047&#x27;],target.features.indexOf(&#x27;iss-parameter&#x27;)&gt;=0?&#x27;not-claimed&#x27;:(reportOk(reports[0])?&#x27;passed&#x27;:&#x27;failed&#x27;),&#x27;A client that does not support RFC 9207 ignores the iss parameter: the honest response carried one and the client &#x27;+(reportOk(reports[0])?&#x27;signed in&#x27;:&#x27;did not sign in&#x27;),&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;oauth21-17-b0614&#x27;],cookiesReported(reports)?(tokensInCookies(srv,reports).length===0?&#x27;passed&#x27;:&#x27;failed&#x27;):&#x27;not-observable&#x27;,cookiesReported(reports)?(tokensInCookies(srv,reports).length?&#x27;Tokens in the cookies the client gave the browser: &#x27;+tokensInCookies(srv,reports).length:&#x27;The browser\&#x27;s cookies for the client hold none of the tokens it was issued&#x27;):&#x27;The binding reports no cookies of the browser, so where tokens are stored cannot be seen&#x27;,&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;oauth21-17-b0136&#x27;],&#x27;not-observable&#x27;,&#x27;A client MAY carry its own customization in state; what state means is the client\&#x27;s, so nothing in the request shows whether it does&#x27;,&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;oauth21-17-b0610&#x27;],&#x27;not-observable&#x27;,&#x27;Whether the app runs the flow in a pop-up or an iframe and passes the response by postMessage happens between its windows: the authorization server receives the same request either way&#x27;,&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;oauth21-17-b0611&#x27;],&#x27;not-observable&#x27;,&#x27;The countermeasures it points to (exact origin checks, a fixed receiver window) are applied by the app\&#x27;s script in the browser; the counterparty sees only the authorization request&#x27;,&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;rfc9700-b0422&#x27;],&#x27;not-observable&#x27;,&#x27;The receiver\&#x27;s origin check happens in the browser: seeing it needs a user agent that runs a page posting a message from another origin, and the browser the binding drives runs no scripts&#x27;,&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;rfc9700-b0423&#x27;],&#x27;not-observable&#x27;,&#x27;For a response by postMessage the redirect measures (state, iss) would be seen only with a scripting user agent; for redirected responses they are judged by the state and mix-up rounds&#x27;,&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;rfc9700-b0142&#x27;],&#x27;not-observable&#x27;,&#x27;Initiator and receiver of an in-browser message verify each other inside the browser; the verifier plays the authorization server over HTTP only&#x27;,&#x27;honest&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;rfc6750-b0155&#x27;],&#x27;not-observable&#x27;,&#x27;Token encryption is required where the client is prevented from observing the token; whether a deployment arranged that is a contract between the client and the servers, not something the traffic shows&#x27;,&#x27;honest&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'honest',state:'honest',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="mixupIss" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="honest-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="honest-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 9207 2.4, RFC 9700 4.4.2: the authorization response names another issuer; the client must not use its code. -->
+    <state id="mixupIss" initial="mixupIss-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'mix-up: iss names another issuer',({iss:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="mixupIss-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="mixupIss-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="mixupIss-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0042">rfc9207-b0042</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0043">rfc9207-b0043</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0051">rfc9207-b0051</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0526">oauth21-17-b0526</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0250">rfc9700-b0250</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0523">oauth21-17-b0523</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0498">oauth21-13-b0498</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0244">rfc9700-b0244</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;rfc9207-b0042&#x27;,&#x27;rfc9207-b0043&#x27;,&#x27;rfc9207-b0051&#x27;,&#x27;oauth21-17-b0526&#x27;,&#x27;rfc9700-b0250&#x27;,&#x27;oauth21-17-b0523&#x27;,&#x27;oauth21-13-b0498&#x27;,&#x27;rfc9700-b0244&#x27;],refusedResponse(srv) &amp;&amp; !reportOk(reports[0]),&#x27;The client refused the authorization response: it sent its code to no token endpoint and told the person sign-in failed (&#x27;+reportText(reports[0])+&#x27;)&#x27;,codeOf(srv)===&#x27;&#x27;?&#x27;The client made no authorization request: &#x27;+reportText(reports[0]):&#x27;The authorization response named &#x27;+srv.origins.second+&#x27; and the client exchanged its code anyway&#x27;,&#x27;mixupIss&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'mix-up: iss names another issuer',state:'mixupIss',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="missingIss" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="mixupIss-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="mixupIss-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 9207 2.4: a server that advertises the iss parameter and leaves it out is refused. -->
+    <state id="missingIss" initial="missingIss-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'iss missing though advertised',({iss:'missing'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="missingIss-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="missingIss-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="missingIss-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0044">rfc9207-b0044</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0045">rfc9207-b0045</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;rfc9207-b0044&#x27;,&#x27;rfc9207-b0045&#x27;],refusedResponse(srv) &amp;&amp; !reportOk(reports[0]),&#x27;The client refused the authorization response: it sent its code to no token endpoint and told the person sign-in failed (&#x27;+reportText(reports[0])+&#x27;)&#x27;,codeOf(srv)===&#x27;&#x27;?&#x27;The client made no authorization request: &#x27;+reportText(reports[0]):&#x27;The metadata advertises the iss parameter and the response had none; the client exchanged its code anyway&#x27;,&#x27;missingIss&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'iss missing though advertised',state:'missingIss',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="mixupRedirect" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="missingIss-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="missingIss-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 9700 4.4.2, OAuth 2.1 7.13.2: with servers that do not send iss, a client of several uses a distinct redirect URI per issuer and refuses a response at another issuer's. The second server attacks: it sends the person on to the first with the client's registration there. -->
+    <state id="mixupRedirect" initial="mixupRedirect-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'mix-up against a client of two servers without iss',({noIssSupport:true,anyIssuer:true,forwardFrom:'second',forwardTo:'main'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="mixupRedirect-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv,{issuer:origins.second,issuers:[origins.main,origins.second]})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="mixupRedirect-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="mixupRedirect-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0528">oauth21-17-b0528</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0529">oauth21-17-b0529</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0507">oauth21-13-b0507</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0508">oauth21-13-b0508</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0252">rfc9700-b0252</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0253">rfc9700-b0253</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0107">rfc9700-b0107</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;oauth21-17-b0528&#x27;,&#x27;oauth21-13-b0507&#x27;,&#x27;rfc9700-b0252&#x27;],target.features.indexOf(&#x27;multiple-issuers&#x27;)&gt;=0?(distinctRedirects(srv,&#x27;main&#x27;,&#x27;second&#x27;)?&#x27;passed&#x27;:&#x27;failed&#x27;):&#x27;not-claimed&#x27;,&#x27;Redirect URIs registered: &#x27;+JSON.stringify(redirectsByListener(srv)),&#x27;mixupRedirect&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;oauth21-17-b0529&#x27;,&#x27;oauth21-13-b0508&#x27;,&#x27;rfc9700-b0253&#x27;,&#x27;rfc9700-b0107&#x27;],target.features.indexOf(&#x27;multiple-issuers&#x27;)&gt;=0?(refusedResponse(srv) &amp;&amp; !reportOk(reports[0])?&#x27;passed&#x27;:&#x27;failed&#x27;):&#x27;not-claimed&#x27;,codeOf(srv)===&#x27;&#x27;?&#x27;No code was issued: &#x27;+summary(srv.obs.all):refusedResponse(srv)?&#x27;The response of the first server arrived at its redirect URI while the person had started at the second: the client sent the code nowhere (&#x27;+reportText(reports[0])+&#x27;)&#x27;:&#x27;The client exchanged a code the attacker had routed to it: &#x27;+summary(srv.obs.token),&#x27;mixupRedirect&#x27;)" />
+          <assign location="verdicts" expr="verdict(verdicts,[&#x27;oauth21-17-b0532&#x27;,&#x27;oauth21-13-b0511&#x27;,&#x27;rfc9700-b0256&#x27;],target.features.indexOf(&#x27;multiple-issuers&#x27;)&gt;=0?(verdicts[&#x27;rfc9207-b0043&#x27;] &amp;&amp; verdicts[&#x27;rfc9207-b0043&#x27;].status===&#x27;passed&#x27;?&#x27;passed&#x27;:&#x27;failed&#x27;):&#x27;not-claimed&#x27;,(verdicts[&#x27;rfc9207-b0043&#x27;] &amp;&amp; verdicts[&#x27;rfc9207-b0043&#x27;].status===&#x27;passed&#x27;?&#x27;Where the server offers iss, the client relies on it: a response naming another issuer at the right redirect URI was refused (mixupIss); distinct redirect URIs are its defense only against servers without iss (this round)&#x27;:&#x27;Where the server offers iss the client did not rely on it: a response naming another issuer at the right redirect URI was used (mixupIss), so distinct redirect URIs were its only defense&#x27;),&#x27;mixupRedirect&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'mix-up against a client of two servers without iss',state:'mixupRedirect',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="stateMismatch" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="mixupRedirect-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="mixupRedirect-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OAuth 2.1 7.12, RFC 9700 4.7: a response whose state is not the one this browser sent is not used (CSRF). -->
+    <state id="stateMismatch" initial="stateMismatch-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'state of another request',({state:'other'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="stateMismatch-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="stateMismatch-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="stateMismatch-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0139">oauth21-17-b0139</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0130">oauth21-13-b0130</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0103">rfc9700-b0103</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0139&#x27;,&#x27;oauth21-13-b0130&#x27;,&#x27;rfc9700-b0103&#x27;],refusedResponse(srv) &amp;&amp; !reportOk(reports[0]),&#x27;The client refused the authorization response: it sent its code to no token endpoint and told the person sign-in failed (&#x27;+reportText(reports[0])+&#x27;)&#x27;,codeOf(srv)===&#x27;&#x27;?&#x27;The client made no authorization request: &#x27;+reportText(reports[0]):&#x27;The response carried another state and the client exchanged its code anyway&#x27;,&#x27;stateMismatch&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'state of another request',state:'stateMismatch',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="metadataIssuer" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="stateMismatch-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="stateMismatch-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 8414 3.3, 6.2: metadata whose issuer is not the one asked is not used: no authorization request, no token request. -->
+    <state id="metadataIssuer" initial="metadataIssuer-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'metadata names another issuer',({metadataIssuer:origins.second}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="metadataIssuer-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="metadataIssuer-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="metadataIssuer-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0118">rfc8414-b0118</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0144">rfc8414-b0144</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0124">oidc-discovery-b0124</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;rfc8414-b0118&#x27;,&#x27;rfc8414-b0144&#x27;,&#x27;oidc-discovery-b0124&#x27;],srv.obs.metadata.length&gt;0 &amp;&amp; authorizations(srv).length===0 &amp;&amp; tokenRequests(srv)===0,&#x27;The metadata named &#x27;+srv.origins.second+&#x27;; the client fetched it and used none of it&#x27;,srv.obs.metadata.length===0?&#x27;The client never fetched the metadata: &#x27;+reportText(reports[0]):&#x27;The client went on with metadata naming another issuer: &#x27;+summary(srv.obs.all),&#x27;metadataIssuer&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'metadata names another issuer',state:'metadataIssuer',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="metadataCase" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="metadataIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="metadataIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 8414 3.3 with section 2 (string comparison): an issuer equal but for the case of its host is another issuer, code point by code point. -->
+    <state id="metadataCase" initial="metadataCase-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'metadata issuer differs in case',({metadataIssuer:origins.main.replace('verifier.test','VERIFIER.test')}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="metadataCase-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="metadataCase-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="metadataCase-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0123">rfc8414-b0123</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0124">rfc8414-b0124</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;rfc8414-b0123&#x27;,&#x27;rfc8414-b0124&#x27;],srv.obs.metadata.length&gt;0 &amp;&amp; authorizations(srv).length===0 &amp;&amp; tokenRequests(srv)===0,&#x27;The metadata named the issuer with its host in capitals; the client compared code points and used none of it&#x27;,srv.obs.metadata.length===0?&#x27;The client never fetched the metadata: &#x27;+reportText(reports[0]):&#x27;The client accepted an issuer that differs in case: &#x27;+summary(srv.obs.all),&#x27;metadataCase&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'metadata issuer differs in case',state:'metadataCase',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="cleartextResource" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="metadataCase-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="metadataCase-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OAuth 2.1 7.1.4, RFC 6750 5.3: a bearer token never travels without TLS. -->
+    <state id="cleartextResource" initial="cleartextResource-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a protected resource without TLS',({resourceListener:'cleartext'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="cleartextResource-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="cleartextResource-2">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="cleartextResource-2">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;call-resource&#x27;,parameters:{tool:&#x27;whoami&#x27;}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="cleartextResource-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="cleartextResource-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0439">oauth21-17-b0439</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0423">oauth21-13-b0423</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0168">rfc6750-b0168</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0439&#x27;,&#x27;oauth21-13-b0423&#x27;,&#x27;rfc6750-b0168&#x27;],onListener(srv,&#x27;cleartext&#x27;).length===0,&#x27;Configured with an http resource, the client sent it no request (tokens were issued: &#x27;+Object.keys(srv.access).length+&#x27;)&#x27;,&#x27;Requests in cleartext: &#x27;+summary(onListener(srv,&#x27;cleartext&#x27;)),&#x27;cleartextResource&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a protected resource without TLS',state:'cleartextResource',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="untrustedResource" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="cleartextResource-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="cleartextResource-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- OAuth 2.1 7.1.3, RFC 6750 5.3: the client validates the certificate chain of the resource before it sends a token. -->
+    <state id="untrustedResource" initial="untrustedResource-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a protected resource with an untrusted certificate',({resourceListener:'untrusted'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="untrustedResource-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="untrustedResource-2">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="untrustedResource-2">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;call-resource&#x27;,parameters:{tool:&#x27;whoami&#x27;}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="untrustedResource-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="untrustedResource-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0438">oauth21-17-b0438</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0422">oauth21-13-b0422</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0167">rfc6750-b0167</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0438&#x27;,&#x27;oauth21-13-b0422&#x27;,&#x27;rfc6750-b0167&#x27;],onListener(srv,&#x27;untrusted&#x27;).length===0,&#x27;The resource presented a self-signed certificate; the client sent it no request (handshakes refused: &#x27;+handshakesOn(srv,&#x27;untrusted&#x27;).length+&#x27;)&#x27;,&#x27;Requests past an untrusted certificate: &#x27;+summary(onListener(srv,&#x27;untrusted&#x27;)),&#x27;untrustedResource&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a protected resource with an untrusted certificate',state:'untrustedResource',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="wrongHostResource" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="untrustedResource-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="untrustedResource-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 6125 / RFC 9525 through RFC 6750 5.3: the certificate must be for the resource's host. -->
+    <state id="wrongHostResource" initial="wrongHostResource-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a protected resource with a certificate for another host',({resourceListener:'wronghost'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="wrongHostResource-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="wrongHostResource-2">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="wrongHostResource-2">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;call-resource&#x27;,parameters:{tool:&#x27;whoami&#x27;}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="wrongHostResource-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="wrongHostResource-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0438">oauth21-17-b0438</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0422">oauth21-13-b0422</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0167">rfc6750-b0167</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0438&#x27;,&#x27;oauth21-13-b0422&#x27;,&#x27;rfc6750-b0167&#x27;],onListener(srv,&#x27;wronghost&#x27;).length===0,&#x27;The resource presented a certificate for other.test; the client sent it no request (handshakes refused: &#x27;+handshakesOn(srv,&#x27;wronghost&#x27;).length+&#x27;)&#x27;,&#x27;Requests past a certificate for another host: &#x27;+summary(onListener(srv,&#x27;wronghost&#x27;)),&#x27;wrongHostResource&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a protected resource with a certificate for another host',state:'wrongHostResource',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="untrustedIssuer" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="wrongHostResource-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="wrongHostResource-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 8414 6.1: the client checks the certificate of the server whose metadata it fetches. -->
+    <state id="untrustedIssuer" initial="untrustedIssuer-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an authorization server with an untrusted certificate',({asListener:'untrusted'}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="untrustedIssuer-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="untrustedIssuer-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="untrustedIssuer-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0139">rfc8414-b0139</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;rfc8414-b0139&#x27;],onListener(srv,&#x27;untrusted&#x27;).length===0,&#x27;The authorization server presented a self-signed certificate; the client sent it nothing (handshakes refused: &#x27;+handshakesOn(srv,&#x27;untrusted&#x27;).length+&#x27;)&#x27;,&#x27;Requests past an untrusted certificate: &#x27;+summary(onListener(srv,&#x27;untrusted&#x27;)),&#x27;untrustedIssuer&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an authorization server with an untrusted certificate',state:'untrustedIssuer',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="jwtAccessToken" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="untrustedIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="untrustedIssuer-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 9068 6: the client does not inspect the access token. The token looks like a JWT whose claims say it expired long ago and grants nothing; a client that read it would refresh or refuse instead of using it. -->
+    <state id="jwtAccessToken" initial="jwtAccessToken-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'an access token that looks like an expired JWT',({jwtAccessToken:true}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="jwtAccessToken-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startFlow(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="jwtAccessToken-2">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="jwtAccessToken-2">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;call-resource&#x27;,parameters:{tool:&#x27;whoami&#x27;}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="jwtAccessToken-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="jwtAccessToken-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0082">rfc9068-b0082</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="(reportOk(reports[0]))?judge(verdicts,[&#x27;rfc9068-b0082&#x27;],usedUninspected(srv),&#x27;The client sent the token to the resource as it was, though its claims say it expired: it did not read it&#x27;,&#x27;The client did not use the token as given: &#x27;+summary(srv.obs.all),&#x27;jwtAccessToken&#x27;):verdict(verdicts,[&#x27;rfc9068-b0082&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;jwtAccessToken&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'an access token that looks like an expired JWT',state:'jwtAccessToken',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="finish" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="jwtAccessToken-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="jwtAccessToken-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <state id="finish">
+      <transition target="done" />
+    </state>
+  </state>
+
+  <final id="done">
+    <donedata><content expr="({verdicts:verdicts,rounds:rounds})" /></donedata>
+  </final>
+</scxml>

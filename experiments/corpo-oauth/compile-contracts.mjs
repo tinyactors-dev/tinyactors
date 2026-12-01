@@ -1,0 +1,2 @@
+import {execFileSync} from 'node:child_process';import {writeFileSync} from 'node:fs';import {sxmlPath} from './toolchain.mjs';
+const schema=JSON.parse(execFileSync(sxmlPath(),['xquery','--context-item=contracts/messages.xml','--method=json','queries/contracts-json.xq'],{encoding:'utf8'}));writeFileSync('messages.schema.json',JSON.stringify(schema,null,2)+'\n');console.log('Compiled '+schema.oneOf.length+' effect message contracts from canonical XML');

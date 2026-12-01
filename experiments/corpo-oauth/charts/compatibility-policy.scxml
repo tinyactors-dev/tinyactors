@@ -1,0 +1,89 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="compatibility-policy" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="role" expr="'client'" />
+    <data id="peer" expr="''" />
+    <data id="phase" expr="''" />
+    <data id="selected" expr="[]" />
+    <data id="index" expr="0" />
+    <data id="applied" expr="[]" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="configured">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="configured">
+      <transition cond="!(cfg.compatibilityProfiles || []).some(function(p){return p.enabled===true &amp;&amp; p.role===role &amp;&amp; p.selector===peer &amp;&amp; p.phase===phase;})" target="resolved" />
+      <transition target="clock" />
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="select">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="select">
+      <onentry>
+        <assign location="selected" expr="matchingCompatibility(Object.assign({},cfg,{now:currentTime}),role,peer,phase)" />
+      </onentry>
+      <transition target="choose" />
+    </state>
+    <state id="choose">
+      <transition cond="index &lt; selected.length" target="apply" />
+      <transition target="resolved" />
+    </state>
+    <state id="apply">
+      <onentry>
+        <send event="audit.expired" id="audit.deadline" delay="5s" />
+        <assign location="req" expr="applyCompatibility(req,selected[index])" />
+        <assign location="applied" expr="applied.concat([selected[index].id])" />
+        <send type="urn:corpo:audit" event="compatibility.applied" id="compatibility.applied">
+          <content expr="({profile:selected[index].id,role:role,phase:phase,peer:peer,classification:selected[index].classification})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="audit.deadline" />
+      </onexit>
+      <transition event="compatibility.applied.ok" target="next" />
+      <transition event="audit.expired" target="failure" />
+    </state>
+    <state id="next">
+      <onentry>
+        <assign location="index" expr="index+1" />
+      </onentry>
+      <transition target="choose" />
+    </state>
+    <final id="resolved">
+      <donedata>
+        <content expr="({ok:true,request:req,profiles:applied})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

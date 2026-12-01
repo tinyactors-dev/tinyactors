@@ -1,0 +1,271 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Client metadata, as the registration endpoint receives it (RFC 7591 2,
+     OIDC Registration 2) and as a client ID metadata document supplies it
+     (urlClient). It ends in "valid" with the client as the server keeps it, or in
+     "refused" with the error and its description. Checked in order; the first
+     rule a document breaks is the one reported. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="client-metadata" datamodel="ecmascript" initial="understood">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="input" expr="null" />
+    <data id="urlClient" expr="false" />
+    <!-- A document this issuer's own CIMD Service provisions is exempt from the
+         issuer's extra redirect restriction (CIMD 03 A). -->
+    <data id="exempt" expr="false" />
+    <data id="c" expr="null" />
+    <data id="error" expr="null" />
+    <data id="understood" expr="['redirect_uris','application_type','grant_types','response_types','token_endpoint_auth_method','subject_type','id_token_signed_response_alg','id_token_encrypted_response_alg','id_token_encrypted_response_enc','request_object_signing_alg','request_uris','sector_identifier_uri','userinfo_signed_response_alg','userinfo_encrypted_response_alg','userinfo_encrypted_response_enc','default_max_age','default_acr_values','require_auth_time','scope','client_name','client_uri','logo_uri','tos_uri','policy_uri','contacts','jwks','jwks_uri']" />
+    <data id="secretMethods" expr="['client_secret_basic','client_secret_post','client_secret_jwt']" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+
+  <!-- RFC 7591 2: "The authorization server MUST ignore any client metadata sent
+       by the client that it does not understand." Server-issued values in the
+       input (client_id, client_secret, ...) are not understood, so they never
+       become credentials. -->
+  <state id="understood">
+    <transition cond="!input || typeof input!=='object' || Array.isArray(input)" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Expected a JSON object')" />
+    </transition>
+    <transition target="types">
+      <assign location="c" expr="Object.fromEntries(Object.keys(input).filter(function(name){return understood.indexOf(name)&gt;=0 || urlClient &amp;&amp; name==='token_endpoint_auth_methods_supported' || optionalClientMetadata(name,cfg) || transportClientFlag(name,cfg)}).map(function(name){return [name,input[name]]}))" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0103">rfc7591-b0103</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0223">rfc7591-b0223</h:a></h:p></h:aside>
+  </state>
+
+  <!-- Each value has the JSON type its definition gives it. -->
+  <state id="types">
+    <transition cond="['application_type','token_endpoint_auth_method','subject_type','id_token_signed_response_alg','request_object_signing_alg','scope','client_name','client_uri','logo_uri','tos_uri','policy_uri','jwks_uri'].some(function(name){return c[name]!==undefined &amp;&amp; typeof c[name]!=='string'})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid metadata type')" />
+    </transition>
+    <transition cond="['redirect_uris','grant_types','response_types','request_uris','default_acr_values','contacts'].some(function(name){return c[name]!==undefined &amp;&amp; (!Array.isArray(c[name]) || c[name].some(function(value){return typeof value!=='string'}))})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid metadata list')" />
+    </transition>
+    <!-- The members the optional features add are strings too: tagged
+         human-readable values, software identity, the login initiation URI,
+         the assertion and encryption algorithms. -->
+    <transition cond="Object.keys(c).some(function(name){return optionalClientMetadata(name,cfg) &amp;&amp; typeof c[name]!=='string'})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid metadata type')" />
+    </transition>
+    <!-- RFC 9449 5.2 and RFC 8705 3.4: the binding preferences are booleans. -->
+    <transition cond="Object.keys(c).some(function(name){return transportClientFlag(name,cfg) &amp;&amp; typeof c[name]!=='boolean'})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid metadata type')" />
+    </transition>
+    <transition cond="c.require_auth_time!==undefined &amp;&amp; typeof c.require_auth_time!=='boolean'" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid require_auth_time')" />
+    </transition>
+    <transition target="redirects" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0044">oidc-registration-b0044</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0011">oidc-registration-b0011</h:a></h:p></h:aside>
+  </state>
+
+  <!-- RFC 7591 2.1 and OAuth 2.1 2.3: every redirect grant needs registered,
+       absolute, fragment-free redirect URIs; MCP narrows them to HTTPS or loopback. -->
+  <state id="redirects">
+    <!-- RFC 7591 2: redirect_uris are for redirect-based flows; a client whose
+         grants are all non-redirect (client_credentials) registers none. -->
+    <transition cond="Array.isArray(c.grant_types) &amp;&amp; c.grant_types.length &amp;&amp; c.grant_types.every(function(grant){return ['authorization_code','implicit'].indexOf(grant)&lt;0}) &amp;&amp; c.redirect_uris===undefined" target="applicationType" />
+    <transition cond="!Array.isArray(c.redirect_uris) || !c.redirect_uris.length || !c.redirect_uris.every(function(value){return redirectValid(value,c.application_type || 'web',cfg.profile,!!c.grant_types &amp;&amp; c.grant_types.indexOf('implicit')&gt;=0)})" target="refused">
+      <assign location="error" expr="fail('invalid_redirect_uri','Invalid redirect URI')" />
+    </transition>
+    <transition cond="cfg.mcpRedirectPolicy===true &amp;&amp; !exempt &amp;&amp; !c.redirect_uris.every(mcpRedirectValid)" target="refused">
+      <assign location="error" expr="fail('invalid_redirect_uri','MCP requires HTTPS or a loopback redirect')" />
+    </transition>
+    <transition cond="urlClient &amp;&amp; c.token_endpoint_auth_methods_supported!==undefined" target="documentAuthentication" />
+    <transition target="applicationType" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0362">rfc7591-b0362</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0133">oauth21-17-b0133</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0015">mcp-security-b0015</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0037">cimd-00-b0037</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0045">cimd-03-b0045</h:a></h:p></h:aside>
+  </state>
+
+  <!-- Client ID Metadata Document 4: a document client holds no shared secret.
+       Its list of methods must offer none, and its single method be in the list. -->
+  <state id="documentAuthentication">
+    <!-- CIMD 03 3: another specification may constrain the documents an issuer
+         accepts; this issuer's deployment can require confidential clients that
+         authenticate with private_key_jwt and never "none". -->
+    <transition cond="cfg.cimdAuthentication==='private_key_jwt' &amp;&amp; (c.token_endpoint_auth_method!=='private_key_jwt' || !Array.isArray(c.token_endpoint_auth_methods_supported) || c.token_endpoint_auth_methods_supported.length!==1 || c.token_endpoint_auth_methods_supported[0]!=='private_key_jwt')" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','This issuer accepts only private_key_jwt client documents')" />
+    </transition>
+    <transition cond="!Array.isArray(c.token_endpoint_auth_methods_supported) || !c.token_endpoint_auth_methods_supported.length || c.token_endpoint_auth_methods_supported.some(function(method){return typeof method!=='string' || !method || secretMethods.indexOf(method)&gt;=0}) || c.token_endpoint_auth_methods_supported.indexOf(c.token_endpoint_auth_method===undefined?'none':c.token_endpoint_auth_method)&lt;0" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported CIMD authentication methods')" />
+    </transition>
+    <transition cond="c.token_endpoint_auth_method!==undefined &amp;&amp; secretMethods.indexOf(c.token_endpoint_auth_method)&gt;=0" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Shared secrets are forbidden for CIMD')" />
+    </transition>
+    <transition target="applicationType">
+      <assign location="c.token_endpoint_auth_method" expr="c.token_endpoint_auth_method===undefined?'none':c.token_endpoint_auth_method" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0028">cimd-03-b0028</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0031">cimd-03-b0031</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0052">cimd-03-b0052</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0053">cimd-03-b0053</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0056">cimd-03-b0056</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0057">cimd-03-b0057</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0017">cimd-00-b0017</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OIDC Registration 2: application_type is web or native, web when omitted. -->
+  <state id="applicationType">
+    <onentry>
+      <assign location="c.application_type" expr="c.application_type===undefined?'web':c.application_type" />
+    </onentry>
+    <transition cond="['web','native'].indexOf(c.application_type)&lt;0" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported application_type')" />
+    </transition>
+    <transition target="grants">
+      <!-- RFC 7591 2: grant_types defaults to authorization_code, response_types to code. -->
+      <assign location="c.grant_types" expr="c.grant_types || ['authorization_code']" />
+      <assign location="c.response_types" expr="(c.response_types || (c.grant_types.some(function(grant){return ['authorization_code','implicit'].indexOf(grant)&gt;=0})?['code']:[])).map(responseType)" />
+    </transition>
+  </state>
+
+  <!-- A document client's lists are cut down to what this issuer offers; a
+       registration's lists must already fit it. Each response type needs its grant
+       (RFC 7591 2.1: code with authorization_code, id_token with implicit). -->
+  <state id="grants">
+    <transition cond="urlClient" target="grantsOffered">
+      <assign location="c.grant_types" expr="c.grant_types.filter(function(grant){return cfg.features.grantTypes.indexOf(grant)&gt;=0})" />
+      <assign location="c.response_types" expr="c.response_types.filter(function(response){return cfg.features.responseTypes.indexOf(response)&gt;=0 &amp;&amp; (response==='code'?c.grant_types.indexOf('authorization_code')&gt;=0:c.grant_types.indexOf('implicit')&gt;=0)})" />
+    </transition>
+    <transition target="grantsOffered" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0072">cimd-03-b0072</h:a></h:p></h:aside>
+  </state>
+  <state id="grantsOffered">
+    <transition cond="!c.grant_types.length || c.grant_types.some(function(grant){return cfg.features.grantTypes.indexOf(grant)&lt;0}) || !c.response_types.length &amp;&amp; c.grant_types.indexOf('client_credentials')&lt;0 &amp;&amp; c.grant_types.indexOf(deviceGrantType())&lt;0 || c.response_types.some(function(response){return cfg.features.responseTypes.indexOf(response)&lt;0 || (response==='code'?c.grant_types.indexOf('authorization_code')&lt;0:c.grant_types.indexOf('implicit')&lt;0)})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported grant/response type')" />
+    </transition>
+    <transition target="tokenAuthentication">
+      <!-- RFC 7591 2: client_secret_basic when omitted; a document client is public. -->
+      <assign location="c.token_endpoint_auth_method" expr="c.token_endpoint_auth_method===undefined?(urlClient?'none':'client_secret_basic'):c.token_endpoint_auth_method" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0030">oidc-registration-b0030</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0031">oidc-registration-b0031</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0035">oidc-registration-b0035</h:a></h:p></h:aside>
+  </state>
+
+  <state id="tokenAuthentication">
+    <!-- OAuth 2.1 4.2: "The client credentials grant type MUST only be used by
+         confidential clients." -->
+    <transition cond="c.grant_types.indexOf('client_credentials')&gt;=0 &amp;&amp; c.token_endpoint_auth_method==='none'" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','client_credentials requires a confidential client')" />
+    </transition>
+    <transition cond="clientAuthenticationMethods(cfg,urlClient).indexOf(c.token_endpoint_auth_method)&lt;0" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported client authentication')" />
+    </transition>
+    <!-- RFC 8705 2.1.2: a tls_client_auth client names exactly one certificate
+         match (tls_client_auth_subject_dn or tls_client_auth_san_dns). -->
+    <transition cond="!mtlsMetadataConsistent(c)" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','tls_client_auth needs exactly one of tls_client_auth_subject_dn and tls_client_auth_san_dns')" />
+    </transition>
+    <!-- RFC 7591 3.2.2: a server MAY require separate registrations for grant
+         types of different natures; this issuer keeps a client acting for itself
+         (client_credentials) apart from one acting for end users. -->
+    <transition cond="offers(cfg,'separate-grant-registration') &amp;&amp; c.grant_types.indexOf('client_credentials')&gt;=0 &amp;&amp; (c.grant_types.indexOf('authorization_code')&gt;=0 || c.grant_types.indexOf('implicit')&gt;=0)" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','client_credentials needs a registration of its own')" />
+    </transition>
+    <!-- CIMD 03 4: a private_key_jwt client's keys are in its metadata (jwks or
+         jwks_uri); without them it cannot authenticate. -->
+    <transition cond="c.token_endpoint_auth_method==='private_key_jwt' &amp;&amp; c.jwks===undefined &amp;&amp; c.jwks_uri===undefined" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','private_key_jwt needs jwks or jwks_uri')" />
+    </transition>
+    <!-- OIDC Registration 2: the assertion's signing algorithm, never "none", of
+         the family its method uses. -->
+    <transition cond="c.token_endpoint_auth_signing_alg!==undefined &amp;&amp; (c.token_endpoint_auth_signing_alg==='none' || (c.token_endpoint_auth_method==='private_key_jwt'?joseOffered(cfg).privateKey:c.token_endpoint_auth_method==='client_secret_jwt'?joseOffered(cfg).clientSecret:[]).indexOf(c.token_endpoint_auth_signing_alg)&lt;0)" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported token_endpoint_auth_signing_alg')" />
+    </transition>
+    <transition target="openIDFeatures" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0064">oidc-registration-b0064</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0222">oidc-registration-b0222</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0042">cimd-00-b0042</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0060">cimd-03-b0060</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0365">rfc7591-b0365</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0369">rfc7591-b0369</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0063">oidc-registration-b0063</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0054">cimd-03-b0054</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0055">cimd-03-b0055</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0020">cimd-00-b0020</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OIDC Registration 2: the optional features this issuer does not offer
+       (pairwise subjects, signing other than RS256, encryption, sector
+       identifiers, signed or encrypted UserInfo) are refused, not ignored. -->
+  <state id="openIDFeatures">
+    <transition cond="c.subject_type!==undefined &amp;&amp; c.subject_type!=='public' &amp;&amp; !(c.subject_type==='pairwise' &amp;&amp; offers(cfg,'pairwise-subjects')) || c.id_token_signed_response_alg!==undefined &amp;&amp; joseOffered(cfg).idTokenSigning.indexOf(c.id_token_signed_response_alg)&lt;0 || !offers(cfg,'id-token-encryption') &amp;&amp; (c.id_token_encrypted_response_alg!==undefined || c.id_token_encrypted_response_enc!==undefined) || !cfg.features.requestObjects &amp;&amp; (c.request_object_signing_alg || c.request_uris) || c.sector_identifier_uri!==undefined &amp;&amp; !offers(cfg,'pairwise-subjects')" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported optional OIDC feature')" />
+    </transition>
+    <!-- default_max_age is a whole number of seconds; the only ACR offered is "0". -->
+    <transition cond="c.userinfo_signed_response_alg!==undefined &amp;&amp; !offers(cfg,'userinfo-signing') || !offers(cfg,'userinfo-encryption') &amp;&amp; (c.userinfo_encrypted_response_alg!==undefined || c.userinfo_encrypted_response_enc!==undefined) || c.default_max_age!==undefined &amp;&amp; (!Number.isSafeInteger(c.default_max_age) || c.default_max_age&lt;0) || c.default_acr_values!==undefined &amp;&amp; c.default_acr_values.some(function(value){return value!=='0'})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported OIDC client preferences')" />
+    </transition>
+    <!-- The optional cryptography this issuer offers (OIDC Registration 2): an
+         alg it supports, an enc it supports or none (then A128CBC-HS256), and
+         never an enc without its alg. -->
+    <transition cond="!encryptionPreference(c.id_token_encrypted_response_alg,c.id_token_encrypted_response_enc,joseOffered(cfg).keyManagement) || !encryptionPreference(c.userinfo_encrypted_response_alg,c.userinfo_encrypted_response_enc,joseOffered(cfg).keyManagement) || !encryptionPreference(c.request_object_encryption_alg,c.request_object_encryption_enc,joseOffered(cfg).requestObjectKeyManagement)" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported encryption preference')" />
+    </transition>
+    <!-- OIDC Core 10.1 and 10.2: HS256 ID tokens and "dir" encryption are keyed by
+         the client_secret; a client without one cannot register them. -->
+    <transition cond="keepsSecretKey(c) &amp;&amp; !sharedSecretMethod(c.token_endpoint_auth_method)" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','HS256 ID tokens and dir encryption need a client_secret')" />
+    </transition>
+    <transition cond="c.userinfo_signed_response_alg!==undefined &amp;&amp; joseOffered().userinfoSigning.indexOf(c.userinfo_signed_response_alg)&lt;0" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported userinfo_signed_response_alg')" />
+    </transition>
+    <!-- OIDC Registration 5: a sector identifier is an https URL; its list is
+         checked against the redirect URIs at registration. -->
+    <transition cond="c.sector_identifier_uri!==undefined &amp;&amp; (!uri(c.sector_identifier_uri) || uri(c.sector_identifier_uri).scheme!=='https' || uri(c.sector_identifier_uri).fragment!==undefined)" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','sector_identifier_uri must be an https URL')" />
+    </transition>
+    <!-- OIDC Core 8.1: pairwise subjects for redirect URIs on several hosts need a
+         sector identifier. -->
+    <transition cond="c.subject_type==='pairwise' &amp;&amp; c.sector_identifier_uri===undefined &amp;&amp; Array.isArray(c.redirect_uris) &amp;&amp; c.redirect_uris.map(function(value){var u=uri(value);return u?u.host:'';}).filter(function(host,index,all){return all.indexOf(host)===index;}).length&gt;1" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Pairwise redirect URIs on several hosts need a sector_identifier_uri')" />
+    </transition>
+    <transition cond="cfg.features.requestObjects &amp;&amp; c.request_object_signing_alg!==undefined &amp;&amp; ['none','RS256'].indexOf(c.request_object_signing_alg)&lt;0" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Unsupported Request Object signature algorithm')" />
+    </transition>
+    <transition cond="c.request_uris!==undefined &amp;&amp; c.request_uris.some(function(value){var u=uri(value);return !u || u.scheme!=='https'})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid request_uris')" />
+    </transition>
+    <!-- OIDC Registration 2: subject_type public, RS256 ID tokens and
+         require_auth_time false when omitted. -->
+    <transition cond="cfg.features.oidc" target="keys">
+      <assign location="c.subject_type" expr="c.subject_type===undefined?'public':c.subject_type" />
+      <assign location="c.id_token_signed_response_alg" expr="c.id_token_signed_response_alg===undefined?'RS256':c.id_token_signed_response_alg" />
+      <assign location="c.require_auth_time" expr="c.require_auth_time===undefined?false:c.require_auth_time" />
+    </transition>
+    <transition target="keys" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0053">oidc-registration-b0053</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0054">oidc-registration-b0054</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0066">oidc-registration-b0066</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0067">oidc-registration-b0067</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0052">oidc-registration-b0052</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0055">oidc-registration-b0055</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0056">oidc-registration-b0056</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0058">oidc-registration-b0058</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0059">oidc-registration-b0059</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0061">oidc-registration-b0061</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0062">oidc-registration-b0062</h:a></h:p></h:aside>
+  </state>
+
+  <!-- RFC 7591 2: jwks and jwks_uri MUST NOT both be present; an embedded set
+       holds public RSA keys only (RFC 7517), with unique kids. -->
+  <state id="keys">
+    <onentry>
+      <assign location="c" expr="encryptionDefaults(c)" />
+    </onentry>
+    <transition cond="c.jwks!==undefined &amp;&amp; (c.jwks_uri!==undefined || !publicJWKS(c.jwks,cfg))" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid client JWKS')" />
+    </transition>
+    <transition target="scope" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0051">oidc-registration-b0051</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0033">cimd-03-b0033</h:a></h:p></h:aside>
+  </state>
+
+  <!-- RFC 7591 2: scope is space-separated scope values; the client may register
+       only scopes this issuer offers, and gets all of them when it names none. -->
+  <state id="scope">
+    <transition cond="c.scope!==undefined &amp;&amp; (!/^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*(?![\s\S])/.test(c.scope) || !subset(c.scope,cfg.scopes))" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid or unsupported scope')" />
+    </transition>
+    <transition target="display">
+      <assign location="c.scope" expr="c.scope===undefined?cfg.scopes:c.scope" />
+      <assign location="c.client_name" expr="c.client_name || 'MCP client'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0135">oidc-registration-b0135</h:a></h:p></h:aside>
+  </state>
+
+  <!-- What consent shows: a bounded name, and HTTPS links (RFC 7591 2; their
+       origin need not be the redirect's, CIMD 03 4.1). -->
+  <state id="display">
+    <transition cond="c.client_name.length&gt;200 || Object.keys(c).some(function(name){return localizedMember(name,['client_name']) &amp;&amp; (!c[name] || c[name].length&gt;200)})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid name')" />
+    </transition>
+    <transition cond="['client_uri','logo_uri','tos_uri','policy_uri','jwks_uri','initiate_login_uri'].concat(Object.keys(c).filter(function(name){return localizedMember(name,['client_uri','logo_uri','tos_uri','policy_uri'])})).some(function(name){return c[name]!==undefined &amp;&amp; (!uri(c[name]) || uri(c[name]).scheme!=='https')})" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid metadata URI')" />
+    </transition>
+    <transition target="valid" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0377">rfc7591-b0377</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0046">cimd-03-b0046</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0163">rfc7591-b0163</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0164">rfc7591-b0164</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0073">oidc-registration-b0073</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0068">oidc-registration-b0068</h:a></h:p></h:aside>
+  </state>
+
+  <final id="valid">
+    <donedata>
+      <content expr="({client:c})" />
+    </donedata>
+  </final>
+  <final id="refused">
+    <donedata>
+      <content expr="error" />
+    </donedata>
+  </final>
+</scxml>

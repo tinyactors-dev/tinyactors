@@ -1,0 +1,85 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="profile-actor-strict-oauth">
+    <h:section>
+      <h:p class="test-profile" data-profile="oauth21">Explicit test profile: oauth21</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0070">oauth21-17-b0070</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0594">oauth21-17-b0594</h:a>
+    </h:section>
+    <t:check name="Strict actor client scope is only mcp:read" />
+    <t:check name="Strict actors reject openid and offline_access authorization scopes" />
+    <t:check name="Strict actors reject registration of openid scope" />
+    <t:check name="Strict actors require S256 PKCE before authentication" />
+    <t:check name="Strict actors reject implicit OIDC registration" />
+    <t:check name="Strict default scope code exchange yields an access token without an ID token" />
+    <t:check name="Strict OAuth access token authorizes the MCP actor" />
+  </t:scenario>
+  <t:scenario xml:id="profile-actor-dynamic-openid">
+    <h:section>
+      <h:p class="test-profile" data-profile="oidc-dynamic">Explicit test profile: oidc-dynamic</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0110">oidc-core-b0110</h:a>
+    </h:section>
+    <t:check name="Explicit Dynamic actor code exchange still returns a valid ID token" />
+  </t:scenario>
+  <t:scenario xml:id="profile-actor-cross-issuer">
+    <h:section>
+      <h:p class="test-profile" data-profile="shared">Explicit test profile: shared</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0231">oidc-core-b0231</h:a>
+    </h:section>
+    <t:check name="Protocol issuer isolation rejects a strict access token at the Dynamic actor" />
+  </t:scenario>
+  <t:scenario xml:id="profile-http-strict-metadata">
+    <h:section>
+      <h:p class="test-profile" data-profile="oauth21">Explicit test profile: oauth21</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0108">rfc8414-b0108</h:a>
+    </h:section>
+    <t:check name="Strict RFC8414 metadata is a JSON CORS response for its exact issuer" />
+    <t:check name="Strict metadata contains no OpenID-only declarations" />
+    <t:check name="Strict OpenID configuration is not exposed" />
+  </t:scenario>
+  <t:scenario xml:id="profile-http-dynamic-metadata">
+    <h:section>
+      <h:p class="test-profile" data-profile="oidc-dynamic">Explicit test profile: oidc-dynamic</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0110">oidc-discovery-b0110</h:a>
+    </h:section>
+    <t:check name="Dynamic Discovery remains a JSON CORS response for its exact issuer" />
+    <t:check name="Dynamic Discovery advertises the supported OpenID capabilities" />
+  </t:scenario>
+  <t:scenario xml:id="profile-http-isolated-keys">
+    <h:section>
+      <h:p class="test-profile" data-profile="shared">Explicit test profile: shared</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0231">oidc-core-b0231</h:a>
+    </h:section>
+    <t:check name="Distinct issuers expose distinct verification keys as JSON" />
+  </t:scenario>
+  <t:scenario xml:id="profile-http-strict-oauth">
+    <h:section>
+      <h:p class="test-profile" data-profile="oauth21">Explicit test profile: oauth21</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0070">oauth21-17-b0070</h:a>
+    </h:section>
+    <t:check name="Strict HTTP authorization rejects OpenID requests with state preserved" />
+    <t:check name="Strict HTTP authorization rejects missing PKCE" />
+    <t:check name="Strict HTTP code exchange succeeds with no ID token and no caching" />
+    <t:check name="Strict UserInfo remains unavailable even with its valid access token" />
+    <t:check name="Strict protocol records retain one-use authorization code semantics" />
+  </t:scenario>
+  <t:scenario xml:id="profile-http-dynamic-openid">
+    <h:section>
+      <h:p class="test-profile" data-profile="oidc-dynamic">Explicit test profile: oidc-dynamic</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0751">oidc-core-b0751</h:a>
+    </h:section>
+    <t:check name="Dynamic HTTP code exchange yields a nonce-bound ID token" />
+    <t:check name="Dynamic UserInfo returns the ID token subject with JSON CORS headers" />
+    <t:check name="Dynamic HTTP implicit responses preserve both required ID token variants" />
+  </t:scenario>
+  <t:scenario xml:id="profile-http-protocol-isolation">
+    <h:section>
+      <h:p class="test-profile" data-profile="shared">Explicit test profile: shared</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0231">oidc-core-b0231</h:a>
+    </h:section>
+    <t:check name="A strict authorization code cannot be redeemed at the Dynamic issuer" />
+    <t:check name="The shared account store preserves subject identity across separate issuers" />
+    <t:check name="Both issuers accept their own access tokens at the resource" />
+    <t:check name="Distinct issuer keys and audiences reject cross-issuer resource tokens" />
+  </t:scenario>
+</t:feature-suite>

@@ -1,0 +1,97 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="authentication-budget" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="key" expr="''" />
+    <data id="limit" expr="120" />
+    <data id="record" expr="null" />
+    <data id="version" expr="0" />
+    <data id="bucket" expr="''" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <state id="active" initial="clock">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="bucket">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="bucket">
+      <onentry>
+        <assign location="bucket" expr="key+'|'+Math.floor(currentTime/60)" />
+      </onentry>
+      <transition target="load" />
+    </state>
+    <state id="load">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'auth-budget',key:bucket})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="existing">
+        <assign location="record" expr="_event.data.value" />
+        <assign location="version" expr="_event.data.version" />
+      </transition>
+      <transition event="get.ok" target="insert" />
+    </state>
+    <state id="insert">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="insert">
+          <content expr="({namespace:'auth-budget',key:bucket,value:{attempts:1,expires:currentTime+120}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="allowed" />
+      <transition event="insert.ok" target="load" />
+    </state>
+    <state id="existing">
+      <transition cond="record.attempts&gt;=limit" target="denied" />
+      <transition target="increment" />
+    </state>
+    <state id="increment">
+      <onentry>
+        <assign location="record.attempts" expr="record.attempts+1" />
+        <send type="urn:corpo:store" event="cas" id="cas">
+          <content expr="({namespace:'auth-budget',key:bucket,version:version,value:record})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="allowed" />
+      <transition event="cas.ok" target="load" />
+    </state>
+    <final id="allowed">
+      <donedata>
+        <content expr="({ok:true})" />
+      </donedata>
+    </final>
+    <final id="denied">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_client'})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

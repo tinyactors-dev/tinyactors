@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Discovery, as a client meets it: the authorization server metadata (RFC
+     8414), the OpenID provider configuration (OpenID Connect Discovery), the
+     JWK set they name, and the protected resource metadata (RFC 9728), each
+     fetched from the well-known address the specifications derive from the
+     target's issuer or resource and judged as a document. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-discovery" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="metadata" expr="null" />
+    <data id="openid" expr="null" />
+    <data id="jwks" expr="null" />
+    <data id="resourceMetadata" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="authorizationServer">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <!-- RFC 8414 3: the metadata at /.well-known/oauth-authorization-server,
+         inserted between the issuer's host and its path. -->
+    <state id="authorizationServer">
+      <transition cond="!claimed(target, 'authorization-server-metadata')" target="openidProvider">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'authorizationServer', ['rfc8414-b0089', 'rfc8414-b0108', 'rfc8414-b0044', 'rfc8414-b0054', 'rfc8414-b0109', 'rfc8414-b0078', 'rfc9207-b0040', 'rfc8414-b0048', 'rfc8414-b0068', 'rfc8414-b0075', 'oidc-core-b0104', 'oidc-core-b0195'], 'authorization-server-metadata')" />
+      </transition>
+      <transition target="asFetch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0089">rfc8414-b0089</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0108">rfc8414-b0108</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0044">rfc8414-b0044</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0054">rfc8414-b0054</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0109">rfc8414-b0109</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0078">rfc8414-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0040">rfc9207-b0040</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0048">rfc8414-b0048</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0068">rfc8414-b0068</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0075">rfc8414-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0104">oidc-core-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0195">oidc-core-b0195</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="asFetch">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'as', url: parseURL(target.issuer).origin + '/.well-known/oauth-authorization-server' + parseURL(target.issuer).path.replace(/\/$/, ''), method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response" cond="_event.data.label === 'as'" target="asDocument">
+        <assign location="response" expr="_event.data" />
+      </transition>
+      <transition event="http.failed" cond="_event.data.label === 'as'" target="asDocument">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="asDocument">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'asDocument', ['rfc8414-b0089', 'rfc8414-b0108', 'mcp-auth-b0036', 'rfc9700-b0138', 'rfc9068-b0065'], response.status === 200 &amp;&amp; isJSON(response) &amp;&amp; jsonObject(response) !== null, describe(response))" />
+      </onentry>
+      <transition cond="response.status === 200 &amp;&amp; jsonObject(response) !== null" target="asIssuer">
+        <assign location="metadata" expr="jsonObject(response)" />
+      </transition>
+      <transition target="openidProvider" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0089">rfc8414-b0089</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0108">rfc8414-b0108</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0036">mcp-auth-b0036</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0138">rfc9700-b0138</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0065">rfc9068-b0065</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="asIssuer">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'asIssuer', ['rfc8414-b0044'], metadata.issuer === target.issuer &amp;&amp; isHTTPS(metadata.issuer) &amp;&amp; parseURL(metadata.issuer).query === null &amp;&amp; parseURL(metadata.issuer).fragment === null, 'issuer ' + JSON.stringify(metadata.issuer) + ', fetched for ' + target.issuer)" />
+      </onentry>
+      <transition target="asRequired" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0044">rfc8414-b0044</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="asRequired">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'asRequired', ['rfc8414-b0054', 'oauth21-17-b0176', 'oauth21-13-b0164', 'oauth21-17-b0185', 'oauth21-13-b0172'], stringArray(metadata.response_types_supported), 'response_types_supported ' + JSON.stringify(metadata.response_types_supported))" />
+        <assign location="verdicts" expr="claimed(target, 'authorization-code') ? judge(verdicts, 'asRequired', ['rfc8414-b0045', 'rfc8414-b0046'], typeof metadata.authorization_endpoint === 'string' &amp;&amp; typeof metadata.token_endpoint === 'string', 'authorization_endpoint ' + metadata.authorization_endpoint + ', token_endpoint ' + metadata.token_endpoint) : notClaimed(verdicts, 'asRequired', ['rfc8414-b0045', 'rfc8414-b0046'], 'authorization-code')" />
+      </onentry>
+      <transition target="asHTTPS" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0054">rfc8414-b0054</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0045">rfc8414-b0045</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0046">rfc8414-b0046</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0176">oauth21-17-b0176</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0164">oauth21-13-b0164</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0185">oauth21-17-b0185</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0172">oauth21-13-b0172</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Every endpoint the metadata publishes is an https URL. -->
+    <state id="asHTTPS">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'asHTTPS', ['oauth21-17-b0080', 'oauth21-13-b0078', 'mcp-security-b0014', 'rfc8414-b0047'], nonHTTPS(endpointURLs(metadata)).length === 0, nonHTTPS(endpointURLs(metadata)).length ? 'not https: ' + nonHTTPS(endpointURLs(metadata)).join(', ') : 'every endpoint is https: ' + Object.keys(endpointURLs(metadata)).join(', '))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asHTTPS', ['oidc-core-b0104', 'oidc-core-b0195'], isHTTPS(metadata.authorization_endpoint) &amp;&amp; isHTTPS(metadata.token_endpoint), 'authorization_endpoint ' + metadata.authorization_endpoint + ', token_endpoint ' + metadata.token_endpoint + ' (their TLS is judged by server-transport)')" />
+        <assign location="verdicts" expr="claimed(target, 'revocation') ? judge(verdicts, 'asHTTPS', ['rfc7009-b0048'], isHTTPS(metadata.revocation_endpoint), 'revocation_endpoint ' + metadata.revocation_endpoint) : verdicts" />
+        <assign location="verdicts" expr="claimed(target, 'introspection') ? judge(verdicts, 'asHTTPS', ['rfc7662-b0043'], isHTTPS(metadata.introspection_endpoint), 'introspection_endpoint ' + metadata.introspection_endpoint) : verdicts" />
+      </onentry>
+      <transition target="asEmptyArrays" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0080">oauth21-17-b0080</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0078">oauth21-13-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-security-b0014">mcp-security-b0014</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0047">rfc8414-b0047</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0104">oidc-core-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0195">oidc-core-b0195</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0048">rfc7009-b0048</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0043">rfc7662-b0043</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="asEmptyArrays">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'asEmptyArrays', ['rfc8414-b0109'], emptyArrays(metadata).length === 0, emptyArrays(metadata).length ? 'empty arrays: ' + emptyArrays(metadata).join(', ') : 'no member is an empty array')" />
+      </onentry>
+      <transition target="asFeatures" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0109">rfc8414-b0109</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- What the target claims is advertised. -->
+    <state id="asFeatures">
+      <onentry>
+        <assign location="verdicts" expr="claimed(target, 'pkce') ? judge(verdicts, 'asFeatures', ['rfc8414-b0078', 'oauth21-17-b0498', 'mcp-auth-b0033', 'rfc9700-b0119', 'rfc9700-b0307', 'oauth21-13-b0473'], contains(metadata.code_challenge_methods_supported, 'S256'), 'code_challenge_methods_supported ' + JSON.stringify(metadata.code_challenge_methods_supported)) : notClaimed(verdicts, 'asFeatures', ['rfc8414-b0078'], 'pkce')" />
+        <assign location="verdicts" expr="claimed(target, 'iss-parameter') ? judgeResponse(response, verdicts, 'asFeatures', ['rfc9207-b0040'], metadata.authorization_response_iss_parameter_supported === true, 'authorization_response_iss_parameter_supported ' + JSON.stringify(metadata.authorization_response_iss_parameter_supported)) : notClaimed(verdicts, 'asFeatures', ['rfc9207-b0040'], 'iss-parameter')" />
+        <assign location="verdicts" expr="claimed(target, 'dynamic-registration') ? judge(verdicts, 'asFeatures', ['rfc8414-b0048', 'oidc-registration-b0140', 'rfc7591-b0358'], isHTTPS(metadata.registration_endpoint), 'registration_endpoint ' + metadata.registration_endpoint) : notClaimed(verdicts, 'asFeatures', ['rfc8414-b0048', 'oidc-registration-b0140', 'rfc7591-b0358'], 'dynamic-registration')" />
+        <assign location="verdicts" expr="claimed(target, 'revocation') ? judge(verdicts, 'asFeatures', ['rfc8414-b0068'], isHTTPS(metadata.revocation_endpoint), 'revocation_endpoint ' + metadata.revocation_endpoint) : notClaimed(verdicts, 'asFeatures', ['rfc8414-b0068'], 'revocation')" />
+        <assign location="verdicts" expr="claimed(target, 'introspection') ? judge(verdicts, 'asFeatures', ['rfc8414-b0075'], isHTTPS(metadata.introspection_endpoint), 'introspection_endpoint ' + metadata.introspection_endpoint) : notClaimed(verdicts, 'asFeatures', ['rfc8414-b0075'], 'introspection')" />
+      </onentry>
+      <transition target="asMembers" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0078">rfc8414-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0040">rfc9207-b0040</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0048">rfc8414-b0048</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0140">oidc-registration-b0140</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0358">rfc7591-b0358</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0068">rfc8414-b0068</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0075">rfc8414-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0498">oauth21-17-b0498</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0033">mcp-auth-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0119">rfc9700-b0119</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0307">rfc9700-b0307</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0473">oauth21-13-b0473</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="asMembers">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0055'], (memberKind(metadata, 'response_modes_supported', 'strings') !== 'absent' ? memberKind(metadata, 'response_modes_supported', 'strings') === 'ok' : 'absent'), ('response_modes_supported: ' + memberKind(metadata, 'response_modes_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0056'], (memberKind(metadata, 'grant_types_supported', 'strings') !== 'absent' ? memberKind(metadata, 'grant_types_supported', 'strings') === 'ok' : 'absent'), ('grant_types_supported: ' + memberKind(metadata, 'grant_types_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0057'], (memberKind(metadata, 'token_endpoint_auth_methods_supported', 'strings') !== 'absent' ? memberKind(metadata, 'token_endpoint_auth_methods_supported', 'strings') === 'ok' : 'absent'), ('token_endpoint_auth_methods_supported: ' + memberKind(metadata, 'token_endpoint_auth_methods_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0049'], (memberKind(metadata, 'scopes_supported', 'strings') !== 'absent' ? memberKind(metadata, 'scopes_supported', 'strings') === 'ok' : 'absent'), ('scopes_supported: ' + memberKind(metadata, 'scopes_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0069'], (memberKind(metadata, 'revocation_endpoint_auth_methods_supported', 'strings') !== 'absent' ? memberKind(metadata, 'revocation_endpoint_auth_methods_supported', 'strings') === 'ok' : 'absent'), ('revocation_endpoint_auth_methods_supported: ' + memberKind(metadata, 'revocation_endpoint_auth_methods_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0076'], (memberKind(metadata, 'introspection_endpoint_auth_methods_supported', 'strings') !== 'absent' ? memberKind(metadata, 'introspection_endpoint_auth_methods_supported', 'strings') === 'ok' : 'absent'), ('introspection_endpoint_auth_methods_supported: ' + memberKind(metadata, 'introspection_endpoint_auth_methods_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0058'], (memberKind(metadata, 'token_endpoint_auth_signing_alg_values_supported', 'algs') !== 'absent' ? memberKind(metadata, 'token_endpoint_auth_signing_alg_values_supported', 'algs') === 'ok' : 'absent'), ('token_endpoint_auth_signing_alg_values_supported: ' + memberKind(metadata, 'token_endpoint_auth_signing_alg_values_supported', 'algs')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0070'], (memberKind(metadata, 'revocation_endpoint_auth_signing_alg_values_supported', 'algs') !== 'absent' ? memberKind(metadata, 'revocation_endpoint_auth_signing_alg_values_supported', 'algs') === 'ok' : 'absent'), ('revocation_endpoint_auth_signing_alg_values_supported: ' + memberKind(metadata, 'revocation_endpoint_auth_signing_alg_values_supported', 'algs')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0077'], (memberKind(metadata, 'introspection_endpoint_auth_signing_alg_values_supported', 'algs') !== 'absent' ? memberKind(metadata, 'introspection_endpoint_auth_signing_alg_values_supported', 'algs') === 'ok' : 'absent'), ('introspection_endpoint_auth_signing_alg_values_supported: ' + memberKind(metadata, 'introspection_endpoint_auth_signing_alg_values_supported', 'algs')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0059'], (memberKind(metadata, 'service_documentation', 'url') !== 'absent' ? memberKind(metadata, 'service_documentation', 'url') === 'ok' : 'absent'), ('service_documentation: ' + memberKind(metadata, 'service_documentation', 'url')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0065'], (memberKind(metadata, 'ui_locales_supported', 'strings') !== 'absent' ? memberKind(metadata, 'ui_locales_supported', 'strings') === 'ok' : 'absent'), ('ui_locales_supported: ' + memberKind(metadata, 'ui_locales_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0066'], (memberKind(metadata, 'op_policy_uri', 'url') !== 'absent' ? memberKind(metadata, 'op_policy_uri', 'url') === 'ok' : 'absent'), ('op_policy_uri: ' + memberKind(metadata, 'op_policy_uri', 'url')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0067'], (memberKind(metadata, 'op_tos_uri', 'url') !== 'absent' ? memberKind(metadata, 'op_tos_uri', 'url') === 'ok' : 'absent'), ('op_tos_uri: ' + memberKind(metadata, 'op_tos_uri', 'url')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0074'], (!(contains(metadata.revocation_endpoint_auth_methods_supported, 'private_key_jwt') || contains(metadata.revocation_endpoint_auth_methods_supported, 'client_secret_jwt')) || stringArray(metadata.revocation_endpoint_auth_signing_alg_values_supported)), ('revocation_endpoint_auth_signing_alg_values_supported ' + JSON.stringify(metadata.revocation_endpoint_auth_signing_alg_values_supported) + ' beside JWT methods ' + JSON.stringify(metadata.revocation_endpoint_auth_methods_supported)))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0098'], (true), ('the metadata was fetched with GET'))" />
+        <assign location="verdicts" expr="judge(verdicts, 'asMembers', ['rfc8414-b0101'], (parseURL(target.issuer).path === '' || parseURL(target.issuer).path === '/' ? 'absent' : true), (parseURL(target.issuer).path ? 'the issuer has the path ' + parseURL(target.issuer).path + ', inserted after the well-known prefix' : 'the issuer has no path'))" />
+      </onentry>
+      <transition target="openidProvider" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0055">rfc8414-b0055</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0056">rfc8414-b0056</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0057">rfc8414-b0057</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0049">rfc8414-b0049</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0069">rfc8414-b0069</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0076">rfc8414-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0058">rfc8414-b0058</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0070">rfc8414-b0070</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0077">rfc8414-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0059">rfc8414-b0059</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0065">rfc8414-b0065</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0066">rfc8414-b0066</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0067">rfc8414-b0067</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0074">rfc8414-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0098">rfc8414-b0098</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0101">rfc8414-b0101</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- OpenID Connect Discovery 4: /.well-known/openid-configuration appended
+         to the issuer. -->
+    <state id="openidProvider">
+      <transition cond="!claimed(target, 'openid-discovery')" target="keys">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'openidProvider', ['oidc-discovery-b0110', 'oidc-discovery-b0119', 'oidc-discovery-b0125', 'oidc-discovery-b0071', 'oidc-discovery-b0072', 'oidc-discovery-b0073', 'oidc-discovery-b0075', 'oidc-discovery-b0078', 'oidc-discovery-b0082', 'oidc-core-b0629', 'oidc-discovery-b0083', 'oidc-core-b0741', 'oidc-discovery-b0107', 'oidc-discovery-b0120', 'oidc-discovery-b0074', 'oidc-discovery-b0076', 'oidc-core-b0752'], 'openid-discovery')" />
+      </transition>
+      <transition target="opFetch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0110">oidc-discovery-b0110</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0119">oidc-discovery-b0119</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0125">oidc-discovery-b0125</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0071">oidc-discovery-b0071</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0072">oidc-discovery-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0073">oidc-discovery-b0073</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0075">oidc-discovery-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0078">oidc-discovery-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0082">oidc-discovery-b0082</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0629">oidc-core-b0629</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0083">oidc-discovery-b0083</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0741">oidc-core-b0741</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0107">oidc-discovery-b0107</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0120">oidc-discovery-b0120</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0074">oidc-discovery-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0076">oidc-discovery-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0752">oidc-core-b0752</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="opFetch">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'op', url: target.issuer.replace(/\/$/, '') + '/.well-known/openid-configuration', method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response" cond="_event.data.label === 'op'" target="opDocument">
+        <assign location="response" expr="_event.data" />
+      </transition>
+      <transition event="http.failed" cond="_event.data.label === 'op'" target="opDocument">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="opDocument">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'opDocument', ['oidc-discovery-b0110', 'oidc-discovery-b0119', 'oidc-core-b0752', 'oidc-core-b0739', 'oidc-core-b0749', 'oidc-core-b0759', 'mcp-auth-b0037', 'oidc-discovery-b0132'], response.status === 200 &amp;&amp; isJSON(response) &amp;&amp; jsonObject(response) !== null, describe(response))" />
+      </onentry>
+      <transition cond="response.status === 200 &amp;&amp; jsonObject(response) !== null" target="opIssuer">
+        <assign location="openid" expr="jsonObject(response)" />
+      </transition>
+      <transition target="keys" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0110">oidc-discovery-b0110</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0119">oidc-discovery-b0119</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0752">oidc-core-b0752</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0739">oidc-core-b0739</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0749">oidc-core-b0749</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0759">oidc-core-b0759</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0037">mcp-auth-b0037</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0132">oidc-discovery-b0132</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="opIssuer">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'opIssuer', ['oidc-discovery-b0125', 'oidc-discovery-b0071'], openid.issuer === target.issuer &amp;&amp; isHTTPS(openid.issuer) &amp;&amp; parseURL(openid.issuer).query === null &amp;&amp; parseURL(openid.issuer).fragment === null, 'issuer ' + JSON.stringify(openid.issuer) + ', fetched for ' + target.issuer)" />
+      </onentry>
+      <transition target="opRequired" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0125">oidc-discovery-b0125</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0071">oidc-discovery-b0071</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="opRequired">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'opRequired', ['oidc-discovery-b0072'], isHTTPS(openid.authorization_endpoint), 'authorization_endpoint ' + openid.authorization_endpoint)" />
+        <assign location="verdicts" expr="judge(verdicts, 'opRequired', ['oidc-discovery-b0073'], isHTTPS(openid.token_endpoint), 'token_endpoint ' + openid.token_endpoint)" />
+        <assign location="verdicts" expr="judge(verdicts, 'opRequired', ['oidc-discovery-b0075'], isHTTPS(openid.jwks_uri), 'jwks_uri ' + openid.jwks_uri)" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'opRequired', ['oidc-discovery-b0078'], stringArray(openid.response_types_supported) &amp;&amp; contains(openid.response_types_supported, 'code'), 'response_types_supported ' + JSON.stringify(openid.response_types_supported))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opRequired', ['oidc-discovery-b0082', 'oidc-core-b0629'], stringArray(openid.subject_types_supported), 'subject_types_supported ' + JSON.stringify(openid.subject_types_supported))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opRequired', ['oidc-discovery-b0083', 'oidc-core-b0741'], contains(openid.id_token_signing_alg_values_supported, 'RS256'), 'id_token_signing_alg_values_supported ' + JSON.stringify(openid.id_token_signing_alg_values_supported))" />
+      </onentry>
+      <transition target="opHTTPS" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0072">oidc-discovery-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0073">oidc-discovery-b0073</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0075">oidc-discovery-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0078">oidc-discovery-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0082">oidc-discovery-b0082</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0629">oidc-core-b0629</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0083">oidc-discovery-b0083</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0741">oidc-core-b0741</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="opHTTPS">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'opHTTPS', ['oidc-discovery-b0107', 'oauth21-17-b0080', 'oauth21-13-b0078'], nonHTTPS(endpointURLs(openid)).length === 0, nonHTTPS(endpointURLs(openid)).length ? 'not https: ' + nonHTTPS(endpointURLs(openid)).join(', ') : 'every endpoint is https: ' + Object.keys(endpointURLs(openid)).join(', '))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opHTTPS', ['oidc-discovery-b0120'], emptyArrays(openid).length === 0, emptyArrays(openid).length ? 'empty arrays: ' + emptyArrays(openid).join(', ') : 'no member is an empty array')" />
+        <assign location="verdicts" expr="claimed(target, 'userinfo') ? judge(verdicts, 'opHTTPS', ['oidc-discovery-b0074', 'oidc-core-b0405'], isHTTPS(openid.userinfo_endpoint), 'userinfo_endpoint ' + openid.userinfo_endpoint) : notClaimed(verdicts, 'opHTTPS', ['oidc-discovery-b0074', 'oidc-core-b0405'], 'userinfo')" />
+        <assign location="verdicts" expr="claimed(target, 'dynamic-registration') ? judge(verdicts, 'opHTTPS', ['oidc-discovery-b0076'], isHTTPS(openid.registration_endpoint), 'registration_endpoint ' + openid.registration_endpoint) : notClaimed(verdicts, 'opHTTPS', ['oidc-discovery-b0076'], 'dynamic-registration')" />
+      </onentry>
+      <transition target="opMembers" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0107">oidc-discovery-b0107</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0080">oauth21-17-b0080</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0078">oauth21-13-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0120">oidc-discovery-b0120</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0074">oidc-discovery-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0405">oidc-core-b0405</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0076">oidc-discovery-b0076</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="opMembers">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0079'], (memberKind(openid, 'response_modes_supported', 'strings') !== 'absent' ? memberKind(openid, 'response_modes_supported', 'strings') === 'ok' : 'absent'), ('response_modes_supported: ' + memberKind(openid, 'response_modes_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0080'], (memberKind(openid, 'grant_types_supported', 'strings') !== 'absent' ? memberKind(openid, 'grant_types_supported', 'strings') === 'ok' : 'absent'), ('grant_types_supported: ' + memberKind(openid, 'grant_types_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0081'], (memberKind(openid, 'acr_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'acr_values_supported', 'strings') === 'ok' : 'absent'), ('acr_values_supported: ' + memberKind(openid, 'acr_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0089'], (memberKind(openid, 'request_object_signing_alg_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'request_object_signing_alg_values_supported', 'strings') === 'ok' : 'absent'), ('request_object_signing_alg_values_supported: ' + memberKind(openid, 'request_object_signing_alg_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0102'], (memberKind(openid, 'request_uri_parameter_supported', 'boolean') !== 'absent' ? memberKind(openid, 'request_uri_parameter_supported', 'boolean') === 'ok' : 'absent'), ('request_uri_parameter_supported: ' + memberKind(openid, 'request_uri_parameter_supported', 'boolean')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0103'], (memberKind(openid, 'require_request_uri_registration', 'boolean') !== 'absent' ? memberKind(openid, 'require_request_uri_registration', 'boolean') === 'ok' : 'absent'), ('require_request_uri_registration: ' + memberKind(openid, 'require_request_uri_registration', 'boolean')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0092'], (memberKind(openid, 'token_endpoint_auth_methods_supported', 'strings') !== 'absent' ? memberKind(openid, 'token_endpoint_auth_methods_supported', 'strings') === 'ok' : 'absent'), ('token_endpoint_auth_methods_supported: ' + memberKind(openid, 'token_endpoint_auth_methods_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0077'], (memberKind(openid, 'scopes_supported', 'strings') !== 'absent' ? memberKind(openid, 'scopes_supported', 'strings') === 'ok' : 'absent'), ('scopes_supported: ' + memberKind(openid, 'scopes_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0096'], (memberKind(openid, 'claims_supported', 'strings') !== 'absent' ? memberKind(openid, 'claims_supported', 'strings') === 'ok' : 'absent'), ('claims_supported: ' + memberKind(openid, 'claims_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0084'], (memberKind(openid, 'id_token_encryption_alg_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'id_token_encryption_alg_values_supported', 'strings') === 'ok' : 'absent'), ('id_token_encryption_alg_values_supported: ' + memberKind(openid, 'id_token_encryption_alg_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0085'], (memberKind(openid, 'id_token_encryption_enc_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'id_token_encryption_enc_values_supported', 'strings') === 'ok' : 'absent'), ('id_token_encryption_enc_values_supported: ' + memberKind(openid, 'id_token_encryption_enc_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0086'], (memberKind(openid, 'userinfo_signing_alg_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'userinfo_signing_alg_values_supported', 'strings') === 'ok' : 'absent'), ('userinfo_signing_alg_values_supported: ' + memberKind(openid, 'userinfo_signing_alg_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0087'], (memberKind(openid, 'userinfo_encryption_alg_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'userinfo_encryption_alg_values_supported', 'strings') === 'ok' : 'absent'), ('userinfo_encryption_alg_values_supported: ' + memberKind(openid, 'userinfo_encryption_alg_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0088'], (memberKind(openid, 'userinfo_encryption_enc_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'userinfo_encryption_enc_values_supported', 'strings') === 'ok' : 'absent'), ('userinfo_encryption_enc_values_supported: ' + memberKind(openid, 'userinfo_encryption_enc_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0090'], (memberKind(openid, 'request_object_encryption_alg_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'request_object_encryption_alg_values_supported', 'strings') === 'ok' : 'absent'), ('request_object_encryption_alg_values_supported: ' + memberKind(openid, 'request_object_encryption_alg_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0091'], (memberKind(openid, 'request_object_encryption_enc_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'request_object_encryption_enc_values_supported', 'strings') === 'ok' : 'absent'), ('request_object_encryption_enc_values_supported: ' + memberKind(openid, 'request_object_encryption_enc_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0093'], (memberKind(openid, 'token_endpoint_auth_signing_alg_values_supported', 'algs') !== 'absent' ? memberKind(openid, 'token_endpoint_auth_signing_alg_values_supported', 'algs') === 'ok' : 'absent'), ('token_endpoint_auth_signing_alg_values_supported: ' + memberKind(openid, 'token_endpoint_auth_signing_alg_values_supported', 'algs')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0094'], (memberKind(openid, 'display_values_supported', 'strings') !== 'absent' ? memberKind(openid, 'display_values_supported', 'strings') === 'ok' : 'absent'), ('display_values_supported: ' + memberKind(openid, 'display_values_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0097'], (memberKind(openid, 'service_documentation', 'url') !== 'absent' ? memberKind(openid, 'service_documentation', 'url') === 'ok' : 'absent'), ('service_documentation: ' + memberKind(openid, 'service_documentation', 'url')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0098'], (memberKind(openid, 'claims_locales_supported', 'strings') !== 'absent' ? memberKind(openid, 'claims_locales_supported', 'strings') === 'ok' : 'absent'), ('claims_locales_supported: ' + memberKind(openid, 'claims_locales_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0099'], (memberKind(openid, 'ui_locales_supported', 'strings') !== 'absent' ? memberKind(openid, 'ui_locales_supported', 'strings') === 'ok' : 'absent'), ('ui_locales_supported: ' + memberKind(openid, 'ui_locales_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0104'], (memberKind(openid, 'op_policy_uri', 'url') !== 'absent' ? memberKind(openid, 'op_policy_uri', 'url') === 'ok' : 'absent'), ('op_policy_uri: ' + memberKind(openid, 'op_policy_uri', 'url')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0105'], (memberKind(openid, 'op_tos_uri', 'url') !== 'absent' ? memberKind(openid, 'op_tos_uri', 'url') === 'ok' : 'absent'), ('op_tos_uri: ' + memberKind(openid, 'op_tos_uri', 'url')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0095'], (memberKind(openid, 'claim_types_supported', 'strings') !== 'absent' ? memberKind(openid, 'claim_types_supported', 'strings') === 'ok' : 'absent'), ('claim_types_supported: ' + memberKind(openid, 'claim_types_supported', 'strings')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0111'], (true), ('the configuration was fetched with GET'))" />
+        <assign location="verdicts" expr="judge(verdicts, 'opMembers', ['oidc-discovery-b0115'], (parseURL(target.issuer).path === '' || parseURL(target.issuer).path === '/' ? 'absent' : true), (parseURL(target.issuer).path ? 'the issuer has the path ' + parseURL(target.issuer).path : 'the issuer has no path'))" />
+      </onentry>
+      <transition target="keys" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0079">oidc-discovery-b0079</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0080">oidc-discovery-b0080</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0081">oidc-discovery-b0081</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0089">oidc-discovery-b0089</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0102">oidc-discovery-b0102</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0103">oidc-discovery-b0103</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0092">oidc-discovery-b0092</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0077">oidc-discovery-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0096">oidc-discovery-b0096</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0084">oidc-discovery-b0084</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0085">oidc-discovery-b0085</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0086">oidc-discovery-b0086</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0087">oidc-discovery-b0087</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0088">oidc-discovery-b0088</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0090">oidc-discovery-b0090</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0091">oidc-discovery-b0091</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0093">oidc-discovery-b0093</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0094">oidc-discovery-b0094</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0097">oidc-discovery-b0097</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0098">oidc-discovery-b0098</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0099">oidc-discovery-b0099</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0104">oidc-discovery-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0105">oidc-discovery-b0105</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0095">oidc-discovery-b0095</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0111">oidc-discovery-b0111</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0115">oidc-discovery-b0115</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The JWK set: public keys only, as bare JWKs. -->
+    <state id="keys">
+      <transition cond="!(metadata || openid) || typeof (openid || metadata).jwks_uri !== 'string'" target="protectedResource" />
+      <transition target="jwksFetch" />
+    </state>
+    <state id="jwksFetch">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'jwks', url: (openid || metadata).jwks_uri, method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response" cond="_event.data.label === 'jwks'" target="jwksDocument">
+        <assign location="response" expr="_event.data" />
+      </transition>
+      <transition event="http.failed" cond="_event.data.label === 'jwks'" target="jwksDocument">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="jwksDocument">
+      <onentry>
+        <assign location="jwks" expr="response.status === 200 &amp;&amp; jsonObject(response) &amp;&amp; Array.isArray(jsonObject(response).keys) ? jsonObject(response) : null" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'jwksDocument', ['oidc-core-b0755'], jwks !== null &amp;&amp; jwks.keys.length > 0 &amp;&amp; privateMembers(jwks).length === 0 &amp;&amp; jwks.keys.every(function (key) { return typeof key.kty === 'string' &amp;&amp; (key.kty !== 'RSA' || typeof key.n === 'string' &amp;&amp; typeof key.e === 'string'); }), jwks === null ? 'no JWK set: ' + describe(response) : privateMembers(jwks).length ? 'private key members published: ' + privateMembers(jwks).join(', ') : jwks.keys.length + ' public keys: ' + jwks.keys.map(function (key) { return key.kty + '/' + (key.alg || '') + '/' + (key.kid || ''); }).join(', '))" />
+      </onentry>
+      <transition target="protectedResource" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0755">oidc-core-b0755</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- RFC 9728 3: the protected resource metadata, inserted between the
+         resource's host and its path. -->
+    <state id="protectedResource">
+      <transition cond="!claimed(target, 'protected-resource-metadata') || !target.resources.length" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'protectedResource', ['rfc9728-b0067', 'rfc9728-b0075', 'rfc9728-b0076', 'rfc9728-b0073'], 'protected-resource-metadata')" />
+      </transition>
+      <transition target="prFetch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0067">rfc9728-b0067</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0075">rfc9728-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0076">rfc9728-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0073">rfc9728-b0073</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="prFetch">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'pr', url: parseURL(target.resources[0]).origin + '/.well-known/oauth-protected-resource' + parseURL(target.resources[0]).path + (parseURL(target.resources[0]).query !== null ? '?' + parseURL(target.resources[0]).query : ''), method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response" cond="_event.data.label === 'pr'" target="prDocument">
+        <assign location="response" expr="_event.data" />
+      </transition>
+      <transition event="http.failed" cond="_event.data.label === 'pr'" target="prDocument">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="prDocument">
+      <onentry>
+        <assign location="resourceMetadata" expr="response.status === 200 ? jsonObject(response) : null" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'prDocument', ['rfc9728-b0075', 'rfc9728-b0061', 'rfc9728-b0062', 'rfc9728-b0063', 'rfc9728-b0071', 'rfc9728-b0116', 'rfc9728-b0121'], response.status === 200 &amp;&amp; isJSON(response) &amp;&amp; resourceMetadata !== null, describe(response))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'prDocument', ['rfc9728-b0067'], resourceMetadata !== null &amp;&amp; resourceMetadata.resource === target.resources[0] &amp;&amp; (!target.issuer || contains(resourceMetadata.authorization_servers, target.issuer)), resourceMetadata ? 'resource ' + JSON.stringify(resourceMetadata.resource) + ', authorization_servers ' + JSON.stringify(resourceMetadata.authorization_servers) : 'no document')" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'prDocument', ['rfc9728-b0076'], resourceMetadata !== null &amp;&amp; emptyArrays(resourceMetadata).length === 0, resourceMetadata &amp;&amp; emptyArrays(resourceMetadata).length ? 'empty arrays: ' + emptyArrays(resourceMetadata).join(', ') : 'no member is an empty array')" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0075">rfc9728-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0067">rfc9728-b0067</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0076">rfc9728-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0061">rfc9728-b0061</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0062">rfc9728-b0062</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0063">rfc9728-b0063</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0071">rfc9728-b0071</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0116">rfc9728-b0116</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0121">rfc9728-b0121</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {metadata: metadata || openid, openid: openid, jwks: jwks, resourceMetadata: resourceMetadata}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

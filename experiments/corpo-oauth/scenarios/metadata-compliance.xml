@@ -1,0 +1,252 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="metadata-json-and-cors">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0107">oidc-discovery-b0107</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0110">oidc-discovery-b0110</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0111">oidc-discovery-b0111</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0119">oidc-discovery-b0119</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0089">rfc8414-b0089</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0095">rfc8414-b0095</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0098">rfc8414-b0098</h:a>
+    </h:section>
+    <t:check name="OIDC configuration is a cross-origin JSON 200 response" />
+    <t:check name="OAuth metadata is a cross-origin JSON 200 response" />
+    <t:check name="JWKS supports cross-origin GET without browser credentials" />
+    <t:check name="Discovery and JWKS preflight agree with cross-origin GET" />
+    <t:check name="Protected resource metadata remains cross-origin accessible" />
+    <t:check name="Direct client endpoints allow cross-origin registration token and UserInfo requests" />
+    <t:check name="Other directly accessed endpoints retain CORS on errors" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-issuer-and-endpoints">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0071">oidc-discovery-b0071</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0072">oidc-discovery-b0072</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0073">oidc-discovery-b0073</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0074">oidc-discovery-b0074</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0076">oidc-discovery-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0125">oidc-discovery-b0125</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0044">rfc8414-b0044</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0045">rfc8414-b0045</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0046">rfc8414-b0046</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0048">rfc8414-b0048</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0068">rfc8414-b0068</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0075">rfc8414-b0075</h:a>
+    </h:section>
+    <t:check name="Discovery documents identify the exact configured issuer" />
+    <t:check name="Published provider endpoints are bound to the configured issuer" />
+    <t:check name="ID token issuer and advertised signature match discovery" />
+    <t:check name="Production issuer metadata derives HTTPS endpoints" />
+    <t:check name="Malformed public issuers are rejected before startup" />
+    <t:check name="Issuer configuration canonicalizes hostname IDNA and default ports once" />
+    <t:check name="Issued token issuers match canonical metadata for configured origins" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-nonempty-arrays">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0120">oidc-discovery-b0120</h:a>
+    </h:section>
+    <t:check name="All published arrays contain at least one member" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-profile-capabilities">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0077">oidc-discovery-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0078">oidc-discovery-b0078</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0079">oidc-discovery-b0079</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0080">oidc-discovery-b0080</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0081">oidc-discovery-b0081</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0082">oidc-discovery-b0082</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0083">oidc-discovery-b0083</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0089">oidc-discovery-b0089</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0092">oidc-discovery-b0092</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0096">oidc-discovery-b0096</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0100">oidc-discovery-b0100</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0101">oidc-discovery-b0101</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0102">oidc-discovery-b0102</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0103">oidc-discovery-b0103</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0049">rfc8414-b0049</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0054">rfc8414-b0054</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0055">rfc8414-b0055</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0056">rfc8414-b0056</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0057">rfc8414-b0057</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0078">rfc8414-b0078</h:a>
+    </h:section>
+    <t:check name="Response types match the declared provider profile" />
+    <t:check name="Grant types match the declared provider profile" />
+    <t:check name="Response modes match the declared provider profile" />
+    <t:check name="Request Object flags and algorithms match the declared provider profile" />
+    <t:check name="OpenID and supported scopes are advertised as strings" />
+    <t:check name="Public subjects and RS256 ID token signatures are advertised" />
+    <t:check name="Client authentication methods and S256 are advertised" />
+    <t:check name="Supported authentication context and claims flags are accurately typed" />
+    <t:check name="Required ID token claims are supplied without fabricating optional authentication time" />
+    <t:check name="Advertised authentication time has a requested provider evidence witness" />
+    <t:check name="Advertised claim names have actual conditional issuance witnesses" />
+    <t:check name="Revocation authentication discovery matches public Basic and POST processing" />
+    <t:check name="Introspection authentication discovery excludes public and JWT methods" />
+    <t:check name="Advertised revocation and introspection methods have endpoint witnesses" />
+    <t:check name="Unadvertised HTTP authentication methods are rejected without credential disclosure" />
+    <t:check name="UserInfo and ID token share a public subject" />
+    <t:check name="Request Object discovery flags agree with endpoint handling" />
+    <t:check name="Registered Request URI requirement is enforced" />
+    <t:check name="Advertised refresh grant redeems and rotates a refresh token" />
+    <t:check name="Advertised response modes are exercised over HTTP" />
+    <t:check name="Unadvertised pairwise subjects are rejected at registration" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-public-jwks">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0075">oidc-discovery-b0075</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0047">rfc8414-b0047</h:a>
+    </h:section>
+    <t:check name="JWKS publishes only public RSA signing material" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-sensitive-cache-control">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0202">oauth21-13-b0202</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a>
+    </h:section>
+    <t:check name="Registration credentials are returned with no-store and no-cache" />
+    <t:check name="Authorization navigation omits CORS and forbids caching" />
+    <t:check name="Google fixture redirect forbids caching" />
+    <t:check name="Consent page forbids caching" />
+    <t:check name="Authorization code response forbids caching" />
+    <t:check name="Successful token responses forbid caching" />
+    <t:check name="Successful UserInfo responses forbid caching" />
+    <t:check name="Token errors forbid caching" />
+    <t:check name="UserInfo errors forbid caching" />
+    <t:check name="Authorization errors forbid caching" />
+    <t:check name="Adapter transport errors forbid caching" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-origin-boundaries">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0107">oidc-discovery-b0107</h:a>
+    </h:section>
+    <t:check name="MCP origin rejection remains enforced" />
+    <t:check name="Host rejection precedes CORS preflight" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-confidential-client-auth">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0092">oidc-discovery-b0092</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0057">rfc8414-b0057</h:a>
+    </h:section>
+    <t:check name="Basic client registration preserves the advertised authentication method" />
+    <t:check name="Basic authenticated code exchange succeeds" />
+    <t:check name="Basic refresh grant authenticates and retains offline scopes" />
+    <t:check name="POST client registration preserves the advertised authentication method" />
+    <t:check name="POST authenticated code exchange succeeds" />
+    <t:check name="POST refresh grant authenticates and retains offline scopes" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-offline-scope">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0077">oidc-discovery-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0049">rfc8414-b0049</h:a>
+    </h:section>
+    <t:check name="Basic offline authorization displays explicit scope consent" />
+    <t:check name="Basic granted scopes retain openid mcp:read and offline_access" />
+    <t:check name="Basic ID token validates issuer audience nonce and subject for offline grant" />
+    <t:check name="Basic offline scopes still require consent after prior approval" />
+    <t:check name="POST offline authorization displays explicit scope consent" />
+    <t:check name="POST granted scopes retain openid mcp:read and offline_access" />
+    <t:check name="POST ID token validates issuer audience nonce and subject for offline grant" />
+    <t:check name="POST offline scopes still require consent after prior approval" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-oauth-core">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0044">rfc8414-b0044</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0045">rfc8414-b0045</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0046">rfc8414-b0046</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0047">rfc8414-b0047</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0048">rfc8414-b0048</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0049">rfc8414-b0049</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0054">rfc8414-b0054</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0055">rfc8414-b0055</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0056">rfc8414-b0056</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0057">rfc8414-b0057</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0068">rfc8414-b0068</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0075">rfc8414-b0075</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0078">rfc8414-b0078</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0089">rfc8414-b0089</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0095">rfc8414-b0095</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0202">oauth21-13-b0202</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a>
+    </h:section>
+    <t:check name="RFC8414 metadata is an issuer-bound cross-origin JSON response" />
+    <t:check name="RFC8414 endpoint URLs match configured issuer" />
+    <t:check name="RFC8414 scopes response grants modes and PKCE match the profile" />
+    <t:check name="RFC8414 advertises only implemented client authentication methods" />
+    <t:check name="RFC8414 metadata arrays are nonempty" />
+    <t:check name="RFC8414 JWKS is browser-readable public signature material" />
+    <t:check name="Production issuer metadata derives HTTPS endpoints" />
+    <t:check name="Malformed public issuers are rejected before startup" />
+    <t:check name="Public OAuth registration preserves profile scopes and authentication" />
+    <t:check name="Public OAuth authorization displays the exact granted scope consent" />
+    <t:check name="Public OAuth authenticated code exchange grants exactly profile scopes" />
+    <t:check name="Public OAuth refresh authenticates and retains exact profile scopes" />
+    <t:check name="Public OAuth access tokens open the protected MCP resource" />
+    <t:check name="Public RFC8414 advertised response modes execute successfully" />
+    <t:check name="Basic OAuth registration preserves profile scopes and authentication" />
+    <t:check name="Basic OAuth authorization displays the exact granted scope consent" />
+    <t:check name="Basic OAuth authenticated code exchange grants exactly profile scopes" />
+    <t:check name="Basic OAuth refresh authenticates and retains exact profile scopes" />
+    <t:check name="Basic OAuth access tokens open the protected MCP resource" />
+    <t:check name="Basic RFC8414 advertised response modes execute successfully" />
+    <t:check name="POST OAuth registration preserves profile scopes and authentication" />
+    <t:check name="POST OAuth authorization displays the exact granted scope consent" />
+    <t:check name="POST OAuth authenticated code exchange grants exactly profile scopes" />
+    <t:check name="POST OAuth refresh authenticates and retains exact profile scopes" />
+    <t:check name="POST OAuth access tokens open the protected MCP resource" />
+    <t:check name="POST RFC8414 advertised response modes execute successfully" />
+    <t:check name="Both profile HTTP sensitive paths forbid caching" />
+    <t:check name="Issuer configuration canonicalizes hostname IDNA and default ports once" />
+    <t:check name="Issued token issuers match canonical metadata for configured origins" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-profile-separation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0751">oidc-core-b0751</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0756">oidc-core-b0756</h:a>
+    </h:section>
+    <t:check name="Canonical profile scopes and OIDC capability are projected consistently" />
+    <t:check name="OpenID metadata declarations follow the canonical profile" />
+    <t:check name="OpenID configuration route exists only on the Dynamic provider" />
+    <t:check name="OpenID route method and CORS handling follow the canonical profile" />
+    <t:check name="Client registration scope validation follows the canonical profile" />
+    <t:check name="Upstream Google OpenID login remains separate from downstream scopes" />
+    <t:check name="Public Downstream ID token issuance follows the canonical OIDC capability" />
+    <t:check name="Public UserInfo availability follows the canonical OIDC capability" />
+    <t:check name="Public Authorization scope boundary follows the canonical profile" />
+    <t:check name="Basic Downstream ID token issuance follows the canonical OIDC capability" />
+    <t:check name="Basic UserInfo availability follows the canonical OIDC capability" />
+    <t:check name="Basic Authorization scope boundary follows the canonical profile" />
+    <t:check name="POST Downstream ID token issuance follows the canonical OIDC capability" />
+    <t:check name="POST UserInfo availability follows the canonical OIDC capability" />
+    <t:check name="POST Authorization scope boundary follows the canonical profile" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-access-token-signing-discovery">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0065">Advertised issuer and signing key consistency</h:a>
+      <h:p>Actual code and refresh tokens are verified independently using only the public key selected from the HTTP-published JWKS, with payload tampering controls. Dynamic publishes identical OAuth/OIDC documents; strict OAuth exposes only its OAuth metadata.</h:p>
+    </h:section>
+    <t:check name="Issuer and signing key location agree across every enabled discovery method" />
+    <t:check name="Public code and refresh access tokens verify with the advertised issuer and public signing keys" />
+    <t:check name="Basic code and refresh access tokens verify with the advertised issuer and public signing keys" />
+    <t:check name="POST code and refresh access tokens verify with the advertised issuer and public signing keys" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-registration-json-unescaping">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0129">Remove JSON escaping before registration string comparisons</h:a>
+      <h:p>Actual raw HTTP bodies distinguish lexical JSON escapes from semantic keys, enum values and Unicode strings. Double escapes remain literal, and decoded duplicate aliases are rejected without client creation. OpenID applicability is Dynamic, with supplementary strict OAuth coverage of the shared parser.</h:p>
+    </h:section>
+    <t:check name="Raw JSON escaped metadata keys and values register their decoded semantic strings" />
+    <t:check name="Double escaped metadata names and enum values are not decoded a second time" />
+    <t:check name="Differently escaped duplicate metadata keys are rejected in either order before client creation" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-registration-case-comparison">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0131">Code-point-sensitive registration comparisons</h:a>
+      <h:p>Raw HTTP metadata keys and authentication enum values remain case sensitive. A differently cased attacker redirect key neither collides with nor overrides the valid lowercase key. This covers Dynamic's OpenID obligation and supplementary strict OAuth parser behavior.</h:p>
+    </h:section>
+    <t:check name="Case-mismatched required metadata names cannot satisfy redirect registration" />
+    <t:check name="Case differences in authentication keys and enums cannot select public authentication" />
+    <t:check name="Differently cased metadata keys remain distinct and cannot override the registered redirect" />
+  </t:scenario>
+</t:feature-suite>

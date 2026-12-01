@@ -1,0 +1,275 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Client authentication at the token, revocation and introspection endpoints:
+     none, client_secret_basic and client_secret_post, and, when the issuer's
+     profile offers jwt-client-authentication, a JWT client assertion
+     (RFC 7523 2.2, OIDC Core 9): private_key_jwt, verified with a key from the
+     client's registered or published JWK Set, and client_secret_jwt, an HMAC
+     keyed with the client's secret. A client registered for a method is
+     authenticated with that method only. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="client-auth" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="assertion" expr="null" />
+    <data id="key" expr="null" />
+    <data id="outcome" expr="null" />
+    <data id="attestation" expr="null" />
+    <data id="attestationPop" expr="null" />
+    <data id="attestedAt" expr="0" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="checkMethod">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="checkMethod">
+      <transition cond="req.authMethod==='unsupported'" target="invalid" />
+      <!-- RFC 7523 2.2: client_assertion_type names the JWT bearer assertion; it
+           is one mechanism, never combined with a secret. -->
+      <transition cond="offers(cfg,'jwt-client-authentication') &amp;&amp; (req.client_assertion!==undefined || req.client_assertion_type!==undefined) &amp;&amp; (req.client_assertion_type!=='urn:ietf:params:oauth:client-assertion-type:jwt-bearer' || typeof req.client_assertion!=='string' || !req.client_assertion || req.authMethod || req.client_secret!==undefined)" target="invalid" />
+      <transition cond="offers(cfg,'jwt-client-authentication') &amp;&amp; req.client_assertion!==undefined" target="assertionDecode" />
+      <transition target="resolve" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0062">cimd-03-b0062</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0040">cimd-00-b0040</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0041">cimd-00-b0041</h:a></h:p></h:aside>
+    </state>
+    <!-- The assertion's subject names the client when the request does not. -->
+    <state id="assertionDecode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="assertion-decode">
+          <content expr="({jwt:req.client_assertion})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="_event.data.valid===true &amp;&amp; !_event.data.unsecured &amp;&amp; typeof _event.data.claims.sub==='string' &amp;&amp; (req.client_id===undefined || req.client_id===_event.data.claims.sub)" target="resolve">
+        <assign location="assertion" expr="_event.data" />
+        <assign location="req.client_id" expr="_event.data.claims.sub" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
+    </state>
+    <state id="resolve">
+      <invoke id="resolve" src="client-resolve.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.resolve" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.resolve" cond="_event.data.ok" target="budget">
+        <assign location="client" expr="_event.data.client" />
+      </transition>
+      <transition event="done.invoke.resolve" target="invalid" />
+    </state>
+    <state id="check">
+      <!-- CIMD 00 4 and 03 4: a client registered for a JWT method (a confidential
+           client) is authenticated with it on every request; an assertion from a
+           client registered for another method is refused. -->
+      <transition cond="client.token_endpoint_auth_method==='tls_client_auth'" target="mutualTLS" />
+      <transition cond="['private_key_jwt','client_secret_jwt'].indexOf(client.token_endpoint_auth_method)&gt;=0 &amp;&amp; (!assertion || !offers(cfg,'jwt-client-authentication'))" target="invalid" />
+      <transition cond="assertion &amp;&amp; ['private_key_jwt','client_secret_jwt'].indexOf(client.token_endpoint_auth_method)&lt;0" target="invalid" />
+      <transition cond="assertion" target="assertionClaims" />
+      <transition cond="clientAuth(req,client) &amp;&amp; client.token_endpoint_auth_method==='none'" target="authenticated" />
+      <transition cond="clientAuth(req,client)" target="hash" />
+      <transition target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0474">oauth21-17-b0474</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0201">oauth21-17-b0201</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0202">oauth21-17-b0202</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0042">cimd-00-b0042</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <!-- RFC 7523 3 with RFC 8725 3.1 and 3.11: an allowlisted algorithm (the
+         registered token_endpoint_auth_signing_alg when there is one), an
+         explicit type when typed, iss and sub the client, this issuer as
+         audience, an expiry, a jti. -->
+    <state id="assertionClaims">
+      <transition cond="!clientAssertionClaims(assertion,client,cfg,cfg.now,req.compatibilityAssertionAudience===true)" target="invalid" />
+      <transition cond="client.token_endpoint_auth_method==='client_secret_jwt'" target="mac" />
+      <transition cond="client.jwks &amp;&amp; Array.isArray(client.jwks.keys)" target="selectKey" />
+      <transition cond="typeof client.jwks_uri==='string'" target="fetchKeys" />
+      <transition target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0060">cimd-03-b0060</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0148">oauth21-17-b0148</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0064">oidc-registration-b0064</h:a></h:p></h:aside>
+    </state>
+    <!-- CIMD 03 4: the key is discovered from the client's metadata. -->
+    <state id="fetchKeys">
+      <onentry>
+        <send type="urn:corpo:http" event="http.document" id="client-keys">
+          <content expr="({url:client.jwks_uri})" />
+        </send>
+      </onentry>
+      <transition event="http.documented" cond="_event.data.status===200 &amp;&amp; _event.data.body &amp;&amp; Array.isArray(_event.data.body.keys)" target="selectKey">
+        <assign location="client.jwks" expr="_event.data.body" />
+      </transition>
+      <transition event="http.documented" target="invalid" />
+    </state>
+    <state id="selectKey">
+      <onentry>
+        <assign location="key" expr="clientAssertionKey(client.jwks.keys,assertion.header,cfg)" />
+      </onentry>
+      <transition cond="!key" target="invalid" />
+      <transition target="signature" />
+    </state>
+    <state id="signature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="assertion-signature">
+          <content expr="({jwt:req.client_assertion,jwk:key,algorithm:assertion.header.alg==='ES256'?'ES256':'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="replay" />
+      <transition event="request-signature.ok" target="invalid" />
+    </state>
+    <state id="mac">
+      <onentry>
+        <send type="urn:corpo:crypto" event="mac-signature" id="assertion-mac">
+          <content expr="({jwt:req.client_assertion,secret:typeof client.client_secret_key==='string'?client.client_secret_key:''})" />
+        </send>
+      </onentry>
+      <transition event="mac-signature.ok" cond="_event.data.valid===true" target="replay" />
+      <transition event="mac-signature.ok" target="invalid" />
+    </state>
+    <!-- RFC 7523 3: a jti is used once; it is remembered until the assertion
+         expires. -->
+    <state id="replay">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="assertion-jti">
+          <content expr="({namespace:'client-assertions',key:client.client_id+'\n'+assertion.claims.jti,value:{expires:assertion.claims.exp}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="authenticated" />
+      <transition event="insert.ok" target="invalid" />
+    </state>
+    <state id="hash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:req.client_secret})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" cond="_event.data.digest===client.client_secret_hash" target="authenticated" />
+      <transition event="hash.ok" target="invalid" />
+    </state>
+    <!-- RFC 8705 2.1 (feature mtls-client-auth): PKI mutual-TLS client
+         authentication. The client proved possession of its certificate's key in
+         the TLS handshake; the certificate chains to a CA the transport trusts and
+         matches the subject DN or DNS name the client registered. No other
+         credential accompanies it. -->
+    <state id="mutualTLS">
+      <transition cond="offers(cfg,'mtls-client-auth') &amp;&amp; !assertion &amp;&amp; !req.authMethod &amp;&amp; req.client_secret===undefined &amp;&amp; mtlsClientAuthenticated(req.clientCertificate,client)" target="authenticated" />
+      <transition target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0079">oauth21-13-b0079</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0081">oauth21-17-b0081</h:a></h:p></h:aside>
+    </state>
+    <!-- draft-ietf-oauth-attestation-based-client-auth (feature
+         client-attestation): a client that sends the OAuth-Client-Attestation and
+         OAuth-Client-Attestation-PoP headers has them checked; a deployment that
+         trusts attesters requires them of every client with a loopback redirect URI
+         (MCP security: "MAY require additional attestation mechanisms"). The
+         attestation is signed by a trusted attester for this client and names the
+         instance key; the PoP is signed by that key, for this issuer, used once. -->
+    <state id="authenticated">
+      <transition cond="offers(cfg,'client-attestation') &amp;&amp; (req.clientAttestation!==undefined || req.clientAttestationPoP!==undefined || clientAttestationRequired(cfg,client))" target="attestationDecode" />
+      <transition target="accepted" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-security-b0019">mcp-security-b0019</h:a></h:p></h:aside>
+    </state>
+    <state id="attestationDecode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="attestation-decode">
+          <content expr="({jwt:typeof req.clientAttestation==='string'?req.clientAttestation:''})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" target="attestationTime">
+        <assign location="attestation" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="attestationTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="attestation-now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="clientAttestationShape(attestation,cfg,client,_event.data.seconds) &amp;&amp; !!clientAttesterKey(cfg,attestation)" target="attestationSignature">
+        <assign location="attestedAt" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="invalid" />
+    </state>
+    <state id="attestationSignature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="attestation-signature">
+          <content expr="({jwt:req.clientAttestation,jwk:clientAttesterKey(cfg,attestation),algorithm:attestation.header.alg==='ES256'?'ES256':'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="attestationPopDecode" />
+      <transition event="request-signature.ok" target="invalid" />
+    </state>
+    <state id="attestationPopDecode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="attestation-pop-decode">
+          <content expr="({jwt:typeof req.clientAttestationPoP==='string'?req.clientAttestationPoP:''})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="clientAttestationPopShape(_event.data,cfg,client,attestation,attestedAt)" target="attestationPopSignature">
+        <assign location="attestationPop" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
+    </state>
+    <state id="attestationPopSignature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="attestation-pop-signature">
+          <content expr="({jwt:req.clientAttestationPoP,jwk:attestation.claims.cnf.jwk,algorithm:attestationPop.header.alg})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="attestationPopReplay" />
+      <transition event="request-signature.ok" target="invalid" />
+    </state>
+    <state id="attestationPopReplay">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="attestation-pop-jti">
+          <content expr="({namespace:'client-assertions',key:client.client_id+'\nattestation-pop\n'+attestationPop.claims.jti,value:{expires:attestedAt+600}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="accepted" />
+      <transition event="insert.ok" target="invalid" />
+    </state>
+    <final id="accepted">
+      <donedata>
+        <content expr="({ok:true,client:client})" />
+      </donedata>
+    </final>
+    <final id="invalid">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_client'})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+    <state id="budget">
+      <invoke id="budget" src="authentication-budget.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="key" expr="client.client_id" />
+        <param name="limit" expr="cfg.authAttemptsPerMinute || 120" />
+      </invoke>
+      <transition event="done.invoke.budget" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.budget" cond="_event.data.ok" target="check" />
+      <transition event="done.invoke.budget" target="invalid" />
+    </state>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry />
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

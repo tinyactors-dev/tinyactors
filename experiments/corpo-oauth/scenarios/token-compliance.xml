@@ -1,0 +1,166 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="token-public-client-identifier">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0308">Unauthenticated client identifier</h:a>
+      <h:p>A valid public-client code and verifier with absent or empty client_id fail before token lookup or consumption. The existing binding-lifecycle control then redeems that original code successfully with its client identifier.</h:p>
+    </h:section>
+    <t:check name="Public code redemption requires client_id before grant lookup or consumption" />
+    <t:check name="invalid binding attempts preserve the original code" />
+  </t:scenario>
+  <t:scenario xml:id="token-required-parameters">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0219">Required token error taxonomy</h:a>
+      <h:a rel="source" href="../specs/xml/oauth21-17.xml#oauth21-17-b0220">Malformed token request definition</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0306">Required code</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0307">Required verifier</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0335">Required refresh token</h:a>
+    </h:section>
+    <t:check name="missing grant type is invalid_request" />
+    <t:check name="missing code is invalid_request" />
+    <t:check name="empty code is invalid_request" />
+    <t:check name="non-string code is invalid_request" />
+    <t:check name="missing verifier is invalid_request" />
+    <t:check name="empty verifier is invalid_request" />
+    <t:check name="non-string verifier is invalid_request" />
+    <t:check name="missing refresh token is invalid_request" />
+    <t:check name="empty refresh token is invalid_request" />
+    <t:check name="malformed attempts do not consume valid code" />
+  </t:scenario>
+  <t:scenario xml:id="token-client-grant-authorization">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0219">Required token error taxonomy</h:a>
+      <h:a rel="source" href="../specs/xml/oauth21-17.xml#oauth21-17-b0223">Client grant authorization</h:a>
+      <h:a rel="source" href="../specs/xml/oauth21-17.xml#oauth21-17-b0224">Unsupported grant</h:a>
+    </h:section>
+    <t:check name="authenticated code-only client cannot request refresh grant" />
+    <t:check name="unimplemented grant returns unsupported_grant_type" />
+  </t:scenario>
+  <t:scenario xml:id="token-client-authentication-errors">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0221">Client authentication error status and challenge</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0198">Confidential client authentication</h:a>
+    </h:section>
+    <t:check name="missing confidential credentials are invalid_client" />
+    <t:check name="bad Basic secret returns 401 with Basic challenge" />
+    <t:check name="bad POST secret has no HTTP challenge" />
+    <t:check name="unknown Basic client returns the same authentication failure" />
+  </t:scenario>
+  <t:scenario xml:id="token-code-binding-lifecycle">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0277">Code expiry and bindings</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0313">Code client binding</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0316">Verifier validation</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0309">Single-use code</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0310">Replay family revocation</h:a>
+    </h:section>
+    <t:check name="code issued to another public client is invalid_grant" />
+    <t:check name="code issued to another confidential client is invalid_grant" />
+    <t:check name="unknown authorization code is invalid_grant" />
+    <t:check name="mismatching verifier is invalid_grant" />
+    <t:check name="invalid binding attempts preserve the original code" />
+    <t:check name="authorization code expires at its exact deadline" />
+    <t:check name="valid code replay is denied" />
+    <t:check name="concurrent code redemptions have exactly one success" />
+    <t:check name="valid code replay revokes issued access and refresh family" />
+  </t:scenario>
+  <t:scenario xml:id="token-refresh-binding-and-scope">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0213">Consented scope and resource</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0336">Requested refresh scope</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0340">Refresh client binding</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0350">Rotated refresh scope is unchanged</h:a>
+    </h:section>
+    <t:check name="refresh token cannot be used by another client" />
+    <t:check name="confidential refresh token cannot be used by another authenticated client" />
+    <t:check name="unknown refresh token is invalid_grant" />
+    <t:check name="refresh token expires at its exact deadline" />
+    <t:check name="refresh token cannot change resource" />
+    <t:check name="refresh token cannot escalate beyond consented scope" />
+    <t:check name="invalid refresh attempts do not consume the refresh token" />
+    <t:check name="rotated refresh token retains the original consented scope" />
+    <t:check name="omitted refresh scope retains original grant scope" />
+  </t:scenario>
+  <t:scenario xml:id="token-refresh-replay-revocation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0344">Public client replay detection</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0346">Refresh rotation and family revocation</h:a>
+    </h:section>
+    <t:check name="public client refresh rotates to a distinct token" />
+    <t:check name="refresh reuse is denied" />
+    <t:check name="refresh reuse revokes the newly issued access token" />
+    <t:check name="refresh reuse revokes the latest refresh token" />
+  </t:scenario>
+  <t:scenario xml:id="token-dynamic-scope-narrowing">
+    <h:section>
+      <h:p>Only the oidc-dynamic issuer offers multiple downstream scopes. These explicit Dynamic cases narrow an access token to mcp:read, then restore originally consented openid mcp:read through the rotated refresh authorization; they are not presented as strict OAuth issuer coverage.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0336">oauth21-17-b0336</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0350">oauth21-17-b0350</h:a>
+    </h:section>
+    <t:check name="narrowed access token has only the requested scope" />
+    <t:check name="rotated refresh can restore originally consented access scope" />
+  </t:scenario>
+  <t:scenario xml:id="token-strict-oauth-profile">
+    <h:section>
+      <h:p>These cases run only on strict oauth21 with mcp:read. They explicitly override the OIDC-focused Scenario helper default and demonstrate successful nonce-free downstream OAuth, no downstream ID tokens, MCP-only access scope and rejection of an OpenID scope request.</h:p>
+      <h:a rel="profile" href="../authorization-profiles.xml#oauth21">Strict OAuth profile policy</h:a>
+    </h:section>
+    <t:check name="strict OAuth token requests do not require an OpenID nonce" />
+    <t:check name="strict OAuth code and refresh responses never issue ID tokens" />
+    <t:check name="strict OAuth access tokens contain only the MCP scope" />
+    <t:check name="strict OAuth issuer rejects OpenID scope" />
+  </t:scenario>
+  <t:scenario xml:id="token-short-lived-access">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0170">Short-lived bearer tokens</h:a>
+      <h:p>Deterministic logical time verifies code and refresh access-token lifetimes, signed issue and expiry times, and exact resource acceptance boundaries.</h:p>
+    </h:section>
+    <t:check name="code grant advertises and signs a 300 second access lifetime" />
+    <t:check name="code grant access remains valid one second before expiry" />
+    <t:check name="code grant access is rejected at its exact expiry" />
+    <t:check name="refresh grant starts a fresh signed 300 second access lifetime" />
+    <t:check name="refresh grant access remains valid one second before expiry" />
+    <t:check name="refresh grant access is rejected at its exact expiry" />
+  </t:scenario>
+  <t:scenario xml:id="token-audience-restriction">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0171">Bearer token audience restriction</h:a>
+      <h:p>Signed code and refresh tokens target the consented resource. Resource changes are rejected without consuming the valid grant, and resource admission checks scalar and singleton array audiences.</h:p>
+    </h:section>
+    <t:check name="code exchange cannot redirect its access token audience" />
+    <t:check name="code grant signs only the intended resource audience" />
+    <t:check name="refresh exchange cannot redirect its access token audience" />
+    <t:check name="refresh grant preserves the intended resource audience" />
+    <t:check name="intended resource accepts the issued code and refresh tokens" />
+    <t:check name="resource rejects a signed token for another scalar audience" />
+    <t:check name="resource rejects a signed token for another singleton array audience" />
+    <t:check name="resource accepts a signed singleton array for its intended audience" />
+  </t:scenario>
+  <t:scenario xml:id="token-default-resource-audience">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0063">Default resource audience without a resource parameter</h:a>
+      <h:p>The configured single-resource mapping applies to supported scope combinations. An alternate trusted resource configuration demonstrates that the default is configurable; multi-resource scope inference is outside this policy.</h:p>
+    </h:section>
+    <t:check name="Supported scopes infer the configured default audience for code grants" />
+    <t:check name="Supported scopes retain the default audience on refresh without resource" />
+    <t:check name="An alternate configured default resource controls both signed grant audiences" />
+  </t:scenario>
+  <t:scenario xml:id="token-consented-audience-and-scope">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0149">Issuer binds intended recipients and consented scope</h:a>
+      <h:p>Signed code and refresh access tokens are compared with the persisted owner consent. Dynamic narrows OpenID plus MCP to mcp:read; strict OAuth has only mcp:read. Omitted scope restores or retains the original grant without widening the intended resource audience.</h:p>
+    </h:section>
+    <t:check name="code token signs its intended audience and exactly the owner consented scope" />
+    <t:check name="scope escalation cannot mint any access identity or refresh token" />
+    <t:check name="refresh-issued access token binds the same audience with only requested consented scopes" />
+    <t:check name="omitted refresh scope signs the original consent without widening its audience" />
+  </t:scenario>
+  <t:scenario xml:id="token-code-admission-time">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0314">Verify code validity</h:a>
+      <h:p>The project checks expiry immediately after ownership and PKCE validation, before consuming or processing replay. The source does not specify receipt-versus-consumption linearization. This is an admission-time check, not an atomic expiry guarantee at durable CAS completion.</h:p>
+    </h:section>
+    <t:check name="Code admission uses fresh time after code hash lookup and verifier hash" />
+    <t:check name="Codes expiring during validation cause no consumption or credential issuance" />
+  </t:scenario>
+</t:feature-suite>

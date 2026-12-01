@@ -1,0 +1,179 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="oidc-dynamic" version="1">
+  <t:scenario xml:id="request-object-precedence">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0524">oidc-core-b0524</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0539">oidc-core-b0539</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0570">oidc-core-b0570</h:a>
+    </h:section>
+    <t:check name="Request Object response_mode overrides the outer query mode" />
+    <t:check name="Request Object state supersedes outer state" />
+    <t:check name="Request Object nonce and scope reach issued tokens" />
+    <t:check name="Request Object cannot replace internal request and browser bindings" />
+    <t:check name="Referenced Request Object parameters override outer values" />
+    <t:check name="Registered Request URI invokes the document retrieval primitive" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-outer-bindings">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0525">oidc-core-b0525</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0526">oidc-core-b0526</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0540">oidc-core-b0540</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0541">oidc-core-b0541</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0529">oidc-core-b0529</h:a>
+    </h:section>
+    <t:check name="value: outer response_type is required" />
+    <t:check name="value: outer client_id is required" />
+    <t:check name="value: object client_id must match outer client_id" />
+    <t:check name="value: object response_type must match outer response_type" />
+    <t:check name="value: outer scope must contain openid" />
+    <t:check name="value: nested request is rejected" />
+    <t:check name="value: nested request_uri is rejected" />
+    <t:check name="uri: outer response_type is required" />
+    <t:check name="uri: outer client_id is required" />
+    <t:check name="uri: object client_id must match outer client_id" />
+    <t:check name="uri: object response_type must match outer response_type" />
+    <t:check name="uri: outer scope must contain openid" />
+    <t:check name="uri: nested request is rejected" />
+    <t:check name="uri: nested request_uri is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-reference-policy">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0520">oidc-core-b0520</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0543">oidc-core-b0543</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0545">oidc-core-b0545</h:a>
+    </h:section>
+    <t:check name="request and request_uri cannot be supplied together" />
+    <t:check name="Unregistered Request URI is rejected before retrieval" />
+    <t:check name="Insecure unsigned Request URI cannot be registered" />
+    <t:check name="unreachable Request URI is rejected" />
+    <t:check name="non-JWT Request URI is rejected" />
+    <t:check name="non-string Request URI is rejected" />
+    <t:check name="empty Request URI is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-signed-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0527">oidc-core-b0527</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0568">oidc-core-b0568</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0569">oidc-core-b0569</h:a>
+    </h:section>
+    <t:check name="Registered RS256 signature and issuer audience times are accepted" />
+    <t:check name="Registered RS256 cannot be downgraded to none" />
+    <t:check name="Signature must use the registered client key" />
+    <t:check name="Invalid Request Object issuer is rejected" />
+    <t:check name="Invalid Request Object audience is rejected" />
+    <t:check name="Invalid Request Object audience type is rejected" />
+    <t:check name="Invalid Request Object expiration is rejected" />
+    <t:check name="Invalid Request Object not-before is rejected" />
+    <t:check name="Invalid Request Object issued-at is rejected" />
+    <t:check name="Registered RS256 Request URI signature is accepted" />
+    <t:check name="Referenced RS256 Request Object cannot downgrade to none" />
+    <t:check name="Referenced signature must use the registered client key" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-assembled-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0570">oidc-core-b0570</h:a>
+    </h:section>
+    <t:check name="Outer parameters remain effective when omitted from Request Object" />
+    <t:check name="Assembled Request Object resource is validated by authorization policy" />
+    <t:check name="Assembled Request Object unsupported response mode is rejected" />
+    <t:check name="Assembled Request Object registration is validated normally" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-profile-advertisement">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0523">oidc-core-b0523</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0538">oidc-core-b0538</h:a>
+    </h:section>
+    <t:check name="Strict issuer rejects unsupported inline Request Object with specified error" />
+    <t:check name="Strict issuer rejects unsupported Request URI with specified error" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-exact-uri-registration">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0543">oidc-core-b0543</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0069">oidc-registration-b0069</h:a>
+    </h:section>
+    <t:check name="Exactly registered fragment Request URI is accepted" />
+    <t:check name="Unregistered fragment variant is rejected before retrieval" />
+    <t:check name="Unregistered fragmentless variant is rejected before retrieval" />
+    <t:check name="A separately preregistered fragment version is accepted" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-payload-types">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0570">oidc-core-b0570</h:a>
+    </h:section>
+    <t:check name="unsigned: finite fractional NumericDates are accepted" />
+    <t:check name="unsigned: number max_age and object claims retain valid forms" />
+    <t:check name="unsigned: string max_age and string claims retain valid forms" />
+    <t:check name="unsigned: malformed response_type case 0 rejects before assembly" />
+    <t:check name="unsigned: malformed scope case 1 rejects before assembly" />
+    <t:check name="unsigned: malformed prompt case 2 rejects before assembly" />
+    <t:check name="unsigned: malformed prompt case 3 rejects before assembly" />
+    <t:check name="unsigned: malformed state case 4 rejects before assembly" />
+    <t:check name="unsigned: malformed state case 5 rejects before assembly" />
+    <t:check name="unsigned: malformed nonce case 6 rejects before assembly" />
+    <t:check name="unsigned: malformed response_mode case 7 rejects before assembly" />
+    <t:check name="unsigned: malformed redirect_uri case 8 rejects before assembly" />
+    <t:check name="unsigned: malformed client_id case 9 rejects before assembly" />
+    <t:check name="unsigned: malformed code_challenge case 10 rejects before assembly" />
+    <t:check name="unsigned: malformed code_challenge_method case 11 rejects before assembly" />
+    <t:check name="unsigned: malformed ui_locales case 12 rejects before assembly" />
+    <t:check name="unsigned: malformed claims_locales case 13 rejects before assembly" />
+    <t:check name="unsigned: malformed login_hint case 14 rejects before assembly" />
+    <t:check name="unsigned: malformed id_token_hint case 15 rejects before assembly" />
+    <t:check name="unsigned: malformed acr_values case 16 rejects before assembly" />
+    <t:check name="unsigned: malformed display case 17 rejects before assembly" />
+    <t:check name="unsigned: malformed max_age case 18 rejects before assembly" />
+    <t:check name="unsigned: malformed claims case 19 rejects before assembly" />
+    <t:check name="unsigned: malformed claims case 20 rejects before assembly" />
+    <t:check name="unsigned: malformed claims case 21 rejects before assembly" />
+    <t:check name="unsigned: malformed exp case 22 rejects before assembly" />
+    <t:check name="unsigned: malformed nbf case 23 rejects before assembly" />
+    <t:check name="unsigned: malformed iat case 24 rejects before assembly" />
+    <t:check name="signed: finite fractional NumericDates are accepted" />
+    <t:check name="signed: number max_age and object claims retain valid forms" />
+    <t:check name="signed: string max_age and string claims retain valid forms" />
+    <t:check name="signed: malformed response_type case 0 rejects before assembly" />
+    <t:check name="signed: malformed scope case 1 rejects before assembly" />
+    <t:check name="signed: malformed prompt case 2 rejects before assembly" />
+    <t:check name="signed: malformed prompt case 3 rejects before assembly" />
+    <t:check name="signed: malformed state case 4 rejects before assembly" />
+    <t:check name="signed: malformed state case 5 rejects before assembly" />
+    <t:check name="signed: malformed nonce case 6 rejects before assembly" />
+    <t:check name="signed: malformed response_mode case 7 rejects before assembly" />
+    <t:check name="signed: malformed redirect_uri case 8 rejects before assembly" />
+    <t:check name="signed: malformed client_id case 9 rejects before assembly" />
+    <t:check name="signed: malformed code_challenge case 10 rejects before assembly" />
+    <t:check name="signed: malformed code_challenge_method case 11 rejects before assembly" />
+    <t:check name="signed: malformed ui_locales case 12 rejects before assembly" />
+    <t:check name="signed: malformed claims_locales case 13 rejects before assembly" />
+    <t:check name="signed: malformed login_hint case 14 rejects before assembly" />
+    <t:check name="signed: malformed id_token_hint case 15 rejects before assembly" />
+    <t:check name="signed: malformed acr_values case 16 rejects before assembly" />
+    <t:check name="signed: malformed display case 17 rejects before assembly" />
+    <t:check name="signed: malformed max_age case 18 rejects before assembly" />
+    <t:check name="signed: malformed claims case 19 rejects before assembly" />
+    <t:check name="signed: malformed claims case 20 rejects before assembly" />
+    <t:check name="signed: malformed claims case 21 rejects before assembly" />
+    <t:check name="signed: malformed exp case 22 rejects before assembly" />
+    <t:check name="signed: malformed nbf case 23 rejects before assembly" />
+    <t:check name="signed: malformed iat case 24 rejects before assembly" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-jwt-content">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0517">oidc-core-b0517</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0527">oidc-core-b0527</h:a>
+    </h:section>
+    <t:check name="Signed Request Object may omit optional issuer and audience claims" />
+    <t:check name="Unsecured Request Object requires an empty signature segment" />
+    <t:check name="Unsupported Request Object signing algorithm fails closed" />
+    <t:check name="Unsupported encrypted Request Object fails closed" />
+  </t:scenario>
+  <t:scenario xml:id="request-object-key-document">
+    <h:section>
+      <h:p>Deterministic document effects exercise registered remote key lookup; transport and JWKS cryptographic mechanics retain independent integration checks.</h:p>
+    </h:section>
+    <t:check name="Request Object uses registered JWKS document fixture" />
+    <t:check name="unreachable registered JWKS fixture cannot validate Request Object" />
+    <t:check name="empty registered JWKS fixture cannot validate Request Object" />
+    <t:check name="wrong key registered JWKS fixture cannot validate Request Object" />
+  </t:scenario>
+</t:feature-suite>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Transport security when the verifier's own network path is intercepted:
+     a TLS proxy between the verifier and the target (a cloud session's egress
+     gateway) terminates the verifier's connection and opens its own, so every
+     handshake the tls probe could make shows the proxy's TLS stack and
+     certificate, not the target's. The runner checks the path first
+     (verify/pilot/network.mjs, path: does the host's certificate chain to a
+     public root?) and gives the result as context.paths. When the path is
+     clear the runner runs server-transport instead; this chart judges the
+     same claims not-observable, saying why, and reports what the HTTP
+     responses still show (Strict-Transport-Security passes through the
+     proxy). For a client target (its metadata document's host) only the
+     path is reported: the server transport claims are not the client's. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="pilot-path" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="observations" expr="[]" />
+    <data id="why" expr="''" />
+    <data id="server" expr="false" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="pilot-common.js" />
+  <state id="run" initial="start">
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition target="intercepted">
+        <assign location="server" expr="hasRole(target, 'authorization-server') || hasRole(target, 'openid-provider') || hasRole(target, 'resource-server')" />
+        <assign location="why" expr="'the verifier\'s path to ' + context.paths.map(function (p) { return p.host; }).join(', ') + ' is intercepted: the certificate presented chains to ' + JSON.stringify(context.paths[0].chain &amp;&amp; context.paths[0].chain.length ? context.paths[0].chain[context.paths[0].chain.length - 1].subject : '?') + ', not to a public root, so what a handshake shows is the interceptor\'s TLS, not the target\'s; run from a network without TLS interception'" />
+      </transition>
+    </state>
+    <state id="intercepted">
+      <onentry>
+        <assign location="verdicts" expr="!server ? verdicts : verdict(verdicts, 'intercepted', ['rfc8414-b0136', 'rfc6750-b0150', 'oidc-core-b0825', 'oidc-discovery-b0134', 'rfc7009-b0048', 'oidc-registration-b0144', 'rfc7662-b0160'], 'not-observable', 'TLS versions: ' + why)" />
+        <assign location="verdicts" expr="!server ? verdicts : verdict(verdicts, 'intercepted', ['oauth21-17-b0079', 'oauth21-17-b0080', 'oauth21-13-b0078', 'oidc-core-b0827', 'oidc-discovery-b0136', 'oidc-registration-b0146', 'oauth21-17-b0062', 'oauth21-13-b0061', 'oauth21-17-b0074', 'oauth21-17-b0330', 'oauth21-13-b0077', 'oauth21-13-b0072', 'oauth21-13-b0316'], 'not-observable', 'the certificate: ' + why)" />
+        <assign location="verdicts" expr="!server ? verdicts : verdict(verdicts, 'intercepted', ['rfc9728-b0114', 'rfc8414-b0137', 'oidc-core-b0826', 'rfc6750-b0151', 'oidc-registration-b0145', 'oidc-discovery-b0135'], 'not-observable', 'legacy versions and cipher suites: ' + why)" />
+        <assign location="verdicts" expr="!server ? verdicts : verdict(verdicts, 'intercepted', ['mcp-security-b0014', 'rfc7009-b0049', 'rfc6750-b0157', 'rfc9700-b0140'], 'not-observable', 'cleartext HTTP: the same egress path carries no plain HTTP the verifier can tell from the target\'s')" />
+        <assign location="observations" expr="observe(observations, 'intercepted', 'network-path', 'not-observable', context.paths.map(function (p) { return p.host + ': chain ' + (p.chain || []).map(function (c) { return c.subject; }).join(' &lt; ') + (p.publicRoot ? ' (public root)' : ' (no public root)'); }).join('; '))" />
+        <assign location="observations" expr="observe(observations, 'intercepted', 'hsts', 'note', 'Strict-Transport-Security as the HTTP responses carry it (through the proxy): ' + JSON.stringify(context.hsts || {}))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#rfc8414-b0136">rfc8414-b0136</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc6750-b0150">rfc6750-b0150</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-core-b0825">oidc-core-b0825</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-discovery-b0134">oidc-discovery-b0134</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7009-b0048">rfc7009-b0048</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-registration-b0144">oidc-registration-b0144</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7662-b0160">rfc7662-b0160</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0079">oauth21-17-b0079</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0080">oauth21-17-b0080</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0078">oauth21-13-b0078</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-core-b0827">oidc-core-b0827</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-discovery-b0136">oidc-discovery-b0136</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-registration-b0146">oidc-registration-b0146</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0062">oauth21-17-b0062</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0061">oauth21-13-b0061</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0074">oauth21-17-b0074</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0330">oauth21-17-b0330</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0077">oauth21-13-b0077</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0072">oauth21-13-b0072</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0316">oauth21-13-b0316</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9728-b0114">rfc9728-b0114</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc8414-b0137">rfc8414-b0137</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-core-b0826">oidc-core-b0826</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc6750-b0151">rfc6750-b0151</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-registration-b0145">oidc-registration-b0145</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-discovery-b0135">oidc-discovery-b0135</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-security-b0014">mcp-security-b0014</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7009-b0049">rfc7009-b0049</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc6750-b0157">rfc6750-b0157</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0140">rfc9700-b0140</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, observations: observations, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

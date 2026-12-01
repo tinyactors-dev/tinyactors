@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OpenID Connect, as a relying party sees the provider: an authentication
+     request with scope openid and a nonce, the ID token in the token response
+     verified with the provider's keys and judged claim by claim, a token
+     request whose redirect_uri differs from the authorization request's, and
+     the UserInfo endpoint with GET and POST and without a token. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-openid" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="client" expr="null" />
+    <data id="nonce" expr="''" />
+    <data id="grant" expr="null" />
+    <data id="response" expr="null" />
+    <data id="tokens" expr="null" />
+    <data id="verified" expr="null" />
+    <data id="claims" expr="null" />
+    <data id="atHash" expr="''" />
+    <data id="now" expr="0" />
+    <data id="userinfo" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!claimed(target, 'openid')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'start', ['oidc-core-b0165', 'oidc-core-b0210', 'oidc-core-b0209', 'oidc-core-b0214', 'oidc-core-b0081', 'oidc-core-b0082', 'oidc-core-b0069', 'oidc-core-b0070', 'oidc-core-b0071', 'oidc-core-b0072', 'oidc-core-b0073', 'oidc-core-b0075', 'oidc-core-b0078', 'oidc-core-b0226', 'oidc-core-b0205', 'oidc-core-b0406', 'oidc-core-b0407', 'oidc-core-b0415', 'oidc-core-b0417', 'oidc-core-b0412', 'oidc-core-b0754', 'oidc-core-b0074', 'oidc-core-b0745', 'oidc-core-b0746', 'oidc-core-b0106'], 'openid')" />
+      </transition>
+      <transition cond="!context.openid || !context.clients || !context.clients.confidential" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'start', ['oidc-core-b0210', 'oidc-core-b0081'], 'not-observable', 'no OpenID configuration or no client')" />
+      </transition>
+      <transition target="nonceValue">
+        <assign location="client" expr="context.clients.confidential" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0165">oidc-core-b0165</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0210">oidc-core-b0210</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0209">oidc-core-b0209</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0214">oidc-core-b0214</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0081">oidc-core-b0081</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0082">oidc-core-b0082</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0069">oidc-core-b0069</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0070">oidc-core-b0070</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0071">oidc-core-b0071</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0072">oidc-core-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0073">oidc-core-b0073</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0075">oidc-core-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0078">oidc-core-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0226">oidc-core-b0226</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0205">oidc-core-b0205</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0406">oidc-core-b0406</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0407">oidc-core-b0407</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0415">oidc-core-b0415</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0417">oidc-core-b0417</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0412">oidc-core-b0412</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0754">oidc-core-b0754</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0074">oidc-core-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0745">oidc-core-b0745</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0746">oidc-core-b0746</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0106">oidc-core-b0106</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="nonceValue">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'nonce', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="authenticate">
+        <assign location="nonce" expr="_event.data.value" />
+      </transition>
+    </state>
+    <state id="authenticate">
+      <invoke id="authentication" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="openidScope(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: nonce})" />
+      </invoke>
+      <transition event="done.invoke.authentication" target="authenticated">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="authenticated">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(grant, verdicts, 'authenticated', ['oidc-core-b0165'], codeIssued(grant) &amp;&amp; grant.result.callback.state === grant.state, outcome(grant))" />
+      </onentry>
+      <transition cond="codeIssued(grant)" target="exchange" />
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0165">oidc-core-b0165</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="exchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, client, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: client.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="tokenResponse">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="tokenResponse">
+      <onentry>
+        <assign location="tokens" expr="jsonObject(response)" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'tokenResponse', ['oidc-core-b0210'], response.status === 200 &amp;&amp; tokens !== null &amp;&amp; typeof tokens.id_token === 'string', describe(response))" />
+        <assign location="verdicts" expr="judge(verdicts, 'tokenResponse', ['oidc-core-b0209'], tokens !== null &amp;&amp; typeof tokens.token_type === 'string' &amp;&amp; tokens.token_type.toLowerCase() === 'bearer', 'token_type ' + JSON.stringify(tokens &amp;&amp; tokens.token_type))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'tokenResponse', ['oidc-core-b0214'], noStore(response), 'Cache-Control ' + JSON.stringify(header(response, 'cache-control')) + ' (OpenID Connect Core with errata set 2 requires no-store only)')" />
+      </onentry>
+      <transition cond="tokens &amp;&amp; typeof tokens.id_token === 'string'" target="clock" />
+      <transition target="redirectMismatch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0210">oidc-core-b0210</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0209">oidc-core-b0209</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0214">oidc-core-b0214</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:verify:clock" event="clock.now">
+          <content expr="({label: 'id'})" />
+        </send>
+      </onentry>
+      <transition event="clock.now.ok" target="signature">
+        <assign location="now" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="signature">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'id', jws: tokens.id_token, jwks: context.jwks || {keys: []}, algorithms: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="accessTokenHash">
+        <assign location="verified" expr="_event.data" />
+        <assign location="claims" expr="_event.data.payload || {}" />
+      </transition>
+    </state>
+    <state id="accessTokenHash">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.hash">
+          <content expr="({label: 'at_hash', value: tokens.access_token || '', algorithm: hashFor(verified.header &amp;&amp; verified.header.alg), half: true})" />
+        </send>
+      </onentry>
+      <transition event="crypto.hash.ok" target="idToken">
+        <assign location="atHash" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <!-- The ID token, claim by claim (OpenID Connect Core 2, 3.1.3.6). -->
+    <state id="idToken">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0081', 'oidc-core-b0121'], verified.valid === true, verified.valid ? 'signed with ' + verified.header.alg + ', verified with the JWK set' : 'not verified: ' + verified.error)" />
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0082'], verified.header !== undefined &amp;&amp; ['x5u', 'x5c', 'jku', 'jwk'].every(function (name) { return !(name in verified.header); }), 'header ' + JSON.stringify(verified.header))" />
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0069'], claims.iss === target.issuer, 'iss ' + JSON.stringify(claims.iss))" />
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0070'], typeof claims.sub === 'string' &amp;&amp; claims.sub.length > 0 &amp;&amp; claims.sub.length &lt;= 255, 'sub of ' + String(claims.sub || '').length + ' characters')" />
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0071'], audienceIncludes(claims.aud, client.client_id), 'aud ' + JSON.stringify(claims.aud) + ', client ' + client.client_id)" />
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0072'], typeof claims.exp === 'number' &amp;&amp; claims.exp > now, 'exp in ' + (claims.exp - now) + ' s')" />
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0073'], typeof claims.iat === 'number' &amp;&amp; Math.abs(claims.iat - now) &lt;= 300, 'iat ' + (claims.iat - now) + ' s from now')" />
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0075'], claims.nonce === nonce, claims.nonce === nonce ? 'nonce returned exactly' : 'nonce ' + JSON.stringify(claims.nonce))" />
+        <assign location="verdicts" expr="judge(verdicts, 'idToken', ['oidc-core-b0078'], claims.azp === undefined || claims.azp === client.client_id, 'azp ' + JSON.stringify(claims.azp))" />
+        <assign location="verdicts" expr="claims.at_hash === undefined ? verdict(verdicts, 'idToken', ['oidc-core-b0226'], 'not-observable', 'no at_hash in the ID token (it is optional in the code flow)') : judge(verdicts, 'idToken', ['oidc-core-b0226'], claims.at_hash === atHash, 'at_hash ' + (claims.at_hash === atHash ? 'matches the access token' : 'does not match'))" />
+      </onentry>
+      <transition target="redirectMismatch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0081">oidc-core-b0081</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0082">oidc-core-b0082</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0069">oidc-core-b0069</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0070">oidc-core-b0070</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0071">oidc-core-b0071</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0072">oidc-core-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0073">oidc-core-b0073</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0075">oidc-core-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0078">oidc-core-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0226">oidc-core-b0226</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0121">oidc-core-b0121</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A code redeemed with a redirect_uri other than the request's. -->
+    <state id="redirectMismatch">
+      <invoke id="mismatch" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="openidScope(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.mismatch" cond="codeIssued(_event.data)" target="mismatchExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.mismatch" target="authorizePost">
+        <assign location="verdicts" expr="verdict(verdicts, 'mismatchRefused', ['oidc-core-b0205'], 'not-observable', 'no code was issued to try: ' + outcome(_event.data))" />
+      </transition>
+    </state>
+    <state id="mismatchExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, client, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: client.redirect_uri + '/other', code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="mismatchRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="mismatchRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'mismatchRefused', ['oidc-core-b0205'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_grant', describe(response))" />
+      </onentry>
+      <transition target="authorizePost" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0205">oidc-core-b0205</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The authorization endpoint takes POST as well as GET: a form-encoded
+         request is processed (sent on to sign-in or answered with a
+         redirect), not refused as a method. -->
+    <state id="authorizePost">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'post', url: context.openid.authorization_endpoint, method: 'POST', form: requestParameters(client, openidScope(target), 'verifier-post', 'S256', grant.verifier, grant.challenge, merge(resourceOf(target), {nonce: nonce}))})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="postAccepted">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="postAccepted">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'postAccepted', ['oidc-core-b0106'], response.status !== undefined &amp;&amp; response.status !== 404 &amp;&amp; response.status !== 405 &amp;&amp; response.status &lt; 500 &amp;&amp; !(response.status === 400 &amp;&amp; errorCode(response) === 'invalid_request'), describe(response))" />
+      </onentry>
+      <transition target="maxAge" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0106">oidc-core-b0106</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- max_age: the ID token then carries auth_time, within the age asked. -->
+    <state id="maxAge">
+      <invoke id="maxAgeGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="openidScope(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: nonce, max_age: '3600'})" />
+      </invoke>
+      <transition event="done.invoke.maxAgeGrant" cond="codeIssued(_event.data)" target="maxAgeExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.maxAgeGrant" target="userinfoGet">
+        <assign location="verdicts" expr="judge(verdicts, 'authTime', ['oidc-core-b0074', 'oidc-core-b0745', 'oidc-core-b0746'], false, 'a request with max_age=3600 was not granted: ' + outcome(_event.data))" />
+      </transition>
+    </state>
+    <state id="maxAgeExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, client, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: client.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="authTime">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="authTime">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'authTime', ['oidc-core-b0074', 'oidc-core-b0745', 'oidc-core-b0746', 'oidc-core-b0134'], jsonObject(response) !== null &amp;&amp; jwtParts(jsonObject(response).id_token) !== null &amp;&amp; typeof jwtParts(jsonObject(response).id_token).payload.auth_time === 'number' &amp;&amp; now - jwtParts(jsonObject(response).id_token).payload.auth_time &lt;= 3600 + 300, jsonObject(response) &amp;&amp; jwtParts(jsonObject(response).id_token) ? 'max_age=3600 was requested; auth_time ' + JSON.stringify(jwtParts(jsonObject(response).id_token).payload.auth_time) + (typeof jwtParts(jsonObject(response).id_token).payload.auth_time === 'number' ? ' (' + (now - jwtParts(jsonObject(response).id_token).payload.auth_time) + ' s ago)' : '') : 'no ID token: ' + describe(response))" />
+      </onentry>
+      <transition target="userinfoGet" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0074">oidc-core-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0745">oidc-core-b0745</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0746">oidc-core-b0746</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0134">oidc-core-b0134</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- UserInfo: GET and POST with the access token, sub as in the ID token;
+         without a token, a Bearer challenge. -->
+    <state id="userinfoGet">
+      <transition cond="!claimed(target, 'userinfo')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'userinfo', ['oidc-core-b0406', 'oidc-core-b0407', 'oidc-core-b0415', 'oidc-core-b0417', 'oidc-core-b0412', 'oidc-core-b0754', 'rfc6750-b0094'], 'userinfo')" />
+      </transition>
+      <transition cond="!tokens || typeof tokens.access_token !== 'string' || !isHTTPS(context.openid.userinfo_endpoint)" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'userinfo', ['oidc-core-b0406', 'oidc-core-b0415'], 'not-observable', 'no access token or no userinfo_endpoint')" />
+      </transition>
+      <transition target="userinfoGetRequest" />
+    </state>
+    <state id="userinfoGetRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'get', url: context.openid.userinfo_endpoint, method: 'GET', bearer: tokens.access_token, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="userinfoPost">
+        <assign location="userinfo" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="userinfoPost">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'post', url: context.openid.userinfo_endpoint, method: 'POST', bearer: tokens.access_token, form: {}, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="userinfo">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="userinfo">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'userinfo', ['oidc-core-b0406', 'oidc-core-b0407', 'oidc-core-b0754', 'oidc-core-b0050'], userinfo.status === 200 &amp;&amp; response.status === 200, 'GET: ' + describe(userinfo) + '; POST: ' + describe(response))" />
+        <assign location="verdicts" expr="judge(verdicts, 'userinfo', ['oidc-core-b0417', 'oidc-core-b0412'], isJSON(userinfo) &amp;&amp; jsonObject(userinfo) !== null, 'Content-Type ' + JSON.stringify(header(userinfo, 'content-type')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'userinfo', ['oidc-core-b0415'], jsonObject(userinfo) !== null &amp;&amp; typeof jsonObject(userinfo).sub === 'string' &amp;&amp; (!claims || jsonObject(userinfo).sub === claims.sub), jsonObject(userinfo) ? 'sub ' + (claims &amp;&amp; jsonObject(userinfo).sub === claims.sub ? 'equals the ID token\'s' : JSON.stringify(jsonObject(userinfo).sub)) : 'no document')" />
+      </onentry>
+      <transition target="userinfoAnonymous" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0406">oidc-core-b0406</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0407">oidc-core-b0407</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0754">oidc-core-b0754</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0417">oidc-core-b0417</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0412">oidc-core-b0412</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0415">oidc-core-b0415</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0094">rfc6750-b0094</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0050">oidc-core-b0050</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="userinfoAnonymous">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'anonymous', url: context.openid.userinfo_endpoint, method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="userinfoChallenge">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="userinfoChallenge">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'userinfoChallenge', ['rfc6750-b0094', 'oidc-core-b0407'], response.status === 401 &amp;&amp; bearerChallenge(header(response, 'www-authenticate')) !== null, 'status ' + response.status + ', WWW-Authenticate ' + JSON.stringify(header(response, 'www-authenticate')))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0094">rfc6750-b0094</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0407">oidc-core-b0407</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

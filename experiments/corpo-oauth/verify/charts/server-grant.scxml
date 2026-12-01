@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One authorization request, as a client and its user agent make it: a PKCE
+     pair and a state from the crypto probe, the request URL, the sign-in
+     binding taking the user agent through the target's sign-in and consent,
+     and the parameters of the navigation back to the client. It judges
+     nothing: the chart that invokes it does. Invoked by the other server
+     charts with params target, metadata, client, scope, extra (more request
+     parameters, a value null to leave one out), pkce ('S256', 'plain' or
+     'none'), consent ('approve' or 'deny') and suffix (raw text appended to
+     the request URL, for a repeated parameter). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="server-grant" datamodel="ecmascript" initial="pkcePair">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="metadata" expr="null" />
+    <data id="client" expr="null" />
+    <data id="scope" expr="''" />
+    <data id="extra" expr="({})" />
+    <data id="pkce" expr="'S256'" />
+    <data id="consent" expr="'approve'" />
+    <data id="suffix" expr="''" />
+    <data id="verifier" expr="''" />
+    <data id="challenge" expr="''" />
+    <data id="state" expr="''" />
+    <data id="url" expr="''" />
+    <data id="result" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="pkcePair">
+    <onentry>
+      <send type="urn:verify:crypto" event="crypto.pkce">
+        <content expr="({label: 'grant'})" />
+      </send>
+    </onentry>
+    <transition event="crypto.pkce.ok" target="stateValue">
+      <assign location="verifier" expr="_event.data.verifier" />
+      <assign location="challenge" expr="_event.data.challenge" />
+    </transition>
+    <transition event="error.*" target="failed" />
+  </state>
+  <state id="stateValue">
+    <onentry>
+      <send type="urn:verify:crypto" event="crypto.random">
+        <content expr="({label: 'state', bytes: 16})" />
+      </send>
+    </onentry>
+    <transition event="crypto.random.ok" target="signIn">
+      <assign location="state" expr="_event.data.value" />
+      <assign location="url" expr="withQuery(metadata.authorization_endpoint, requestParameters(client, scope, state, pkce, verifier, challenge, extra)) + suffix" />
+    </transition>
+    <transition event="error.*" target="failed" />
+  </state>
+  <state id="signIn">
+    <onentry>
+      <send type="urn:verify:sign-in" event="sign-in.authorize">
+        <content expr="({url: url, consent: consent})" />
+      </send>
+    </onentry>
+    <transition event="sign-in.navigated" target="returned">
+      <assign location="result" expr="({navigated: true, callback: callback(_event.data), pages: _event.data.pages})" />
+    </transition>
+    <transition event="sign-in.failed" target="returned">
+      <assign location="result" expr="({navigated: false, reason: _event.data.reason, status: _event.data.status, at: _event.data.url})" />
+    </transition>
+    <transition event="error.*" target="failed" />
+  </state>
+  <final id="returned">
+    <donedata>
+      <content expr="({ok: true, result: result, request: url, verifier: verifier, challenge: challenge, state: state, client: client})" />
+    </donedata>
+  </final>
+  <final id="failed">
+    <donedata>
+      <content expr="({ok: false, request: url})" />
+    </donedata>
+  </final>
+</scxml>

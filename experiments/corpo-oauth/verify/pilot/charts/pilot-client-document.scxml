@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A client's Client ID Metadata Document, judged as a document, the way an
+     authorization server meets it before any flow: its URL (CIMD section 3),
+     the response that serves it (section 4), its members (sections 4.1 and
+     5.1, RFC 7591, the MCP specification's client requirements), and whether
+     it reads the same in two request contexts (section 9.9). The client
+     itself is not run: what it does in a flow is the client verifier's
+     (phase C). The document's URL is the target's address of purpose
+     client-id-metadata-document. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="pilot-client-document" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="observations" expr="[]" />
+    <data id="url" expr="''" />
+    <data id="response" expr="null" />
+    <data id="again" expr="null" />
+    <data id="document" expr="null" />
+    <data id="problems" expr="[]" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="pilot-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="60s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition target="identifier">
+        <assign location="url" expr="target.addresses['client-id-metadata-document']" />
+        <assign location="problems" expr="clientIdURLProblems(target.addresses['client-id-metadata-document'])" />
+      </transition>
+    </state>
+    <!-- The Client Identifier URL itself (CIMD 3; MCP: https with a path). -->
+    <state id="identifier">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'identifier', ['cimd-03-b0012', 'mcp-registration-b0015', 'mcp-registration-b0016'], problems.indexOf('scheme ' + (parseURL(url) || {}).scheme) &lt; 0 &amp;&amp; isHTTPS(url), url)" />
+        <assign location="verdicts" expr="judge(verdicts, 'identifier', ['cimd-03-b0013'], problems.indexOf('a userinfo component') &lt; 0, 'userinfo ' + JSON.stringify((parseURL(url) || {}).userinfo))" />
+        <assign location="verdicts" expr="judge(verdicts, 'identifier', ['cimd-03-b0015'], problems.indexOf('no path other than /') &lt; 0, 'path ' + JSON.stringify((parseURL(url) || {}).path))" />
+        <assign location="verdicts" expr="judge(verdicts, 'identifier', ['cimd-03-b0016'], problems.indexOf('a dot segment') &lt; 0, 'path ' + JSON.stringify((parseURL(url) || {}).path))" />
+        <assign location="verdicts" expr="judge(verdicts, 'identifier', ['cimd-03-b0018'], problems.indexOf('a fragment') &lt; 0, 'fragment ' + JSON.stringify((parseURL(url) || {}).fragment))" />
+        <assign location="verdicts" expr="judge(verdicts, 'identifier', ['cimd-00-b0009'], problems.length === 0 &amp;&amp; (parseURL(url) || {}).query === null, problems.length ? problems.join(', ') : 'https, a path, no dot segment, fragment, userinfo or query')" />
+        <assign location="verdicts" expr="judge(verdicts, 'identifier', ['cimd-03-b0017'], (parseURL(url) || {}).query === null, 'query ' + JSON.stringify((parseURL(url) || {}).query))" />
+        <assign location="observations" expr="observe(observations, 'identifier', 'cimd-short-stable-url', 'note', 'the URL is ' + url.length + ' characters (a short, stable URL is RECOMMENDED; stability over time is not observable in one run)')" />
+      </onentry>
+      <transition target="fetch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0012">cimd-03-b0012</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-registration-b0015">mcp-registration-b0015</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-registration-b0016">mcp-registration-b0016</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0013">cimd-03-b0013</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0015">cimd-03-b0015</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0016">cimd-03-b0016</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0018">cimd-03-b0018</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-00-b0009">cimd-00-b0009</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0017">cimd-03-b0017</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="fetch">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'document', url: url, method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="served">
+        <assign location="response" expr="_event.data" />
+        <assign location="document" expr="jsonObject(_event.data)" />
+      </transition>
+    </state>
+    <!-- Served with 200 as JSON (CIMD 4), at the URL (no redirect). -->
+    <state id="served">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'served', ['cimd-03-b0023', 'cimd-03-b0027'], response.status === 200 &amp;&amp; isJSON(response) &amp;&amp; document !== null, 'HTTP ' + response.status + ', Content-Type ' + JSON.stringify(header(response, 'content-type')) + ', ' + String(response.body || '').length + ' bytes')" />
+        <assign location="observations" expr="observe(observations, 'served', 'cimd-caching', 'note', 'Cache-Control ' + JSON.stringify(header(response, 'cache-control')) + ', Expires ' + JSON.stringify(header(response, 'expires')) + ', ETag ' + JSON.stringify(header(response, 'etag')) + ', Vary ' + JSON.stringify(header(response, 'vary')) + ' (an authorization server SHOULD respect these, within its own bounds: CIMD, Metadata Caching)')" />
+        <assign location="observations" expr="observe(observations, 'served', 'cimd-size', String(response.body || '').length &lt;= 5120 ? 'consistent' : 'inconsistent', String(response.body || '').length + ' bytes; draft 00 recommends authorization servers read at most 5 kilobytes')" />
+        <assign location="observations" expr="observe(observations, 'served', 'cimd-cross-origin', 'note', 'Access-Control-Allow-Origin ' + JSON.stringify(header(response, 'access-control-allow-origin')) + ', Cross-Origin-Resource-Policy ' + JSON.stringify(header(response, 'cross-origin-resource-policy')) + ': an authorization server that fetches from a browser (none should) could not read it; server-side fetches are unaffected')" />
+      </onentry>
+      <transition cond="document === null" target="done" />
+      <transition target="identity" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0023">cimd-03-b0023</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0027">cimd-03-b0027</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- client_id is the URL, by simple string comparison (CIMD 4.1; MCP). -->
+    <state id="identity">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'identity', ['cimd-03-b0026', 'cimd-00-b0014', 'mcp-registration-b0018'], document.client_id === url, 'client_id ' + JSON.stringify(document.client_id) + ', fetched from ' + url)" />
+        <assign location="verdicts" expr="judge(verdicts, 'identity', ['mcp-registration-b0017'], typeof document.client_id === 'string' &amp;&amp; typeof document.client_name === 'string' &amp;&amp; stringArray(document.redirect_uris), 'client_id ' + JSON.stringify(document.client_id) + ', client_name ' + JSON.stringify(document.client_name) + ', redirect_uris ' + JSON.stringify(document.redirect_uris))" />
+      </onentry>
+      <transition target="credentials" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0026">cimd-03-b0026</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-00-b0014">cimd-00-b0014</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-registration-b0018">mcp-registration-b0018</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-registration-b0017">mcp-registration-b0017</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- No shared secrets, no private keys (CIMD 4.1.1). -->
+    <state id="credentials">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'credentials', ['cimd-03-b0030', 'cimd-00-b0018'], document.client_secret === undefined &amp;&amp; document.client_secret_expires_at === undefined, secretMembers(document).length ? 'members: ' + secretMembers(document).join(', ') : 'no client_secret or client_secret_expires_at')" />
+        <assign location="verdicts" expr="judge(verdicts, 'credentials', ['cimd-03-b0032'], secretMembers(document).filter(function (n) { return n.indexOf('jwks') === 0; }).length === 0, document.jwks ? 'jwks with ' + (document.jwks.keys || []).length + ' keys' : 'no jwks (jwks_uri ' + JSON.stringify(document.jwks_uri) + ')')" />
+        <assign location="verdicts" expr="judge(verdicts, 'credentials', ['cimd-03-b0031', 'cimd-00-b0017'], sharedSecretMethods(document).length === 0, 'token_endpoint_auth_method ' + JSON.stringify(document.token_endpoint_auth_method) + ', token_endpoint_auth_methods_supported ' + JSON.stringify(document.token_endpoint_auth_methods_supported))" />
+        <assign location="verdicts" expr="judge(verdicts, 'credentials', ['cimd-03-b0033'], !(document.jwks !== undefined &amp;&amp; document.jwks_uri !== undefined), 'jwks ' + (document.jwks !== undefined ? 'present' : 'absent') + ', jwks_uri ' + JSON.stringify(document.jwks_uri))" />
+      </onentry>
+      <transition target="authentication" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0030">cimd-03-b0030</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-00-b0018">cimd-00-b0018</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0032">cimd-03-b0032</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0031">cimd-03-b0031</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-00-b0017">cimd-00-b0017</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0033">cimd-03-b0033</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- How the client says it authenticates (CIMD-03 5.1). -->
+    <state id="authentication">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'authentication', ['cimd-03-b0053'], document.token_endpoint_auth_methods_supported === undefined || document.token_endpoint_auth_method === undefined ? 'absent' : contains(document.token_endpoint_auth_methods_supported, document.token_endpoint_auth_method), 'token_endpoint_auth_method ' + JSON.stringify(document.token_endpoint_auth_method) + ' within token_endpoint_auth_methods_supported ' + JSON.stringify(document.token_endpoint_auth_methods_supported))" />
+        <assign location="verdicts" expr="stringArray(document.token_endpoint_auth_methods_supported) ? judge(verdicts, 'authentication', ['cimd-03-b0051'], true, 'token_endpoint_auth_methods_supported ' + JSON.stringify(document.token_endpoint_auth_methods_supported)) : debatable(verdict(verdicts, 'authentication', ['cimd-03-b0051'], 'failed', 'no token_endpoint_auth_methods_supported; the document gives the singular token_endpoint_auth_method ' + JSON.stringify(document.token_endpoint_auth_method) + '. Debatable: a SHOULD that first appears in draft-ietf-oauth-client-id-metadata-document-03; the MCP specification cites draft 00, which has only the singular member, and draft 03 lets an authorization server read the singular member for backwards compatibility'))" />
+      </onentry>
+      <transition target="redirects" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0053">cimd-03-b0053</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0051">cimd-03-b0051</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Redirect URIs: absolute, no fragment, https or loopback (OAuth 2.1
+         2.3.1; MCP security best practices). -->
+    <state id="redirects">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'redirects', ['oauth21-17-b0129'], stringArray(document.redirect_uris) &amp;&amp; document.redirect_uris.every(function (u) { var p = parseURL(u); return p !== null &amp;&amp; p.fragment === null; }), 'redirect_uris ' + JSON.stringify(document.redirect_uris))" />
+        <assign location="verdicts" expr="judge(verdicts, 'redirects', ['mcp-security-b0015'], stringArray(document.redirect_uris) &amp;&amp; document.redirect_uris.every(function (u) { var p = parseURL(u); return p !== null &amp;&amp; (p.scheme === 'https' || p.scheme === 'http' &amp;&amp; (p.host === 'localhost' || p.host === '127.0.0.1' || p.host === '[::1]')); }), 'redirect_uris ' + JSON.stringify(document.redirect_uris))" />
+        <assign location="observations" expr="observe(observations, 'redirects', 'cimd-redirect-origin', stringArray(document.redirect_uris) &amp;&amp; document.redirect_uris.every(function (u) { return (parseURL(u) || {}).origin === parseURL(url).origin; }) ? 'consistent' : 'note', 'every redirect URI on the client identifier\'s origin ' + parseURL(url).origin + ' (an authorization server MAY require it: CIMD, URI-based properties)')" />
+      </onentry>
+      <transition target="grants" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-security-b0015">mcp-security-b0015</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Grant and response types (RFC 7591 2.1; MCP: refresh_token in
+         grant_types; a web client's application_type). -->
+    <state id="grants">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'grants', ['mcp-auth-b0052'], contains(document.grant_types, 'refresh_token'), 'grant_types ' + JSON.stringify(document.grant_types))" />
+        <assign location="verdicts" expr="document.application_type === 'web' ? judge(verdicts, 'grants', ['mcp-registration-b0029'], true, 'application_type \'web\'') : document.application_type === undefined ? debatable(judge(verdicts, 'grants', ['mcp-registration-b0029'], true, 'application_type absent: OpenID Connect Registration\'s default is web, which is what a remote web client should declare; debatable only on a literal reading of \'SHOULD use application_type: web\' (RFC 7591 does not define the member)')) : judge(verdicts, 'grants', ['mcp-registration-b0029'], false, 'application_type ' + JSON.stringify(document.application_type) + ' for a client whose redirect URIs are on a remote https host')" />
+        <assign location="observations" expr="observe(observations, 'grants', 'rfc7591-2.1-grant-response-consistency', contains(document.grant_types, 'authorization_code') === contains(document.response_types, 'code') ? 'consistent' : 'inconsistent', 'RFC 7591 2.1: authorization_code goes with response type code; grant_types ' + JSON.stringify(document.grant_types) + ', response_types ' + JSON.stringify(document.response_types))" />
+        <assign location="observations" expr="!contains(document.grant_types, 'urn:ietf:params:oauth:grant-type:jwt-bearer') ? observations : observe(observations, 'grants', 'jwt-bearer-with-auth-method-none', 'debatable', 'grant_types lists urn:ietf:params:oauth:grant-type:jwt-bearer beside token_endpoint_auth_method ' + JSON.stringify(document.token_endpoint_auth_method) + '. RFC 7523 2.1: with the JWT bearer grant, client authentication is optional (RFC 6749 3.2.1), so a public client may present an assertion; RFC 7591 2.1 lists the grant type and puts no condition on the authentication method. Profiles that use the grant (the identity assertion authorization grant of enterprise-managed MCP authorization) may require client authentication at the token endpoint, which a document with none could not meet; an authorization server takes the intersection with what it supports (CIMD, Client Information Discovery) and should refuse the grant to a public client if its policy needs one (unverified against those drafts)')" />
+      </onentry>
+      <transition target="refetch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#mcp-auth-b0052">mcp-auth-b0052</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-registration-b0029">mcp-registration-b0029</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The same document in another request context (CIMD 9.9): another
+         Accept, as a different authorization server's fetch might send. -->
+    <state id="refetch">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'document-again', url: url, method: 'GET', headers: {accept: '*/*'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="consistency">
+        <assign location="again" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="consistency">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(again, verdicts, 'consistency', ['cimd-03-b0048'], jsonObject(again) !== null &amp;&amp; JSON.stringify(jsonObject(again)) === JSON.stringify(document), 'the document fetched with Accept */* ' + (jsonObject(again) !== null &amp;&amp; JSON.stringify(jsonObject(again)) === JSON.stringify(document) ? 'is the same' : 'differs: ' + describe(again)) + '; Vary ' + JSON.stringify(header(response, 'vary')) + ' (only two request contexts were tried; derivation from other input is not observable from outside)')" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0048">cimd-03-b0048</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, observations: observations, context: {clientDocument: document}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

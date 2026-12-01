@@ -1,0 +1,2 @@
+{"stages": [["Server verifier", "verify-server-test.mjs"], ["Server verifier, complete profile", "verify-server-complete-test.mjs"]],
+ "producers": {"verify-server.xml": "Server verifier", "verify-server-complete.xml": "Server verifier, complete profile"}}

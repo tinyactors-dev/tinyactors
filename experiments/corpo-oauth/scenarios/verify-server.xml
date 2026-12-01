@@ -1,0 +1,110 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The server verifier (verify/), proven: this project's deployment passes
+     it, broken deployments fail it, and an independent implementation runs
+     through it. verify-server-test.mjs. -->
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="oauth21" version="1">
+  <t:scenario xml:id="verify-server-contracts">
+    <h:section>
+      <h:p>The processor contracts and target descriptors the verifier runs on.</h:p>
+    </h:section>
+    <t:check name="Every verifier processor message has a JSON Schema the runner validates against, in the supported keywords only" />
+    <t:check name="Every target descriptor validates against target.xsd" />
+    <t:check name="A message outside its contract is refused by the validator" />
+    <t:check name="The listener probe serves an HTTPS request and delivers it to its chart within its contract" />
+  </t:scenario>
+  <t:scenario xml:id="verify-server-transport-deployment">
+    <h:section>
+      <h:p>The TLS deployment of server.mjs (a TLS 1.2+ frontend with a CA-issued certificate, no cleartext listener) checked from outside by server-transport.scxml.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0136">rfc8414-b0136</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0137">rfc8414-b0137</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0114">rfc9728-b0114</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0825">oidc-core-b0825</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0826">oidc-core-b0826</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0827">oidc-core-b0827</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0150">rfc6750-b0150</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0151">rfc6750-b0151</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0079">oauth21-17-b0079</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0080">oauth21-17-b0080</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0078">oauth21-13-b0078</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0014">mcp-security-b0014</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0048">rfc7009-b0048</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0043">rfc7662-b0043</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0134">oidc-discovery-b0134</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0135">oidc-discovery-b0135</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0136">oidc-discovery-b0136</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0144">oidc-registration-b0144</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0145">oidc-registration-b0145</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0146">oidc-registration-b0146</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0140">oidc-registration-b0140</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0358">rfc7591-b0358</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0160">rfc7662-b0160</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0104">oidc-core-b0104</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0195">oidc-core-b0195</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0405">oidc-core-b0405</h:a>
+    </h:section>
+    <t:check name="The corpo deployment behind its TLS frontend passes every transport check: TLS 1.2 accepted, TLS 1.0, 1.1 and null ciphers refused, the certificate validated, no cleartext answer" />
+  </t:scenario>
+  <t:scenario xml:id="verify-server-strict">
+    <h:section>
+      <h:p>The corpo oauth21 deployment verified as a black box.</h:p>
+    </h:section>
+    <t:check name="The verifier passes every claim it judges on the corpo oauth21 deployment, with no contract violation" />
+    <t:check name="The strict run judges at least 140 claims and lists the claims of its roles it did not check" />
+    <t:check name="The run writes its evidence and readable summary" />
+  </t:scenario>
+  <t:scenario xml:id="verify-server-dynamic">
+    <h:section>
+      <h:p>The corpo oidc-dynamic deployment (with a freshness-capable authentication stand-in) verified as a black box.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0069">oidc-core-b0069</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0071">oidc-core-b0071</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0075">oidc-core-b0075</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0415">oidc-core-b0415</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0746">oidc-core-b0746</h:a>
+    </h:section>
+    <t:check name="The verifier passes every claim it judges on the corpo oidc-dynamic deployment, with no contract violation" />
+    <t:check name="ID token, UserInfo and max_age checks pass on the corpo oidc-dynamic deployment" />
+  </t:scenario>
+  <t:scenario xml:id="verify-server-freshness">
+    <h:section>
+      <h:p>A dynamic deployment whose sign-in cannot attest authentication time.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0074">oidc-core-b0074</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0745">oidc-core-b0745</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0746">oidc-core-b0746</h:a>
+    </h:section>
+    <t:check name="A dynamic deployment without a freshness-capable authentication processor fails max_age (auth_time) and nothing else" />
+  </t:scenario>
+  <t:scenario xml:id="verify-server-mutants">
+    <h:section>
+      <h:p>Mutants of the strict deployment, each a small change at its TLS frontend.</h:p>
+    </h:section>
+    <t:check name="Mutant tls10 (a TLS terminator that also negotiates TLS 1.0 and 1.1) fails the claims it breaks and no other" />
+    <t:check name="Mutant null-cipher (a TLS terminator that accepts a cipher suite without encryption) fails the claims it breaks and no other" />
+    <t:check name="Mutant self-signed (a certificate no trust anchor of the client issued) fails the claims it breaks and no other" />
+    <t:check name="Mutant token-cacheable (a token endpoint whose responses lack Cache-Control: no-store) fails the claims it breaks and no other" />
+    <t:check name="Mutant code-reuse (a token endpoint that answers a reused authorization code with the tokens it issued for it) fails the claims it breaks and no other" />
+    <t:check name="Mutant refresh-reuse (a token endpoint that answers a reused (rotated-out) refresh token with its earlier response) fails the claims it breaks and no other" />
+    <t:check name="Mutant redirect-prefix (an authorization endpoint that matches redirect URIs by prefix) fails the claims it breaks and no other" />
+    <t:check name="Mutant pkce-optional (an authorization server that issues codes without a code_challenge) fails the claims it breaks and no other" />
+    <t:check name="Mutant iss-missing (authorization responses without the iss parameter) fails the claims it breaks and no other" />
+    <t:check name="Mutant no-challenge (a protected resource whose 401 responses carry no WWW-Authenticate challenge) fails the claims it breaks and no other" />
+    <t:check name="Mutant token-in-query (a protected resource that accepts the access token as a query parameter) fails the claims it breaks and no other" />
+    <t:check name="Mutant cleartext-endpoint (metadata that publishes the introspection endpoint as an http URL) fails the claims it breaks and no other" />
+  </t:scenario>
+  <t:scenario xml:id="verify-server-independent">
+    <h:section>
+      <h:p>oidc-provider (npm), an independent authorization server and OpenID provider, through the same verifier.</h:p>
+    </h:section>
+    <t:check name="oidc-provider is verified with no contract violation" />
+    <t:check name="oidc-provider fails only what its defaults leave off or allow: frame protection on its development sign-in pages, POST at its authorization endpoint, no nonce in refreshed ID tokens, and http redirect and jwks URIs refused at registration" />
+  </t:scenario>
+  <t:scenario xml:id="verify-server-conduct">
+    <h:section>
+      <h:p>How the verifier behaves toward a target that is someone else's service (the descriptor's conduct, production by default): through the polite network of verify/pilot/network.mjs, with its path checked before transport is judged, without probes that make the target fetch a private address, recorded for replay, and stopped by a 429.</h:p>
+    </h:section>
+    <t:check name="A production target is reached only through the polite network: a generic User-Agent on every request, its requests counted against its budget" />
+    <t:check name="The path to a production target is checked before transport is judged: a certificate that chains to no public root makes every transport claim not observable, saying why" />
+    <t:check name="The private-address CIMD probe is sent only to a test deployment" />
+    <t:check name="A production run is recorded, and its recording replays to the same verdicts without sending anything" />
+    <t:check name="A production target that answers 429 stops the run: nothing more is sent, and the report says why" />
+  </t:scenario>
+</t:feature-suite>

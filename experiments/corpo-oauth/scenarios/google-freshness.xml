@@ -1,0 +1,43 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="google-freshness-optional-time">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0074">oidc-core-b0074</h:a>
+    </h:section>
+    <t:check name="Ordinary login omits optional provider time and never fabricates ID-token auth_time" />
+    <t:check name="Local session lifetime uses creation time independently of provider authentication time" />
+    <t:check name="Every advertised ID-token response path omits unknown provider authentication time" />
+  </t:scenario>
+  <t:scenario xml:id="google-freshness-signed-proof">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0134">oidc-core-b0134</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0157">oidc-core-b0157</h:a>
+    </h:section>
+    <t:check name="A recently created session without verified provider time cannot satisfy max_age" />
+    <t:check name="Freshness requests essential auth_time without unsupported Google max_age or prompt login" />
+    <t:check name="Missing auth_time with a recent iat returns login_required" />
+    <t:check name="An available but stale provider time returns login_required" />
+    <t:check name="Explicit fresh signed provider time is accepted and preserved as verified provenance" />
+    <t:check name="A still-valid cached provider proof can satisfy max_age without fabricating a new authentication" />
+    <t:check name="Prompt login requires fresh proof even when a permissive max_age was also supplied" />
+    <t:check name="A genuinely fresh configured provider event can satisfy zero-age proof without claiming forced UI" />
+    <t:check name="Provider rejection of the requested freshness capability returns login_required" />
+    <t:check name="Invalid signatures remain identity errors rather than missing-freshness errors" />
+    <t:check name="Invalid nonce remains an identity error even when provider time is unavailable" />
+  </t:scenario>
+  <t:scenario xml:id="google-freshness-required-time">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0066">oidc-registration-b0066</h:a>
+    </h:section>
+    <t:check name="Registered required-time preference is enforced only for Dynamic OpenID responses" />
+    <t:check name="Required authentication time is presence proof without inventing an unstated age limit" />
+  </t:scenario>
+  <t:scenario xml:id="google-freshness-session-provenance">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0134">oidc-core-b0134</h:a>
+    </h:section>
+    <t:check name="Legacy receipt timestamps without provenance are not emitted as ID-token authentication time" />
+    <t:check name="Legacy timestamp-only sessions cannot satisfy freshness requirements" />
+    <t:check name="Session creation lifetime expiry still blocks silent authorization" />
+  </t:scenario>
+</t:feature-suite>

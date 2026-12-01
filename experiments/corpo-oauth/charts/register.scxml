@@ -1,0 +1,302 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The client registration endpoint (RFC 7591 3, OIDC Registration 3). With the
+     optional features of the issuer's profile it also takes an initial access
+     token (RFC 7591 3), a software statement (RFC 7591 2.3), checks a sector
+     identifier document (OIDC Registration 5), and provisions a registration
+     access token for the client configuration endpoint (OIDC Registration 4). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="register" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="input" expr="null" />
+    <data id="metadata" expr="null" />
+    <data id="client" expr="null" />
+    <data id="secret" expr="''" />
+    <data id="secretHash" expr="''" />
+    <data id="accessToken" expr="''" />
+    <data id="initialAccessKey" expr="''" />
+    <data id="statement" expr="null" />
+    <data id="decoded" expr="null" />
+    <data id="publisher" expr="null" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="admission">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+
+    <!-- RFC 7591 3: the endpoint MAY be a protected resource that accepts an
+         initial access token, issued out of band, to limit registration to
+         parties authorized before; a deployment may require one. -->
+    <state id="admission">
+      <transition cond="offers(cfg,'initial-access-token') &amp;&amp; typeof req.initialAccessToken==='string' &amp;&amp; req.initialAccessToken.length&gt;0" target="initialAccessHash" />
+      <transition cond="offers(cfg,'initial-access-token') &amp;&amp; (cfg.requireInitialAccessToken===true || req.initialAccessToken!==undefined &amp;&amp; req.initialAccessToken!==null)" target="unauthorized" />
+      <transition target="statement" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0190">rfc7591-b0190</h:a></h:p></h:aside>
+    </state>
+    <state id="initialAccessHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="initial-access-hash">
+          <content expr="({value:req.initialAccessToken})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="initialAccessLookup">
+        <assign location="initialAccessKey" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="initialAccessLookup">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="initial-access-get">
+          <content expr="({namespace:'initial-access-tokens',key:initialAccessKey})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value &amp;&amp; typeof _event.data.value.expires==='number' &amp;&amp; _event.data.value.expires&gt;cfg.now" target="statement" />
+      <transition event="get.ok" target="invalidToken" />
+    </state>
+
+    <!-- RFC 7591 2.3 and 3.1.1: a software statement is a JWT signed (RS256) by
+         a software publisher this issuer trusts, with an iss naming it; its
+         metadata take precedence over the plain JSON members. Without the
+         feature the member is not understood and is ignored. -->
+    <state id="statement">
+      <transition cond="offers(cfg,'software-statements') &amp;&amp; req.software_statement!==undefined &amp;&amp; (typeof req.software_statement!=='string' || !req.software_statement)" target="statementRefused" />
+      <transition cond="offers(cfg,'software-statements') &amp;&amp; req.software_statement!==undefined" target="statementVerify" />
+      <transition target="validate">
+        <assign location="input" expr="req" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0172">rfc7591-b0172</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0224">rfc7591-b0224</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0152">rfc7591-b0152</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0376">rfc7591-b0376</h:a></h:p></h:aside>
+    </state>
+    <state id="statementVerify">
+      <invoke id="statement" src="software-statement.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="input" expr="req" />
+      </invoke>
+      <transition event="done.invoke.statement" cond="_event.data.ok" target="validate">
+        <assign location="statement" expr="_event.data.statement" />
+        <assign location="decoded" expr="({claims:_event.data.claims})" />
+        <assign location="publisher" expr="_event.data.publisher" />
+        <assign location="input" expr="_event.data.input" />
+      </transition>
+      <transition event="done.invoke.statement" target="bad">
+        <assign location="metadata" expr="_event.data.error" />
+      </transition>
+    </state>
+    <state id="statementRefused">
+      <transition target="bad">
+        <assign location="metadata" expr="fail('invalid_software_statement','The software statement is invalid')" />
+      </transition>
+    </state>
+
+    <state id="validate">
+      <invoke id="metadata" src="client-metadata.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="input" expr="input" />
+        <param name="urlClient" expr="false" />
+      </invoke>
+      <transition event="done.invoke.metadata" cond="_event.data.client" target="logo">
+        <assign location="metadata" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.metadata" target="bad">
+        <assign location="metadata" expr="_event.data" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+
+    <!-- OIDC Registration 5: the sector identifier document is an array of
+         redirect URIs that holds every registered one, checked now and not
+         kept. Pairwise subjects are computed for the sector's host, or for the
+         redirect URIs' one host when there is no sector document (OIDC Core 8.1). -->
+    <!-- CIMD 03 "Displaying Logos to End-Users": the logo is prefetched now and
+         shown from this issuer's server, never from logo_uri. -->
+    <state id="logo">
+      <invoke id="logo" src="logo.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="url" expr="metadata.client.logo_uri" />
+      </invoke>
+      <transition event="done.invoke.logo" cond="typeof _event.data.key==='string'" target="sector">
+        <assign location="metadata.client.logo_image" expr="_event.data.key" />
+      </transition>
+      <transition event="done.invoke.logo" target="sector" />
+    </state>
+    <state id="sector">
+      <transition cond="metadata.client.sector_identifier_uri!==undefined" target="sectorDocument" />
+      <transition cond="metadata.client.subject_type==='pairwise'" target="instances">
+        <assign location="metadata.client.sector_identifier" expr="uri(metadata.client.redirect_uris[0]).host" />
+      </transition>
+      <transition target="instances" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0124">oidc-registration-b0124</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0052">oidc-registration-b0052</h:a></h:p></h:aside>
+    </state>
+    <state id="sectorDocument">
+      <onentry>
+        <send type="urn:corpo:http" event="http.document" id="sector-document">
+          <content expr="({url:metadata.client.sector_identifier_uri,representation:'json-array'})" />
+        </send>
+      </onentry>
+      <transition event="http.documented" cond="_event.data.status===200 &amp;&amp; Array.isArray(_event.data.body) &amp;&amp; _event.data.body.every(function(value){return typeof value==='string'}) &amp;&amp; (metadata.client.redirect_uris || []).every(function(value){return _event.data.body.indexOf(value)&gt;=0})" target="instances">
+        <assign location="metadata.client.sector_identifier" expr="uri(metadata.client.sector_identifier_uri).host" />
+      </transition>
+      <transition event="http.documented" target="bad">
+        <assign location="metadata" expr="fail('invalid_client_metadata','The sector identifier document does not hold every redirect URI')" />
+      </transition>
+    </state>
+
+    <!-- RFC 7591 5.1: a registration that duplicates software meant to have one
+         instance (its trusted publisher says so) with the same software_id and
+         software_version as a registered client is suspect, and refused. -->
+    <state id="instances">
+      <transition cond="statement &amp;&amp; publisher &amp;&amp; publisher.singleInstance===true &amp;&amp; typeof decoded.claims.software_id==='string'" target="reserveInstance" />
+      <transition target="random" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0378">rfc7591-b0378</h:a></h:p></h:aside>
+    </state>
+    <state id="reserveInstance">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="instance-insert">
+          <content expr="({namespace:'software-instances',key:decoded.claims.software_id+'\n'+(typeof decoded.claims.software_version==='string'?decoded.claims.software_version:''),value:{issuer:publisher.iss,registered:cfg.now}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="random" />
+      <transition event="insert.ok" target="bad">
+        <assign location="metadata" expr="fail('unapproved_software_statement','This software is already registered')" />
+      </transition>
+    </state>
+
+    <state id="random">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:(sharedSecretMethod(metadata.client.token_endpoint_auth_method)?(keepsSecretKey(metadata.client)?3:2):1)+(offers(cfg,'client-configuration')?1:0)})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="credentials">
+        <assign location="client" expr="Object.assign(metadata.client,{client_id:'client_'+_event.data.values[0]})" />
+        <!-- A secret kept as a key is two random values long (86 octets), enough for
+             every content encryption "dir" offers (A256CBC-HS512 needs 64). -->
+        <assign location="secret" expr="sharedSecretMethod(metadata.client.token_endpoint_auth_method)?(keepsSecretKey(metadata.client)?_event.data.values[1]+_event.data.values[2]:_event.data.values[1]):''" />
+        <assign location="accessToken" expr="offers(cfg,'client-configuration')?_event.data.values[_event.data.values.length-1]:''" />
+      </transition>
+    </state>
+    <state id="credentials">
+      <transition cond="!sharedSecretMethod(client.token_endpoint_auth_method)" target="accessTokenHash">
+        <assign location="client.client_secret_hash" expr="null" />
+      </transition>
+      <transition target="hash" />
+    </state>
+    <state id="hash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:secret})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="accessTokenHash">
+        <assign location="client.client_secret_hash" expr="client.token_endpoint_auth_method==='none'?null:_event.data.digest" />
+        <!-- RFC 7523 2.2 with OIDC Core 9: client_secret_jwt is an HMAC keyed with
+             the secret itself, so the server keeps that key; it is never shown. -->
+        <assign location="client" expr="keepsSecretKey(client)?Object.assign(client,{client_secret_key:secret}):client" />
+      </transition>
+    </state>
+    <!-- OIDC Registration 3.2 and 4: the registration access token for the
+         client configuration endpoint; the server keeps only its digest. -->
+    <state id="accessTokenHash">
+      <transition cond="!accessToken" target="clock" />
+      <transition target="accessTokenDigest" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0083">oidc-registration-b0083</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0088">oidc-registration-b0088</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0110">oidc-registration-b0110</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0111">oidc-registration-b0111</h:a></h:p></h:aside>
+    </state>
+    <state id="accessTokenDigest">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="access-token-hash">
+          <content expr="({value:accessToken})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="clock">
+        <assign location="client.registration_access_token_hash" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="store">
+        <assign location="client.client_id_issued_at" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="store">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="insert">
+          <content expr="({namespace:'clients',key:client.client_id,value:client})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="success" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <!-- RFC 7591 3.2.1: the response holds the software statement unmodified and
+         the metadata used from it as top-level members. -->
+    <final id="success">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:201,headers:{},body:Object.assign(safeClient(client),!secret?{}:{client_secret:secret,client_secret_expires_at:0},statement?{software_statement:statement}:{},accessToken?{registration_access_token:accessToken,registration_client_uri:cfg.issuer+'/register/'+encodeURIComponent(client.client_id)}:{})}))" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a>
+          <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0251">rfc7591-b0251</h:a>
+        </h:p>
+      </h:aside>
+    </final>
+    <!-- OIDC Registration 3.3: an error, its description and, with the issuer's
+         documentation, an error_uri into it (other members MAY be used). -->
+    <final id="bad">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:400,headers:{},body:offers(cfg,'optional-provider-metadata')?Object.assign({},metadata,{error_uri:cfg.issuer+'/docs#'+metadata.error}):metadata}))" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0100">oidc-registration-b0100</h:a></h:p></h:aside>
+    </final>
+    <!-- RFC 6750 3.1: no initial access token where one is required, or one this
+         issuer did not issue. -->
+    <final id="unauthorized">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:401,headers:{'Cache-Control':'no-store','WWW-Authenticate':'Bearer realm=&quot;'+cfg.issuer+'/register&quot;'},body:{error:'invalid_request',error_description:'An initial access token is required'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidToken">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:401,headers:{'Cache-Control':'no-store','WWW-Authenticate':'Bearer realm=&quot;'+cfg.issuer+'/register&quot;, error=&quot;invalid_token&quot;'},body:{error:'invalid_token'}})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:503,headers:{},body:({error:'temporarily_unavailable'})}))" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

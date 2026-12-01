@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The claims request parameter (OpenID Connect Core 5.5), as a relying party
+     uses it: an Essential auth_time for the ID token is returned, a member the
+     server does not know is ignored, and a sub value that is not the end user's
+     makes the authentication fail. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-claims" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="client" expr="null" />
+    <data id="nonce" expr="null" />
+    <data id="tokens" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'claims-parameter')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oidc-discovery-b0100', 'oidc-core-b0445', 'oidc-core-b0447', 'oidc-core-b0453', 'oidc-core-b0460', 'oidc-core-b0455', 'oidc-core-b0470', 'oidc-core-b0463', 'oidc-core-b0465', 'oidc-core-b0745'], 'claims-parameter')" />
+      </transition>
+      <transition target="discovered" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0100">oidc-discovery-b0100</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0445">oidc-core-b0445</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0447">oidc-core-b0447</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0453">oidc-core-b0453</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0460">oidc-core-b0460</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0455">oidc-core-b0455</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0470">oidc-core-b0470</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0463">oidc-core-b0463</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0465">oidc-core-b0465</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0745">oidc-core-b0745</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="discovered">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'discovered', ['oidc-discovery-b0100', 'oidc-core-b0448'], (context.openid &amp;&amp; context.openid.claims_parameter_supported === true), ('claims_parameter_supported ' + JSON.stringify(context.openid &amp;&amp; context.openid.claims_parameter_supported)))" />
+      </onentry>
+      <transition target="nonceValue" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0100">oidc-discovery-b0100</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0448">oidc-core-b0448</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="nonceValue">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'nonce', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="essential">
+        <assign location="nonce" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="essential">
+      <invoke id="essentialGrant" src="server-grant.scxml">
+        <param name="client" expr="context.clients.confidential" />
+        <param name="scope" expr="openidScope(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: nonce.value, claims: JSON.stringify({id_token: {auth_time: {essential: true}}})})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.essentialGrant" target="essentialExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="essentialExchange">
+      <transition cond="codeIssued(grant)" target="essentialToken" />
+      <transition target="essentialRefused" />
+    </state>
+    <state id="essentialRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'essentialRefused', ['oidc-core-b0445', 'oidc-core-b0447'], (false), ('a request with a claims parameter: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="unknownMembers" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0445">oidc-core-b0445</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0447">oidc-core-b0447</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="essentialToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, context.clients.confidential, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: context.clients.confidential.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="essentialIdToken">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="essentialIdToken">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'essentialIdToken', ['oidc-core-b0445', 'oidc-core-b0447', 'oidc-core-b0453', 'oidc-core-b0460', 'oidc-core-b0745'], (jsonObject(response) !== null &amp;&amp; payloadOf(jsonObject(response).id_token) !== null &amp;&amp; typeof payloadOf(jsonObject(response).id_token).auth_time === 'number'), (jsonObject(response) &amp;&amp; payloadOf(jsonObject(response).id_token) ? 'auth_time requested as Essential: ' + JSON.stringify(payloadOf(jsonObject(response).id_token).auth_time) : describe(response)))" />
+      </onentry>
+      <transition target="unknownMembers" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0445">oidc-core-b0445</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0447">oidc-core-b0447</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0453">oidc-core-b0453</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0460">oidc-core-b0460</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0745">oidc-core-b0745</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="unknownMembers">
+      <invoke id="unknownMembersGrant" src="server-grant.scxml">
+        <param name="client" expr="context.clients.confidential" />
+        <param name="scope" expr="openidScope(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: nonce.value, claims: JSON.stringify({id_token: {verifier_unknown_claim: null, email: {verifier_unknown_option: 1}}, verifier_unknown_member: {x: 1}})})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.unknownMembersGrant" target="unknownIgnored">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="unknownIgnored">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'unknownIgnored', ['oidc-core-b0455', 'oidc-core-b0470'], (codeIssued(grant)), ('a claims request with members the server does not know: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="subValue" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0455">oidc-core-b0455</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0470">oidc-core-b0470</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="subValue">
+      <invoke id="subValueGrant" src="server-grant.scxml">
+        <param name="client" expr="context.clients.confidential" />
+        <param name="scope" expr="openidScope(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: nonce.value, claims: JSON.stringify({id_token: {sub: {value: 'verifier-not-this-user'}}})})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.subValueGrant" target="subRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="subRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'subRefused', ['oidc-core-b0463', 'oidc-core-b0465', 'oidc-core-b0149', 'oidc-core-b0464'], (grant.ok &amp;&amp; !codeIssued(grant)), ('a claims request for a sub value that is not the end user: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0463">oidc-core-b0463</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0465">oidc-core-b0465</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0149">oidc-core-b0149</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0464">oidc-core-b0464</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

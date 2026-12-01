@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="entropy-byte-encoding">
+    <h:section>
+      <h:p>The real production random helper and random processor request exactly 32 bytes from Node crypto.randomBytes and base64url-encode all 32 bytes into 43 unpadded characters. Distinct draws are a sanity check, not an entropy estimator.</h:p>
+    </h:section>
+    <t:check name="The real production random helper and random processor request exactly 32 bytes from Node crypto.randomBytes and base64url-encode all 32 bytes into 43 unpadded characters. Distinct draws are a sanity check, not an entropy estimator." />
+  </t:scenario>
+  <t:scenario xml:id="entropy-upstream-pkce">
+    <h:section>
+      <h:p>The upstream Google RP obtains a third independent CSPRNG value for its verifier and sends its S256 challenge, never the verifier, in the authentication URL.</h:p>
+    </h:section>
+    <t:check name="The upstream Google RP obtains a third independent CSPRNG value for its verifier and sends its S256 challenge, never the verifier, in the authentication URL." />
+  </t:scenario>
+  <t:scenario xml:id="entropy-failure-closed">
+    <h:section>
+      <h:p>An injected CSPRNG failure throws from the helper and primitive and becomes a 503 registration failure through each runtime host without producing a client credential or writing a client record.</h:p>
+    </h:section>
+    <t:check name="An injected CSPRNG failure throws from the helper and primitive and becomes a 503 registration failure through each runtime host without producing a client credential or writing a client record." />
+  </t:scenario>
+</t:feature-suite>

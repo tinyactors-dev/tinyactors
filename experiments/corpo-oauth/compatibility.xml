@@ -1,0 +1,18 @@
+<k:profiles xmlns:k="urn:corpo:compatibility" xmlns:h="http://www.w3.org/1999/xhtml" version="1" default="strict">
+ <k:peer xml:id="legacy-extra-scope" role="client" selector="legacy-mcp-client" phase="authorize" enabled="false" behavior="scope-filter" remove="profile" expires="2027-01-01" actor="authorize" classification="policy-adjustment">
+  <h:p>A known client asks for an optional profile scope that this provider does not offer. Remove only that optional scope, return the actual granted scope, and leave identity, PKCE, issuer and resource validation intact.</h:p>
+  <h:a rel="specification" href="claims/registry.xml#oauth21-17-b0069">AS scope policy and granted-scope disclosure</h:a>
+ </k:peer>
+ <k:peer xml:id="oauth20-token-redirect" role="client" selector="legacy-oauth20-client" phase="token" enabled="false" behavior="require-token-redirect-uri" expires="2027-01-01" actor="token" classification="legacy-protocol-profile">
+  <h:p>This pre-registered client uses OAuth 2.0 redirect binding. Require its token request to carry the registered redirect URI; OAuth 2.1 clients do not inherit this requirement.</h:p>
+  <h:a rel="specification" href="claims/registry.xml#oauth21-17-b0639">Explicit OAuth 2.0 compatibility</h:a>
+ </k:peer>
+ <k:peer xml:id="upstream-advertised-scope-rejected" role="upstream" selector="https://accounts.google.com" phase="login" enabled="false" behavior="scope-filter" remove="email" expires="2027-01-01" actor="google-login" classification="policy-adjustment">
+  <h:p>Example for an upstream server that advertises an optional scope but rejects it. Select a known working subset before redirecting. Preserve openid and every identity-validation guard. Disabled until a specific peer is confirmed.</h:p>
+  <h:a rel="specification" href="claims/registry.xml#oauth21-17-b0069">Scope selection is explicit and peer-specific</h:a>
+ </k:peer>
+ <k:peer xml:id="legacy-assertion-audience" role="client" selector="legacy-assertion-client" phase="token" enabled="false" behavior="legacy-assertion-audience" expires="2027-01-01" actor="token" classification="legacy-protocol-profile">
+  <h:p>A known client built to OpenID Connect Core 9 sends client assertions whose aud is the token endpoint URL, or an array that holds the issuer. The rfc7523bis guidance requires the issuer identifier as the sole audience. Accept the Core 9 audiences from this client alone, at the token endpoint alone, until it is updated; its signature, algorithm, type, issuer, subject, expiry and jti checks stay strict.</h:p>
+  <h:a rel="specification" href="claims/registry.xml#oauth21-17-b0148">Client assertion audience (rfc7523bis)</h:a>
+ </k:peer>
+</k:profiles>

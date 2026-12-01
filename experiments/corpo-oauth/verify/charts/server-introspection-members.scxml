@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The optional members of an introspection response (RFC 7662 2.2) for an
+     active token, each with its defined type and value: token_type, sub, aud,
+     iss, iat, nbf, jti, username. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-introspection-members" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="token" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'introspection-optional-members')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['rfc7662-b0073', 'rfc7662-b0074', 'rfc7662-b0076', 'rfc7662-b0077', 'rfc7662-b0081', 'rfc7662-b0082', 'rfc7662-b0084', 'rfc7662-b0085'], 'introspection-optional-members')" />
+      </transition>
+      <transition target="ask" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0073">rfc7662-b0073</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0074">rfc7662-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0076">rfc7662-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0077">rfc7662-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0081">rfc7662-b0081</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0082">rfc7662-b0082</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0084">rfc7662-b0084</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0085">rfc7662-b0085</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="ask">
+      <transition cond="context.tokens &amp;&amp; context.tokens.confidential &amp;&amp; context.clients &amp;&amp; context.clients.confidential &amp;&amp; isHTTPS(context.metadata.introspection_endpoint)" target="askActive" />
+      <transition target="done" />
+    </state>
+    <state id="askActive">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.introspection_endpoint, context.clients.confidential, {token: context.tokens.confidential.access_token})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="members">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="members">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'members', ['rfc7662-b0074'], (jsonObject(response) !== null &amp;&amp; jsonObject(response).active === true &amp;&amp; /^bearer$/i.test(jsonObject(response).token_type || '')), (describe(response)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'members', ['rfc7662-b0081'], (jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).sub === 'string' &amp;&amp; jsonObject(response).sub.length &gt; 0), ('sub ' + (jsonObject(response) &amp;&amp; typeof jsonObject(response).sub === 'string' ? 'present' : 'missing')))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'members', ['rfc7662-b0082'], (jsonObject(response) !== null &amp;&amp; (typeof jsonObject(response).aud === 'string' || Array.isArray(jsonObject(response).aud)) &amp;&amp; (!target.resources.length || audienceIncludes(jsonObject(response).aud, target.resources[0]))), ('aud ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).aud)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'members', ['rfc7662-b0076', 'rfc7662-b0077'], (jsonObject(response) !== null &amp;&amp; Number.isInteger(jsonObject(response).iat) &amp;&amp; (jsonObject(response).nbf === undefined || Number.isInteger(jsonObject(response).nbf)) &amp;&amp; jsonObject(response).iat &lt;= jsonObject(response).exp), ('iat ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).iat) + ', nbf ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).nbf)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'members', ['rfc7662-b0084'], (jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).jti === 'string' &amp;&amp; (!payloadOf(context.tokens.confidential.access_token) || payloadOf(context.tokens.confidential.access_token).jti === jsonObject(response).jti)), ('jti ' + (jsonObject(response) &amp;&amp; typeof jsonObject(response).jti === 'string' ? 'present' + (payloadOf(context.tokens.confidential.access_token) &amp;&amp; payloadOf(context.tokens.confidential.access_token).jti === jsonObject(response).jti ? ', the token\'s' : '') : 'missing')))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'members', ['rfc7662-b0073', 'rfc7662-b0085'], (jsonObject(response) !== null &amp;&amp; (jsonObject(response).username === undefined || typeof jsonObject(response).username === 'string')), ('username ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).username)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0074">rfc7662-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0081">rfc7662-b0081</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0082">rfc7662-b0082</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0076">rfc7662-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0077">rfc7662-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0084">rfc7662-b0084</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0073">rfc7662-b0073</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0085">rfc7662-b0085</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

@@ -1,0 +1,110 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="google-bound-error-response">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0153">oidc-core-b0153</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0170">oidc-core-b0170</h:a>
+    </h:section>
+    <t:check name="bound access_denied returns the downstream error state and issuer" />
+    <t:check name="bound login_required returns the downstream error state and issuer" />
+    <t:check name="bound interaction_required returns the downstream error state and issuer" />
+    <t:check name="bound account_selection_required returns the downstream error state and issuer" />
+    <t:check name="bound consent_required returns the downstream error state and issuer" />
+    <t:check name="bound temporarily_unavailable returns the downstream error state and issuer" />
+    <t:check name="bound server_error returns the downstream error state and issuer" />
+    <t:check name="unknown upstream errors become server_error without diagnostic forwarding" />
+    <t:check name="invalid signed upstream identity returns a bound OAuth error" />
+    <t:check name="failed Google token transport returns temporarily_unavailable" />
+  </t:scenario>
+  <t:scenario xml:id="google-callback-response-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0193">oidc-core-b0193</h:a>
+    </h:section>
+    <t:check name="a callback containing both code and error is rejected before exchange" />
+    <t:check name="wrong upstream state remains a local error without downstream redirect" />
+    <t:check name="wrong browser binding remains a local error without downstream redirect" />
+  </t:scenario>
+  <t:scenario xml:id="google-token-response-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0219">oidc-core-b0219</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0220">oidc-core-b0220</h:a>
+    </h:section>
+    <t:check name="missing access_token is rejected before account mapping" />
+    <t:check name="empty access_token is rejected before account mapping" />
+    <t:check name="nonstring access_token is rejected before account mapping" />
+    <t:check name="missing token_type is rejected before account mapping" />
+    <t:check name="unsupported token_type is rejected before account mapping" />
+    <t:check name="nonstring token_type is rejected before account mapping" />
+    <t:check name="missing id_token is rejected before account mapping" />
+    <t:check name="empty id_token is rejected before account mapping" />
+    <t:check name="mixed success and error is rejected before account mapping" />
+    <t:check name="invalid expires_in is rejected before account mapping" />
+    <t:check name="negative expires_in is rejected before account mapping" />
+    <t:check name="invalid scope is rejected before account mapping" />
+    <t:check name="null token response is rejected before account mapping" />
+    <t:check name="array token response is rejected before account mapping" />
+    <t:check name="non-200 token success status is rejected" />
+    <t:check name="valid bearer responses ignore unknown members and preserve downstream-only tokens" />
+  </t:scenario>
+  <t:scenario xml:id="google-audience-trust">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0232">oidc-core-b0232</h:a>
+    </h:section>
+    <t:check name="legacy Google issuer is rejected unless explicitly configured"/><t:check name="untrusted additional Google audiences are rejected" />
+  </t:scenario>
+  <t:scenario xml:id="google-rp-authorized-party">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0234">oidc-core-b0234</h:a>
+    </h:section>
+    <t:check name="wrong azp is rejected before account mapping" />
+    <t:check name="empty azp is rejected before account mapping" />
+    <t:check name="nonstring azp is rejected before account mapping" />
+    <t:check name="missing azp with multiple audience entries is rejected before account mapping" />
+    <t:check name="matching authorized party on a single audience is accepted" />
+    <t:check name="trusted audience array with matching authorized party is accepted" />
+  </t:scenario>
+  <t:scenario xml:id="google-rp-id-token-lifetime">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0238">oidc-core-b0238</h:a>
+    </h:section>
+    <t:check name="missing exp is rejected before account mapping" />
+    <t:check name="null exp is rejected before account mapping" />
+    <t:check name="string exp is rejected before account mapping" />
+    <t:check name="expiry at current time is rejected before account mapping" />
+    <t:check name="past exp is rejected before account mapping" />
+    <t:check name="missing iat is rejected before account mapping" />
+    <t:check name="string iat is rejected before account mapping" />
+    <t:check name="future iat beyond clock skew is rejected before account mapping" />
+    <t:check name="future fractional expiry remains valid without truncation" />
+  </t:scenario>
+  <t:scenario xml:id="google-rp-nonce-replay">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0240">oidc-core-b0240</h:a>
+    </h:section>
+    <t:check name="missing nonce is rejected before account mapping" />
+    <t:check name="empty nonce is rejected before account mapping" />
+    <t:check name="wrong nonce is rejected before account mapping" />
+    <t:check name="nonstring nonce is rejected before account mapping" />
+    <t:check name="completed callback replay cannot exchange or map a new account" />
+  </t:scenario>
+  <t:scenario xml:id="google-rp-id-token-signature">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0236">oidc-core-b0236</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0792">oidc-core-b0792</h:a>
+    </h:section>
+    <t:check name="corrupt ID-token signature is rejected before account mapping" />
+    <t:check name="wrong issuer key is rejected before account mapping" />
+    <t:check name="unsecured ID token is rejected before account mapping" />
+    <t:check name="unsupported ID-token algorithm is rejected before account mapping" />
+    <t:check name="encrypted ID token is rejected before account mapping" />
+  </t:scenario>
+  <t:scenario xml:id="google-rp-identity-stability">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0514">oidc-core-b0514</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0515">oidc-core-b0515</h:a>
+    </h:section>
+    <t:check name="same provider subject retains its local identity when other claims change" />
+    <t:check name="different provider subjects sharing personal attributes never merge" />
+    <t:check name="account mapping stores only issuer and subject identifiers" />
+  </t:scenario>
+</t:feature-suite>

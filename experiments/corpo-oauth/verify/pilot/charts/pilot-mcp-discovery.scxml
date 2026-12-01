@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MCP discovery around a resource whose authorization server is on another
+     host, as an MCP client meets it: the 401 challenge's resource_metadata,
+     the protected resource metadata at the resource's origin root, the
+     authorization server metadata an MCP 2025-03-26 client would look for at
+     the resource's origin (and whose issuer RFC 8414 3.3 then compares), and
+     CORS on the metadata and the JWK set for browser-based clients. Most of
+     what it sees has no server-side claim in the registry: it reports those as
+     observations, and judges only the claims it links. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="pilot-mcp-discovery" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="observations" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="challenge" expr="null" />
+    <data id="origin" expr="''" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="pilot-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!target.resources.length" target="done" />
+      <transition target="challenge">
+        <assign location="origin" expr="parseURL(target.resources[0]).origin" />
+      </transition>
+    </state>
+    <!-- The no-token challenge pilot-resource received: its resource_metadata
+         and its scope, as an MCP client reads them. -->
+    <state id="challenge">
+      <transition target="challenged">
+        <assign location="response" expr="context.challengeResponse" />
+        <assign location="challenge" expr="context.challengeResponse ? bearerChallenge(header(context.challengeResponse, 'www-authenticate')) : null" />
+      </transition>
+    </state>
+    <state id="challenged">
+      <onentry>
+        <assign location="observations" expr="observe(observations, 'challenged', 'rfc9728-5.1-resource-metadata-url', challenge &amp;&amp; challenge.resource_metadata === origin + '/.well-known/oauth-protected-resource' + parseURL(target.resources[0]).path ? 'consistent' : 'note', 'resource_metadata ' + JSON.stringify(challenge &amp;&amp; challenge.resource_metadata) + '; the path-inserted well-known URL of ' + target.resources[0] + ' is ' + origin + '/.well-known/oauth-protected-resource' + parseURL(target.resources[0]).path)" />
+        <assign location="observations" expr="observe(observations, 'challenged', 'mcp-scope-in-challenge', 'note', 'scope in the challenge: ' + JSON.stringify(challenge &amp;&amp; challenge.scope) + '; scopes_supported in the resource metadata: ' + JSON.stringify(context.resourceMetadata &amp;&amp; context.resourceMetadata.scopes_supported) + ' (an MCP client uses the challenge\'s scope, else scopes_supported, else omits scope)')" />
+      </onentry>
+      <transition target="rootResource" />
+    </state>
+    <!-- The resource metadata at the origin's root, where an MCP client
+         falls back when the challenge names none (MCP 2025-06-18 and later). -->
+    <state id="rootResource">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'root-pr', url: origin + '/.well-known/oauth-protected-resource', method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="rootResourceJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="rootResourceJudged">
+      <onentry>
+        <assign location="observations" expr="observe(observations, 'rootResourceJudged', 'mcp-root-protected-resource-metadata', jsonObject(response) &amp;&amp; jsonObject(response).resource ? (jsonObject(response).resource === origin || jsonObject(response).resource === origin + '/' ? 'consistent' : 'note') : 'absent', describe(response) + (jsonObject(response) &amp;&amp; jsonObject(response).resource &amp;&amp; jsonObject(response).resource !== origin ? '. RFC 9728 3.3: a client that built this URL from the resource identifier ' + origin + ' must not use a document whose resource is ' + JSON.stringify(jsonObject(response).resource) + '; an MCP client that fell back to the root for ' + target.resources[0] + ' gets a document for another identifier' : ''))" />
+      </onentry>
+      <transition target="originMetadata" />
+    </state>
+    <!-- The authorization server metadata at the resource's origin. An MCP
+         2025-03-26 client (no protected resource metadata) takes the MCP
+         server's origin as the authorization server's base URL and fetches
+         this; RFC 8414 3.3 has a client compare the issuer it returns with the
+         issuer the URL was built from. -->
+    <state id="originMetadata">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'origin-as', url: origin + '/.well-known/oauth-authorization-server', method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="originMetadataJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="originMetadataJudged">
+      <onentry>
+        <assign location="observations" expr="observe(observations, 'originMetadataJudged', 'rfc8414-3.3-issuer-at-resource-origin', !jsonObject(response) ? 'absent' : jsonObject(response).issuer === origin ? 'consistent' : 'debatable', !jsonObject(response) ? describe(response) : 'served at ' + origin + '/.well-known/oauth-authorization-server with issuer ' + JSON.stringify(jsonObject(response).issuer) + (context.metadata &amp;&amp; JSON.stringify(jsonObject(response)) === JSON.stringify(context.metadata) ? ', the same document as the issuer\'s own metadata' : ', a document that differs from the issuer\'s own metadata') + ', Cache-Control ' + JSON.stringify(header(response, 'cache-control')))" />
+      </onentry>
+      <transition target="metadataCORS">
+        <assign location="observations" expr="observe(observations, 'originMetadataJudged', 'metadata-documents-agree', metadataDifferences(context.metadata, context.openid).length ? 'note' : 'consistent', 'the issuer\'s authorization server metadata and its OpenID configuration: ' + (metadataDifferences(context.metadata, context.openid).join('; ') || 'no member differs'))" />
+      </transition>
+    </state>
+    <!-- CORS for browser-based clients: the metadata and the JWK set MAY
+         support it (RFC 9700 4.21; OpenID Discovery: SHOULD). -->
+    <state id="metadataCORS">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'as-cors', url: parseURL(target.issuer).origin + '/.well-known/oauth-authorization-server', method: 'GET', headers: {accept: 'application/json', origin: 'https://browser-client.example'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="metadataCORSJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="metadataCORSJudged">
+      <onentry>
+        <assign location="observations" expr="observe(observations, 'metadataCORSJudged', 'cors-metadata', corsAllowed(response) ? 'consistent' : 'note', 'the authorization server metadata with Origin https://browser-client.example: ' + cors(response))" />
+      </onentry>
+      <transition target="keysCORS" />
+    </state>
+    <state id="keysCORS">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'jwks-cors', url: (context.openid || context.metadata).jwks_uri, method: 'GET', headers: {accept: 'application/json', origin: 'https://browser-client.example'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="keysCORSJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="keysCORSJudged">
+      <onentry>
+        <assign location="verdicts" expr="!hasRole(target, 'openid-provider') ? notClaimed(verdicts, 'keysCORSJudged', ['oidc-discovery-b0107'], 'the openid-provider role') : judgeResponse(response, verdicts, 'keysCORSJudged', ['oidc-discovery-b0107'], corsAllowed(response), 'the JWK set with Origin https://browser-client.example: ' + cors(response) + ', Cache-Control ' + JSON.stringify(header(response, 'cache-control')))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oidc-discovery-b0107">oidc-discovery-b0107</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, observations: observations, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

@@ -1,0 +1,4 @@
+document: line*.
+line: character*, -LF.
+-character: ~[#a].
+-LF: #a.

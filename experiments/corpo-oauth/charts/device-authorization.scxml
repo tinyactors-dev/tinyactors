@@ -1,0 +1,172 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The device authorization endpoint (RFC 8628 3.1, 3.2): an extension grant's
+     own endpoint (OAuth 2.1 1.3: "Extension grant types MAY define additional
+     endpoints as needed"). A device that cannot show a browser asks for a device
+     code and a user code; the person enters the user code at the verification
+     page (device-verification.scxml) on another device, and the device polls the
+     token endpoint (device-token.scxml) until the person decides. Offered only
+     where the profile offers device-authorization-grant. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="device-authorization" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="scope" expr="''" />
+    <data id="deviceCode" expr="''" />
+    <data id="deviceHash" expr="''" />
+    <data id="userCode" expr="''" />
+    <data id="currentTime" expr="0" />
+    <data id="attempts" expr="0" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="offered">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <transition event="error.communication error.execution" target="failure" />
+    <state id="offered">
+      <transition cond="!deviceGrantOffered(cfg)" target="notFound" />
+      <transition target="authenticate" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a></h:p></h:aside>
+    </state>
+    <!-- RFC 8628 3.1: the client authenticates as at the token endpoint (a public
+         client names itself with client_id). -->
+    <state id="authenticate">
+      <invoke id="authenticate" src="client-auth.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.authenticate" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.authenticate" cond="_event.data.ok" target="grantPolicy">
+        <assign location="client" expr="_event.data.client" />
+      </transition>
+      <transition event="done.invoke.authenticate" target="invalidClient" />
+    </state>
+    <state id="grantPolicy">
+      <transition cond="client.grant_types.indexOf(deviceGrantType())&lt;0" target="unauthorizedClient" />
+      <transition cond="req.resource!==undefined &amp;&amp; req.resource!==cfg.resource" target="invalidTarget" />
+      <!-- "OPTIONAL. The scope of the access request": the client's own scopes when
+           omitted. A device grant is for access, not an OpenID sign-in. -->
+      <transition cond="req.scope!==undefined &amp;&amp; (typeof req.scope!=='string' || !/^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*(?![\s\S])/.test(req.scope) || !subset(req.scope,client.scope) || !subset(req.scope,cfg.scopes) || has(req.scope,'openid'))" target="invalidScope" />
+      <transition target="random">
+        <assign location="scope" expr="req.scope!==undefined?req.scope:words(client.scope).filter(function(s){return s!=='openid' &amp;&amp; cfg.scopes.split(' ').indexOf(s)&gt;=0}).join(' ')" />
+      </transition>
+    </state>
+    <state id="random">
+      <onentry>
+        <assign location="attempts" expr="attempts+1" />
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:2})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" cond="deviceUserCode(_event.data.values[1])!==''" target="hash">
+        <assign location="deviceCode" expr="_event.data.values[0]" />
+        <assign location="userCode" expr="deviceUserCode(_event.data.values[1])" />
+      </transition>
+      <transition event="random.ok" cond="attempts&lt;5" target="random" />
+      <transition event="random.ok" target="failure" />
+      <h:aside class="specification-links"><h:p>RFC 8628 6.1: the device code is a random value of 256 bits; the user code has about 34.5 bits, enough for the attempts its lifetime and the verification page's checks allow.</h:p></h:aside>
+    </state>
+    <!-- The device code is kept by its hash only: the store never holds a value
+         that redeems the grant. -->
+    <state id="hash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:deviceCode})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="clock">
+        <assign location="deviceHash" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="saveDevice">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="saveDevice">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="saveDevice">
+          <content expr="({namespace:'device-codes',key:deviceHash,value:{client_id:client.client_id,scope:scope,resource:cfg.resource,user_code:userCode,created_at:currentTime,expires:currentTime+600,interval:5,last_poll:0,status:'pending',refresh:client.grant_types.indexOf('refresh_token')&gt;=0}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="saveUserCode" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <!-- The user code names the device code for the verification page. A user code
+         still pending for another device is never given twice. -->
+    <state id="saveUserCode">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="saveUserCode">
+          <content expr="({namespace:'user-codes',key:userCode,value:{device:deviceHash,expires:currentTime+600}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="issued" />
+      <transition event="insert.ok" cond="attempts&lt;5" target="random" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <!-- RFC 8628 3.2: the device code, the user code, the verification URIs, the
+         lifetime and the polling interval. -->
+    <final id="issued">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store','Pragma':'no-cache'},body:{device_code:deviceCode,user_code:displayUserCode(userCode),verification_uri:cfg.issuer+'/device',verification_uri_complete:cfg.issuer+'/device?user_code='+userCode,expires_in:600,interval:5}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="notFound">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:404,headers:{'Cache-Control':'no-store'},body:{error:'not_found'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidClient">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:req.authMethod==='client_secret_basic'?401:400,headers:Object.assign({'Cache-Control':'no-store'},req.authMethod==='client_secret_basic'?{'WWW-Authenticate':'Basic realm=&quot;corpo&quot;'}:{}),body:{error:'invalid_client'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="unauthorizedClient">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store'},body:{error:'unauthorized_client'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidScope">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store'},body:{error:'invalid_scope'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidTarget">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store'},body:{error:'invalid_target'}})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="done.state.active" target="completed" />
+  </state>
+  <final id="completed" />
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="({requestId:req.requestId,status:503,headers:{'Cache-Control':'no-store'},body:{error:'temporarily_unavailable'}})" />
+      </send>
+    </onentry>
+  </final>
+</scxml>

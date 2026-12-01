@@ -1,0 +1,167 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- How an OpenID relying party finds the provider a person names: OpenID
+     Connect Discovery 1.0. Issuer discovery (2) is optional: a relying party
+     configured with the issuer skips it. Otherwise the person enters an
+     identifier in a form protected against cross-site request forgery; the
+     identifier is normalized (2.1) and the host's WebFinger endpoint names the
+     issuer. Then the provider's configuration is fetched from the issuer
+     (4), over TLS with the certificate checked, and used only when it names
+     exactly that issuer (4.3, 7.2). One actor per browser session; its answer
+     is the configuration the relying party's sign-in (oidc-rp) runs with.
+
+     cfg: {origin, issuer | null}
+     Events from the site: start {requestId}; identifier {requestId, identifier,
+     csrf}. Requests go out through urn:corpo:client. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="rp-discovery" datamodel="ecmascript" initial="idle">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="csrf" expr="''" />
+    <data id="target" expr="null" />
+    <data id="issuer" expr="''" />
+    <data id="failure" expr="''" />
+  </datamodel>
+  <script>
+    var issuerRel='http://openid.net/specs/connect/1.0/issuer';
+    // OpenID Connect Discovery 2.1: the resource and host of a user input
+    // identifier, or {error}. An XRI is an identifier type this relying party
+    // has no extension for; an e-mail-like identifier is an acct URI without
+    // RFC 5322's quoted strings, comments or display names; anything else is a
+    // URI, https when it names no scheme, and must have an authority. The
+    // fragment is removed.
+    function normalizeIdentifier(input) {
+      if(typeof input!=='string')return {error:'No identifier'};
+      var value=input.replace(/^\s+|\s+$/g,'');
+      if(!value)return {error:'No identifier'};
+      if(/^[=@+$!(]/.test(value))return {error:'An XRI is not an identifier type this relying party supports'};
+      if(/[\s"&lt;&gt;(),;\\\[\]]/.test(value))return {error:'Not a URL or account identifier'};
+      var hash=value.indexOf('#');if(hash&gt;=0)value=value.slice(0,hash);
+      var m=/^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/.exec(value),host;
+      if(m &amp;&amp; !/^[0-9]/.test(m[2])){
+        if(m[2].slice(0,2)==='//'){
+          host=m[2].slice(2).split(/[\/?]/)[0].replace(/^.*@/,'').replace(/:[0-9]+$/,'');
+          if(!host)return {error:'The identifier must include the authority component'};
+          return {resource:m[1].toLowerCase()+':'+m[2],host:host.toLowerCase()};
+        }
+        if(m[1].toLowerCase()==='acct' &amp;&amp; m[2].lastIndexOf('@')&lt;1)return {error:'The identifier must include the authority component'};
+        host=m[2].slice(m[2].lastIndexOf('@')+1).split(/[\/?:]/)[0];
+        if(!host)return {error:'The identifier must include the authority component'};
+        return {resource:m[1].toLowerCase()+':'+m[2],host:host.toLowerCase()};
+      }
+      if(value.charAt(0)==='/' || value.charAt(0)==='?')return {error:'The identifier must include the authority component'};
+      var at=value.lastIndexOf('@');
+      if(at&gt;0 &amp;&amp; at&lt;value.length-1 &amp;&amp; !/[\/?:]/.test(value.slice(at+1)))return {resource:'acct:'+value.slice(0,at).replace(/@/g,'%40')+'@'+value.slice(at+1),host:value.slice(at+1).toLowerCase()};
+      host=value.split(/[\/?]/)[0].replace(/^.*@/,'').replace(/:[0-9]+$/,'');
+      if(!host)return {error:'The identifier must include the authority component'};
+      return {resource:'https://'+value,host:host.toLowerCase()};
+    }
+    function encode(v){return encodeURIComponent(v);}
+    function page(title,body){return '&lt;!doctype html&gt;&lt;title&gt;'+title+'&lt;/title&gt;'+body;}
+    function escapeHTML(v){return String(v).replace(/&amp;/g,'&amp;amp;').replace(/&lt;/g,'&amp;lt;').replace(/"/g,'&amp;quot;');}
+  </script>
+
+  <!-- Issuer discovery is optional: a relying party that knows the issuer out of
+       band goes straight to the configuration. -->
+  <state id="idle">
+    <transition event="start" cond="typeof cfg.issuer==='string'" target="configuration">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="issuer" expr="cfg.issuer" />
+    </transition>
+    <transition event="start" target="token">
+      <assign location="requestId" expr="_event.data.requestId" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0023">oidc-discovery-b0023</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OpenID Connect Discovery 2: "Any Web input form MUST employ Cross-Site
+       Request Forgery (CSRF) prevention": the form carries a token bound to
+       this session, and a submission without it is refused. -->
+  <state id="token">
+    <onentry>
+      <send type="urn:corpo:crypto" event="random" id="csrf">
+        <content expr="({count:1})" />
+      </send>
+    </onentry>
+    <transition event="random.ok" target="askIdentifier">
+      <assign location="csrf" expr="_event.data.values[0]" />
+      <send type="urn:corpo:http" event="http.response" id="form">
+        <content expr="({requestId:requestId,status:200,headers:{'Content-Type':'text/html','X-Frame-Options':'DENY'},body:page('Sign in','&lt;form method=&quot;post&quot; action=&quot;/discover&quot;&gt;&lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;'+_event.data.values[0]+'&quot;&gt;&lt;input name=&quot;identifier&quot; value=&quot;&quot;&gt;&lt;button&gt;Sign in&lt;/button&gt;&lt;/form&gt;')})" />
+      </send>
+    </transition>
+  </state>
+  <state id="askIdentifier">
+    <transition event="identifier" cond="_event.data.csrf!==csrf" target="askIdentifier">
+      <send type="urn:corpo:http" event="http.response" id="forged">
+        <content expr="({requestId:_event.data.requestId,status:403,headers:{},body:{error:'csrf',error_description:'The form was not submitted from this site'}})" />
+      </send>
+    </transition>
+    <transition event="identifier" cond="normalizeIdentifier(_event.data.identifier).error!==undefined" target="askIdentifier">
+      <send type="urn:corpo:http" event="http.response" id="refused">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'invalid_identifier',error_description:normalizeIdentifier(_event.data.identifier).error}})" />
+      </send>
+    </transition>
+    <transition event="identifier" target="webfinger">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="target" expr="normalizeIdentifier(_event.data.identifier)" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0030">oidc-discovery-b0030</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0036">oidc-discovery-b0036</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0038">oidc-discovery-b0038</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0042">oidc-discovery-b0042</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0044">oidc-discovery-b0044</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0051">oidc-discovery-b0051</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0069">oidc-discovery-b0069</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OpenID Connect Discovery 2: a GET to the host's WebFinger endpoint with
+       the resource and the issuer link relation as rel (RFC 7033). -->
+  <state id="webfinger">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="webfinger">
+        <content expr="({url:'https://'+target.host+'/.well-known/webfinger?resource='+encode(target.resource)+'&amp;rel='+encode(issuerRel),method:'GET',public:true})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; Array.isArray(_event.data.body.links) &amp;&amp; _event.data.body.links.some(function(l){return l &amp;&amp; l.rel===issuerRel &amp;&amp; typeof l.href==='string' &amp;&amp; /^https:\/\/[^\/?#]+/.test(l.href);})" target="configuration">
+      <assign location="issuer" expr="_event.data.body.links.filter(function(l){return l &amp;&amp; l.rel===issuerRel &amp;&amp; typeof l.href==='string' &amp;&amp; /^https:\/\/[^\/?#]+/.test(l.href);})[0].href" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'No OpenID provider was found for this identifier'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0031">oidc-discovery-b0031</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OpenID Connect Discovery 4 and 4.3: the configuration at the issuer, over
+       TLS with the certificate checked (7.1, 7.2); its issuer MUST exactly match
+       the issuer the request was made for, or it is not used. -->
+  <state id="configuration">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="configuration">
+        <content expr="({url:issuer.replace(/\/$/,'')+'/.well-known/openid-configuration',method:'GET',public:true})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===0" target="failed">
+      <assign location="failure" expr="'The provider was refused: '+_event.data.refused" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status!==200" target="failed">
+      <assign location="failure" expr="'The provider publishes no configuration'" />
+    </transition>
+    <transition event="client.response" cond="_event.data.body.issuer!==issuer" target="failed">
+      <assign location="failure" expr="'The configuration names another issuer'" />
+    </transition>
+    <transition event="client.response" cond="['authorization_endpoint','token_endpoint','jwks_uri'].some(function(name){return typeof _event.data.body[name]!=='string' || !/^https:\/\//.test(_event.data.body[name]);})" target="failed">
+      <assign location="failure" expr="'The configuration names an endpoint that is not https'" />
+    </transition>
+    <transition event="client.response" target="discovered">
+      <send type="urn:corpo:http" event="http.response" id="discovered">
+        <content expr="({requestId:requestId,status:200,headers:{},body:{issuer:issuer,configuration:_event.data.body}})" />
+      </send>
+    </transition>
+    <transition event="error.communication" target="failed">
+      <assign location="failure" expr="'The provider could not be reached'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0137">oidc-discovery-b0137</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0138">oidc-discovery-b0138</h:a></h:p></h:aside>
+  </state>
+
+  <final id="discovered" />
+  <final id="failed">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="failed">
+        <content expr="({requestId:requestId,status:400,headers:{},body:{error:'discovery_failed',error_description:failure}})" />
+      </send>
+    </onentry>
+  </final>
+</scxml>

@@ -1,0 +1,127 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="cimd-url-policy">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="reject identifier http://client.example/meta" />
+    <t:check name="reject identifier https://user@client.example/meta" />
+    <t:check name="reject identifier https://client.example/meta?query=1" />
+    <t:check name="reject identifier https://client.example/meta#fragment" />
+    <t:check name="reject identifier https://client.example/" />
+    <t:check name="reject identifier https://client.example/a/../meta" />
+    <t:check name="explicit port allowed" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-exact-identity">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="default port is not normalized" />
+    <t:check name="exact textual identifier accepted" />
+    <t:check name="mismatched identifier rejected https://CLIENT.example/meta" />
+    <t:check name="mismatched identifier rejected https://client.example/%6deta" />
+    <t:check name="mismatched identifier rejected https://client.example/meta/" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-auth-default">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="omitted authentication resolves public none" />
+    <t:check name="legacy singular none is accepted" />
+    <t:check name="default none reaches grant validation" />
+    <t:check name="public client rejects supplied authentication" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-auth-secrets">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="shared secret method rejected client_secret_basic" />
+    <t:check name="shared secret method rejected client_secret_post" />
+    <t:check name="shared secret method rejected client_secret_jwt" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-auth-choices">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="plural none with unsupported asymmetric choice is accepted" />
+    <t:check name="singular membership required" />
+    <t:check name="only unsupported method rejects with invalid_client" />
+    <t:check name="unsupported choices reject token request with invalid_client" />
+    <t:check name="invalid or secret plural declaration rejects []" />
+    <t:check name="invalid or secret plural declaration rejects [&quot;none&quot;,3]" />
+    <t:check name="invalid or secret plural declaration rejects [&quot;none&quot;,&quot;client_secret_basic&quot;]" />
+    <t:check name="invalid or secret plural declaration rejects &quot;none&quot;" />
+    <t:check name="compatible singular and plural declarations accepted" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-public-keys">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="private key member rejected d" />
+    <t:check name="private key member rejected p" />
+    <t:check name="private key member rejected q" />
+    <t:check name="private key member rejected dp" />
+    <t:check name="private key member rejected dq" />
+    <t:check name="private key member rejected qi" />
+    <t:check name="private key member rejected oth" />
+    <t:check name="private key member rejected k" />
+    <t:check name="both JWKS forms rejected" />
+    <t:check name="public JWK accepted" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-information-uri">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="informational URI can have unrelated origin" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-grant-intersection">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="supported grant and response intersection accepted" />
+    <t:check name="empty grant intersection rejected" />
+    <t:check name="empty response intersection rejected" />
+    <t:check name="no compatible grant response pair rejected" />
+    <t:check name="invalid typed grants rejected" />
+    <t:check name="DCR still rejects unsupported grant instead of filtering" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-fetch-errors">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="non-200 document 201 aborts locally" />
+    <t:check name="non-200 document 204 aborts locally" />
+    <t:check name="non-200 document 301 aborts locally" />
+    <t:check name="non-200 document 302 aborts locally" />
+    <t:check name="non-200 document 400 aborts locally" />
+    <t:check name="non-200 document 404 aborts locally" />
+    <t:check name="non-200 document 500 aborts locally" />
+    <t:check name="non-200 document 503 aborts locally" />
+    <t:check name="invalid document never redirects and reports invalid_client" />
+    <t:check name="token endpoint reports invalid document" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-auto-fetch">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="URL identifier triggers exact HTTP document effect" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-redirect-match">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="redirect mismatch remains local" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-issuer-response">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="successful URL client response includes exact issuer" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-generated-id">
+    <h:section>
+      <h:p>Current CIMD03 consumer policy with deterministic document processors; real network/cache behavior is separately verified.</h:p>
+    </h:section>
+    <t:check name="server generated IDs do not use HTTPS namespace" />
+  </t:scenario>
+</t:feature-suite>

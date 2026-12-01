@@ -1,0 +1,310 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="tinyactors-diagram" width="1770.9" height="3512" viewBox="0 0 1770.9 3512" role="img">
+  <style>
+.tinyactors-diagram { --ta-fg1: #1c1c21; --ta-fg2: #484852; --ta-fg3: #6a6a75; --ta-fg4: #85858f; --ta-bg: #f6f6f8; --ta-s1: #ffffff; --ta-s2: #f0f0f3; --ta-b2: #d3d3da; --ta-strong: #8b8b96; --ta-wait: #a8560a; --ta-done: #48566b; --ta-error: #c2332f; --ta-path: #1f6feb; --ta-path-soft: #e3edfd; --ta-on-path: #ffffff; --ta-highlight: #c26a00; --ta-highlight-soft: #fdf1dc; --ta-sans: system-ui, -apple-system, Roboto, sans-serif; --ta-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { .tinyactors-diagram { --ta-fg1: #ececf1; --ta-fg2: #bcbcc6; --ta-fg3: #90909b; --ta-fg4: #777781; --ta-bg: #141417; --ta-s1: #1c1c20; --ta-s2: #242429; --ta-b2: #393940; --ta-strong: #6c6c77; --ta-wait: #ffb46b; --ta-done: #a7b5c9; --ta-error: #ff8a84; --ta-path: #58a6ff; --ta-path-soft: #14243b; --ta-on-path: #0d1117; --ta-highlight: #f5b03d; --ta-highlight-soft: #33260d; --ta-sans: system-ui, -apple-system, Roboto, sans-serif; --ta-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; } }
+.tinyactors-diagram text { font-family: var(--ta-sans); fill: var(--ta-fg1); }
+.tinyactors-diagram .ta-page { fill: var(--ta-bg); }
+.tinyactors-diagram .ta-title { font-size: 15px; font-weight: 600; }
+.tinyactors-diagram .ta-container { fill: var(--ta-s2); fill-opacity: .55; stroke: var(--ta-b2); }
+.tinyactors-diagram .ta-container.ta-even { fill: var(--ta-s1); fill-opacity: .7; }
+.tinyactors-diagram .ta-region { fill: none; stroke: var(--ta-b2); stroke-dasharray: 4 3; }
+.tinyactors-diagram .ta-leaf, .tinyactors-diagram .ta-history { fill: var(--ta-s1); stroke: var(--ta-strong); }
+.tinyactors-diagram .ta-name { font-size: 13px; font-weight: 600; }
+.tinyactors-diagram .ta-kind { font-size: 14px; font-weight: 600; fill: var(--ta-fg3); }
+.tinyactors-diagram .ta-mark { font-family: var(--ta-mono); font-size: 11px; font-weight: 600; fill: var(--ta-fg2); }
+.tinyactors-diagram .ta-pill { fill: var(--ta-bg); stroke: var(--ta-b2); }
+.tinyactors-diagram .ta-pill.ta-done { stroke: var(--ta-done); }
+.tinyactors-diagram .ta-pill.ta-error { stroke: var(--ta-error); }
+.tinyactors-diagram .ta-event { font-family: var(--ta-mono); font-size: 11px; font-weight: 500; fill: var(--ta-fg2); }
+.tinyactors-diagram .ta-event .ta-done { fill: var(--ta-done); }
+.tinyactors-diagram .ta-event .ta-error { fill: var(--ta-error); }
+.tinyactors-diagram .ta-event .ta-condition { fill: var(--ta-wait); font-weight: 400; }
+.tinyactors-diagram .ta-event .ta-to { fill: var(--ta-fg3); font-weight: 400; }
+.tinyactors-diagram .ta-edge { fill: none; stroke: var(--ta-fg4); stroke-width: 1.25; stroke-linejoin: round; }
+.tinyactors-diagram .ta-initial-line { fill: none; stroke: var(--ta-fg1); stroke-width: 1.25; }
+.tinyactors-diagram .ta-arrow { fill: var(--ta-fg4); }
+.tinyactors-diagram .ta-arrow.ta-initial, .tinyactors-diagram .ta-dot { fill: var(--ta-fg1); }
+.tinyactors-diagram .ta-folded-stack { fill: var(--ta-s2); stroke: var(--ta-b2); }
+.tinyactors-diagram .ta-badge { font-family: var(--ta-mono); font-size: 11px; font-weight: 500; fill: var(--ta-fg3); }
+.tinyactors-diagram .ta-highlight { fill: var(--ta-highlight-soft); fill-opacity: 1; stroke: var(--ta-highlight); stroke-width: 2; }
+.tinyactors-diagram .ta-path { stroke: var(--ta-path); stroke-width: 2; }
+.tinyactors-diagram .ta-leaf.ta-path, .tinyactors-diagram .ta-history.ta-path { fill: var(--ta-path-soft); }
+.tinyactors-diagram .ta-arrow.ta-path, .tinyactors-diagram .ta-step { fill: var(--ta-path); }
+.tinyactors-diagram .ta-step-number { font-family: var(--ta-mono); font-size: 10px; font-weight: 700; fill: var(--ta-on-path); }
+</style>
+  <defs>
+    <marker id="tinyactors-arrow" viewBox="0 0 10 7" refX="9.5" refY="3.5" markerWidth="10" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="ta-arrow" d="M0 0 L10 3.5 L0 7 z"/>
+    </marker>
+    <marker id="tinyactors-arrow-initial" viewBox="0 0 10 7" refX="9.5" refY="3.5" markerWidth="10" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="ta-arrow ta-initial" d="M0 0 L10 3.5 L0 7 z"/>
+    </marker>
+    <marker id="tinyactors-arrow-path" viewBox="0 0 10 7" refX="9.5" refY="3.5" markerWidth="10" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="ta-arrow ta-path" d="M0 0 L10 3.5 L0 7 z"/>
+    </marker>
+  </defs>
+  <rect class="ta-page" width="1770.9" height="3512"/>
+  <g>
+    <text class="ta-title" x="12" y="32">client-metadata</text>
+    <rect class="ta-leaf" x="1369.9" y="82" width="200" height="34" rx="7"/>
+    <text class="ta-name" x="1380.9" y="102">understood</text>
+    <rect class="ta-leaf" x="1236.9" y="178" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="1247.9" y="198">types</text>
+    <rect class="ta-leaf" x="362.3" y="356" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="373.3" y="376">redirects</text>
+    <rect class="ta-leaf" x="362.3" y="574" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="373.3" y="594">documentAuthentication</text>
+    <rect class="ta-leaf" x="1236.7" y="822" width="200" height="34" rx="7"/>
+    <text class="ta-name" x="1247.7" y="842">applicationType</text>
+    <rect class="ta-leaf" x="1229.3" y="1028" width="111" height="34" rx="7"/>
+    <text class="ta-name" x="1240.3" y="1048">grants</text>
+    <rect class="ta-leaf" x="1175.4" y="1244" width="200" height="34" rx="7"/>
+    <text class="ta-name" x="1186.4" y="1264">grantsOffered</text>
+    <rect class="ta-leaf" x="1125.4" y="1460" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="1136.4" y="1480">tokenAuthentication</text>
+    <rect class="ta-leaf" x="862.1" y="1800" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="873.1" y="1820">openIDFeatures</text>
+    <rect class="ta-leaf" x="742.6" y="2272" width="200" height="34" rx="7"/>
+    <text class="ta-name" x="753.6" y="2292">keys</text>
+    <rect class="ta-leaf" x="864.2" y="2648" width="200" height="34" rx="7"/>
+    <text class="ta-name" x="875.2" y="2668">scope</text>
+    <rect class="ta-leaf" x="795.9" y="3034" width="388" height="34" rx="7"/>
+    <text class="ta-name" x="806.9" y="3054">display</text>
+    <rect class="ta-leaf" x="26" y="3440" width="64" height="34" rx="17"/>
+    <rect class="ta-leaf" x="28.5" y="3442.5" width="59" height="29" rx="14.5"/>
+    <text class="ta-name" x="58" y="3460" text-anchor="middle">valid</text>
+    <rect class="ta-leaf" x="142.5" y="3440" width="430" height="34" rx="17"/>
+    <rect class="ta-leaf" x="145" y="3442.5" width="425" height="29" rx="14.5"/>
+    <text class="ta-name" x="357.5" y="3460" text-anchor="middle">refused</text>
+    <path class="ta-edge" d="M1379.9,116 L1379.9,168 L1739.9,168 L1739.9,306 L1564,306 L1564,534 L1343.3,534 L1343.3,782 L1206.6,782 L1206.6,988 L1109.8,988 L1109.8,1204 L1008.1,1204 L1008.1,1420 L906.3,1420 L906.3,1730 L804.5,1730 L804.5,2212 L707.6,2212 L707.6,2588 L619.2,2588 L619.2,2974 L530.9,2974 L530.9,3380 L485.5,3380 L485.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1476.9,116 L1476.9,178" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1305.4,212 L1305.4,286 L1544,286 L1544,514 L1293.3,514 L1293.3,762 L1191.6,762 L1191.6,958 L1089.8,958 L1089.8,1184 L988.1,1184 L988.1,1400 L886.3,1400 L886.3,1700 L784.5,1700 L784.5,2182 L672.6,2182 L672.6,2558 L584.2,2558 L584.2,2944 L510.9,2944 L510.9,3350 L495.5,3350 L495.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1374,212 L1374,296 L1534,296 L1534,524 L1283.3,524 L1283.3,772 L1181.6,772 L1181.6,978 L1079.8,978 L1079.8,1194 L978.1,1194 L978.1,1410 L876.3,1410 L876.3,1720 L774.5,1720 L774.5,2202 L652.6,2202 L652.6,2578 L564.2,2578 L564.2,2964 L500.9,2964 L500.9,3370 L505.5,3370 L505.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1442.6,212 L1442.6,316 L1524,316 L1524,544 L1273.3,544 L1273.3,792 L1171.6,792 L1171.6,998 L1069.8,998 L1069.8,1214 L963.1,1214 L963.1,1430 L866.3,1430 L866.3,1750 L764.5,1750 L764.5,2232 L667.6,2232 L667.6,2608 L579.2,2608 L579.2,2994 L475.9,2994 L475.9,3400 L515.5,3400 L515.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1511.2,212 L1511.2,326 L1514,326 L1514,554 L1263.3,554 L1263.3,802 L1161.6,802 L1161.6,1008 L1059.8,1008 L1059.8,1224 L958.1,1224 L958.1,1440 L856.3,1440 L856.3,1770 L754.5,1770 L754.5,2252 L632.6,2252 L632.6,2628 L544.2,2628 L544.2,3014 L455.9,3014 L455.9,3420 L525.5,3420 L525.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1579.7,212 L1579.7,336 L1504,336 L1504,564 L1253.3,564 L1253.3,812 L1151.6,812 L1151.6,1018 L1049.8,1018 L1049.8,1234 L948.1,1234 L948.1,1450 L841.3,1450 L841.3,1790 L744.5,1790 L744.5,2262 L647.6,2262 L647.6,2638 L559.2,2638 L559.2,3024 L470.9,3024 L470.9,3430 L535.5,3430 L535.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1648.3,212 L1648.3,346 L602.3,346 L602.3,356" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M682.3,390 L682.3,474 L1313.3,474 L1313.3,702 L1318.3,702 L1318.3,822" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M442.3,390 L442.3,494 L1157.7,494 L1157.7,712 L1069.3,712 L1069.3,898 L981,898 L981,1124 L892.6,1124 L892.6,1330 L804.3,1330 L804.3,1600 L715.9,1600 L715.9,1972 L627.6,1972 L627.6,2358 L539.2,2358 L539.2,2734 L450.9,2734 L450.9,3110 L173.5,3110 L173.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M522.3,390 L522.3,504 L1147.7,504 L1147.7,732 L1059.3,732 L1059.3,918 L971,918 L971,1144 L882.6,1144 L882.6,1350 L794.3,1350 L794.3,1620 L705.9,1620 L705.9,1992 L617.6,1992 L617.6,2378 L529.2,2378 L529.2,2754 L440.9,2754 L440.9,3130 L185.5,3130 L185.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M602.3,390 L602.3,574" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M762.3,390 L762.3,464 L1323.3,464 L1323.3,682 L1328.3,682 L1328.3,822" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M458.3,608 L458.3,722 L585.1,722 L585.1,908 L557.9,908 L557.9,1134 L530.7,1134 L530.7,1340 L503.5,1340 L503.5,1610 L476.3,1610 L476.3,1982 L449.1,1982 L449.1,2368 L421.9,2368 L421.9,2744 L394.7,2744 L394.7,3120 L197.5,3120 L197.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M554.3,608 L554.3,742 L575.1,742 L575.1,928 L547.9,928 L547.9,1154 L520.7,1154 L520.7,1360 L493.5,1360 L493.5,1630 L466.3,1630 L466.3,2002 L439.1,2002 L439.1,2388 L411.9,2388 L411.9,2764 L384.7,2764 L384.7,3140 L209.5,3140 L209.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M650.3,608 L650.3,752 L565.1,752 L565.1,938 L537.9,938 L537.9,1164 L510.7,1164 L510.7,1370 L483.5,1370 L483.5,1640 L456.3,1640 L456.3,2012 L429.1,2012 L429.1,2398 L401.9,2398 L401.9,2774 L374.7,2774 L374.7,3150 L221.5,3150 L221.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M746.3,608 L746.3,692 L1338.3,692 L1338.3,822" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1246.7,856 L1246.7,948 L1214.3,948 L1214.3,1174 L1091.9,1174 L1091.9,1380 L969.5,1380 L969.5,1670 L847.1,1670 L847.1,2132 L727.6,2132 L727.6,2528 L639.2,2528 L639.2,2914 L550.9,2914 L550.9,3320 L401.5,3320 L401.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1343.7,856 L1343.7,968 L1284.8,968 L1284.8,1028" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1279.8,1062 L1279.8,1244" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1334.3,1062 L1334.3,1244" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1268.4,1278 L1268.4,1390 L1110.4,1390 L1110.4,1680 L1360.1,1680 L1360.1,2152 L1065.6,2152 L1065.6,2538 L774.2,2538 L774.2,2924 L690.9,2924 L690.9,3330 L389.5,3330 L389.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1365.4,1278 L1365.4,1460" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1185.4,1494 L1185.4,1650 L1435.1,1650 L1435.1,2102 L1135.6,2102 L1135.6,2498 L849.2,2498 L849.2,2884 L760.9,2884 L760.9,3290 L413.5,3290 L413.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1245.4,1494 L1245.4,1660 L1420.1,1660 L1420.1,2122 L1125.6,2122 L1125.6,2518 L839.2,2518 L839.2,2904 L750.9,2904 L750.9,3310 L425.5,3310 L425.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1305.4,1494 L1305.4,1690 L1415.1,1690 L1415.1,2172 L1115.6,2172 L1115.6,2548 L829.2,2548 L829.2,2934 L740.9,2934 L740.9,3340 L437.5,3340 L437.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1365.4,1494 L1365.4,1710 L1405.1,1710 L1405.1,2192 L1105.6,2192 L1105.6,2568 L819.2,2568 L819.2,2954 L730.9,2954 L730.9,3360 L449.5,3360 L449.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1425.4,1494 L1425.4,1740 L1395.1,1740 L1395.1,2222 L1095.6,2222 L1095.6,2598 L809.2,2598 L809.2,2984 L720.9,2984 L720.9,3390 L461.5,3390 L461.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1485.4,1494 L1485.4,1760 L1385.1,1760 L1385.1,2242 L1085.6,2242 L1085.6,2618 L799.2,2618 L799.2,3004 L710.9,3004 L710.9,3410 L473.5,3410 L473.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1545.4,1494 L1545.4,1780 L1102.1,1780 L1102.1,1800" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M902.1,1834 L902.1,2022 L970.6,2022 L970.6,2418 L679.2,2418 L679.2,2804 L590.9,2804 L590.9,3190 L281.5,3190 L281.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M942.1,1834 L942.1,2032 L975.6,2032 L975.6,2428 L689.2,2428 L689.2,2814 L600.9,2814 L600.9,3210 L293.5,3210 L293.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M982.1,1834 L982.1,2042 L985.6,2042 L985.6,2438 L699.2,2438 L699.2,2824 L610.9,2824 L610.9,3220 L305.5,3220 L305.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1022.1,1834 L1022.1,2052 L995.6,2052 L995.6,2448 L714.2,2448 L714.2,2834 L625.9,2834 L625.9,3230 L317.5,3230 L317.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1062.1,1834 L1062.1,2062 L1005.6,2062 L1005.6,2458 L719.2,2458 L719.2,2844 L630.9,2844 L630.9,3240 L329.5,3240 L329.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1102.1,1834 L1102.1,2072 L1015.6,2072 L1015.6,2468 L734.2,2468 L734.2,2854 L645.9,2854 L645.9,3260 L341.5,3260 L341.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1142.1,1834 L1142.1,2082 L1025.6,2082 L1025.6,2478 L739.2,2478 L739.2,2864 L650.9,2864 L650.9,3270 L353.5,3270 L353.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1182.1,1834 L1182.1,2092 L1035.6,2092 L1035.6,2488 L749.2,2488 L749.2,2874 L660.9,2874 L660.9,3280 L365.5,3280 L365.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1222.1,1834 L1222.1,2112 L1045.6,2112 L1045.6,2508 L759.2,2508 L759.2,2894 L670.9,2894 L670.9,3300 L377.5,3300 L377.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1262.1,1834 L1262.1,2142 L865.9,2142 L865.9,2272" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1302.1,1834 L1302.1,2162 L932.6,2162 L932.6,2272" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M835.6,2306 L835.6,2408 L659.2,2408 L659.2,2784 L570.9,2784 L570.9,3170 L233.5,3170 L233.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M932.6,2306 L932.6,2348 L964.2,2348 L964.2,2648" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M892.9,2682 L892.9,2794 L780.9,2794 L780.9,3180 L245.5,3180 L245.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M989.9,2682 L989.9,3034" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M902.9,3068 L902.9,3200 L257.5,3200 L257.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1090.9,3068 L1090.9,3250 L269.5,3250 L269.5,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M805.9,3068 L805.9,3160 L58,3160 L58,3440" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-initial-line" d="M1385.9,66 L1385.9,82" marker-end="url(#tinyactors-arrow-initial)"/>
+    <circle class="ta-dot" cx="1385.9" cy="61" r="4.5"/>
+    <rect class="ta-pill" x="1288.9" y="128" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1296.9" y="142">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[!input || typeof inpu…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1119.4" y="239" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1127.4" y="253">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[['application_type','…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1196" y="300" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1204" y="314">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[['redirect_uris','gra…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1520" y="543.2" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1528" y="557.2">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[Object.keys(c).some(f…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1395.5" y="568.8" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1403.5" y="582.8">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[Object.keys(c).some(f…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1318" y="440" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1326" y="454">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.require_auth_time!=…]</tspan>
+    </text>
+    <rect class="ta-pill" x="814.5" y="434.6" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="822.5" y="448.6">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[Array.isArray(c.grant…]</tspan>
+    </text>
+    <rect class="ta-pill" x="256.3" y="432" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="264.3" y="446">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[!Array.isArray(c.redi…]</tspan>
+    </text>
+    <rect class="ta-pill" x="744" y="508" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="752" y="522">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[cfg.mcpRedirectPolicy…]</tspan>
+    </text>
+    <rect class="ta-pill" x="511.3" y="508.8" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="519.3" y="522.8">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[urlClient &amp;&amp; c.token_…]</tspan>
+    </text>
+    <rect class="ta-pill" x="367.3" y="620" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="375.3" y="634">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[cfg.cimdAuthenticatio…]</tspan>
+    </text>
+    <rect class="ta-pill" x="463.3" y="665" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="471.3" y="679">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[!Array.isArray(c.toke…]</tspan>
+    </text>
+    <rect class="ta-pill" x="559.3" y="620" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="567.3" y="634">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.token_endpoint_auth…]</tspan>
+    </text>
+    <rect class="ta-pill" x="851.1" y="1775.5" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="859.1" y="1789.5">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[['web','native'].inde…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1233.3" y="1074" width="93" height="20" rx="10"/>
+    <text class="ta-event" x="1241.3" y="1088">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[urlClient]</tspan>
+    </text>
+    <rect class="ta-pill" x="1177.4" y="1290" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1185.4" y="1304">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[!c.grant_types.length…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1439.1" y="1866" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1447.1" y="1880">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.grant_types.indexOf…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1137.7" y="2349.2" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1145.7" y="2363.2">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[clientAuthenticationM…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1419.1" y="2137.9" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1427.1" y="2151.9">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[!mtlsMetadataConsiste…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1164.3" y="2182" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1172.3" y="2196">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[offers(cfg,'separate-…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1154.3" y="2212" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1162.3" y="2226">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.token_endpoint_auth…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1144.3" y="2246" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1152.3" y="2260">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.token_endpoint_auth…]</tspan>
+    </text>
+    <rect class="ta-pill" x="733.9" y="2394" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="741.9" y="2408">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.subject_type!==unde…]</tspan>
+    </text>
+    <rect class="ta-pill" x="516.3" y="1923" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="524.3" y="1937">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.userinfo_signed_res…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1449.1" y="1928" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1457.1" y="1942">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[!encryptionPreference…]</tspan>
+    </text>
+    <rect class="ta-pill" x="484.7" y="1900.3" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="492.7" y="1914.3">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[keepsSecretKey(c) &amp;&amp; …]</tspan>
+    </text>
+    <rect class="ta-pill" x="1529.1" y="1960.8" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1537.1" y="1974.8">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.userinfo_signed_res…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1457.5" y="1895.4" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1465.5" y="1909.4">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.sector_identifier_u…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1497.5" y="1985.2" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1505.5" y="1999.2">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.subject_type==='pai…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1537.5" y="2017.5" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1545.5" y="2031.5">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[cfg.features.requestO…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1465.9" y="2046.4" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1473.9" y="2060.4">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.request_uris!==unde…]</tspan>
+    </text>
+    <rect class="ta-pill" x="791.9" y="2216.5" width="148" height="20" rx="10"/>
+    <text class="ta-event" x="799.9" y="2230.5">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[cfg.features.oidc]</tspan>
+    </text>
+    <rect class="ta-pill" x="744.6" y="2318" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="752.6" y="2332">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.jwks!==undefined &amp;&amp;…]</tspan>
+    </text>
+    <rect class="ta-pill" x="896.9" y="2728" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="904.9" y="2742">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.scope!==undefined &amp;…]</tspan>
+    </text>
+    <rect class="ta-pill" x="811.9" y="3080" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="819.9" y="3094">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[c.client_name.length>…]</tspan>
+    </text>
+    <rect class="ta-pill" x="999.9" y="3080" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1007.9" y="3094">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[['client_uri','logo_u…]</tspan>
+    </text>
+  </g>
+</svg>

@@ -1,0 +1,19 @@
+{"stages": [
+  ["Verify clients", "verify-client-test.mjs"],
+  ["Verify MCP clients", "verify-client-mcp-test.mjs"],
+  ["Verify relying parties", "verify-client-rp-test.mjs"],
+  ["Verify native apps", "verify-client-native-test.mjs"]
+ ],
+ "producers": {
+  "verify-client.xml": "Verify clients",
+  "verify-client-lab-oauth.xml": "Verify clients",
+  "verify-client-oauth4webapi.xml": "Verify clients",
+  "verify-client-mcp.xml": "Verify MCP clients",
+  "verify-client-lab-mcp.xml": "Verify MCP clients",
+  "verify-client-rp.xml": "Verify relying parties",
+  "verify-client-lab-rp.xml": "Verify relying parties",
+  "verify-client-oauth4webapi-rp.xml": "Verify relying parties",
+  "verify-client-native.xml": "Verify native apps",
+  "verify-client-lab-native.xml": "Verify native apps"
+ }
+}

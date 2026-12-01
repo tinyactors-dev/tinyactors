@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="verify-client-own-rp">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0303">oidc-core-b0303</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0304">oidc-core-b0304</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0293">oidc-core-b0293</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0351">oidc-core-b0351</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0416">oidc-core-b0416</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0423">oidc-core-b0423</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0427">oidc-core-b0427</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0023">oidc-discovery-b0023</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0030">oidc-discovery-b0030</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0031">oidc-discovery-b0031</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0137">oidc-discovery-b0137</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0138">oidc-discovery-b0138</h:a>
+    </h:section>
+    <t:check name="The verifier passes this project's relying party over real HTTPS: no claim fails" />
+    <t:check name="Every message of the relying party verifier conforms to the processor contracts" />
+    <t:check name="The relying party verifier judges issuer discovery, the Implicit, Hybrid and code flows' ID token checks, at_hash, c_hash and UserInfo" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-mutants-rp">
+    <h:section>
+
+    </h:section>
+    <t:check name="Mutant rp-no-signature-check of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant rp-ignore-nonce of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant rp-ignore-audience of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant rp-ignore-expiry of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant rp-ignore-issuer of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant rp-ignore-hashes of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant rp-ignore-userinfo-subject of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant rp-no-csrf of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-metadata-issuer of the relying party fails the claims it breaks and no other" />
+    <t:check name="Mutant no-tls-validation of the relying party fails the claims it breaks and no other" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-independent-rp">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0228">oidc-core-b0228</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0232">oidc-core-b0232</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0238">oidc-core-b0238</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0240">oidc-core-b0240</h:a>
+    </h:section>
+    <t:check name="The verifier runs every round against a relying party written with oauth4webapi: it passes the code flow's checks and UserInfo, and the rounds of flows it does not claim are not-claimed" />
+  </t:scenario>
+</t:feature-suite>

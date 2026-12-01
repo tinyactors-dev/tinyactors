@@ -1,0 +1,361 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="grant-management" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="session" expr="null" />
+    <data id="identity" expr="null" />
+    <data id="subject" expr="''" />
+    <data id="csrf" expr="''" />
+    <data id="action" expr="null" />
+    <data id="family" expr="null" />
+    <data id="version" expr="0" />
+    <data id="items" expr="[]" />
+    <data id="truncated" expr="false" />
+    <data id="nextCursor" expr="''" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <state id="active" initial="session">
+    <onentry>
+      <send event="owner.expired" delay="300s" id="owner-lifetime" />
+    </onentry>
+    <onexit>
+      <cancel sendid="owner-lifetime" />
+    </onexit>
+    <state id="session">
+      <onentry>
+        <send event="owner.timeout.session" delay="10s" id="owner-deadline-session" />
+        <send type="urn:corpo:store" event="get" id="owner-session">
+          <content expr="({namespace:'sessions',key:req.browserBinding})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-session" />
+      </onexit>
+      <transition event="owner.timeout.session" target="failure" />
+      <transition target="sessionTime" event="get.ok" cond="_event.data.found">
+        <assign location="session" expr="_event.data.value" />
+      </transition>
+      <transition target="login" event="get.ok" cond="req.operation==='list'" />
+      <transition target="unauthorized" event="get.ok" />
+    </state>
+    <state id="sessionTime">
+      <onentry>
+        <send event="owner.timeout.sessionTime" delay="10s" id="owner-deadline-sessionTime" />
+        <send type="urn:corpo:clock" event="now" id="owner-sessionTime">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-sessionTime" />
+      </onexit>
+      <transition event="owner.timeout.sessionTime" target="failure" />
+      <transition target="route" event="now.ok" cond="session &amp;&amp; typeof session.subject==='string' &amp;&amp; session.subject.length&gt;0 &amp;&amp; typeof session.expires==='number' &amp;&amp; session.expires&gt;_event.data.seconds">
+        <assign location="subject" expr="session.subject" />
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition target="login" event="now.ok" cond="req.operation==='list'" />
+      <transition target="unauthorized" event="now.ok" />
+    </state>
+    <state id="login">
+      <invoke id="login" src="authentication.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="google.callback">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <send target="#_login" event="google.callback">
+          <content expr="_event.data" />
+        </send>
+      </transition>
+      <transition event="authentication.callback">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <send target="#_login" event="authentication.callback">
+          <content expr="_event.data" />
+        </send>
+      </transition>
+      <transition target="account" event="done.invoke.login" cond="_event.data.ok">
+        <assign location="identity" expr="_event.data" />
+        <assign location="req.requestId" expr="_event.data.requestId || req.requestId" />
+      </transition>
+      <transition target="failure" event="done.invoke.login" cond="_event.data.error==='temporarily_unavailable'" />
+      <transition target="unauthorized" event="done.invoke.login" />
+    </state>
+    <state id="account">
+      <invoke id="account" src="account.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="identity" expr="identity" />
+      </invoke>
+      <transition target="newSessionTime" event="done.invoke.account" cond="_event.data.ok">
+        <assign location="subject" expr="_event.data.subject" />
+      </transition>
+      <transition target="failure" event="done.invoke.account" />
+    </state>
+    <state id="newSessionTime">
+      <onentry>
+        <send event="owner.timeout.newSessionTime" delay="10s" id="owner-deadline-newSessionTime" />
+        <send type="urn:corpo:clock" event="now" id="owner-newSessionTime">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-newSessionTime" />
+      </onexit>
+      <transition event="owner.timeout.newSessionTime" target="failure" />
+      <transition target="saveSession" event="now.ok">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="saveSession">
+      <onentry>
+        <send event="owner.timeout.saveSession" delay="10s" id="owner-deadline-saveSession" />
+        <send type="urn:corpo:store" event="put" id="owner-saveSession">
+          <content expr="({namespace:'sessions',key:req.browserBinding,value:{id:req.flow,subject:subject,auth_time:typeof identity.auth_time==='number'?identity.auth_time:null,auth_time_verified:typeof identity.auth_time==='number',created_at:currentTime,expires:currentTime+3600}})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-saveSession" />
+      </onexit>
+      <transition event="owner.timeout.saveSession" target="failure" />
+      <transition target="route" event="put.ok" />
+    </state>
+    <state id="route">
+      <transition target="action" cond="req.operation==='revoke' || req.operation==='logout'" />
+      <transition target="randomCsrf" />
+    </state>
+    <state id="randomCsrf">
+      <onentry>
+        <send event="owner.timeout.randomCsrf" delay="10s" id="owner-deadline-randomCsrf" />
+        <send type="urn:corpo:crypto" event="random" id="owner-randomCsrf">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-randomCsrf" />
+      </onexit>
+      <transition event="owner.timeout.randomCsrf" target="failure" />
+      <transition target="actionTime" event="random.ok">
+        <assign location="csrf" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <state id="actionTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="owner-actionTime">
+          <content expr="({})" />
+        </send>
+        <send event="operation.expired.actionTime" id="operationDeadline.actionTime" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.actionTime" />
+      </onexit>
+      <transition event="operation.expired.actionTime" target="failure" />
+      <transition event="now.ok" target="saveAction">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="saveAction">
+      <onentry>
+        <send event="owner.timeout.saveAction" delay="10s" id="owner-deadline-saveAction" />
+        <send type="urn:corpo:store" event="put" id="owner-saveAction">
+          <content expr="({namespace:'grant-actions',key:req.browserBinding,value:{subject:subject,csrf:csrf,expires:currentTime+600}})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-saveAction" />
+      </onexit>
+      <transition event="owner.timeout.saveAction" target="failure" />
+      <transition target="list" event="put.ok" />
+    </state>
+    <state id="list">
+      <onentry>
+        <send event="owner.timeout.list" delay="10s" id="owner-deadline-list" />
+        <send type="urn:corpo:store" event="list" id="owner-list">
+          <content expr="({namespace:'families',subject:subject,limit:1000,cursor:typeof req.cursor==='string'?req.cursor:''})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-list" />
+      </onexit>
+      <transition event="owner.timeout.list" target="failure" />
+      <transition target="display" event="list.ok">
+        <assign location="items" expr="(Array.isArray(_event.data.items)?_event.data.items:[]).filter(function(item){return item &amp;&amp; item.value &amp;&amp; item.value.subject===subject &amp;&amp; !item.value.revoked;}).map(function(item){return {id:item.key,client_id:item.value.client_id,scope:item.value.scope,resource:item.value.resource,created_at:item.value.created_at,expires:item.value.expires};})" />
+        <assign location="truncated" expr="_event.data.truncated===true" />
+        <assign location="nextCursor" expr="_event.data.nextCursor || ''" />
+      </transition>
+    </state>
+    <state id="action">
+      <onentry>
+        <send event="owner.timeout.action" delay="10s" id="owner-deadline-action" />
+        <send type="urn:corpo:store" event="get" id="owner-action">
+          <content expr="({namespace:'grant-actions',key:req.browserBinding})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-action" />
+      </onexit>
+      <transition event="owner.timeout.action" target="failure" />
+      <transition event="get.ok" target="logoutTime" cond="_event.data.found &amp;&amp; _event.data.value.subject===subject &amp;&amp; typeof req.csrf==='string' &amp;&amp; req.csrf===_event.data.value.csrf &amp;&amp; req.operation==='logout'">
+        <assign location="action" expr="_event.data.value" />
+      </transition>
+      <transition target="family" event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value.subject===subject &amp;&amp; typeof req.csrf==='string' &amp;&amp; req.csrf===_event.data.value.csrf &amp;&amp; typeof req.family==='string' &amp;&amp; req.family.length&gt;0">
+        <assign location="action" expr="_event.data.value" />
+      </transition>
+      <transition target="forbidden" event="get.ok" />
+    </state>
+    <state id="family">
+      <onentry>
+        <send event="owner.timeout.family" delay="10s" id="owner-deadline-family" />
+        <send type="urn:corpo:store" event="get" id="owner-family">
+          <content expr="({namespace:'families',key:req.family})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-family" />
+      </onexit>
+      <transition event="owner.timeout.family" target="failure" />
+      <transition target="revokeTime" event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value.subject===subject">
+        <assign location="family" expr="_event.data.value" />
+        <assign location="version" expr="_event.data.version" />
+      </transition>
+      <transition target="forbidden" event="get.ok" />
+    </state>
+    <state id="revokeTime">
+      <onentry>
+        <send event="owner.timeout.revokeTime" delay="10s" id="owner-deadline-revokeTime" />
+        <send type="urn:corpo:clock" event="now" id="owner-revokeTime">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-revokeTime" />
+      </onexit>
+      <transition event="owner.timeout.revokeTime" target="failure" />
+      <transition target="clearConsent" event="now.ok" cond="typeof action.expires==='number' &amp;&amp; action.expires&gt;_event.data.seconds &amp;&amp; session &amp;&amp; session.expires&gt;_event.data.seconds">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition target="forbidden" event="now.ok" />
+    </state>
+    <state id="clearConsent">
+      <onentry>
+        <send event="owner.timeout.clearConsent" delay="10s" id="owner-deadline-clearConsent" />
+        <send type="urn:corpo:store" event="put" id="owner-clearConsent">
+          <content expr="({namespace:'consents',key:subject+'|'+family.client_id+'|'+family.resource,value:{scope:'',revoked:true}})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-clearConsent" />
+      </onexit>
+      <transition event="owner.timeout.clearConsent" target="failure" />
+      <transition target="revoked" event="put.ok" cond="family.revoked===true" />
+      <transition target="revoke" event="put.ok" />
+    </state>
+    <state id="revoke">
+      <onentry>
+        <send event="owner.timeout.revoke" delay="10s" id="owner-deadline-revoke" />
+        <send type="urn:corpo:store" event="cas" id="owner-revoke">
+          <content expr="({namespace:'families',key:req.family,version:version,value:Object.assign({},family,{revoked:true})})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-revoke" />
+      </onexit>
+      <transition event="owner.timeout.revoke" target="failure" />
+      <transition target="revoked" event="cas.ok" cond="_event.data.updated" />
+      <transition target="family" event="cas.ok" />
+    </state>
+    <final id="display">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="owner-response-display">
+          <content expr="({requestId:req.requestId,status:200,headers:Object.assign({'Cache-Control':'no-store'},{}),body:({view:'grants',csrf:csrf,grants:items,truncated:truncated,nextCursor:nextCursor})})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="revoked">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="owner-response-revoked">
+          <content expr="({requestId:req.requestId,status:303,headers:Object.assign({'Cache-Control':'no-store'},{Location:'/grants'}),body:''})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="unauthorized">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="owner-response-unauthorized">
+          <content expr="({requestId:req.requestId,status:401,headers:Object.assign({'Cache-Control':'no-store'},{}),body:({error:'login_required'})})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="forbidden">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="owner-response-forbidden">
+          <content expr="({requestId:req.requestId,status:403,headers:Object.assign({'Cache-Control':'no-store'},{}),body:({error:'invalid_grant_management_binding'})})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="failure">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="owner-response-failure">
+          <content expr="({requestId:req.requestId,status:503,headers:Object.assign({'Cache-Control':'no-store'},{}),body:({error:'temporarily_unavailable'})})" />
+        </send>
+        <send type="urn:corpo:http" event="http.expired" id="owner-expired">
+          <content expr="({flow:req.flow})" />
+        </send>
+      </onentry>
+    </final>
+    <transition target="failure" event="owner.expired error.communication error.execution" />
+    <transition target="completed" event="done.state.active">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+    <state id="logoutTime">
+      <onentry>
+        <send event="owner.timeout.logoutTime" delay="10s" id="owner-deadline-logoutTime" />
+        <send type="urn:corpo:clock" event="now" id="owner-logoutTime">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-logoutTime" />
+      </onexit>
+      <transition event="owner.timeout.logoutTime" target="failure" />
+      <transition event="now.ok" target="clearSession" cond="typeof action.expires==='number' &amp;&amp; action.expires&gt;_event.data.seconds &amp;&amp; session.expires&gt;_event.data.seconds" />
+      <transition event="now.ok" target="forbidden" />
+    </state>
+    <state id="clearSession">
+      <onentry>
+        <send event="owner.timeout.clearSession" delay="10s" id="owner-deadline-clearSession" />
+        <send type="urn:corpo:store" event="put" id="owner-clearSession">
+          <content expr="({namespace:'sessions',key:req.browserBinding,value:Object.assign({},session,{expires:0,logged_out:true})})" />
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="owner-deadline-clearSession" />
+      </onexit>
+      <transition event="owner.timeout.clearSession" target="failure" />
+      <transition event="put.ok" cond="cfg &amp;&amp; cfg.features &amp;&amp; Array.isArray(cfg.features.optional) &amp;&amp; cfg.features.optional.indexOf('security-event-revocation')&gt;=0" target="logoutEvent" />
+      <transition event="put.ok" target="loggedOut" />
+    </state>
+    <!-- A logout at the authorization server is a security event (OAuth 2.1 4.3.3):
+         where the profile offers it, every grant of the owner is revoked. -->
+    <state id="logoutEvent">
+      <invoke id="logoutEvent" src="security-event.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="({subject:subject,event:'logout'})" />
+      </invoke>
+      <transition event="done.invoke.logoutEvent" cond="_event.data &amp;&amp; _event.data.ok" target="loggedOut" />
+      <transition event="done.invoke.logoutEvent" target="failure" />
+    </state>
+    <final id="loggedOut">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="owner-response-logged-out">
+          <content expr="({requestId:req.requestId,status:303,headers:{'Cache-Control':'no-store',Location:'/logged-out'},body:{view:'logged_out'}})" />
+        </send>
+      </onentry>
+    </final>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+</scxml>

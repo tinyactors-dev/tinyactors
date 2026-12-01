@@ -1,0 +1,225 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The front channel's tokens: an ID token, an access token, or both, for the
+     implicit response types (OIDC Core 3.2) and the Hybrid Flow (OIDC Core 3.3),
+     whose code the authorize chart saved before invoking this chart. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="oidc-issue" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="subject" expr="''" />
+    <data id="authTime" expr="null" />
+    <data id="authTimeVerified" expr="false" />
+    <data id="sessionEpoch" expr="null" />
+    <data id="code" expr="''" />
+    <data id="oidc" expr="null" />
+    <data id="family" expr="''" />
+    <data id="access" expr="''" />
+    <data id="atHash" expr="''" />
+    <data id="cHash" expr="''" />
+    <data id="idToken" expr="''" />
+    <data id="idClaims" expr="null" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="choose">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="choose">
+      <transition cond="has(req.response_type,'token')" target="random" />
+      <transition target="codeStep" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0751">oidc-core-b0751</h:a>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0321">oidc-core-b0321</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="random">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="familyTime">
+        <assign location="family" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <state id="familyTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="familyTimeNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="family">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- The access token's family keeps what the authorization released, which
+         the UserInfo Endpoint returns. -->
+    <state id="family">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="insert">
+          <content expr="({namespace:'families',key:family,value:Object.assign({revoked:false,client_id:client.client_id,subject:subject,resource:req.resource,scope:req.scope,created_at:currentTime,expires:currentTime+300},browserSessionBound(req.scope,client)?{sessionBinding:req.browserBinding,sessionEpoch:sessionEpoch}:{},oidc?{oidc:oidc}:{})})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="accessTime" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <state id="accessTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="accessTimeNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="signAccess">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- OIDC Core 3.3.3.8: an access token from the Authorization Endpoint is its
+         own; the one the code later gets at the Token Endpoint is another. -->
+    <state id="signAccess">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="sign">
+          <content expr="({keyRef:'corpo',algorithm:accessTokenAlgorithm(cfg),type:'at+jwt',claims:{iss:cfg.issuer,sub:subject,aud:req.resource,client_id:client.client_id,scope:req.scope,iat:currentTime,exp:currentTime+300,jti:family,sid:family}})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" target="accessHash">
+        <assign location="access" expr="_event.data.jwt" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0371">oidc-core-b0371</h:a></h:p></h:aside>
+    </state>
+    <state id="accessHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="oidc-hash" id="oidc-hash">
+          <content expr="({value:access})" />
+        </send>
+      </onentry>
+      <transition event="oidc-hash.ok" target="codeStep">
+        <assign location="atHash" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="codeStep">
+      <transition cond="!!code" target="codeHash" />
+      <transition target="identityStep" />
+    </state>
+    <!-- OIDC Core 3.3.2.11: c_hash, the left half of the code's SHA-256 digest,
+         REQUIRED when the ID token comes with a code. -->
+    <state id="codeHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="oidc-hash" id="oidc-hash">
+          <content expr="({value:code})" />
+        </send>
+      </onentry>
+      <transition event="oidc-hash.ok" target="identityStep">
+        <assign location="cHash" expr="_event.data.digest" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0359">oidc-core-b0359</h:a></h:p></h:aside>
+    </state>
+    <!-- code token returns no ID token from the Authorization Endpoint. -->
+    <state id="identityStep">
+      <transition cond="has(req.response_type,'id_token')" target="clock" />
+      <transition target="issued" />
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="macIdToken(client,cfg)" target="macIdentity">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="signIdentity">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- OIDC Core 3.3.2.11: the nonce of the request ("MUST include a nonce
+         Claim"), at_hash with an access token, c_hash with a code; the same iss,
+         sub and authentication claims as the Token Endpoint's ID token (3.3.3.6);
+         the Claims the authorization released for the ID token (5.4, 5.5). -->
+    <state id="signIdentity">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="sign">
+          <content expr="({keyRef:'corpo',algorithm:idTokenAlgorithm(client,cfg),type:'JWT',claims:frontIdTokenClaims(cfg,req,client,subject,{currentTime:currentTime,authTime:authTimeVerified &amp;&amp; typeof authTime==='number'?authTime:null,atHash:access?atHash:'',cHash:code?cHash:'',oidc:oidc})})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" cond="idTokenEncryption(client,cfg)" target="encryptIdentity">
+        <assign location="idToken" expr="_event.data.jwt" />
+      </transition>
+      <transition event="sign.ok" target="issued">
+        <assign location="idToken" expr="_event.data.jwt" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0355">oidc-core-b0355</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0357">oidc-core-b0357</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0369">oidc-core-b0369</h:a></h:p></h:aside>
+    </state>
+    <!-- OIDC Core 10.1: "When using MAC-based signatures, the alg Header Parameter
+         value of the JOSE Header MUST be set to a MAC algorithm ... The MAC key
+         used is the octets of the UTF-8 representation of the client_secret";
+         a secret too short for the algorithm's key is never used (16.19). -->
+    <state id="macIdentity">
+      <transition cond="!secretKeyStrong(clientSecretKey(client),32)" target="refused" />
+      <transition target="macSign" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0680">oidc-core-b0680</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0831">oidc-core-b0831</h:a></h:p></h:aside>
+    </state>
+    <state id="macSign">
+      <onentry>
+        <send type="urn:corpo:crypto" event="mac-sign" id="mac-sign">
+          <content expr="({secret:clientSecretKey(client),type:'JWT',claims:frontIdTokenClaims(cfg,req,client,subject,{currentTime:currentTime,authTime:authTimeVerified &amp;&amp; typeof authTime==='number'?authTime:null,atHash:access?atHash:'',cHash:code?cHash:'',oidc:oidc})})" />
+        </send>
+      </onentry>
+      <transition event="mac-sign.ok" cond="idTokenEncryption(client,cfg)" target="encryptIdentity">
+        <assign location="idToken" expr="_event.data.jwt" />
+      </transition>
+      <transition event="mac-sign.ok" target="issued">
+        <assign location="idToken" expr="_event.data.jwt" />
+      </transition>
+    </state>
+    <!-- OIDC Registration 2: a client that registered id_token_encrypted_response_alg
+         gets its ID token signed and then encrypted (OIDC Core 10). -->
+    <state id="encryptIdentity">
+      <invoke id="encryptIdentity" src="oidc-encrypt.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="client" expr="client" />
+        <param name="plaintext" expr="idToken" />
+        <param name="alg" expr="client.id_token_encrypted_response_alg" />
+        <param name="enc" expr="client.id_token_encrypted_response_enc" />
+      </invoke>
+      <transition event="done.invoke.encryptIdentity" cond="_event.data.ok" target="issued">
+        <assign location="idToken" expr="_event.data.jwe" />
+      </transition>
+      <transition event="done.invoke.encryptIdentity" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.encryptIdentity" target="refused" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0674">oidc-core-b0674</h:a></h:p></h:aside>
+    </state>
+    <final id="issued">
+      <donedata>
+        <content expr="({ok:true,values:Object.assign({},idToken?{id_token:idToken}:{},access?{access_token:access,token_type:'Bearer',expires_in:300,scope:req.scope}:{},code?{code:code}:{})})" />
+      </donedata>
+    </final>
+    <final id="refused">
+      <donedata>
+        <content expr="({ok:false,error:'server_error'})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

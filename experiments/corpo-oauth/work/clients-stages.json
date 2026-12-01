@@ -1,0 +1,11 @@
+{"stages": [
+  ["Lab MCP client", "lab-mcp-client-test.mjs"],
+  ["Lab OAuth client", "lab-oauth-client-test.mjs"],
+  ["Lab relying party", "lab-relying-party-test.mjs"]
+ ],
+ "producers": {
+  "lab-mcp-client.xml": "Lab MCP client",
+  "lab-oauth-client.xml": "Lab OAuth client",
+  "lab-relying-party.xml": "Lab relying party"
+ }
+}

@@ -1,0 +1,51 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="es256-deterministic">
+    <h:section>
+      <h:p>ES256 signing (feature es256-signing): ID tokens, access tokens and private_key_jwt verification, with RFC 6979 deterministic ECDSA and the signature format and curve checks of RFC 7518 3.4.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0071">rfc8725-b0071</h:a>
+    </h:section>
+    <t:check name="The signer reproduces RFC 6979's P-256 SHA-256 test vector: the same k and the same signature" />
+    <t:check name="The issuer signs the same claims twice to the same ES256 signature, which Node's and WebCrypto's ECDSA verifiers accept with the key the JWK Set publishes" />
+    <t:check name="A client registered for ES256 ID tokens gets them signed ES256 by the issuer's P-256 key; another client keeps RS256" />
+    <t:check name="A deployment that signs access tokens ES256 has them accepted by its resource" />
+    <t:check name="A DER-encoded signature, a truncated signature, an R of zero and an alg header changed to RS256 are refused" />
+    <t:check name="A private_key_jwt client with a P-256 key authenticates with an ES256 assertion; a DER-encoded assertion signature is refused" />
+    <t:check name="Registration refuses a signing key on another curve and a point that is not on P-256" />
+    <t:check name="The complete profile advertises ES256; a strict profile neither advertises nor registers it" />
+  </t:scenario>
+  <t:scenario xml:id="dpop-access-binding">
+    <h:section>
+      <h:p>DPoP-bound access tokens (RFC 9449) and the DPoP challenge at the protected resource, with resource_metadata (RFC 9728 5.1).</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0101">rfc9728-b0101</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0107">rfc9728-b0107</h:a>
+    </h:section>
+    <t:check name="A client registered for DPoP-bound access tokens is refused a token without a proof" />
+    <t:check name="With a proof its access token is of type DPoP and bound to the proof key's thumbprint" />
+    <t:check name="The resource accepts the bound token with the DPoP scheme and a proof by the bound key for this request and this token" />
+    <t:check name="The bound token is refused with the Bearer scheme, with a proof by another key, for another token, for another URI, and with a replayed proof" />
+    <t:check name="A 401 offers the DPoP scheme beside Bearer, each with the resource_metadata parameter, and names invalid_token when a token was presented" />
+    <t:check name="The resource and provider metadata advertise the DPoP algorithms" />
+    <t:check name="A strict profile challenges with Bearer only and issues Bearer tokens to a client that asks for DPoP binding" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation">
+    <h:section>
+      <h:p>Attestation-based client authentication (draft-ietf-oauth-attestation-based-client-auth): the OAuth-Client-Attestation and OAuth-Client-Attestation-PoP headers, required of loopback-redirect clients by a deployment that trusts attesters.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0019">mcp-security-b0019</h:a>
+    </h:section>
+    <t:check name="A deployment that trusts an attester refuses a code redemption by a loopback-redirect client without an attestation" />
+    <t:check name="With an attestation from the trusted attester and a proof of possession by the attested key the loopback client redeems its code" />
+    <t:check name="An untrusted attester, an attestation for another client, an expired attestation, a proof by another key, a proof for another audience and a replayed proof are refused" />
+    <t:check name="A client with an https redirect is not required to attest" />
+    <t:check name="The complete profile advertises the attestation algorithms; without trusted attesters, or in a strict profile, a loopback client redeems without one" />
+  </t:scenario>
+  <t:scenario xml:id="mtls-client-auth">
+    <h:section>
+      <h:p>tls_client_auth matched by a DNS subjectAltName, at the chart level; the TLS layer itself is proven in final-transport-tls.xml.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0079">oauth21-13-b0079</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0081">oauth21-17-b0081</h:a>
+    </h:section>
+    <t:check name="A client matched by a DNS subjectAltName authenticates with a trusted certificate that names it, and not with an untrusted one" />
+    <t:check name="Its access token is unbound unless it registered for certificate-bound tokens" />
+  </t:scenario>
+</t:feature-suite>

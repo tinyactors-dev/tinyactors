@@ -1,0 +1,155 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="resource-missing-credentials">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="Missing credentials receive 401 with a Bearer challenge" />
+    <t:check name="Missing credentials disclose no error code in header or body" />
+    <t:check name="Empty credentials disclose no error code" />
+    <t:check name="All denied token requests provide a Bearer challenge" />
+  </t:scenario>
+  <t:scenario xml:id="resource-jwt-type">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="A valid scoped token reaches the resource" />
+    <t:check name="The resource accepts the application/at+jwt media type" />
+    <t:check name="The resource rejects ID-token and unknown media types" />
+  </t:scenario>
+  <t:scenario xml:id="resource-exact-issuer">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="Issuer comparison rejects a different origin" />
+    <t:check name="Issuer comparison rejects normalized spelling differences" />
+  </t:scenario>
+  <t:scenario xml:id="resource-intended-audience">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="A token for another resource is rejected" />
+    <t:check name="An audience array containing this resource is accepted" />
+    <t:check name="An audience array lacking this resource is rejected" />
+    <t:check name="An empty or malformed audience array is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="resource-token-times">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="Tokens expire at the exact current-time boundary" />
+    <t:check name="A token expiring one second later remains valid" />
+    <t:check name="Missing or nonnumeric expiration is rejected" />
+    <t:check name="Tokens issued beyond permitted clock skew are rejected" />
+    <t:check name="A future not-before time is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="resource-exact-scope">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="Insufficient scope receives 403 and insufficient_scope" />
+    <t:check name="Scope matching does not accept a token prefix" />
+    <t:check name="A non-string scope is an invalid token" />
+  </t:scenario>
+  <t:scenario xml:id="resource-family-revocation">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="Tokens from an unknown family are rejected" />
+    <t:check name="Revoked token families are rejected" />
+  </t:scenario>
+  <t:scenario xml:id="resource-invalid-token">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="Malformed tokens receive invalid_token and 401" />
+    <t:check name="A rejected processor signature result denies access" />
+    <t:check name="An unsecured token is rejected" />
+    <t:check name="Missing required identity and token identifiers are rejected" />
+  </t:scenario>
+  <t:scenario xml:id="resource-processor-failure">
+    <h:section>
+      <h:p>Canonical resource/access-check actor policy with deterministic processor replies; does not certify production signature, HTTP parsing, TLS or persistence mechanics.</h:p>
+    </h:section>
+    <t:check name="Processor failure returns unavailable instead of access" />
+  </t:scenario>
+  <t:scenario xml:id="resource-token-integrity">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0148">Bearer token integrity</h:a>
+      <h:p>Canonical actor behavior under the crypto processor contract, using deterministic fixture RSA keys and real RSA verification. Otherwise acceptable payload/header changes keep the original signature. Public-key HMAC forgeries exercise algorithm confusion. These tests do not certify deployed key custody or transport security.</h:p>
+    </h:section>
+    <t:check name="Integrity control accepts the original RSA signed token" />
+    <t:check name="An unsigned sub mutation is rejected" />
+    <t:check name="An unsigned scope mutation is rejected" />
+    <t:check name="An unsigned aud mutation is rejected" />
+    <t:check name="An unsigned exp mutation is rejected" />
+    <t:check name="An otherwise valid unsigned header mutation is rejected" />
+    <t:check name="An unsigned key identifier mutation is rejected" />
+    <t:check name="Public key HMAC algorithm confusion is rejected" />
+    <t:check name="Integrity checks require the configured RSA verifier and never trust decoded claims" />
+  </t:scenario>
+  <t:scenario xml:id="resource-demo-action-restrictions">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0447">Resource and action privilege restriction</h:a>
+      <h:p>This matrix verifies the configured demo MCP resource and its read-only whoami action. It does not establish arbitrary embedding-service authorization or full MCP conformance.</h:p>
+    </h:section>
+    <t:check name="Demo initialize requires authentication" />
+    <t:check name="Demo initialize requires its read scope" />
+    <t:check name="Demo initialize accepts the authorized read action" />
+    <t:check name="Demo notifications/initialized requires authentication" />
+    <t:check name="Demo notifications/initialized requires its read scope" />
+    <t:check name="Demo notifications/initialized accepts the authorized read action" />
+    <t:check name="Demo tools/list requires authentication" />
+    <t:check name="Demo tools/list requires its read scope" />
+    <t:check name="Demo tools/list accepts the authorized read action" />
+    <t:check name="Demo tools/call requires authentication" />
+    <t:check name="Demo tools/call requires its read scope" />
+    <t:check name="Demo tools/call accepts the authorized read action" />
+    <t:check name="Demo ping requires authentication" />
+    <t:check name="Demo ping requires its read scope" />
+    <t:check name="Demo ping accepts the authorized read action" />
+    <t:check name="Demo tool discovery exposes only the read-only whoami action" />
+    <t:check name="Demo initialization and ping return the configured resource protocol" />
+    <t:check name="Unsupported demo method is denied without disclosing identity" />
+    <t:check name="Unsupported demo tool is denied without disclosing identity" />
+    <t:check name="Unsupported demo tool case is denied without disclosing identity" />
+    <t:check name="Unsupported demo missing tool is denied without disclosing identity" />
+  </t:scenario>
+  <t:scenario xml:id="resource-demo-audience-per-action">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0446">Audience restriction on every configured resource action</h:a>
+      <h:p>Every supported demo action rejects correctly signed tokens aimed only at an unrelated resource. Intended audiences within arrays retain the same successful result as scalar-audience controls.</h:p>
+    </h:section>
+    <t:check name="Demo initialize rejects an unrelated scalar audience" />
+    <t:check name="Demo initialize rejects an unrelated singleton array audience" />
+    <t:check name="Demo initialize accepts its intended audience within an array" />
+    <t:check name="Demo notifications/initialized rejects an unrelated scalar audience" />
+    <t:check name="Demo notifications/initialized rejects an unrelated singleton array audience" />
+    <t:check name="Demo notifications/initialized accepts its intended audience within an array" />
+    <t:check name="Demo tools/list rejects an unrelated scalar audience" />
+    <t:check name="Demo tools/list rejects an unrelated singleton array audience" />
+    <t:check name="Demo tools/list accepts its intended audience within an array" />
+    <t:check name="Demo tools/call rejects an unrelated scalar audience" />
+    <t:check name="Demo tools/call rejects an unrelated singleton array audience" />
+    <t:check name="Demo tools/call accepts its intended audience within an array" />
+    <t:check name="Demo ping rejects an unrelated scalar audience" />
+    <t:check name="Demo ping rejects an unrelated singleton array audience" />
+    <t:check name="Demo ping accepts its intended audience within an array" />
+  </t:scenario>
+  <t:scenario xml:id="resource-no-credential-clock">
+    <h:section>
+      <h:a rel="implementation" href="../charts/resource.scxml#check">Credential presence decision</h:a>
+      <h:a rel="source" href="../ARCHITECTURE-REVIEW.md">Project time-handling design criterion</h:a>
+    </h:section>
+    <t:check name="Unauthenticated resource requests do not depend on the clock" />
+  </t:scenario>
+  <t:scenario xml:id="resource-admission-expiry">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0073">Expiry at the admission decision</h:a>
+      <h:p>Logical time advances while signature verification or family retrieval replies are pending; admission checks before, exactly at and after expiry use the current time.</h:p>
+    </h:section>
+    <t:check name="Expiration uses current time after signature and family replies" />
+    <t:check name="Not-before and issued-at eligibility use admission time" />
+    <t:check name="Malformed temporal claim shapes are rejected before family lookup" />
+  </t:scenario>
+</t:feature-suite>

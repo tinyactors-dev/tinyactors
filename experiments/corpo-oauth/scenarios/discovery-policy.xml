@@ -1,0 +1,48 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" version="1" profile="shared">
+  <t:scenario xml:id="discovery-protected-path">
+    <h:section>
+      <h:p>Actual loopback HTTP producer behavior; no external provider or deployed TLS claim.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0067">rfc9728-b0067</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0070">rfc9728-b0070</h:a>
+    </h:section>
+    <t:check name="Protected metadata uses the registered default well-known suffix before the resource path" />
+    <t:check name="Other resource paths are not presented as this resource metadata" />
+  </t:scenario>
+  <t:scenario xml:id="discovery-protected-json">
+    <h:section>
+      <h:p>Actual loopback HTTP producer behavior; no external provider or deployed TLS claim.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0075">rfc9728-b0075</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0076">rfc9728-b0076</h:a>
+    </h:section>
+    <t:check name="Protected metadata is a JSON object returned with HTTP 200 and application/json" />
+    <t:check name="Protected metadata identifies exactly this MCP resource and authorization server" />
+    <t:check name="Protected metadata array values are nonempty and disclose only supported resource scope and bearer placement" />
+  </t:scenario>
+  <t:scenario xml:id="discovery-http-boundaries">
+    <h:section>
+      <h:p>Actual loopback HTTP producer behavior; no external provider or deployed TLS claim.</h:p>
+    </h:section>
+    <t:check name="Protected metadata permits browser GET without credentialed CORS" />
+    <t:check name="Protected metadata preflight permits the same browser GET" />
+    <t:check name="Protected resource authorization server list leads to issuer-matched RFC8414 metadata" />
+    <t:check name="OpenID discovery is available only for the advertised Dynamic provider" />
+    <t:check name="Header bearer placement advertised by protected metadata accepts a valid resource token" />
+    <t:check name="Nonheader token placement is not accepted by the header-only MCP resource" />
+  </t:scenario>
+  <t:scenario xml:id="discovery-resource-challenges">
+    <h:section>
+      <h:p>Actual loopback HTTP producer behavior; no external provider or deployed TLS claim.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0005">mcp-as-discovery-b0005</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0085">rfc9728-b0085</h:a>
+    </h:section>
+    <t:check name="Every missing malformed expired wrong-issuer and wrong-audience 401 supplies a retrievable resource_metadata challenge" />
+  </t:scenario>
+  <t:scenario xml:id="discovery-insufficient-scope">
+    <h:section>
+      <h:p>Actual loopback HTTP producer behavior; no external provider or deployed TLS claim.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0055">mcp-auth-b0055</h:a>
+    </h:section>
+    <t:check name="Runtime insufficient scope responds with 403 and the required scope" />
+  </t:scenario>
+</t:feature-suite>

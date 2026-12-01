@@ -1,0 +1,96 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="deterministic-registration">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="public client registration succeeds" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-scope-rejection">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="unsupported scope is rejected before upstream login" />
+  </t:scenario>
+  <t:scenario xml:id="det-pkce-required">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0287">oauth21-17-b0287</h:a>
+    </h:section>
+    <t:check name="none authorization requires code challenge" />
+    <t:check name="client_secret_basic authorization requires code challenge" />
+  </t:scenario>
+  <t:scenario xml:id="det-pkce-associated">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0282">oauth21-17-b0282</h:a>
+    </h:section>
+    <t:check name="stored grant binds challenge and method" />
+    <t:check name="wrong verifier cannot redeem code" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-pkce">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="valid verifier still redeems after wrong attempt" />
+    <t:check name="access token reaches resource" />
+    <t:check name="profile controls ID token issuance" />
+    <t:check name="ID token binds client and downstream nonce" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-code-replay">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="authorization code replay is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="det-pkce-missing-grant-challenge">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0317">oauth21-17-b0317</h:a>
+    </h:section>
+    <t:check name="stored grant without challenge cannot issue tokens" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-refresh-replay">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="refresh rotates token" />
+    <t:check name="refresh reuse is rejected" />
+    <t:check name="refresh reuse revokes newest access token" />
+    <t:check name="refresh reuse revokes newest refresh token" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-google-nonce">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="wrong Google nonce fails closed" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-google-audience">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="wrong Google audience fails closed" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-google-expiry">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="expired Google token fails closed" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-google-state">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="wrong upstream state is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-token-expiry">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="logical time expires access token" />
+    <t:check name="logical time expires authorization code" />
+  </t:scenario>
+  <t:scenario xml:id="deterministic-transcript">
+    <h:section>
+      <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
+    </h:section>
+    <t:check name="repeated inputs have byte-identical effect payloads and canonical actor handles" />
+  </t:scenario>
+</t:feature-suite>

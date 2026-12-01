@@ -1,0 +1,97 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="pkce-challenge-shape">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0125">rfc7636-b0125</h:a>
+    </h:section>
+    <t:check name="Public invalid missing challenge is rejected" />
+    <t:check name="Public invalid empty challenge is rejected" />
+    <t:check name="Public invalid short challenge is rejected" />
+    <t:check name="Public invalid long challenge is rejected" />
+    <t:check name="Public invalid illegal alphabet challenge is rejected" />
+    <t:check name="Public invalid array type challenge is rejected" />
+    <t:check name="Public invalid missing method challenge is rejected" />
+    <t:check name="Public invalid plain method challenge is rejected" />
+    <t:check name="Public invalid lowercase method challenge is rejected" />
+    <t:check name="Confidential invalid missing challenge is rejected" />
+    <t:check name="Confidential invalid empty challenge is rejected" />
+    <t:check name="Confidential invalid short challenge is rejected" />
+    <t:check name="Confidential invalid long challenge is rejected" />
+    <t:check name="Confidential invalid illegal alphabet challenge is rejected" />
+    <t:check name="Confidential invalid array type challenge is rejected" />
+    <t:check name="Confidential invalid missing method challenge is rejected" />
+    <t:check name="Confidential invalid plain method challenge is rejected" />
+    <t:check name="Confidential invalid lowercase method challenge is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="pkce-verifier-shape">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0140">rfc7636-b0140</h:a>
+    </h:section>
+    <t:check name="Valid verifier length 43 is accepted" />
+    <t:check name="Valid verifier length 128 is accepted" />
+    <t:check name="Valid verifier length 48 is accepted" />
+    <t:check name="Invalid missing verifier is rejected" />
+    <t:check name="Invalid empty verifier is rejected" />
+    <t:check name="Invalid short verifier is rejected" />
+    <t:check name="Invalid long verifier is rejected" />
+    <t:check name="Invalid space verifier is rejected" />
+    <t:check name="Invalid plus verifier is rejected" />
+    <t:check name="Invalid slash verifier is rejected" />
+    <t:check name="Invalid unicode verifier is rejected" />
+    <t:check name="Invalid array verifier is rejected" />
+    <t:check name="Invalid number verifier is rejected" />
+    <t:check name="Invalid null verifier is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="pkce-code-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0129">rfc7636-b0129</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0277">oauth21-17-b0277</h:a>
+    </h:section>
+    <t:check name="Code stores challenge method client and redirect bindings" />
+    <t:check name="Authorization response contains an opaque code without verifier or challenge" />
+    <t:check name="Wrong verifier is rejected without consuming code" />
+    <t:check name="Wrong client is rejected without consuming code" />
+    <t:check name="Wrong redirect is rejected without consuming code" />
+    <t:check name="Original bound verifier still redeems the code" />
+    <t:check name="Redeemed code cannot be replayed" />
+    <t:check name="Code expires at exact two-minute deadline" />
+    <t:check name="Stored code without PKCE cannot use a legacy fallback" />
+  </t:scenario>
+  <t:scenario xml:id="pkce-upstream-s256">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0115">rfc7636-b0115</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0155">rfc7636-b0155</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0191">rfc7636-b0191</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0197">rfc7636-b0197</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0198">rfc7636-b0198</h:a>
+    </h:section>
+    <t:check name="Actual SHA256 processor helper matches RFC7636 Appendix B" />
+    <t:check name="Upstream RP always requests S256" />
+    <t:check name="Upstream authorization request never exposes the verifier" />
+    <t:check name="Upstream S256 failure never retries as plain" />
+    <t:check name="Upstream RP supplies matching verifier on code exchange" />
+    <t:check name="New upstream transaction refreshes state nonce and challenge after an error" />
+  </t:scenario>
+  <t:scenario xml:id="pkce-strict-input-boundaries">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0140">Complete verifier input must match its syntax</h:a>
+      <h:p>Malformed verifiers are bound through S256 to fresh grants before their first redemption. Challenge line breaks must be rejected before upstream login.</h:p>
+    </h:section>
+    <t:check name="Verifier ending with LF is rejected on its first redemption" />
+    <t:check name="Verifier ending with CR is rejected on its first redemption" />
+    <t:check name="Verifier ending with CRLF is rejected on its first redemption" />
+    <t:check name="Verifier ending with U2028 is rejected on its first redemption" />
+    <t:check name="Verifier ending with U2029 is rejected on its first redemption" />
+    <t:check name="Verifier ending with maximum LF is rejected on its first redemption" />
+    <t:check name="Public challenge ending with LF is rejected before upstream login" />
+    <t:check name="Public challenge ending with CR is rejected before upstream login" />
+    <t:check name="Public challenge ending with CRLF is rejected before upstream login" />
+    <t:check name="Public challenge ending with U2028 is rejected before upstream login" />
+    <t:check name="Public challenge ending with U2029 is rejected before upstream login" />
+    <t:check name="Confidential challenge ending with LF is rejected before upstream login" />
+    <t:check name="Confidential challenge ending with CR is rejected before upstream login" />
+    <t:check name="Confidential challenge ending with CRLF is rejected before upstream login" />
+    <t:check name="Confidential challenge ending with U2028 is rejected before upstream login" />
+    <t:check name="Confidential challenge ending with U2029 is rejected before upstream login" />
+  </t:scenario>
+</t:feature-suite>

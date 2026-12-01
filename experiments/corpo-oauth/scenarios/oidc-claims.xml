@@ -1,0 +1,129 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="oidc-scope-claims">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0434">oidc-core-b0434</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0435">oidc-core-b0435</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0436">oidc-core-b0436</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0437">oidc-core-b0437</h:a>
+    </h:section>
+    <t:check name="The profile scope releases the default profile Claims the End-User has from UserInfo" />
+    <t:check name="The email scope releases email and email_verified" />
+    <t:check name="The address scope releases the address Claim" />
+    <t:check name="The phone scope releases phone_number and phone_number_verified" />
+    <t:check name="With an access token, scope Claims are not put in the ID token" />
+    <t:check name="A Claim that is not a Standard Claim is never released by scope" />
+    <t:check name="With no access token, the scope Claims are returned in the ID token" />
+    <t:check name="Only the Claims of the requested scope values are released" />
+    <t:check name="A profile without the Claims scopes and features releases the subject only" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-address-claim">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0385">oidc-core-b0385</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0386">oidc-core-b0386</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0389">oidc-core-b0389</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0390">oidc-core-b0390</h:a>
+    </h:section>
+    <t:check name="Without a formatted address, one is composed from the components with newlines, the same address" />
+    <t:check name="The End-User may release only some address fields" />
+    <t:check name="A formatted address of several lines is returned as it is, CR LF or LF" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-claims-parameter">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0445">oidc-core-b0445</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0447">oidc-core-b0447</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0451">oidc-core-b0451</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0453">oidc-core-b0453</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0455">oidc-core-b0455</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0458">oidc-core-b0458</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0460">oidc-core-b0460</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0462">oidc-core-b0462</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0464">oidc-core-b0464</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0468">oidc-core-b0468</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0470">oidc-core-b0470</h:a>
+    </h:section>
+    <t:check name="Claims requested for the ID token are added to its default Claims" />
+    <t:check name="An Essential auth_time request puts auth_time in the ID token" />
+    <t:check name="Claims requested for UserInfo are added to those of the scope values" />
+    <t:check name="Unknown members of the claims request, and unknown Claim names, are ignored" />
+    <t:check name="Unknown members of an individual Claim request are ignored" />
+    <t:check name="A claims request with a member value that is not null or an object is invalid_request" />
+    <t:check name="A claims request with an essential that is not a boolean is invalid_request" />
+    <t:check name="A claims request with a value that is not a valid value for the Claim is invalid_request" />
+    <t:check name="A claims request with values that are not valid values for the Claim is invalid_request" />
+    <t:check name="A claims request with an empty values array is invalid_request" />
+    <t:check name="An Essential Claim the End-User does not have is no error: it is not returned" />
+    <t:check name="An issuer that does not offer the claims parameter ignores it" />
+    <t:check name="Discovery says whether the claims parameter is supported" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-claims-values">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0463">oidc-core-b0463</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0465">oidc-core-b0465</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0466">oidc-core-b0466</h:a>
+    </h:section>
+    <t:check name="A Claim requested with a value is returned when it is equal" />
+    <t:check name="A Claim whose value does not match the requested value is not returned" />
+    <t:check name="A Claim requested with values is returned when it is one of them, and not otherwise" />
+    <t:check name="A sub requested with the End-User's value authenticates" />
+    <t:check name="A sub requested with another value fails the authentication" />
+    <t:check name="A sub requested with values none of which is the End-User's fails the authentication" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-claims-userinfo-member">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0452">oidc-core-b0452</h:a>
+    </h:section>
+    <t:check name="The userinfo member with a response type that issues no access token is invalid_request" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-claims-acr">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0474">oidc-core-b0474</h:a>
+    </h:section>
+    <t:check name="An Essential acr the provider cannot meet is a failed authentication" />
+    <t:check name="An Essential acr with a value the provider meets returns that acr" />
+    <t:check name="A Voluntary acr the provider cannot meet does not fail the authentication" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-claims-languages">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0397">oidc-core-b0397</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0398">oidc-core-b0398</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0477">oidc-core-b0477</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0478">oidc-core-b0478</h:a>
+    </h:section>
+    <t:check name="claims_locales selects the version of a human-readable Claim in that language and script, under its tagged name" />
+    <t:check name="A Claim the End-User has in no requested language is returned with a language tag in its name" />
+    <t:check name="Claims that are not human-readable are not tagged" />
+    <t:check name="A Claim requested by a language-tagged name is returned in that language, under its registered case" />
+    <t:check name="A Claim requested in a language the End-User does not have is not returned" />
+    <t:check name="Without a version in a requested language, the default version is returned under a name tagged with its language" />
+    <t:check name="Without claims_locales, the default version is returned under the plain name" />
+    <t:check name="An issuer that does not offer Claims in languages returns the plain Claims only" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-claims-provider">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0491">oidc-core-b0491</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0492">oidc-core-b0492</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0493">oidc-core-b0493</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0494">oidc-core-b0494</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0496">oidc-core-b0496</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0498">oidc-core-b0498</h:a>
+    </h:section>
+    <t:check name="A Claims Provider returns its Claims as a JWT" />
+    <t:check name="The Claims Provider's JWT has its Issuer Identifier as iss and no sub" />
+    <t:check name="The Claims Provider returns only the Claims it was asked for" />
+    <t:check name="The Claims Provider's endpoint requires its access token (Bearer)" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-aggregated-distributed">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0490">oidc-core-b0490</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0491">oidc-core-b0491</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0493">oidc-core-b0493</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0494">oidc-core-b0494</h:a>
+    </h:section>
+    <t:check name="UserInfo references Claims held by other providers in _claim_names, keyed by source" />
+    <t:check name="An aggregated source carries the Claims Provider's JWT" />
+    <t:check name="A distributed source carries the endpoint and the access token to read it with" />
+    <t:check name="Claims a source holds that were not requested are omitted" />
+    <t:check name="An issuer that does not offer Aggregated and Distributed Claims returns Normal Claims only" />
+  </t:scenario>
+</t:feature-suite>

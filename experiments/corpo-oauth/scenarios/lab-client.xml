@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="oauth21" version="1">
+  <t:scenario xml:id="client-discovery">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0118">rfc8414-b0118</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0123">rfc8414-b0123</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0124">rfc8414-b0124</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0144">rfc8414-b0144</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0124">oidc-discovery-b0124</h:a>
+    </h:section>
+    <t:check name="The client discovers the server and sends the person to its authorization endpoint" />
+  </t:scenario>
+  <t:scenario xml:id="client-authorization">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8707-b0027">rfc8707-b0027</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8707-b0030">rfc8707-b0030</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0523">oauth21-17-b0523</h:a>
+    </h:section>
+    <t:check name="The authorization request carries an S256 challenge, a state and the resource" />
+    <t:check name="The authorization response comes back, the client checks state and iss and redeems the code" />
+  </t:scenario>
+  <t:scenario xml:id="client-bearer">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0360">oauth21-17-b0360</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0437">oauth21-17-b0437</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0439">oauth21-17-b0439</h:a>
+    </h:section>
+    <t:check name="A call carries the access token in the Authorization header only" />
+    <t:check name="The browser never sees a token" />
+  </t:scenario>
+  <t:scenario xml:id="client-refresh-revocation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0043">rfc7009-b0043</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0142">rfc7009-b0142</h:a>
+    </h:section>
+    <t:check name="An expired access token is refreshed once and the call retried" />
+    <t:check name="Signing out revokes the grant at the metadata&apos;s revocation endpoint" />
+  </t:scenario>
+  <t:scenario xml:id="client-mixup">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0042">rfc9207-b0042</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0043">rfc9207-b0043</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0051">rfc9207-b0051</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0526">oauth21-17-b0526</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0104">rfc9700-b0104</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0246">rfc9700-b0246</h:a>
+    </h:section>
+    <t:check name="An authorization response from another issuer is refused (mix-up defense)" />
+  </t:scenario>
+</t:feature-suite>

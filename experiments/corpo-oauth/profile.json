@@ -1,0 +1,45 @@
+{
+  "profile": "corpo-oauth-code-v0.3",
+  "status": "implementation-and-interop-evidence-only",
+  "full_compliance_established": false,
+  "standards": {
+    "oauth_framework": [
+      "RFC6749",
+      "RFC6750",
+      "RFC9700"
+    ],
+    "pkce": "RFC7636-S256",
+    "oidc_core": "OpenID Connect Core 1.0 incorporating errata set 2",
+    "oidc_discovery": "OpenID Connect Discovery 1.0 incorporating errata set 2",
+    "oidc_registration": "OpenID Connect Dynamic Client Registration 1.0 incorporating errata set 2",
+    "oauth_registration": "RFC7591",
+    "authorization_metadata": "RFC8414",
+    "resource_metadata": "RFC9728",
+    "resource_indicators": "RFC8707",
+    "authorization_issuer": "RFC9207",
+    "revocation": "RFC7009",
+    "introspection": "RFC7662",
+    "jwt_access_tokens": "RFC9068",
+    "jwt_security": "RFC8725",
+    "mcp_authorization_target": "2026-07-28",
+    "demo_mcp_wire": "2025-11-25"
+  },
+  "draft_review": {
+    "oauth_2_1_mcp_reference": "draft-ietf-oauth-v2-1-13",
+    "oauth_2_1_current_reference": "draft-ietf-oauth-v2-1-17",
+    "cimd_mcp_reference": "draft-ietf-oauth-client-id-metadata-document-00",
+    "cimd_current_reference": "draft-ietf-oauth-client-id-metadata-document-03",
+    "delta_review": "pending"
+  },
+  "claims": {
+    "executed_charts_same_in_server_and_cli": true,
+    "full_oidf_provider_plan": "executed-not-passing",
+    "live_google_interoperability": "not-run",
+    "exhaustive_normative_clause_review": "incomplete",
+    "independent_interop_library": "oauth4webapi@3.8.9",
+    "selected_mcp_wire_suite": "@modelcontextprotocol/conformance@0.1.16",
+    "current_oidf_pkce_variants": "query variants passed; form_post harness fix in progress",
+    "dynamic_oidc_core_15_2": "missing implicit response types and request_uri",
+    "automatic_dashboard_publication": "test-run side effect"
+  }
+}

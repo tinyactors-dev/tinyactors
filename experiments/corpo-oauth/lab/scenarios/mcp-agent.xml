@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<scenario xmlns="urn:corpo:lab" title="An MCP agent finds its way">
+  <description>
+    Alice asks a research agent to call a tool of mcp.lab's MCP server. The
+    agent knows nothing but the server's URL: the server's 401 names its
+    protected resource metadata, which names its authorization server; the
+    agent reads that server's metadata, sees it accepts Client ID Metadata
+    Documents, and uses its own document's URL as client_id. Alice signs in and
+    allows it, and the call goes through with the token in the Authorization
+    header.
+  </description>
+  <provider origin="https://mcp.lab" profile="complete"/>
+  <agent origin="https://agent.lab" name="Research agent" cimd="true"/>
+  <person name="alice"/>
+  <steps>
+    <open person="alice" url="https://agent.lab/start?resource=https://mcp.lab/mcp&amp;tool=whoami" say="Alice asks the agent to call whoami; the agent discovers mcp.lab and sends her there to sign in."/>
+    <expect person="alice" origin="https://login.lab"/>
+    <press person="alice" button="Alice"/>
+    <press person="alice" button="Allow" say="Alice allows the agent, which mcp.lab knows by its metadata document."/>
+    <expect person="alice" status="200" origin="https://agent.lab" text="user_"/>
+  </steps>
+</scenario>

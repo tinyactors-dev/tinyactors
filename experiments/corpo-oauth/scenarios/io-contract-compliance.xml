@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="io-typed-configuration">
+    <h:section>
+      <h:p>Validate actual configurations passed into all three runtimes under both issuer profiles, including structured peer policies.</h:p>
+      <h:a rel="contract" href="../contracts/messages.xml#data-types">Canonical configuration contract</h:a>
+    </h:section>
+    <t:check name="Actual runtime configurations match the canonical typed schema" />
+    <t:check name="Both issuer profiles and all three runtime engines are exercised" />
+    <t:check name="Unknown policy fields and malformed compatibility selectors are rejected" />
+    <t:check name="Canonical feature metadata requires typed oidc and scope-list fields" />
+    <t:check name="Runtime scope strings agree with strict OAuth-only and Dynamic OpenID profile capabilities" />
+  </t:scenario>
+  <t:scenario xml:id="io-effect-request-reply-contracts">
+    <h:section>
+      <h:p>Capture real effect requests and primitive replies from protocol, Request Object, interaction, metadata, registration, compatibility and maintenance flows.</h:p>
+      <h:a rel="contract" href="../contracts/messages.xml">Canonical effect contracts</h:a>
+    </h:section>
+    <t:check name="Every captured effect request and primitive reply matches its declared contract" />
+    <t:check name="Durable authentication-budget get insert and cas requests match the store namespace contract" />
+    <t:check name="Request Object cryptography hint verification maintenance and audit message families are exercised" />
+    <t:check name="Incomplete crypto verify requests and replies fail schema validation" />
+  </t:scenario>
+  <t:scenario xml:id="io-browser-callback-contracts">
+    <h:section>
+      <h:p>Validate actual Google success/error callbacks and consent messages, preserving explicit alternatives for code and error.</h:p>
+      <h:a rel="contract" href="../contracts/messages.xml#data-types">Canonical browser input contract</h:a>
+    </h:section>
+    <t:check name="Captured browser inputs include valid success and error callbacks" />
+    <t:check name="A callback carrying both code and error is rejected by its contract" />
+  </t:scenario>
+  <t:scenario xml:id="io-independent-processor-failures">
+    <h:section>
+      <h:p>Unavailable independent processors return declared error.communication replies at real chart effect boundaries under the Dynamic issuer profile. Every runtime must fail closed without persisting a client or issuing authorization grants.</h:p>
+      <h:a rel="contract" href="../contracts/messages.xml">Canonical processor error contracts</h:a>
+    </h:section>
+    <t:check name="Clock failure prevents registration before credentials are generated" />
+    <t:check name="Entropy processor failure prevents client registration" />
+    <t:check name="Storage processor failure cannot persist a client" />
+    <t:check name="HTTP processor failure cannot issue an authorization grant or token" />
+    <t:check name="Audit processor failure aborts compatibility-dependent authorization" />
+    <t:check name="Every declared message type is observed in a real protocol or failure path" />
+  </t:scenario>
+  <t:scenario xml:id="io-unsupported-authentication-descriptor">
+    <h:section>
+      <h:p>Parsed unsupported authentication methods carry a validated auth-scheme token, never the raw credential or authorization header.</h:p>
+      <h:a rel="contract" href="../contracts/messages.xml#data-types">Canonical token request metadata</h:a>
+    </h:section>
+    <t:check name="Unsupported authentication descriptor uses an explicit method and safe scheme token" />
+    <t:check name="Scheme metadata cannot contain credential text or injected headers" />
+  </t:scenario>
+  <t:scenario xml:id="io-acknowledged-audit-delivery">
+    <h:section>
+      <h:p>A configured asynchronous audit sink blocks compatibility completion until successful delivery; rejection fails closed before any adjusted redirect or grant is exposed.</h:p>
+      <h:a rel="contract" href="../contracts/messages.xml#audit-compatibility-applied-ok">Audit acknowledgement contract</h:a>
+    </h:section>
+    <t:check name="Compatibility-dependent authorization waits while the asynchronous sink is pending" />
+    <t:check name="Successful sink delivery is acknowledged before the adjusted request proceeds" />
+    <t:check name="Rejected asynchronous audit delivery fails closed without a redirect or grant" />
+    <t:check name="A nonreplying audit processor fails closed exactly at its five second virtual-clock deadline" />
+    <t:check name="Successful acknowledgement cancels the audit deadline" />
+  </t:scenario>
+  <t:scenario xml:id="io-late-audit-completion">
+    <h:section>
+      <h:p>An actual pending asynchronous audit callback completes or rejects only after the virtual-clock deadline has already produced a 503. Late I/O replies cannot revive the retired actor or poison the host.</h:p>
+    </h:section>
+    <t:check name="Pending audit callbacks allow the chart deadline to emit a single 503" />
+    <t:check name="Late audit success and rejection settle without stale actor errors" />
+    <t:check name="Late audit completion cannot emit a redirect or issue credentials" />
+    <t:check name="Late I/O does not cause an unhandled rejection and the host remains usable" />
+    <t:check name="Explicit application sends to retired actors remain errors" />
+  </t:scenario>
+</t:feature-suite>

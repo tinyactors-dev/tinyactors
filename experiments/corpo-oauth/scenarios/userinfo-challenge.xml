@@ -1,0 +1,5 @@
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="oidc-dynamic" version="1">
+ <t:scenario xml:id="userinfo-no-credentials"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc6750-b0121">No error detail without authentication information</h:a></h:section><t:check name="Missing empty and unsupported authentication produce a Bearer challenge without error detail"/></t:scenario>
+ <t:scenario xml:id="userinfo-invalid-credentials"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc6750-b0121">Distinguish invalid supplied credentials</h:a></h:section><t:check name="Invalid supplied tokens retain invalid_token and valid tokens still return the subject"/></t:scenario>
+ <t:scenario xml:id="userinfo-form-separation"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc6750-b0073">Form token parameter separation</h:a></h:section><t:check name="Ampersands separate parameters while percent encoded delimiters remain within values; duplicate tokens are rejected"/></t:scenario>
+</t:feature-suite>

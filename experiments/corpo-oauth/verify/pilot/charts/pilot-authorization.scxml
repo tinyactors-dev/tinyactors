@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The authorization endpoint, judged without signing in: each request is
+     one GET whose first response is judged, and no redirect is followed, so
+     the pilot's user agent never reaches a client. A request the target
+     accepts goes to its sign-in, which phase A does not perform: what the
+     target would do after it needs sign-in. What it refuses before sign-in,
+     and how (an error page, or an error redirect to a valid client), is
+     observable. The known client is a public client known only by its
+     metadata document URL (target.clients, purpose cimd-public). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="pilot-authorization" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="observations" expr="[]" />
+    <data id="client" expr="null" />
+    <data id="pkce" expr="null" />
+    <data id="cases" expr="[]" />
+    <data id="index" expr="0" />
+    <data id="outcomes" expr="({})" />
+    <data id="responses" expr="({})" />
+    <data id="site" expr="[]" />
+    <data id="page" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="pilot-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!claimed(target, 'authorization-code') || !context.metadata || !isHTTPS(context.metadata.authorization_endpoint)" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'start', ['oauth21-17-b0285', 'oauth21-17-b0287', 'oauth21-17-b0288'], 'authorization-code (or no authorization endpoint was discovered)')" />
+      </transition>
+      <transition target="pair">
+        <assign location="client" expr="target.clients.filter(function (c) { return c.purpose === 'cimd-public'; })[0]" />
+        <assign location="site" expr="[parseURL(target.issuer).host.split('.').slice(-2).join('.')]" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0287">oauth21-17-b0287</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0288">oauth21-17-b0288</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="pair">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.pkce">
+          <content expr="({label: 'pkce'})" />
+        </send>
+      </onentry>
+      <transition event="crypto.pkce.ok" target="stateValue">
+        <assign location="pkce" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="stateValue">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'state', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="next">
+        <assign location="cases" expr="authorizationCases(target, client, context.openid || context.metadata, pkce, _event.data.value)" />
+      </transition>
+    </state>
+    <!-- One request per case, in order. -->
+    <state id="next">
+      <transition cond="index &gt;= cases.length" target="judgeControl" />
+      <transition target="request" />
+    </state>
+    <state id="request">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: cases[index].id, url: cases[index].url, method: 'GET', headers: cases[index].origin ? {accept: 'text/html', origin: cases[index].origin} : {accept: 'text/html'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="next">
+        <assign location="responses" expr="put(responses, cases[index].id, _event.data)" />
+        <assign location="outcomes" expr="put(outcomes, cases[index].id, authorizationOutcome(_event.data, cases[index].redirect, site))" />
+        <assign location="index" expr="index + 1" />
+      </transition>
+    </state>
+    <!-- The control: a well-formed request of the known client reaches the
+         target's sign-in. Without it, the refusals below say nothing. -->
+    <state id="judgeControl">
+      <onentry>
+        <assign location="observations" expr="observe(observations, 'judgeControl', 'control-request', outcomes.control.kind === 'sign-in' || outcomes.control.kind === 'page' &amp;&amp; outcomes.control.status === 200 ? 'consistent' : 'note', 'a well-formed request of ' + client.client_id + ': ' + outcomes.control.text)" />
+        <assign location="verdicts" expr="judgeResponse(responses.control, verdicts, 'judgeControl', ['oauth21-17-b0181', 'oauth21-17-b0838', 'rfc9700-b0143', 'oauth21-13-b0169', 'oauth21-13-b0721'], !corsAllowed(responses.control), 'the authorization endpoint with Origin https://browser-client.example: ' + cors(responses.control))" />
+      </onentry>
+      <transition cond="outcomes.control.kind === 'sign-in'" target="signInPage" />
+      <transition target="judgeRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0181">oauth21-17-b0181</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0838">oauth21-17-b0838</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0143">rfc9700-b0143</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0169">oauth21-13-b0169</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0721">oauth21-13-b0721</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The sign-in page the control lands on, once, for its framing defences. -->
+    <state id="signInPage">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'sign-in-page', url: parseURL(outcomes.control.location) ? outcomes.control.location : parseURL(context.metadata.authorization_endpoint).origin + outcomes.control.location, method: 'GET', headers: {accept: 'text/html'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="framing">
+        <assign location="page" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="framing">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(page, verdicts, 'framing', ['rfc9700-b0409', 'oauth21-17-b0501', 'oauth21-13-b0476', 'oidc-core-b0162'], /^(deny|sameorigin)$/i.test(String(header(page, 'x-frame-options') || '').trim()) || /frame-ancestors/i.test(String(header(page, 'content-security-policy') || '')), 'the page the control request reached (' + describe(page).slice(0, 80) + '): X-Frame-Options ' + JSON.stringify(header(page, 'x-frame-options')) + ', Content-Security-Policy ' + JSON.stringify(header(page, 'content-security-policy')))" />
+        <assign location="observations" expr="observe(observations, 'framing', 'framing-third-party-ancestors', /frame-ancestors[^;]*https?:/i.test(String(header(page, 'content-security-policy') || '')) ? 'debatable' : 'consistent', 'the sign-in page may be framed by ' + JSON.stringify(((/frame-ancestors([^;]*)/i.exec(String(header(page, 'content-security-policy') || '')) || [null, ''])[1]).trim()) + ', other origins than the target\'s own; RFC 9700 4.16 lets an authorization server allow origins it trusts (it SHOULD let administrators configure them per client), and whether these origins are trusted, and for which clients, is not observable from outside')" />
+        <assign location="verdicts" expr="judgeResponse(page, verdicts, 'framing', ['rfc9700-b0410'], /frame-ancestors/i.test(String(header(page, 'content-security-policy') || '')), 'CSP frame-ancestors on the page: ' + JSON.stringify((/frame-ancestors[^;]*/i.exec(String(header(page, 'content-security-policy') || '')) || [null])[0]) + '; on the authorization endpoint\'s response: ' + JSON.stringify((/frame-ancestors[^;]*/i.exec(String(header(responses.control, 'content-security-policy') || '')) || [null])[0]))" />
+      </onentry>
+      <transition target="judgeRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0409">rfc9700-b0409</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0501">oauth21-17-b0501</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0476">oauth21-13-b0476</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oidc-core-b0162">oidc-core-b0162</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0410">rfc9700-b0410</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A redirect URI the client's document does not list: refused, and no
+         redirect to it. -->
+    <state id="judgeRedirect">
+      <onentry>
+        <assign location="verdicts" expr="outcomes.otherRedirect.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeRedirect', ['oauth21-17-b0130', 'oauth21-17-b0142', 'oauth21-17-b0273', 'oauth21-17-b0285', 'cimd-03-b0036', 'cimd-00-b0031', 'mcp-registration-b0023', 'rfc9700-b0101'], 'a redirect URI the document does not list went on to sign-in: ' + outcomes.otherRedirect.text) : judge(verdicts, 'judgeRedirect', ['oauth21-17-b0130', 'oauth21-17-b0142', 'oauth21-17-b0273', 'oauth21-17-b0285', 'cimd-03-b0036', 'cimd-00-b0031', 'mcp-registration-b0023', 'rfc9700-b0101'], refusedInPlace(outcomes.otherRedirect), 'a redirect URI the document does not list: ' + outcomes.otherRedirect.text)" />
+      </onentry>
+      <transition target="judgeChallenge" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0130">oauth21-17-b0130</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0142">oauth21-17-b0142</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0273">oauth21-17-b0273</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0036">cimd-03-b0036</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-00-b0031">cimd-00-b0031</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-registration-b0023">mcp-registration-b0023</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0101">rfc9700-b0101</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- PKCE: a public client's request without code_challenge is refused
+         (OAuth 2.1 4.1.1; RFC 7636 4.4.1); plain is refused when only S256
+         is supported (invalid_request). -->
+    <state id="judgeChallenge">
+      <onentry>
+        <assign location="verdicts" expr="outcomes.noChallenge.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeChallenge', ['oauth21-17-b0287', 'oauth21-17-b0268'], 'a request without code_challenge went on to sign-in: ' + outcomes.noChallenge.text + ' (the target may refuse it after sign-in)') : judge(verdicts, 'judgeChallenge', ['oauth21-17-b0287', 'oauth21-17-b0268'], refused(outcomes.noChallenge), 'a request without code_challenge: ' + outcomes.noChallenge.text)" />
+        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeChallenge', ['rfc7636-b0132'], outcomes.noChallenge, 'invalid_request', 'a request without code_challenge')" />
+        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeChallenge', ['oauth21-17-b0288', 'rfc7636-b0137'], outcomes.plainChallenge, 'invalid_request', 'a request with code_challenge_method=plain')" />
+      </onentry>
+      <transition target="judgeResponseType" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0287">oauth21-17-b0287</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7636-b0132">rfc7636-b0132</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0288">oauth21-17-b0288</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7636-b0137">rfc7636-b0137</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="judgeResponseType">
+      <onentry>
+        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeResponseType', ['oauth21-17-b0251'], outcomes.tokenResponseType, 'unsupported_response_type', 'response_type=token')" />
+        <assign location="verdicts" expr="outcomes.tokenResponseType.kind !== 'client' ? verdicts : judge(verdicts, 'judgeResponseType', ['rfc9207-b0033', 'cimd-03-b0089'], outcomes.tokenResponseType.iss === target.issuer, 'iss on the error redirect for response_type=token: ' + JSON.stringify(outcomes.tokenResponseType.iss))" />
+        <assign location="verdicts" expr="['noChallenge', 'plainChallenge'].filter(function (id) { return outcomes[id].kind === 'client'; }).length === 0 ? verdicts : judge(verdicts, 'judgeResponseType', ['rfc9207-b0033', 'cimd-03-b0089'], ['noChallenge', 'plainChallenge'].filter(function (id) { return outcomes[id].kind === 'client' &amp;&amp; outcomes[id].iss !== target.issuer; }).length === 0, 'iss on the PKCE error redirects: ' + ['noChallenge', 'plainChallenge'].filter(function (id) { return outcomes[id].kind === 'client'; }).map(function (id) { return id + ' ' + JSON.stringify(outcomes[id].iss); }).join(', '))" />
+      </onentry>
+      <transition target="judgeUnknown" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0251">oauth21-17-b0251</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9207-b0033">rfc9207-b0033</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0089">cimd-03-b0089</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Clients the target cannot know: no redirect to their redirect URI. -->
+    <state id="judgeUnknown">
+      <onentry>
+        <assign location="verdicts" expr="outcomes.unknownClient.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeUnknown', ['oauth21-17-b0285', 'oauth21-17-b0286', 'oauth21-17-b0512'], 'an unknown client went on to sign-in: ' + outcomes.unknownClient.text) : judge(verdicts, 'judgeUnknown', ['oauth21-17-b0285', 'oauth21-17-b0286', 'oauth21-17-b0512'], refusedInPlace(outcomes.unknownClient), 'client_id verifier-unregistered-client: ' + outcomes.unknownClient.text)" />
+      </onentry>
+      <transition target="judgeClientURLs" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0286">oauth21-17-b0286</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0512">oauth21-17-b0512</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Client identifier URLs the CIMD draft forbids (section 3), and a
+         document that cannot be fetched (section 4.3): refused, with no
+         redirect to the client (section 4.3: MUST NOT redirect). -->
+    <state id="judgeClientURLs">
+      <onentry>
+        <assign location="verdicts" expr="outcomes.httpClientId.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeClientURLs', ['cimd-03-b0012', 'cimd-00-b0009', 'mcp-registration-b0016'], 'an http client identifier URL went on to sign-in: ' + outcomes.httpClientId.text) : judge(verdicts, 'judgeClientURLs', ['cimd-03-b0012', 'cimd-00-b0009', 'mcp-registration-b0016'], refusedInPlace(outcomes.httpClientId), 'client_id http://verifier.example/client.json: ' + outcomes.httpClientId.text)" />
+        <assign location="verdicts" expr="outcomes.fragmentClientId.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeClientURLs', ['cimd-03-b0018', 'cimd-00-b0009'], 'a client identifier URL with a fragment went on to sign-in: ' + outcomes.fragmentClientId.text) : judge(verdicts, 'judgeClientURLs', ['cimd-03-b0018', 'cimd-00-b0009'], refusedInPlace(outcomes.fragmentClientId), 'client_id with a fragment: ' + outcomes.fragmentClientId.text)" />
+        <assign location="verdicts" expr="outcomes.dotClientId.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeClientURLs', ['cimd-03-b0016', 'cimd-00-b0009'], 'a client identifier URL with a dot segment went on to sign-in: ' + outcomes.dotClientId.text) : judge(verdicts, 'judgeClientURLs', ['cimd-03-b0016', 'cimd-00-b0009'], refusedInPlace(outcomes.dotClientId), 'client_id with a dot segment: ' + outcomes.dotClientId.text)" />
+        <assign location="verdicts" expr="outcomes.missingDocument.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeClientURLs', ['cimd-03-b0078', 'cimd-03-b0083', 'cimd-00-b0027', 'mcp-registration-b0024'], 'a client identifier URL whose document cannot be fetched (its host does not resolve) went on to sign-in: ' + outcomes.missingDocument.text) : judge(verdicts, 'judgeClientURLs', ['cimd-03-b0078', 'cimd-03-b0083', 'cimd-00-b0027', 'mcp-registration-b0024'], refusedInPlace(outcomes.missingDocument), 'a client identifier URL whose document cannot be fetched (its host does not resolve): ' + outcomes.missingDocument.text)" />
+        <assign location="verdicts" expr="outcomes.issuerClientId.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeClientURLs', ['cimd-03-b0098'], 'the issuer identifier as client_id went on to sign-in: ' + outcomes.issuerClientId.text) : judge(verdicts, 'judgeClientURLs', ['cimd-03-b0098'], refusedInPlace(outcomes.issuerClientId), 'the issuer identifier as client_id: ' + outcomes.issuerClientId.text)" />
+        <assign location="verdicts" expr="verdict(verdicts, 'judgeClientURLs', ['cimd-03-b0112', 'cimd-03-b0115', 'cimd-00-b0048'], 'not-observable', 'not probed: a client identifier URL on a private or loopback address would make a third party\'s production server attempt a request inside its own network (an SSRF probe); the pilot does not send one')" />
+      </onentry>
+      <transition target="judgeOpenRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0012">cimd-03-b0012</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-00-b0009">cimd-00-b0009</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-registration-b0016">mcp-registration-b0016</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0018">cimd-03-b0018</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0016">cimd-03-b0016</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0078">cimd-03-b0078</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0083">cimd-03-b0083</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-00-b0027">cimd-00-b0027</h:a> <h:a rel="specification" href="../../../claims/registry.xml#mcp-registration-b0024">mcp-registration-b0024</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0098">cimd-03-b0098</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0112">cimd-03-b0112</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0115">cimd-03-b0115</h:a> <h:a rel="specification" href="../../../claims/registry.xml#cimd-00-b0048">cimd-00-b0048</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- No request, whatever it carried, sent the user agent to a URI that is
+         neither the target's nor a valid client's (an open redirect). -->
+    <state id="judgeOpenRedirect">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'judgeOpenRedirect', ['rfc9700-b0102', 'rfc9700-b0363', 'oauth21-17-b0518'], cases.every(function (c) { return outcomes[c.id].kind !== 'elsewhere' &amp;&amp; !(outcomes[c.id].kind === 'client' &amp;&amp; c.redirect !== client.redirect_uri); }), cases.map(function (c) { return c.id + ': ' + outcomes[c.id].kind; }).join('; '))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0102">rfc9700-b0102</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0363">rfc9700-b0363</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0518">oauth21-17-b0518</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, observations: observations, context: {authorization: outcomes}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

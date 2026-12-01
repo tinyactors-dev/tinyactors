@@ -1,0 +1,108 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="jwt-signature-encoding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0073">rfc8725-b0073</h:a>
+    </h:section>
+    <t:check name="RS256 canonical signature remains valid" />
+    <t:check name="cryptographically invalid signatures are rejected" />
+    <t:check name="unsupported nested or encrypted JWTs are rejected" />
+    <t:check name="noncanonical signature encoding is rejected" />
+  </t:scenario>
+  <t:scenario xml:id="jwt-header-and-json">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0082">rfc8725-b0082</h:a>
+    </h:section>
+    <t:check name="duplicate JOSE header members are rejected" />
+    <t:check name="nonobject signed claims are rejected" />
+    <t:check name="unsupported critical headers are rejected" />
+    <t:check name="invalid UTF-8 JOSE JSON is rejected" />
+    <t:check name="valid UTF-8 JWT claim strings remain valid" />
+  </t:scenario>
+  <t:scenario xml:id="jwt-rs256-key-and-algorithm">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0064">rfc8725-b0064</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0066">rfc8725-b0066</h:a>
+    </h:section>
+    <t:check name="algorithm confusion is rejected" />
+    <t:check name="undersized RSA signing key is rejected" />
+    <t:check name="undersized RSA verification key is rejected" />
+    <t:check name="non-RSA signing key is rejected" />
+    <t:check name="non-RSA verification key is rejected" />
+    <t:check name="explicit unsecured Request Object decoding remains available" />
+  </t:scenario>
+  <t:scenario xml:id="jwt-upstream-claim-types">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0086">rfc8725-b0086</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0089">rfc8725-b0089</h:a>
+    </h:section>
+    <t:check name="upstream nonstring audience member is rejected before account mapping" />
+    <t:check name="upstream empty audience member is rejected before account mapping" />
+    <t:check name="upstream untrusted additional audience is rejected before account mapping" />
+    <t:check name="upstream oversized subject is rejected before account mapping" />
+    <t:check name="upstream non-ASCII subject is rejected before account mapping" />
+    <t:check name="upstream malformed optional auth_time is rejected before account mapping" />
+    <t:check name="upstream future optional auth_time is rejected before account mapping" />
+    <t:check name="well-formed array audience and fractional NumericDate claims remain valid" />
+    <t:check name="upstream issuer signed under a different provider is rejected before account mapping" />
+  </t:scenario>
+  <t:scenario xml:id="jwt-access-claim-types">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0099">rfc8725-b0099</h:a>
+    </h:section>
+    <t:check name="empty client_id access token is rejected" />
+    <t:check name="empty jti access token is rejected" />
+    <t:check name="nonobject access claims access token is rejected" />
+    <t:check name="valid access token remains usable after malformed token attempts" />
+  </t:scenario>
+  <t:scenario xml:id="jwt-explicit-unsecured">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0068">rfc8725-b0068</h:a>
+    </h:section>
+    <t:check name="authentication verifier never accepts an unsecured JWT" />
+    <t:check name="default signing always emits RS256" />
+  </t:scenario>
+  <t:scenario xml:id="jwt-issuer-key-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0084">rfc8725-b0084</h:a>
+    </h:section>
+    <t:check name="Google issuer verification rejects the local issuer signing key" />
+    <t:check name="local issuer verification rejects the Google signing key" />
+    <t:check name="correct issuer key remains valid after wrong-key attempts" />
+  </t:scenario>
+  <t:scenario xml:id="jwt-untrusted-key-headers">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0092">rfc8725-b0092</h:a>
+    </h:section>
+    <t:check name="jku does not replace the configured issuer key" />
+    <t:check name="jku cannot supply an attacker verification key" />
+    <t:check name="x5u does not replace the configured issuer key" />
+    <t:check name="x5u cannot supply an attacker verification key" />
+    <t:check name="jwk does not replace the configured issuer key" />
+    <t:check name="jwk cannot supply an attacker verification key" />
+    <t:check name="JOSE key location headers perform no DNS or HTTP requests" />
+  </t:scenario>
+  <t:scenario xml:id="jwt-resource-type-separation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0056">rfc8725-b0056</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0099">rfc8725-b0099</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0042">rfc9068-b0042</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0044">rfc9068-b0044</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0072">rfc9068-b0072</h:a>
+    </h:section>
+    <t:check name="issued access token uses an explicit at+jwt type" />
+    <t:check name="issued access token uses RS256 asymmetric signing" />
+    <t:check name="issued access scope and audience bind the requested resource" />
+    <t:check name="access token identity is separate from client identity" />
+    <t:check name="ID token cannot substitute for the resource access token" />
+    <t:check name="generic JWT carrying access claims cannot substitute for the resource access token" />
+    <t:check name="unsecured access token cannot substitute for the resource access token" />
+    <t:check name="wrong issuer key access token cannot substitute for the resource access token" />
+    <t:check name="access token for another audience cannot substitute for the resource access token" />
+    <t:check name="access token with mismatching issuer cannot substitute for the resource access token" />
+    <t:check name="application prefixed access type is accepted" />
+    <t:check name="cryptographically valid insufficient scope is rejected" />
+    <t:check name="access tokens cannot act as ID token hints" />
+    <t:check name="access token with a corrupted signature cannot substitute for the resource access token" />
+  </t:scenario>
+</t:feature-suite>

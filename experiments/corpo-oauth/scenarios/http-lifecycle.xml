@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="shared" version="1">
+ <t:scenario xml:id="http-request-lifecycle"><h:section><h:p>Actual HTTP checks verify completed and disconnected request actors are released, processor completion after cancellation cannot create credentials, and the owner interface does not disclose another subject's approvals.</h:p></h:section><t:check name="HTTP actor cleanup late reply suppression and owner interface isolation"/></t:scenario>
+</t:feature-suite>

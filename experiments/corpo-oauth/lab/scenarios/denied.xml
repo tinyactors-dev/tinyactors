@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<scenario xmlns="urn:corpo:lab" title="Two people, one says no">
+  <description>
+    Alice and Bob use Notes, which signs people in at mcp.lab, an OAuth 2.1
+    provider that logs them in itself. Alice allows Notes; Bob denies it, and
+    Notes learns only that he said no.
+  </description>
+  <provider origin="https://mcp.lab" profile="oauth21"/>
+  <client origin="https://notes.lab" issuer="https://mcp.lab" name="Notes"/>
+  <person name="alice"/>
+  <person name="bob"/>
+  <steps>
+    <open person="alice" url="https://notes.lab/login" say="Alice opens Notes; mcp.lab asks her to sign in."/>
+    <press person="alice" button="Alice"/>
+    <press person="alice" button="Allow" say="Alice allows Notes."/>
+    <expect person="alice" status="200" text="signedIn"/>
+    <open person="bob" url="https://notes.lab/login" say="Bob opens Notes in his own browser."/>
+    <press person="bob" button="Bob"/>
+    <press person="bob" button="Deny" say="Bob denies it: mcp.lab redirects back with access_denied, and Notes signs nobody in."/>
+    <expect person="bob" status="400" text="access_denied"/>
+    <open person="alice" url="https://notes.lab/call?tool=whoami" say="Alice's session is untouched."/>
+    <expect person="alice" status="200" text="user_"/>
+  </steps>
+</scenario>

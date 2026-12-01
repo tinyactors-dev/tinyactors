@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="shared" version="1">
+ <t:scenario xml:id="migration-strict-grants">
+  <h:section><h:p>Seed representative pre-upgrade SQLite grants and reopen the same database and signing-key directory under the strict MCP-only issuer. Rejected OpenID authorizations require fresh authorization rather than implicit scope rewriting.</h:p><h:a rel="profile" href="../authorization-profiles.xml#oauth21">Strict OAuth profile</h:a></h:section>
+  <t:check name="SQLite records and signing keys survive the upgrade restart"/>
+  <t:check name="Strict issuer rejects a persisted legacy OpenID authorization code"/>
+  <t:check name="Strict issuer rejects a persisted legacy OpenID refresh token"/>
+  <t:check name="Requesting MCP scope cannot sanitize an obsolete OpenID refresh grant"/>
+  <t:check name="Rejected legacy grants produce no new signed tokens"/>
+  <t:check name="Migration rejection does not silently narrow or consume old grant records"/>
+  <t:check name="Persisted MCP-only authorization code remains redeemable without ID token"/>
+  <t:check name="Persisted MCP-only refresh token remains usable without ID token"/>
+  <t:check name="Persisted web refresh token without a browser session binding is refused"/>
+  <t:check name="Strict MCP grants do not require irrelevant OpenID authentication time"/>
+  <t:check name="Fresh strict reauthorization succeeds after legacy grant rejection"/>
+ </t:scenario>
+ <t:scenario xml:id="migration-provider-authentication-time">
+  <h:section><h:p>Under the Dynamic issuer, legacy numeric receipt times are not signed provider authentication events. Required-time clients fail closed; ordinary clients omit unknown auth_time, while previously verified provider time and provenance survive rotation.</h:p><h:a rel="profile" href="../authorization-profiles.xml#oidc-dynamic">Dynamic OIDC profile</h:a></h:section>
+  <t:check name="Legacy numeric receipt time without provenance is omitted from ordinary code ID token"/>
+  <t:check name="Legacy numeric receipt time without provenance is omitted after refresh"/>
+  <t:check name="Required-time legacy code without provenance fails closed"/>
+  <t:check name="Required-time legacy refresh without provenance fails closed"/>
+  <t:check name="Verified provider authentication time is emitted exactly for required-time code"/>
+  <t:check name="Verified provider time and provenance survive refresh rotation"/>
+  <t:check name="Persisted code exceeding current client scope requires reauthorization"/>
+  <t:check name="Persisted refresh exceeding current client scope cannot silently narrow"/>
+ </t:scenario>
+</t:feature-suite>

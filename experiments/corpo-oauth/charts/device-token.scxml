@@ -1,0 +1,118 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The device access token request (RFC 8628 3.4, 3.5), invoked by the token
+     endpoint (token.scxml#deviceGrant) for grant_type
+     urn:ietf:params:oauth:grant-type:device_code, once the client authenticated.
+     While the person has not decided it answers authorization_pending; a poll
+     sooner than the interval is slow_down, and the interval grows by 5 seconds;
+     a device code past its lifetime is expired_token, a denied one
+     access_denied. An approved device code is used once: the compare-and-swap
+     that marks it consumed is what lets one poll, and only one, have the grant. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="device-token" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="deviceHash" expr="''" />
+    <data id="device" expr="null" />
+    <data id="version" expr="0" />
+    <data id="poll" expr="''" />
+    <data id="currentTime" expr="0" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="hash">
+    <transition event="error.communication error.execution" target="failure" />
+    <state id="hash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:req.device_code})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="load">
+        <assign location="deviceHash" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="load">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="load">
+          <content expr="({namespace:'device-codes',key:deviceHash})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="clock">
+        <assign location="device" expr="_event.data.value" />
+        <assign location="version" expr="_event.data.version" />
+      </transition>
+      <transition event="get.ok" target="refused">
+        <assign location="poll" expr="'invalid_grant'" />
+      </transition>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="decide">
+        <assign location="currentTime" expr="_event.data.seconds" />
+        <assign location="poll" expr="devicePoll(device,client,_event.data.seconds)" />
+      </transition>
+    </state>
+    <state id="decide">
+      <transition cond="poll==='approved'" target="consume" />
+      <transition cond="poll==='authorization_pending' || poll==='slow_down'" target="recordPoll" />
+      <transition target="refused" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a></h:p></h:aside>
+    </state>
+    <!-- RFC 8628 3.5: "the interval MUST be increased by 5 seconds for this and all
+         subsequent requests" after slow_down. -->
+    <state id="recordPoll">
+      <onentry>
+        <assign location="device.last_poll" expr="currentTime" />
+        <assign location="device.interval" expr="poll==='slow_down'?device.interval+5:device.interval" />
+        <send type="urn:corpo:store" event="cas" id="recordPoll">
+          <content expr="({namespace:'device-codes',key:deviceHash,version:version,value:device})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="refused" />
+      <transition event="cas.ok" target="refused">
+        <assign location="poll" expr="'slow_down'" />
+      </transition>
+    </state>
+    <state id="consume">
+      <onentry>
+        <assign location="device.status" expr="'consumed'" />
+        <assign location="device.last_poll" expr="currentTime" />
+        <send type="urn:corpo:store" event="cas" id="consume">
+          <content expr="({namespace:'device-codes',key:deviceHash,version:version,value:device})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="granted" />
+      <transition event="cas.ok" target="refused">
+        <assign location="poll" expr="'invalid_grant'" />
+      </transition>
+    </state>
+    <final id="granted">
+      <donedata>
+        <content expr="({ok:true,family:deviceHash,grant:Object.assign({client_id:device.client_id,subject:device.subject,resource:device.resource,scope:device.scope,refresh:device.refresh===true},typeof device.sessionBinding==='string'?{sessionBinding:device.sessionBinding,sessionEpoch:device.sessionEpoch}:{})})" />
+      </donedata>
+    </final>
+    <final id="refused">
+      <donedata>
+        <content expr="({ok:false,error:poll})" />
+      </donedata>
+    </final>
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

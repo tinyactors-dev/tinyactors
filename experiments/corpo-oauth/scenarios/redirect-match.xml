@@ -1,0 +1,6 @@
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="shared" version="1">
+ <t:scenario xml:id="redirect-native-port-only"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0193">Native port exception</h:a></h:section><t:check name="Native IPv4 IPv6 and localhost may change port or omit it"/></t:scenario>
+ <t:scenario xml:id="redirect-native-no-normalization"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0193">Only port may vary</h:a></h:section><t:check name="Scheme host path query encoding ordering and fragments do not gain exceptions"/></t:scenario>
+ <t:scenario xml:id="redirect-web-exact"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0193">Web exact matching</h:a></h:section><t:check name="Web redirects do not normalize default port host path or percent encoding"/></t:scenario>
+ <t:scenario xml:id="redirect-native-custom-exact"><h:section><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0273">Exact registered native custom-scheme matching</h:a></h:section><t:check name="Either registered custom URI matches byte-for-byte while scheme case path normalization percent encoding query ordering and space encoding changes are rejected locally"/></t:scenario>
+</t:feature-suite>

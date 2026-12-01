@@ -1,0 +1,93 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- A client's logo, shown to end users from this issuer's own server (CIMD 03
+     "Displaying Logos to End-Users"), when the issuer's profile offers
+     logo-display. Invoked with url, it prefetches the image at the client's
+     logo_uri, keeps it only when it is a valid raster image that satisfies the
+     issuer's content security policy, and ends with the key it is served under.
+     Spawned with req.operation "serve" and req.key, it serves the kept image. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="logo" datamodel="ecmascript" initial="mode">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="url" expr="null" />
+    <data id="image" expr="null" />
+    <data id="key" expr="''" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="mode">
+    <transition cond="req &amp;&amp; req.operation==='serve'" target="serve" />
+    <transition cond="offers(cfg,'logo-display') &amp;&amp; typeof url==='string' &amp;&amp; uri(url) &amp;&amp; uri(url).scheme==='https'" target="prefetch" />
+    <transition target="none" />
+  </state>
+  <!-- The file is fetched before any end user sees a page, never by the browser. -->
+  <state id="prefetch">
+    <onentry>
+      <send type="urn:corpo:http" event="http.document" id="logo-fetch">
+        <content expr="({url:url,representation:'image'})" />
+      </send>
+    </onentry>
+    <transition event="http.documented" cond="_event.data.status===200 &amp;&amp; logoImage(_event.data.body)" target="digest">
+      <assign location="image" expr="({type:_event.data.body.type,data:_event.data.body.data})" />
+    </transition>
+    <transition event="http.documented" target="none" />
+    <transition event="error.communication error.execution" target="none" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0120">cimd-03-b0120</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0121">cimd-03-b0121</h:a></h:p></h:aside>
+  </state>
+  <state id="digest">
+    <onentry>
+      <send type="urn:corpo:crypto" event="hash" id="logo-hash">
+        <content expr="({value:image.type+'\n'+image.data})" />
+      </send>
+    </onentry>
+    <transition event="hash.ok" target="keep">
+      <assign location="key" expr="_event.data.digest" />
+    </transition>
+    <transition event="error.communication error.execution" target="none" />
+  </state>
+  <state id="keep">
+    <onentry>
+      <send type="urn:corpo:store" event="put" id="logo-put">
+        <content expr="({namespace:'logos',key:key,value:image})" />
+      </send>
+    </onentry>
+    <transition event="put.ok" target="kept" />
+    <transition event="error.communication error.execution" target="none" />
+  </state>
+  <final id="kept">
+    <donedata>
+      <content expr="({key:key})" />
+    </donedata>
+  </final>
+  <final id="none">
+    <donedata>
+      <content expr="({})" />
+    </donedata>
+  </final>
+  <!-- Serving: the image from this issuer's store, with its own media type. -->
+  <state id="serve">
+    <onentry>
+      <send type="urn:corpo:store" event="get" id="logo-get">
+        <content expr="({namespace:'logos',key:typeof req.key==='string'?req.key:''})" />
+      </send>
+    </onentry>
+    <transition event="get.ok" cond="offers(cfg,'logo-display') &amp;&amp; _event.data.found &amp;&amp; logoImage(_event.data.value)" target="served">
+      <assign location="image" expr="_event.data.value" />
+    </transition>
+    <transition event="get.ok" target="missing" />
+    <transition event="error.communication error.execution" target="missing" />
+  </state>
+  <final id="served">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'public, max-age=86400','Content-Security-Policy':&quot;default-src 'none'; sandbox&quot;},body:{view:'image',type:image.type,data:image.data}})" />
+      </send>
+    </onentry>
+  </final>
+  <final id="missing">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="({requestId:req.requestId,status:404,headers:{'Cache-Control':'no-store'},body:{error:'not_found'}})" />
+      </send>
+    </onentry>
+  </final>
+</scxml>

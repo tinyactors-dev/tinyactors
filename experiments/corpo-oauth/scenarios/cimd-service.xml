@@ -1,0 +1,32 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="cimd-service-provision">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0160">cimd-03-b0160</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0163">cimd-03-b0163</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0164">cimd-03-b0164</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0024">cimd-00-b0024</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0025">cimd-00-b0025</h:a>
+    </h:section>
+    <t:check name="The service provisions a stable client identifier URL on this issuer, with an expiry" />
+    <t:check name="The service chooses the client identifier, not the developer" />
+    <t:check name="A provisioned document still follows the Client ID Metadata Document rules" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-service-serve">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0165">cimd-03-b0165</h:a>
+    </h:section>
+    <t:check name="A provisioned client identifier resolves to a valid Client ID Metadata Document naming it" />
+    <t:check name="An identifier the service never provisioned is 404" />
+    <t:check name="An expired document is 404 and no longer authorizes" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-service-exempt">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0161">cimd-03-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0022">cimd-00-b0022</h:a>
+    </h:section>
+    <t:check name="The MCP redirect restriction refuses the redirect for a registered client" />
+    <t:check name="A service-provisioned client with that redirect is authorized" />
+    <t:check name="A fetched document with that redirect stays refused" />
+  </t:scenario>
+</t:feature-suite>

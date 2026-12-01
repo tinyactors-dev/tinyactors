@@ -1,0 +1,68 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tinyactors/node": "0.4.0",
+    "@tinyactors/wasm": "0.4.0",
+    "ipaddr.js": "^2.2.0",
+    "xstate": "^5.33.4"
+  },
+  "name": "corpo-oauth-actors",
+  "version": "0.4.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --use-env-proxy test-runner.mjs",
+    "start": "node server.mjs",
+    "build": "node compile-profiles.mjs && node compile-parameters.mjs && node compile-compatibility.mjs && node compile-contracts.mjs && node compile-xstate.mjs && python3 build-progress.py",
+    "specs:import": "python3 import-specs.py && python3 normalize-specs.py",
+    "inspect": "node inspector-server.mjs",
+    "test:actors": "node exercise.mjs && node profile-test.mjs && node compatibility-test.mjs && node oidc-features-test.mjs && node shared-account-test.mjs && node registration-types-test.mjs && node abuse-test.mjs && node maintenance-test.mjs && node lifecycle-fault-test.mjs && node xml-scenarios.mjs",
+    "test:http": "node http-test.mjs && node http-errors-test.mjs && node inspector-test.mjs && node persistence-test.mjs",
+    "test:interop": "node independent-test.mjs && TEST_ACTOR_RUNTIME=xstate node independent-test.mjs",
+    "compile:xstate": "node compile-xstate.mjs",
+    "start:profiles": "node serve-profiles.mjs",
+    "test:focused": "node --use-env-proxy test-runner.mjs",
+    "test:fast": "node fast-test.mjs",
+    "test:integration": "node --use-env-proxy test-runner.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/conformance": "^0.1.16",
+    "@playwright/test": "^1.65.1",
+    "oauth4webapi": "^3.8.9",
+    "typescript": "5.9.3"
+  },
+  "exports": {
+    ".": "./provider.mjs",
+    "./contracts": "./messages.schema.json",
+    "./charts/*": "./charts/*",
+    "./profiles": "./authorization-profiles.xml"
+  },
+  "files": [
+    "provider.mjs",
+    "server.mjs",
+    "hosts.mjs",
+    "xstate-runtime.mjs",
+    "processor-work.mjs",
+    "adapters.mjs",
+    "document-fetch.mjs",
+    "signing-keys.mjs",
+    "transport.mjs",
+    "profile-config.mjs",
+    "compatibility-config.mjs",
+    "charts/",
+    "protocol/",
+    "generated/",
+    "contracts/",
+    "messages.schema.json",
+    "authorization-profiles.xml",
+    "compatibility.xml",
+    "docs/",
+    "examples/",
+    "README.md",
+    "COMPLIANCE.md",
+    "THIRD_PARTY.md",
+    "client-metadata-validation.mjs"
+  ]
+}

@@ -1,0 +1,229 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="jwt-client-authentication">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0070">rfc8414-b0070</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0074">rfc8414-b0074</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0077">rfc8414-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0040">cimd-00-b0040</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0041">cimd-00-b0041</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0060">cimd-03-b0060</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0062">cimd-03-b0062</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0064">oidc-registration-b0064</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0222">oidc-registration-b0222</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0078">rfc8725-b0078</h:a>
+    </h:section>
+    <t:check name="A client registers for private_key_jwt with its public keys and gets no secret" />
+    <t:check name="A token request authenticated with a signed client assertion is answered" />
+    <t:check name="An assertion whose jti was used is refused with invalid_client" />
+    <t:check name="The assertion subject identifies the client when client_id is omitted" />
+    <t:check name="A confidential private_key_jwt client that does not authenticate is refused" />
+    <t:check name="An assertion of another JWT type is refused (explicit typing)" />
+    <t:check name="An assertion signed by a key the client did not register is refused" />
+    <t:check name="An assertion for another audience or past its expiry is refused" />
+    <t:check name="An assertion with an algorithm other than the registered one is refused (algorithm allowlist)" />
+    <t:check name="An assertion combined with a secret is refused" />
+    <t:check name="The verification key is discovered from the client's jwks_uri" />
+    <t:check name="The revocation endpoint accepts the same client authentication" />
+    <t:check name="The introspection endpoint accepts the same client authentication" />
+    <t:check name="private_key_jwt without jwks or jwks_uri cannot register" />
+    <t:check name="token_endpoint_auth_signing_alg none is refused" />
+    <t:check name="A profile without the feature refuses private_key_jwt registrations" />
+  </t:scenario>
+  <t:scenario xml:id="assertion-audience">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0148">oauth21-17-b0148</h:a>
+    </h:section>
+    <t:check name="An assertion whose aud is the issuer identifier, a single string, authenticates the client" />
+    <t:check name="The token endpoint URL as aud is refused" />
+    <t:check name="An array, even one holding only the issuer, or any other value is refused" />
+  </t:scenario>
+  <t:scenario xml:id="assertion-compatibility">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0148">oauth21-17-b0148</h:a>
+    </h:section>
+    <t:check name="The client a compatibility profile names keeps the OpenID Connect Core 9 audiences, and the application is audited" />
+    <t:check name="The override changes the audience only: an expired assertion from that client is still refused" />
+    <t:check name="Any other client under the same configuration is held to the issuer-only audience" />
+    <t:check name="An expired or disabled override applies to nobody" />
+  </t:scenario>
+  <t:scenario xml:id="assertion-audience-strict">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0148">oauth21-17-b0148</h:a>
+    </h:section>
+    <t:check name="A profile without the issuer-only rule keeps the OpenID Connect Core 9 audiences, and refuses others" />
+    <t:check name="A strict profile without JWT client authentication accepts no client assertion at all" />
+  </t:scenario>
+  <t:scenario xml:id="client-secret-jwt">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0064">oidc-registration-b0064</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0222">oidc-registration-b0222</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0078">rfc8725-b0078</h:a>
+    </h:section>
+    <t:check name="A client_secret_jwt client gets a server-generated secret of at least 256 bits" />
+    <t:check name="An HS256 assertion keyed with the client secret authenticates the client" />
+    <t:check name="An HS256 assertion keyed with a guessed password is refused" />
+    <t:check name="The secret itself is not accepted in place of the registered JWT method" />
+  </t:scenario>
+  <t:scenario xml:id="client-configuration">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0083">oidc-registration-b0083</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0088">oidc-registration-b0088</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0108">oidc-registration-b0108</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0110">oidc-registration-b0110</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0111">oidc-registration-b0111</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0112">oidc-registration-b0112</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0113">oidc-registration-b0113</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0115">oidc-registration-b0115</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0117">oidc-registration-b0117</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0119">oidc-registration-b0119</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0120">oidc-registration-b0120</h:a>
+    </h:section>
+    <t:check name="Registration returns a registration access token and the fully qualified client configuration URL" />
+    <t:check name="The server keeps only the digest of the registration access token" />
+    <t:check name="A read with the token answers 200 JSON with every registered member at the top level" />
+    <t:check name="A read changes nothing: a second read is the same and the record keeps its version" />
+    <t:check name="A token issued to another client is refused for this one with 401 invalid_token" />
+    <t:check name="An unknown client is 401, never 404" />
+    <t:check name="A read without a token is a bearer challenge without an error code" />
+    <t:check name="A client whose record an operator locked gets 403 with its valid token" />
+    <t:check name="Without the feature registration returns no token and the endpoint is not provisioned" />
+  </t:scenario>
+  <t:scenario xml:id="software-statements">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0152">rfc7591-b0152</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0172">rfc7591-b0172</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0224">rfc7591-b0224</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0251">rfc7591-b0251</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0376">rfc7591-b0376</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0378">rfc7591-b0378</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0183">rfc7591-b0183</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0072">oidc-registration-b0072</h:a>
+    </h:section>
+    <t:check name="A trusted statement's metadata take precedence over the plain JSON members" />
+    <t:check name="The response returns the statement unmodified and the metadata used from it at the top level" />
+    <t:check name="A second registration of single-instance software with the same software_id and version is refused" />
+    <t:check name="A statement from a publisher the server does not trust is unapproved" />
+    <t:check name="A statement must be signed by the publisher's key and carry an iss" />
+    <t:check name="software_id and software_version, metadata of another specification, are accepted and returned" />
+    <t:check name="Without the feature the statement is ignored as unknown metadata" />
+    <t:check name="A trusted statement is accepted directly as a client identifier without prior registration" />
+    <t:check name="Without the feature a statement is no client identifier" />
+  </t:scenario>
+  <t:scenario xml:id="localized-metadata">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0163">rfc7591-b0163</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0164">rfc7591-b0164</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0168">rfc7591-b0168</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0073">oidc-registration-b0073</h:a>
+    </h:section>
+    <t:check name="Members tagged with BCP 47 language tags are kept beside the untagged ones" />
+    <t:check name="Tagged values follow the rules of their member: https links, strings" />
+    <t:check name="Consent shows the name for the person's locales, tags compared case-insensitively and cut down subtag by subtag" />
+    <t:check name="Without a match the untagged value is shown as is" />
+    <t:check name="Without the feature tagged members are ignored as unknown metadata" />
+  </t:scenario>
+  <t:scenario xml:id="encryption-preferences">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0055">oidc-registration-b0055</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0056">oidc-registration-b0056</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0058">oidc-registration-b0058</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0059">oidc-registration-b0059</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0061">oidc-registration-b0061</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0062">oidc-registration-b0062</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0174">oidc-registration-b0174</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0180">oidc-registration-b0180</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0186">oidc-registration-b0186</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0192">oidc-registration-b0192</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0198">oidc-registration-b0198</h:a>
+    </h:section>
+    <t:check name="An offered encryption alg without its enc gets A128CBC-HS256" />
+    <t:check name="An enc without its alg is refused" />
+    <t:check name="Algorithms the issuer does not offer are refused" />
+    <t:check name="A profile without the features refuses the preferences" />
+  </t:scenario>
+  <t:scenario xml:id="sector-identifier">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0052">oidc-registration-b0052</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0124">oidc-registration-b0124</h:a>
+    </h:section>
+    <t:check name="A sector identifier document holding every redirect URI registers a pairwise client for the sector's host" />
+    <t:check name="A redirect URI missing from the sector document fails registration" />
+    <t:check name="A sector identifier must be an https URL" />
+    <t:check name="Pairwise redirect URIs on several hosts need a sector identifier" />
+    <t:check name="A profile without pairwise subjects refuses a sector identifier" />
+  </t:scenario>
+  <t:scenario xml:id="initial-access-token">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0190">rfc7591-b0190</h:a>
+    </h:section>
+    <t:check name="A registration with a valid initial access token is accepted; an unknown token is 401 invalid_token" />
+    <t:check name="A deployment that requires one admits only previously authorized parties" />
+    <t:check name="Without the feature the endpoint is open and the token is not read" />
+  </t:scenario>
+  <t:scenario xml:id="separate-registration">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0365">rfc7591-b0365</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0369">rfc7591-b0369</h:a>
+    </h:section>
+    <t:check name="client_credentials registered together with a user grant is invalid_client_metadata" />
+    <t:check name="Without the policy the grants register together" />
+  </t:scenario>
+  <t:scenario xml:id="registration-names">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0299">rfc7591-b0299</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0349">rfc7591-b0349</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0100">oidc-registration-b0100</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0068">oidc-registration-b0068</h:a>
+    </h:section>
+    <t:check name="Metadata names are case sensitive: a name differing only in case is not understood" />
+    <t:check name="Authentication method names are case sensitive" />
+    <t:check name="An error response may carry other members: an error_uri into the documentation" />
+    <t:check name="Without the documentation feature an error is error and description only" />
+    <t:check name="initiate_login_uri is an https URI" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-confidential">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0042">cimd-00-b0042</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0028">cimd-03-b0028</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0060">cimd-03-b0060</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0062">cimd-03-b0062</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0039">cimd-03-b0039</h:a>
+    </h:section>
+    <t:check name="A metadata document declaring private_key_jwt with its keys makes a confidential client that must authenticate with them" />
+    <t:check name="A private_key_jwt document without jwks or jwks_uri fails the authorization request" />
+    <t:check name="Without the feature a private_key_jwt document is refused" />
+    <t:check name="A profile that requires private_key_jwt documents refuses public ones and accepts confidential ones" />
+    <t:check name="A software statement in a metadata document is verified, and its values take precedence" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-trust-revocation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0044">cimd-00-b0044</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0082">cimd-03-b0082</h:a>
+    </h:section>
+    <t:check name="When the keys in a document change since the last fetch, the client's refresh families are revoked" />
+    <t:check name="A terminal failure caused by the issuer's own policy revokes the client's refresh families at once" />
+    <t:check name="A document that is merely invalid, or a profile without the feature, revokes nothing" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-service-methods">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0051">cimd-03-b0051</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0061">cimd-03-b0061</h:a>
+    </h:section>
+    <t:check name="A provisioned document advertises its authentication methods, even when only &quot;none&quot;" />
+    <t:check name="A client that supplies its public keys gets a private_key_jwt document" />
+    <t:check name="Without JWT client authentication the service publishes the posted document as before" />
+  </t:scenario>
+  <t:scenario xml:id="logo-display">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0120">cimd-03-b0120</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0121">cimd-03-b0121</h:a>
+    </h:section>
+    <t:check name="The logo is prefetched at registration and kept by the issuer" />
+    <t:check name="Consent shows the logo from the issuer's server, not from logo_uri" />
+    <t:check name="The issuer serves the kept image with its own media type" />
+    <t:check name="A file that is not a valid raster image, or an SVG image the content security policy forbids, is never shown" />
+    <t:check name="A metadata document client's logo is prefetched before its consent page" />
+    <t:check name="Without the feature nothing is fetched and no image is kept" />
+  </t:scenario>
+</t:feature-suite>

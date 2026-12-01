@@ -1,0 +1,70 @@
+import {actorRuntimes} from './testing/test-tools.mjs';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {Adapters,config,random,hash,NOW} from './adapters.mjs';
+import {CLIHost,EmbeddedHost} from './hosts.mjs';
+import {XStateHost} from './xstate-runtime.mjs';
+import {Scenario} from './exercise.mjs';
+import {sxmlPath} from './toolchain.mjs';
+execFileSync(sxmlPath(),['validate','--schema','schemas/features.xsd','scenarios/migration-compliance.xml']);
+const cases=JSON.parse(execFileSync(sxmlPath(),['xquery','--context-item=scenarios/migration-compliance.xml','--method=json','queries/features-json.xq'],{encoding:'utf8'}));
+const fingerprint=execFileSync('python3',['fingerprint.py'],{encoding:'utf8'}).trim(),results=[];
+for(const [engine,Host] of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactors-embedded',EmbeddedHost],['xstate',XStateHost]])){
+ const directory=mkdtempSync(tmpdir()+'/corpo-migration-'),options={database:directory+'/records.sqlite',keyDirectory:directory+'/keys'};
+ let adapters=new Adapters(options),host=new Host(adapters),driver=new Scenario(host,adapters);const checks=[];
+ const check=(name,value)=>{assert.ok(value,engine+': '+name);checks.push(name)};
+ const put=(namespace,key,value)=>adapters.db.prepare('INSERT INTO records(namespace,key,version,value) VALUES(?,?,1,?)').run(namespace,key,JSON.stringify(value));
+ function legacy(scope,{required=false,clientScope=scope,verified=false,authTime=NOW-37,applicationType='native'}={}){
+  const client={client_id:'legacy_'+random(),client_name:'Persisted legacy client',application_type:applicationType,redirect_uris:[applicationType==='native'?'http://127.0.0.1/callback':'https://mcp-client.example/callback'],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none',scope:clientScope,...(required?{require_auth_time:true}:{})};
+  const code=random(),verifier=random(),refresh=random(),family=random();
+  const grant={client_id:client.client_id,redirect_uri:client.redirect_uris[0],resource:config().resource,scope,subject:'user_legacy',nonce:random(),challenge:hash(verifier),challenge_method:'S256',auth_time:authTime,...(verified?{auth_time_verified:true}:{}),expires:NOW+120,consumed:false,refresh:true};
+  put('clients',client.client_id,client);put('codes',hash(code),grant);put('families',family,{revoked:false,client_id:client.client_id});put('refresh',hash(refresh),{...grant,family,expires:NOW+2592000});
+  return {client,code,verifier,refresh,scope};
+ }
+ const start=async request=>(await driver.start('token',request)).response;
+ const redeem=g=>start({grant_type:'authorization_code',client_id:g.client.client_id,code:g.code,code_verifier:g.verifier,redirect_uri:g.client.redirect_uris[0]});
+ const rotate=(g,patch={})=>start({grant_type:'refresh_token',client_id:g.client.client_id,refresh_token:g.refresh,...patch});
+ const denied=r=>r.status===400&&r.body.error==='invalid_grant'&&!['access_token','id_token','refresh_token'].some(name=>Object.hasOwn(r.body,name));
+ const record=(namespace,key)=>JSON.parse(adapters.db.prepare('SELECT value FROM records WHERE namespace=? AND key=?').get(namespace,key).value);
+ try{
+  const obsolete=legacy('openid mcp:read offline_access'),mcpCode=legacy('mcp:read'),mcpRefresh=legacy('mcp:read'),webRefresh=legacy('mcp:read',{applicationType:'web'}),strictRequired=legacy('mcp:read',{required:true});
+  const ordinary=legacy('openid mcp:read'),required=legacy('openid mcp:read',{required:true}),verified=legacy('openid mcp:read',{required:true,verified:true,authTime:NOW-123}),reduced=legacy('openid mcp:read',{clientScope:'mcp:read'});
+  const keyBefore=JSON.stringify(adapters.signingKeys.jwks()),signedBefore=adapters.jwt('corpo',{sub:'persisted-key-proof',iat:NOW,exp:NOW+300});
+  await host.close();host=null;adapters.close();adapters=null;
+  adapters=new Adapters(options);host=new Host(adapters);driver=new Scenario(host,adapters);driver.cfg=config(undefined,undefined,'oauth21');
+  check('SQLite records and signing keys survive the upgrade restart',record('codes',hash(obsolete.code)).scope===obsolete.scope&&JSON.stringify(adapters.signingKeys.jwks())===keyBefore&&(await adapters.verifyJWT('corpo',signedBefore)).valid);
+  const signatures=adapters.effects.filter(e=>e.event==='sign').length;
+  check('Strict issuer rejects a persisted legacy OpenID authorization code',denied(await redeem(obsolete)));
+  check('Strict issuer rejects a persisted legacy OpenID refresh token',denied(await rotate(obsolete)));
+  check('Requesting MCP scope cannot sanitize an obsolete OpenID refresh grant',denied(await rotate(obsolete,{scope:'mcp:read'})));
+  check('Rejected legacy grants produce no new signed tokens',adapters.effects.filter(e=>e.event==='sign').length===signatures);
+  check('Migration rejection does not silently narrow or consume old grant records',record('codes',hash(obsolete.code)).consumed===false&&record('refresh',hash(obsolete.refresh)).consumed===false&&record('refresh',hash(obsolete.refresh)).scope===obsolete.scope);
+  const codeTokens=await redeem(mcpCode),refreshTokens=await rotate(mcpRefresh);
+  check('Persisted MCP-only authorization code remains redeemable without ID token',codeTokens.status===200&&codeTokens.body.scope==='mcp:read'&&!codeTokens.body.id_token);
+  check('Persisted MCP-only refresh token remains usable without ID token',refreshTokens.status===200&&refreshTokens.body.scope==='mcp:read'&&!refreshTokens.body.id_token);
+  check('Persisted web refresh token without a browser session binding is refused',denied(await rotate(webRefresh)));
+  check('Strict MCP grants do not require irrelevant OpenID authentication time',(await redeem(strictRequired)).status===200);
+  await driver.register();const fresh=await driver.authorize({oauthOnly:true}),freshTokens=await driver.token(fresh);
+  check('Fresh strict reauthorization succeeds after legacy grant rejection',freshTokens.status===200&&freshTokens.body.scope==='mcp:read'&&!freshTokens.body.id_token&&(await driver.resource(freshTokens.body.access_token)).status===200);
+  driver.cfg=config(undefined,undefined,'oidc-dynamic');
+  const ordinaryCode=await redeem(ordinary),ordinaryRefresh=await rotate(ordinary);
+  const ordinaryIdentity=await adapters.verifyJWT('corpo',ordinaryCode.body.id_token),refreshIdentity=await adapters.verifyJWT('corpo',ordinaryRefresh.body.id_token);
+  check('Legacy numeric receipt time without provenance is omitted from ordinary code ID token',ordinaryCode.status===200&&ordinaryIdentity.valid&&!Object.hasOwn(ordinaryIdentity.claims,'auth_time'));
+  check('Legacy numeric receipt time without provenance is omitted after refresh',ordinaryRefresh.status===200&&refreshIdentity.valid&&!Object.hasOwn(refreshIdentity.claims,'auth_time'));
+  check('Required-time legacy code without provenance fails closed',denied(await redeem(required)));
+  check('Required-time legacy refresh without provenance fails closed',denied(await rotate(required)));
+  const verifiedCode=await redeem(verified),verifiedRefresh=await rotate(verified);
+  const verifiedIdentity=await adapters.verifyJWT('corpo',verifiedCode.body.id_token),verifiedRefreshed=await adapters.verifyJWT('corpo',verifiedRefresh.body.id_token);
+  check('Verified provider authentication time is emitted exactly for required-time code',verifiedCode.status===200&&verifiedIdentity.valid&&verifiedIdentity.claims.auth_time===NOW-123&&verifiedIdentity.claims.iat===NOW&&verifiedIdentity.claims.exp===NOW+300);
+  check('Verified provider time and provenance survive refresh rotation',verifiedRefresh.status===200&&verifiedRefreshed.valid&&verifiedRefreshed.claims.auth_time===NOW-123&&record('refresh',hash(verifiedRefresh.body.refresh_token)).auth_time_verified===true&&record('refresh',hash(verifiedRefresh.body.refresh_token)).auth_time===NOW-123);
+  check('Persisted code exceeding current client scope requires reauthorization',denied(await redeem(reduced)));
+  check('Persisted refresh exceeding current client scope cannot silently narrow',denied(await rotate(reduced,{scope:'mcp:read'})));
+  for(const c of cases)for(const name of c.checks)assert.ok(checks.includes(name),'Missing XML migration assertion '+name);
+  for(const name of checks)assert.ok(cases.some(c=>c.checks.includes(name)),'Undeclared migration assertion '+name);
+  results.push({engine,checks});console.log(engine+': '+checks.length+' durable migration and authentication-time assertions passed');
+ }finally{if(host)await host.close();if(adapters)adapters.close();rmSync(directory,{recursive:true,force:true})}
+}
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+writeFileSync('evidence/migration-compliance.xml','<?xml version="1.0"?><t:results xmlns:t="urn:corpo:tests" profile="shared" fingerprint="'+fingerprint+'">'+results.flatMap(r=>cases.map(c=>'<t:result scenario="'+c.id+'" engine="'+r.engine+'" profile="'+(c.id==='migration-strict-grants'?'oauth21':'oidc-dynamic')+'" status="passed" assertions="'+c.checks.length+'">'+c.checks.map(name=>'<t:check>'+esc(name)+'</t:check>').join('')+c.claims.map(h=>'<t:claim href="'+esc(h)+'"/>').join('')+'</t:result>')).join('')+'</t:results>');

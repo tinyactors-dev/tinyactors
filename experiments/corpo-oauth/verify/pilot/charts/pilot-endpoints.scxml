@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The token, revocation, introspection and device authorization endpoints,
+     given invalid input only (no real code, token or credential): the error
+     codes, the 401 challenge of client authentication, what a public client
+     may ask of introspection, and whether the device grant is refused to a
+     client whose metadata document does not list it. A success that needs a
+     signed-in user (a token, a revocation of a real token, an active
+     introspection) needs sign-in. Requirements the claim registry does not
+     hold (RFC 8628, RFC 8693, RFC 7009 2.2) are reported as observations. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="pilot-endpoints" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="observations" expr="[]" />
+    <data id="client" expr="null" />
+    <data id="cases" expr="[]" />
+    <data id="index" expr="0" />
+    <data id="r" expr="({})" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="pilot-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!context.metadata" target="done" />
+      <transition target="next">
+        <assign location="client" expr="target.clients.filter(function (c) { return c.purpose === 'cimd-public'; })[0]" />
+        <assign location="cases" expr="endpointCases(context.metadata, target.clients.filter(function (c) { return c.purpose === 'cimd-public'; })[0])" />
+      </transition>
+    </state>
+    <state id="next">
+      <transition cond="index &gt;= cases.length" target="judgeTokenMethod" />
+      <transition target="request" />
+    </state>
+    <state id="request">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="cases[index].request" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="next">
+        <assign location="r" expr="put(r, cases[index].id, _event.data)" />
+        <assign location="index" expr="index + 1" />
+      </transition>
+    </state>
+    <state id="judgeTokenMethod">
+      <onentry>
+        <assign location="verdicts" expr="!present(r, 'tokenGet') ? verdicts : judgeResponse(r.tokenGet, verdicts, 'judgeTokenMethod', ['oauth21-17-b0186'], r.tokenGet.status &gt;= 400 &amp;&amp; !(jsonObject(r.tokenGet) &amp;&amp; jsonObject(r.tokenGet).access_token), 'GET of the token endpoint is refused: ' + describe(r.tokenGet))" />
+      </onentry>
+      <transition target="judgeTokenErrors" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0186">oauth21-17-b0186</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Error responses (OAuth 2.1 3.2.4): 400 with a code from the list. -->
+    <state id="judgeTokenErrors">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(r.tokenEmpty, verdicts, 'judgeTokenErrors', ['oauth21-17-b0196'], r.tokenEmpty.status === 400 &amp;&amp; (errorCode(r.tokenEmpty) === 'invalid_request' || errorCode(r.tokenEmpty) === 'unsupported_grant_type') || r.tokenEmpty.status === 401 &amp;&amp; errorCode(r.tokenEmpty) === 'invalid_client', 'a token request with no parameters at all (no grant_type and no client): ' + describe(r.tokenEmpty) + ' (invalid_request for the missing grant_type, or invalid_client for the missing client, are both errors the request earns)')" />
+        <assign location="verdicts" expr="judgeResponse(r.tokenBogusCode, verdicts, 'judgeTokenErrors', ['oauth21-17-b0219', 'oauth21-17-b0306'], r.tokenBogusCode.status === 400 &amp;&amp; errorCode(r.tokenBogusCode) === 'invalid_grant', 'an authorization code that was never issued, for ' + client.client_id + ': ' + describe(r.tokenBogusCode))" />
+        <assign location="verdicts" expr="judgeResponse(r.tokenPassword, verdicts, 'judgeTokenErrors', ['rfc9700-b0130'], r.tokenPassword.status === 400 &amp;&amp; (errorCode(r.tokenPassword) === 'unsupported_grant_type' || errorCode(r.tokenPassword) === 'unauthorized_client'), 'the resource owner password credentials grant: ' + describe(r.tokenPassword))" />
+        <assign location="verdicts" expr="judgeResponse(r.tokenUnknownGrant, verdicts, 'judgeTokenErrors', ['oauth21-17-b0219', 'oauth21-13-b0276'], r.tokenUnknownGrant.status === 400 &amp;&amp; errorCode(r.tokenUnknownGrant) === 'unsupported_grant_type', 'an unknown grant_type: ' + describe(r.tokenUnknownGrant))" />
+        <assign location="observations" expr="observe(observations, 'judgeTokenErrors', 'token-error-cache-control', 'note', 'Cache-Control on the error responses (RFC 6749 5.2 and OAuth 2.1 require no-store only on responses with tokens): ' + ['tokenEmpty', 'tokenBogusCode', 'tokenPassword', 'tokenUnknownGrant'].map(function (id) { return id + ' ' + JSON.stringify(header(r[id], 'cache-control')); }).join(', '))" />
+      </onentry>
+      <transition target="judgeClientAuthentication" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0196">oauth21-17-b0196</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0219">oauth21-17-b0219</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0306">oauth21-17-b0306</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0130">rfc9700-b0130</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0276">oauth21-13-b0276</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Client authentication that fails through the Authorization header:
+         401, invalid_client, and a WWW-Authenticate challenge of its scheme. -->
+    <state id="judgeClientAuthentication">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(r.tokenBasicUnknown, verdicts, 'judgeClientAuthentication', ['oauth21-17-b0328', 'oauth21-17-b0202'], (r.tokenBasicUnknown.status === 401 || r.tokenBasicUnknown.status === 400) &amp;&amp; errorCode(r.tokenBasicUnknown) === 'invalid_client', 'client_secret_basic of an unknown client: ' + describe(r.tokenBasicUnknown))" />
+        <assign location="verdicts" expr="judgeResponse(r.tokenBasicUnknown, verdicts, 'judgeClientAuthentication', ['oauth21-17-b0221', 'oauth21-13-b0208'], r.tokenBasicUnknown.status === 401 &amp;&amp; basicChallenge(r.tokenBasicUnknown), 'status ' + r.tokenBasicUnknown.status + ', WWW-Authenticate ' + JSON.stringify(header(r.tokenBasicUnknown, 'www-authenticate')))" />
+      </onentry>
+      <transition target="judgeTokenCORS" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0328">oauth21-17-b0328</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0202">oauth21-17-b0202</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0221">oauth21-17-b0221</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-13-b0208">oauth21-13-b0208</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="judgeTokenCORS">
+      <onentry>
+        <assign location="verdicts" expr="!present(r, 'tokenPreflight') ? verdicts : judgeResponse(r.tokenPreflight, verdicts, 'judgeTokenCORS', ['oidc-discovery-b0107'], corsAllowed(r.tokenPreflight), 'a CORS preflight of the token endpoint from https://browser-client.example: HTTP ' + r.tokenPreflight.status + ', ' + cors(r.tokenPreflight) + ', Access-Control-Allow-Methods ' + JSON.stringify(header(r.tokenPreflight, 'access-control-allow-methods')))" />
+        <assign location="observations" expr="!present(r, 'tokenPreflight') ? observations : observe(observations, 'judgeTokenCORS', 'cors-token-endpoint', corsAllowed(r.tokenPreflight) ? 'consistent' : 'note', 'OAuth 2.1 (browser-based applications) requires CORS at the token endpoint only of a server that supports browser-based clients; the target says nothing either way: ' + cors(r.tokenPreflight))" />
+      </onentry>
+      <transition target="judgeTokenExchange" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#oidc-discovery-b0107">oidc-discovery-b0107</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="judgeTokenExchange">
+      <onentry>
+        <assign location="observations" expr="!present(r, 'tokenExchange') ? observations : observe(observations, 'judgeTokenExchange', 'rfc8693-invalid-subject-token', r.tokenExchange.status === 400 &amp;&amp; (errorCode(r.tokenExchange) === 'invalid_request' || errorCode(r.tokenExchange) === 'invalid_grant' || errorCode(r.tokenExchange) === 'unauthorized_client' || errorCode(r.tokenExchange) === 'invalid_client') ? 'consistent' : 'note', 'token exchange (RFC 8693 2.2.2: invalid_request for an invalid subject_token) with a subject_token that was never issued, as ' + client.client_id + ': ' + describe(r.tokenExchange))" />
+      </onentry>
+      <transition target="judgeRevocation" />
+    </state>
+    <!-- Revocation (RFC 7009 2.1, 2.2): token is required; an invalid token
+         is answered 200, not an error. -->
+    <state id="judgeRevocation">
+      <onentry>
+        <assign location="verdicts" expr="!present(r, 'revokeNoToken') ? notClaimed(verdicts, 'judgeRevocation', ['rfc7009-b0052'], 'revocation') : judgeResponse(r.revokeNoToken, verdicts, 'judgeRevocation', ['rfc7009-b0052'], r.revokeNoToken.status === 400 &amp;&amp; errorCode(r.revokeNoToken) === 'invalid_request', 'a revocation request without token: ' + describe(r.revokeNoToken))" />
+        <assign location="observations" expr="!present(r, 'revokeBogus') ? observations : observe(observations, 'judgeRevocation', 'rfc7009-2.2-invalid-token', r.revokeBogus.status === 200 ? 'consistent' : 'inconsistent', 'RFC 7009 2.2 (\'invalid tokens do not cause an error response\'; HTTP 200): a token that was never issued, revoked as ' + client.client_id + ': ' + describe(r.revokeBogus))" />
+        <assign location="observations" expr="!present(r, 'revokeBasicUnknown') ? observations : observe(observations, 'judgeRevocation', 'rfc7009-2.2.1-invalid-client', r.revokeBasicUnknown.status === 401 &amp;&amp; errorCode(r.revokeBasicUnknown) === 'invalid_client' &amp;&amp; basicChallenge(r.revokeBasicUnknown) ? 'consistent' : 'inconsistent', 'RFC 7009 2.2.1 refers to RFC 6749 5.2 (invalid_client; 401 with WWW-Authenticate when the client used the Authorization header): an unknown client with client_secret_basic: ' + describe(r.revokeBasicUnknown) + ', WWW-Authenticate ' + JSON.stringify(header(r.revokeBasicUnknown, 'www-authenticate')))" />
+        <assign location="verdicts" expr="!present(r, 'revokeBogus') ? verdicts : needsSignIn(verdicts, 'judgeRevocation', ['rfc7009-b0042'], 'revoking a real refresh token needs one, from a signed-in user')" />
+      </onentry>
+      <transition target="judgeIntrospection" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#rfc7009-b0052">rfc7009-b0052</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7009-b0042">rfc7009-b0042</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Introspection (RFC 7662 2.1): the endpoint requires some form of
+         authorization; a public client's client_id is not authentication. -->
+    <state id="judgeIntrospection">
+      <onentry>
+        <assign location="verdicts" expr="!present(r, 'introspectAnonymous') ? notClaimed(verdicts, 'judgeIntrospection', ['rfc7662-b0053'], 'introspection') : judgeResponse(r.introspectAnonymous, verdicts, 'judgeIntrospection', ['rfc7662-b0053'], r.introspectAnonymous.status === 401 || r.introspectAnonymous.status === 400 &amp;&amp; (errorCode(r.introspectAnonymous) === 'invalid_client' || errorCode(r.introspectAnonymous) === 'invalid_request') || r.introspectAnonymous.status === 403, 'introspection with no client authentication: ' + describe(r.introspectAnonymous))" />
+        <assign location="verdicts" expr="!present(r, 'introspectPublic') ? verdicts : judgeResponse(r.introspectPublic, verdicts, 'judgeIntrospection', ['rfc7662-b0053'], !(r.introspectPublic.status === 200 &amp;&amp; jsonObject(r.introspectPublic) !== null &amp;&amp; 'active' in jsonObject(r.introspectPublic)), 'introspection as the public client ' + client.client_id + ' (client_id only, token_endpoint_auth_method none): ' + describe(r.introspectPublic))" />
+        <assign location="verdicts" expr="!present(r, 'introspectPublic') || !(r.introspectPublic.status === 200 &amp;&amp; jsonObject(r.introspectPublic) !== null &amp;&amp; 'active' in jsonObject(r.introspectPublic)) ? verdicts : debatable(verdicts)" />
+        <assign location="observations" expr="!present(r, 'introspectBasicUnknown') ? observations : observe(observations, 'judgeIntrospection', 'rfc7662-invalid-client', r.introspectBasicUnknown.status === 401 ? 'consistent' : 'inconsistent', 'an unknown client with client_secret_basic: ' + describe(r.introspectBasicUnknown) + ', WWW-Authenticate ' + JSON.stringify(header(r.introspectBasicUnknown, 'www-authenticate')))" />
+        <assign location="verdicts" expr="!present(r, 'introspectAnonymous') ? verdicts : needsSignIn(verdicts, 'judgeIntrospection', ['rfc7662-b0070', 'rfc7662-b0101'], 'judging the answer for an active and an inactive token needs a token issued to a signed-in user, and a client allowed to introspect')" />
+      </onentry>
+      <transition target="judgeDevice" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#rfc7662-b0053">rfc7662-b0053</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7662-b0070">rfc7662-b0070</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc7662-b0101">rfc7662-b0101</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The device grant for a client whose metadata document lists only
+         authorization_code, refresh_token and jwt-bearer: the server takes the
+         intersection of the document's grant types and its own (CIMD 4.1). -->
+    <state id="judgeDevice">
+      <onentry>
+        <assign location="verdicts" expr="!present(r, 'deviceKnownClient') ? notClaimed(verdicts, 'judgeDevice', ['cimd-03-b0072'], 'a device authorization endpoint') : judgeResponse(r.deviceKnownClient, verdicts, 'judgeDevice', ['cimd-03-b0072'], !deviceIssued(r.deviceKnownClient) &amp;&amp; r.deviceKnownClient.status &gt;= 400, 'a device authorization request as ' + client.client_id + ', whose document lists grant_types ' + JSON.stringify(context.clientDocument ? context.clientDocument.grant_types : '(not fetched)') + ': ' + deviceText(r.deviceKnownClient))" />
+        <assign location="observations" expr="!present(r, 'deviceUnknownClient') ? observations : observe(observations, 'judgeDevice', 'rfc8628-unknown-client', r.deviceUnknownClient.status &gt;= 400 &amp;&amp; (errorCode(r.deviceUnknownClient) === 'invalid_client' || errorCode(r.deviceUnknownClient) === 'invalid_request' || errorCode(r.deviceUnknownClient) === 'unauthorized_client') ? 'consistent' : 'inconsistent', 'RFC 8628 3.2 (errors as RFC 6749 5.2): a device authorization request of an unknown client: ' + deviceText(r.deviceUnknownClient))" />
+        <assign location="observations" expr="!present(r, 'deviceKnownClient') ? observations : observe(observations, 'judgeDevice', 'rfc8628-unauthorized-grant', deviceIssued(r.deviceKnownClient) ? 'inconsistent' : 'consistent', 'RFC 8628 3.1 and RFC 6749 5.2 (unauthorized_client: the client is not authorized to use this grant type): ' + deviceText(r.deviceKnownClient))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#cimd-03-b0072">cimd-03-b0072</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, observations: observations, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

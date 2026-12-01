@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pairwise subject identifiers (OpenID Connect Core 8): two clients of
+     different sectors see different subjects for one end user, both differ
+     from the public one, and the same client sees the same subject again. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-pairwise" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="first" expr="null" />
+    <data id="second" expr="null" />
+    <data id="sub1" expr="''" />
+    <data id="sub2" expr="''" />
+    <data id="sub1again" expr="''" />
+    <data id="publicSub" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'pairwise-subjects')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oidc-core-b0630', 'oidc-core-b0632', 'oidc-core-b0636', 'oidc-core-b0637', 'oidc-registration-b0053'], 'pairwise-subjects')" />
+      </transition>
+      <transition target="registerFirst" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0630">oidc-core-b0630</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0632">oidc-core-b0632</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0636">oidc-core-b0636</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0637">oidc-core-b0637</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0053">oidc-registration-b0053</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="registerFirst">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {scope: 'openid', subject_type: 'pairwise', redirect_uris: ['https://sector-one.verifier.example/callback']})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="firstRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="firstRegistered">
+      <transition cond="registered201(response)" target="keepFirst" />
+      <transition target="done" />
+    </state>
+    <state id="keepFirst">
+      <onentry>
+        <assign location="first" expr="clientOf(response)" />
+      </onentry>
+      <transition target="registerSecond" />
+    </state>
+    <state id="registerSecond">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {scope: 'openid', subject_type: 'pairwise', redirect_uris: ['https://sector-two.verifier.example/callback']})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="secondRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secondRegistered">
+      <transition cond="registered201(response)" target="keepSecond" />
+      <transition target="done" />
+    </state>
+    <state id="keepSecond">
+      <onentry>
+        <assign location="second" expr="clientOf(response)" />
+      </onentry>
+      <transition target="firstGrant" />
+    </state>
+    <state id="firstGrant">
+      <invoke id="firstGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="first" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="({nonce: 'verifier-pairwise'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.firstGrantGrant" target="firstExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="firstExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, first, {grant_type: 'authorization_code', code: grant.result &amp;&amp; grant.result.callback ? grant.result.callback.code || '' : '', redirect_uri: first.redirect_uri, code_verifier: grant.verifier || ''})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="firstSubject">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="firstSubject">
+      <onentry>
+        <assign location="sub1" expr="jsonObject(response) &amp;&amp; payloadOf(jsonObject(response).id_token) ? payloadOf(jsonObject(response).id_token).sub : ''" />
+      </onentry>
+      <transition target="secondGrant" />
+    </state>
+    <state id="secondGrant">
+      <invoke id="secondGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="second" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="({nonce: 'verifier-pairwise'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.secondGrantGrant" target="secondExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secondExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, second, {grant_type: 'authorization_code', code: grant.result &amp;&amp; grant.result.callback ? grant.result.callback.code || '' : '', redirect_uri: second.redirect_uri, code_verifier: grant.verifier || ''})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="secondSubject">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secondSubject">
+      <onentry>
+        <assign location="sub2" expr="jsonObject(response) &amp;&amp; payloadOf(jsonObject(response).id_token) ? payloadOf(jsonObject(response).id_token).sub : ''" />
+      </onentry>
+      <transition target="publicGrant" />
+    </state>
+    <state id="publicGrant">
+      <invoke id="publicGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="context.clients.confidential" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: 'verifier-pairwise'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.publicGrantGrant" target="publicExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="publicExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, context.clients.confidential, merge({grant_type: 'authorization_code', code: grant.result &amp;&amp; grant.result.callback ? grant.result.callback.code || '' : '', redirect_uri: context.clients.confidential.redirect_uri, code_verifier: grant.verifier || ''}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="publicSubject">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="publicSubject">
+      <onentry>
+        <assign location="publicSub" expr="jsonObject(response) &amp;&amp; payloadOf(jsonObject(response).id_token) ? payloadOf(jsonObject(response).id_token).sub : ''" />
+      </onentry>
+      <transition target="againGrant" />
+    </state>
+    <state id="againGrant">
+      <invoke id="againGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="first" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="({nonce: 'verifier-pairwise'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.againGrantGrant" target="againExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="againExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, first, {grant_type: 'authorization_code', code: grant.result &amp;&amp; grant.result.callback ? grant.result.callback.code || '' : '', redirect_uri: first.redirect_uri, code_verifier: grant.verifier || ''})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="againSubject">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="againSubject">
+      <onentry>
+        <assign location="sub1again" expr="jsonObject(response) &amp;&amp; payloadOf(jsonObject(response).id_token) ? payloadOf(jsonObject(response).id_token).sub : ''" />
+      </onentry>
+      <transition target="pairwise" />
+    </state>
+    <state id="pairwise">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'pairwise', ['oidc-core-b0630', 'oidc-core-b0632', 'oidc-core-b0636', 'oidc-registration-b0053'], (sub1 !== '' &amp;&amp; sub2 !== '' &amp;&amp; sub1 !== sub2), (sub1 &amp;&amp; sub2 ? 'two sectors: ' + (sub1 !== sub2 ? 'different subjects' : 'the same subject') : 'no ID token for one of the pairwise clients'))" />
+        <assign location="verdicts" expr="judge(verdicts, 'pairwise', ['oidc-core-b0630'], (sub1 !== '' &amp;&amp; publicSub !== '' &amp;&amp; sub1 !== publicSub &amp;&amp; sub2 !== publicSub), (publicSub ? (sub1 !== publicSub &amp;&amp; sub2 !== publicSub ? 'pairwise subjects differ from the public one' : 'a pairwise subject equals the public one') : 'no public subject'))" />
+        <assign location="verdicts" expr="judge(verdicts, 'pairwise', ['oidc-core-b0637'], (sub1 !== '' &amp;&amp; sub1 === sub1again), (sub1again ? (sub1 === sub1again ? 'the same client sees the same subject again' : 'the subject changed between two sign-ins') : 'no second ID token'))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0630">oidc-core-b0630</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0632">oidc-core-b0632</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0636">oidc-core-b0636</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0053">oidc-registration-b0053</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0637">oidc-core-b0637</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

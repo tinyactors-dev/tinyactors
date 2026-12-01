@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This project's OAuth client chart (charts/oauth-client.scxml) as a deployed
+     web application: it runs in the lab's world (lab/world.mjs), and the
+     client-driver binding bridges the world to the real network, so every
+     request the client makes reaches the verifier's HTTPS listeners. Each round
+     the binding configures a new instance of the application against the
+     issuer the verifier names, and a person's browser drives it. -->
+<v:target xmlns:v="urn:corpo:verify" name="client-lab-oauth" version="1">
+  <v:description>Corpo OAuth client chart in the lab, a confidential web client (backend for frontend)</v:description>
+  <v:role>oauth-client</v:role>
+  <v:profile>oauth21</v:profile>
+  <v:features>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="resource-indicators"/>
+    <v:feature name="refresh-tokens"/>
+    <v:feature name="revocation"/>
+    <v:feature name="confidential-client"/>
+    <v:feature name="dynamic-registration"/>
+    <v:feature name="multiple-issuers"/>
+  </v:features>
+  <v:bindings>
+    <v:binding name="client-driver" module="../bindings/client-lab.mjs"/>
+  </v:bindings>
+</v:target>

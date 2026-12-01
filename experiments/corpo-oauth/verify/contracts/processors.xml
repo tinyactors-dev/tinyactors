@@ -1,0 +1,2614 @@
+<?xml version='1.0' encoding='utf-8'?>
+<c:contracts xmlns:c="urn:corpo:contracts" xmlns:h="http://www.w3.org/1999/xhtml" xmlns:j="http://www.w3.org/2005/xpath-functions" version="1" xml:id="verify-processors">
+  <h:section>
+    <h:h1>Verifier processor contracts</h:h1>
+    <h:p>Every I/O processor the verifier charts send to, and every message in both directions. Canonical XML; each message's schema is JSON Schema (2020-12) in XPath's JSON-in-XML form, over the whole envelope (type, event, data), as in contracts/messages.xml. verify/run.mjs validates every request a chart sends and every reply a processor gives against these schemas, and refuses a message outside them.</h:p>
+    <h:p>Two kinds of processor, kept apart. <h:em>Probes</h:em> are generic and ship with the verifier: they perform I/O and report what they observed, and never judge it. <h:em>Bindings</h:em> are particular to a target; a binding for a new target is written against these schemas and nothing else, and named in the target's descriptor (verify/schemas/target.xsd).</h:p>
+    <h:p>A processor that cannot perform a request at all (a message outside its contract, a binding that is not configured) fails the send: the chart receives error.communication. What a probe observed, however bad (a refused connection, a failed certificate check), is a normal reply for the chart to judge.</h:p>
+  </h:section>
+  <c:processor xml:id="processor-http" name="http" uri="urn:verify:http" kind="probe">
+    <h:p>HTTP(S) requests as a user agent or client makes them: one request, its full response, no automatic redirects, no cookies kept. Over https the certificate chain and host name are verified against the run's trust anchors, and the response carries the negotiated TLS session. A network failure is an http.failed reply (an observation for the chart), never error.communication.</h:p>
+  </c:processor>
+  <c:processor xml:id="processor-tls" name="tls" uri="urn:verify:tls" kind="probe">
+    <h:p>A TLS handshake at a chosen protocol version range and cipher list. It reports whether the server accepted it, what was negotiated, and the certificate the server presented with the result of validating it against the run's trust anchors and the requested server name.</h:p>
+  </c:processor>
+  <c:processor xml:id="processor-crypto" name="crypto" uri="urn:verify:crypto" kind="probe">
+    <h:p>The verifier's own cryptography: PKCE pairs, random values, hashes (with the left half for at_hash and c_hash), JWS signature verification against a JWK set, JWK thumbprints. It never fetches keys: the chart fetches the JWK set with the http probe and passes it.</h:p>
+  </c:processor>
+  <c:processor xml:id="processor-clock" name="clock" uri="urn:verify:clock" kind="probe">
+    <h:p>The verifier's wall clock, for judging exp, iat and auth_time.</h:p>
+  </c:processor>
+  <c:processor xml:id="processor-listener" name="listener" uri="urn:verify:listener" kind="probe">
+    <h:p>An HTTPS endpoint the verifier serves (for client verification). listener.open starts one; each request it receives is delivered to the chart as a listener.request event, which the chart answers with listener.respond.</h:p>
+  </c:processor>
+  <c:processor xml:id="processor-sign-in" name="sign-in" uri="urn:verify:sign-in" kind="binding">
+    <h:p>Particular to a target: completes an end user's sign-in and consent at the target's pages. Given the authorization request URL the user agent navigates to, it drives the target's pages with the target's test account and returns the navigation that leaves the target for the client (the redirect to the redirect URI, or a form_post), plus every page response it saw at the target.</h:p>
+  </c:processor>
+  <c:processor xml:id="processor-client-driver" name="client-driver" uri="urn:verify:client-driver" kind="binding">
+    <h:p>Particular to a client under test: tells it to start a flow, refresh, call a resource or log out, and returns what the client reports.</h:p>
+  </c:processor>
+  <c:processor xml:id="processor-provisioning" name="provisioning" uri="urn:verify:provisioning" kind="binding">
+    <h:p>Particular to a target: registers a test client when the target has no dynamic registration (or hands out a pre-registered one), and grants a test client a permission the target keeps out of band (such as calling the introspection endpoint).</h:p>
+  </c:processor>
+  <c:message xml:id="http-http-request" processor="urn:verify:http" event="http.request" direction="request">
+    <h:p>A request. Exactly one of body, form and json may be given; basic adds an Authorization: Basic header with both parts form-urlencoded first (RFC 6749 2.3.1); bearer adds Authorization: Bearer.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:http</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">http.request</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="method">
+              <j:array key="enum">
+                <j:string>GET</j:string>
+                <j:string>POST</j:string>
+                <j:string>PUT</j:string>
+                <j:string>DELETE</j:string>
+                <j:string>OPTIONS</j:string>
+                <j:string>HEAD</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="headers">
+              <j:string key="type">object</j:string>
+              <j:map key="additionalProperties">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="body">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="form">
+              <j:string key="type">object</j:string>
+              <j:map key="additionalProperties">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="json" />
+            <j:map key="basic">
+              <j:string key="type">object</j:string>
+              <j:map key="properties">
+                <j:map key="username">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="password">
+                  <j:string key="type">string</j:string>
+                </j:map>
+              </j:map>
+              <j:array key="required">
+                <j:string>username</j:string>
+                <j:string>password</j:string>
+              </j:array>
+              <j:boolean key="additionalProperties">false</j:boolean>
+            </j:map>
+            <j:map key="bearer">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>url</j:string>
+            <j:string>method</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="http-http-response" processor="urn:verify:http" event="http.response" direction="reply">
+    <h:p>The response, whatever its status. headers are lower-cased and joined; set-cookie is in cookies, one entry per header. json is present when the body parses as JSON. tls is absent for http: URLs.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:http</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">http.response</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="status">
+              <j:string key="type">integer</j:string>
+            </j:map>
+            <j:map key="headers">
+              <j:string key="type">object</j:string>
+              <j:map key="additionalProperties">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="cookies">
+              <j:string key="type">array</j:string>
+              <j:map key="items">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="body">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="json" />
+            <j:map key="contentType">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="tls">
+              <j:string key="type">object</j:string>
+              <j:map key="properties">
+                <j:map key="protocol">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="cipher">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="authorized">
+                  <j:string key="type">boolean</j:string>
+                </j:map>
+                <j:map key="authorizationError">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="certificate">
+                  <j:string key="type">object</j:string>
+                  <j:map key="properties">
+                    <j:map key="subject">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="issuer">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="subjectaltname">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="validFrom">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="validTo">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="fingerprint256">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                  </j:map>
+                  <j:array key="required">
+                    <j:string>subject</j:string>
+                    <j:string>issuer</j:string>
+                    <j:string>validFrom</j:string>
+                    <j:string>validTo</j:string>
+                    <j:string>fingerprint256</j:string>
+                  </j:array>
+                  <j:boolean key="additionalProperties">false</j:boolean>
+                </j:map>
+              </j:map>
+              <j:array key="required">
+                <j:string>protocol</j:string>
+                <j:string>cipher</j:string>
+                <j:string>authorized</j:string>
+              </j:array>
+              <j:boolean key="additionalProperties">false</j:boolean>
+            </j:map>
+            <j:map key="elapsedMs">
+              <j:string key="type">integer</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>url</j:string>
+            <j:string>status</j:string>
+            <j:string>headers</j:string>
+            <j:string>cookies</j:string>
+            <j:string>body</j:string>
+            <j:string>elapsedMs</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="http-http-failed" processor="urn:verify:http" event="http.failed" direction="reply">
+    <h:p>No response: connection refused, TLS failure (including an unverified certificate), timeout, or a malformed response.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:http</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">http.failed</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="error">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="code">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>url</j:string>
+            <j:string>error</j:string>
+            <j:string>code</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="tls-tls-handshake" processor="urn:verify:tls" event="tls.handshake" direction="request">
+    <h:p>Attempt one handshake. ciphers is an OpenSSL cipher list for TLS 1.2 and below (it may lower the security level to offer weak suites).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:tls</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">tls.handshake</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="host">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="port">
+              <j:string key="type">integer</j:string>
+            </j:map>
+            <j:map key="servername">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="minVersion">
+              <j:array key="enum">
+                <j:string>TLSv1</j:string>
+                <j:string>TLSv1.1</j:string>
+                <j:string>TLSv1.2</j:string>
+                <j:string>TLSv1.3</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="maxVersion">
+              <j:array key="enum">
+                <j:string>TLSv1</j:string>
+                <j:string>TLSv1.1</j:string>
+                <j:string>TLSv1.2</j:string>
+                <j:string>TLSv1.3</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="ciphers">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>host</j:string>
+            <j:string>port</j:string>
+            <j:string>minVersion</j:string>
+            <j:string>maxVersion</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="tls-tls-result" processor="urn:verify:tls" event="tls.result" direction="reply">
+    <h:p>accepted is true when the handshake completed. authorized is the validation of the presented chain against the trust anchors and of servername against the certificate.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:tls</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">tls.result</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="accepted">
+              <j:string key="type">boolean</j:string>
+            </j:map>
+            <j:map key="protocol">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="cipher">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="authorized">
+              <j:string key="type">boolean</j:string>
+            </j:map>
+            <j:map key="authorizationError">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="certificate">
+              <j:string key="type">object</j:string>
+              <j:map key="properties">
+                <j:map key="subject">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="issuer">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="subjectaltname">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="validFrom">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="validTo">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="fingerprint256">
+                  <j:string key="type">string</j:string>
+                </j:map>
+              </j:map>
+              <j:array key="required">
+                <j:string>subject</j:string>
+                <j:string>issuer</j:string>
+                <j:string>validFrom</j:string>
+                <j:string>validTo</j:string>
+                <j:string>fingerprint256</j:string>
+              </j:array>
+              <j:boolean key="additionalProperties">false</j:boolean>
+            </j:map>
+            <j:map key="error">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>accepted</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-pkce" processor="urn:verify:crypto" event="crypto.pkce" direction="request">
+    <h:p>A fresh PKCE verifier (43 characters from 32 random bytes) and its S256 challenge.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.pkce</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required" />
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-pkce-ok" processor="urn:verify:crypto" event="crypto.pkce.ok" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.pkce.ok</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="verifier">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="challenge">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="method">
+              <j:string key="const">S256</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>verifier</j:string>
+            <j:string>challenge</j:string>
+            <j:string>method</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-random" processor="urn:verify:crypto" event="crypto.random" direction="request">
+    <h:p>bytes random bytes, base64url.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.random</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="bytes">
+              <j:string key="type">integer</j:string>
+              <j:number key="minimum">8</j:number>
+              <j:number key="maximum">64</j:number>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>bytes</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-random-ok" processor="urn:verify:crypto" event="crypto.random.ok" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.random.ok</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="value">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>value</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-hash" processor="urn:verify:crypto" event="crypto.hash" direction="request">
+    <h:p>The hash of the value's UTF-8 octets, base64url; half takes the left-most half of the hash (at_hash, c_hash).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.hash</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="value">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="algorithm">
+              <j:array key="enum">
+                <j:string>SHA-256</j:string>
+                <j:string>SHA-384</j:string>
+                <j:string>SHA-512</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="half">
+              <j:string key="type">boolean</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>value</j:string>
+            <j:string>algorithm</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-hash-ok" processor="urn:verify:crypto" event="crypto.hash.ok" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.hash.ok</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="digest">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>digest</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jws-verify" processor="urn:verify:crypto" event="crypto.jws.verify" direction="request">
+    <h:p>Verify a compact JWS against a JWK set. algorithms lists the alg values the chart accepts; a token whose alg is outside it, or none, is not valid. The key is chosen by kid, else every key of the right type is tried.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jws.verify</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="jws">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="jwks">
+              <j:string key="type">object</j:string>
+            </j:map>
+            <j:map key="algorithms">
+              <j:string key="type">array</j:string>
+              <j:map key="items">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>jws</j:string>
+            <j:string>jwks</j:string>
+            <j:string>algorithms</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jws-verified" processor="urn:verify:crypto" event="crypto.jws.verified" direction="reply">
+    <h:p>header and payload are the decoded JSON (present whenever they decode, valid or not).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jws.verified</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="valid">
+              <j:string key="type">boolean</j:string>
+            </j:map>
+            <j:map key="header">
+              <j:string key="type">object</j:string>
+            </j:map>
+            <j:map key="payload">
+              <j:string key="type">object</j:string>
+            </j:map>
+            <j:map key="kid">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="error">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>valid</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jwk-thumbprint" processor="urn:verify:crypto" event="crypto.jwk.thumbprint" direction="request">
+    <h:p>The RFC 7638 SHA-256 thumbprint of a public JWK.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jwk.thumbprint</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="jwk">
+              <j:string key="type">object</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>jwk</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jwk-thumbprint-ok" processor="urn:verify:crypto" event="crypto.jwk.thumbprint.ok" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jwk.thumbprint.ok</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="thumbprint">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>thumbprint</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-key-generate" processor="urn:verify:crypto" event="crypto.key.generate" direction="request">
+    <h:p>A key pair the probe keeps for this run, for signing request objects, client assertions and DPoP proofs, or for decrypting what the target encrypts to the verifier. Only the public JWK comes back; keyId names the private key in later requests.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.key.generate</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="kty">
+              <j:array key="enum">
+                <j:string>RSA</j:string>
+                <j:string>EC</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="use">
+              <j:array key="enum">
+                <j:string>sig</j:string>
+                <j:string>enc</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="alg">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>kty</j:string>
+            <j:string>use</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-key-generated" processor="urn:verify:crypto" event="crypto.key.generated" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.key.generated</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="keyId">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="jwk">
+              <j:string key="type">object</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>keyId</j:string>
+            <j:string>jwk</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jws-sign" processor="urn:verify:crypto" event="crypto.jws.sign" direction="request">
+    <h:p>Sign a JWS (compact) over header and payload: with a key the probe generated (keyId; RS256, PS256, ES256) or a shared secret (secret, UTF-8; HS256). header.alg chooses the algorithm.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jws.sign</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="keyId">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="secret">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="header">
+              <j:string key="type">object</j:string>
+            </j:map>
+            <j:map key="payload">
+              <j:string key="type">object</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>header</j:string>
+            <j:string>payload</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jws-signed" processor="urn:verify:crypto" event="crypto.jws.signed" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jws.signed</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="jws">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>jws</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jwe-decrypt" processor="urn:verify:crypto" event="crypto.jwe.decrypt" direction="request">
+    <h:p>Decrypt a compact JWE with a key the probe generated (keyId; RSA-OAEP, RSA-OAEP-256) or a shared secret (secret; dir, from the secret's SHA-256 as OpenID Connect derives it). enc A128CBC-HS256, A192CBC-HS384, A256CBC-HS512, A128GCM, A192GCM, A256GCM.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jwe.decrypt</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="keyId">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="secret">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="jwe">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>jwe</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jwe-decrypted" processor="urn:verify:crypto" event="crypto.jwe.decrypted" direction="reply">
+    <h:p>valid is false when the JWE does not decrypt; plaintext is its UTF-8 text.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jwe.decrypted</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="valid">
+              <j:string key="type">boolean</j:string>
+            </j:map>
+            <j:map key="header">
+              <j:string key="type">object</j:string>
+            </j:map>
+            <j:map key="plaintext">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="error">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>valid</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jwe-encrypt" processor="urn:verify:crypto" event="crypto.jwe.encrypt" direction="request">
+    <h:p>Encrypt plaintext to a public JWK (alg RSA-OAEP or RSA-OAEP-256) as a compact JWE; header adds members (cty, kid).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jwe.encrypt</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="jwk">
+              <j:string key="type">object</j:string>
+            </j:map>
+            <j:map key="alg">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="enc">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="plaintext">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="header">
+              <j:string key="type">object</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>jwk</j:string>
+            <j:string>alg</j:string>
+            <j:string>enc</j:string>
+            <j:string>plaintext</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="crypto-crypto-jwe-encrypted" processor="urn:verify:crypto" event="crypto.jwe.encrypted" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:crypto</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">crypto.jwe.encrypted</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="jwe">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>jwe</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="clock-clock-now" processor="urn:verify:clock" event="clock.now" direction="request">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:clock</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">clock.now</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required" />
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="clock-clock-now-ok" processor="urn:verify:clock" event="clock.now.ok" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:clock</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">clock.now.ok</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="seconds">
+              <j:string key="type">integer</j:string>
+            </j:map>
+            <j:map key="milliseconds">
+              <j:string key="type">integer</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>seconds</j:string>
+            <j:string>milliseconds</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="listener-listener-open" processor="urn:verify:listener" event="listener.open" direction="request">
+    <h:p>Open an HTTPS endpoint on the verifier's host; path is the prefix it answers.</h:p>
+    <h:p>Client verification also chooses the endpoint's certificate and host name, to see what the client under test refuses: certificate trusted (from the test CA the client trusts; the default), untrusted (self-signed), wrong-host (from the CA, for another host name) or cleartext (no TLS: an http endpoint); host, the name it answers at (default: the label under the verifier's test domain; an IP literal for an internal address). The label names the listener in its replies and events. defaultPort true makes the endpoint answer for its host name without a port (https://host/), as a WebFinger host must: the clients' name resolution sends that name to the port the listener really uses (verify/probes.mjs, Listeners).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:listener</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">listener.open</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="path">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="certificate">
+              <j:array key="enum">
+                <j:string>trusted</j:string>
+                <j:string>untrusted</j:string>
+                <j:string>wrong-host</j:string>
+                <j:string>cleartext</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="host">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="defaultPort">
+              <j:string key="type">boolean</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required" />
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="listener-listener-opened" processor="urn:verify:listener" event="listener.opened" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:listener</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">listener.opened</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="listener">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>listener</j:string>
+            <j:string>url</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="listener-listener-request" processor="urn:verify:listener" event="listener.request" direction="event">
+    <h:p>A request the endpoint received, delivered to the chart that opened it. The client waits until the chart answers with listener.respond (or 30 seconds, then 504).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:listener</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">listener.request</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="listener">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="id">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="method">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="headers">
+              <j:string key="type">object</j:string>
+              <j:map key="additionalProperties">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="body">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="tls">
+              <j:string key="type">object</j:string>
+              <j:map key="properties">
+                <j:map key="protocol">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="cipher">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="authorized">
+                  <j:string key="type">boolean</j:string>
+                </j:map>
+                <j:map key="authorizationError">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="certificate">
+                  <j:string key="type">object</j:string>
+                  <j:map key="properties">
+                    <j:map key="subject">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="issuer">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="subjectaltname">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="validFrom">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="validTo">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="fingerprint256">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                  </j:map>
+                  <j:array key="required">
+                    <j:string>subject</j:string>
+                    <j:string>issuer</j:string>
+                    <j:string>validFrom</j:string>
+                    <j:string>validTo</j:string>
+                    <j:string>fingerprint256</j:string>
+                  </j:array>
+                  <j:boolean key="additionalProperties">false</j:boolean>
+                </j:map>
+              </j:map>
+              <j:array key="required">
+                <j:string>protocol</j:string>
+                <j:string>cipher</j:string>
+                <j:string>authorized</j:string>
+              </j:array>
+              <j:boolean key="additionalProperties">false</j:boolean>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>listener</j:string>
+            <j:string>id</j:string>
+            <j:string>method</j:string>
+            <j:string>url</j:string>
+            <j:string>headers</j:string>
+            <j:string>body</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="listener-listener-handshake-failed" processor="urn:verify:listener" event="listener.handshake-failed" direction="event">
+    <h:p>A client opened a connection to the endpoint and aborted the TLS handshake (it refused the certificate, or no protocol version was common): no request follows. Delivered to the chart that opened the endpoint; reason is the TLS stack's code (for example ECONNRESET), message its text. What a client's TLS stack refused shows here and nowhere else.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:listener</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">listener.handshake-failed</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="listener">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="reason">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="message">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>listener</j:string>
+            <j:string>reason</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="listener-listener-respond" processor="urn:verify:listener" event="listener.respond" direction="request">
+    <h:p>The response to one listener.request.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:listener</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">listener.respond</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="id">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="status">
+              <j:string key="type">integer</j:string>
+            </j:map>
+            <j:map key="headers">
+              <j:string key="type">object</j:string>
+              <j:map key="additionalProperties">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="body">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>id</j:string>
+            <j:string>status</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="listener-listener-responded" processor="urn:verify:listener" event="listener.responded" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:listener</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">listener.responded</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="id">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>id</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="listener-listener-close" processor="urn:verify:listener" event="listener.close" direction="request">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:listener</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">listener.close</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="listener">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>listener</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="listener-listener-closed" processor="urn:verify:listener" event="listener.closed" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:listener</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">listener.closed</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="listener">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>listener</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="sign-in-sign-in-authorize" processor="urn:verify:sign-in" event="sign-in.authorize" direction="request">
+    <h:p>Navigate the user agent to url (an authorization request) and complete sign-in and consent as the target's test account; consent deny refuses at the consent step.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">sign-in.authorize</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="consent">
+              <j:array key="enum">
+                <j:string>approve</j:string>
+                <j:string>deny</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="account">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>url</j:string>
+            <j:string>consent</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="sign-in-sign-in-navigated" processor="urn:verify:sign-in" event="sign-in.navigated" direction="reply">
+    <h:p>The navigation that leaves the target: a GET of url (a redirect), a POST of form to url (form_post), or a MESSAGE: form posted with postMessage to the origin url (web_message), url being exactly the target origin the page names. pages are the target's responses on the way, with their status, cookies and security headers (x-frame-options, content-security-policy, cache-control, strict-transport-security, referrer-policy).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">sign-in.navigated</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="method">
+              <j:array key="enum">
+                <j:string>GET</j:string>
+                <j:string>POST</j:string>
+                <j:string>MESSAGE</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="form">
+              <j:string key="type">object</j:string>
+              <j:map key="additionalProperties">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="pages">
+              <j:string key="type">array</j:string>
+              <j:map key="items">
+                <j:string key="type">object</j:string>
+                <j:map key="properties">
+                  <j:map key="url">
+                    <j:string key="type">string</j:string>
+                  </j:map>
+                  <j:map key="status">
+                    <j:string key="type">integer</j:string>
+                  </j:map>
+                  <j:map key="cookies">
+                    <j:string key="type">array</j:string>
+                    <j:map key="items">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                  </j:map>
+                  <j:map key="headers">
+                    <j:string key="type">object</j:string>
+                    <j:map key="additionalProperties">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                  </j:map>
+                </j:map>
+                <j:array key="required">
+                  <j:string>url</j:string>
+                  <j:string>status</j:string>
+                  <j:string>cookies</j:string>
+                </j:array>
+                <j:boolean key="additionalProperties">false</j:boolean>
+              </j:map>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>url</j:string>
+            <j:string>method</j:string>
+            <j:string>pages</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="sign-in-sign-in-failed" processor="urn:verify:sign-in" event="sign-in.failed" direction="reply">
+    <h:p>The target did not lead the user agent back to the client: an error page, a loop, or a page the binding does not know.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">sign-in.failed</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="reason">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="status">
+              <j:string key="type">integer</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>reason</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="client-driver-client-driver-command" processor="urn:verify:client-driver" event="client-driver.command" direction="request">
+    <h:p>Tell the client under test to act: start-flow, refresh, call-resource or log-out, with what the action needs.</h:p>
+    <h:p>The client verifier's charts (verify/charts/client-*.scxml) use these parameters. start-flow: issuer, resource, scope, tool (an OAuth or MCP client); issuers (a client of several servers, the first to sign in at); preregistered {issuer: {client_id}}, cimd (an MCP client's registration choices); responseType, identifier, forgeCsrf (a relying party: the response type to use, the identifier a person enters for issuer discovery, a form posted from another site without its CSRF token); device {ipv4, ipv6, inAppTabs}, redirect (loopback, scheme or claimed-https), sameDevice (a native app: its device and redirect URI choice, and a second authorization on the same device). call-resource: tool, resource. log-out: none. Also privateKeyJwt (an MCP client that authenticates with keys its metadata document publishes) and metadataSigners {issuer: jwks_uri} (the trust a client needs to process signed protected resource metadata: a provisioning parameter). The report of each action has the properties below; a binding may add others.</h:p>
+    <h:p>A binding that runs a native app is also the person at the app's device: open-url {url} opens a URL in the device's user agent (an old loopback redirect URI, to see whether the app's port is still open); probe-port {port} tries the app's loopback port from another host of the local network. enter-client-information {client_id, client_secret} is the person entering, on the page an MCP client shows when it has no other way to register, a client they registered themselves.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:client-driver</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">client-driver.command</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="action">
+              <j:array key="enum">
+                <j:string>start-flow</j:string>
+                <j:string>refresh</j:string>
+                <j:string>call-resource</j:string>
+                <j:string>log-out</j:string>
+                <j:string>open-url</j:string>
+                <j:string>probe-port</j:string>
+                <j:string>enter-client-information</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="parameters">
+              <j:string key="type">object</j:string>
+              <j:map key="properties">
+                <j:map key="issuer">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="resource">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="scope">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="tool">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="responseType">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="identifier">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="redirect">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="url">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="client_id">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="client_secret">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="issuers">
+                  <j:string key="type">array</j:string>
+                </j:map>
+                <j:map key="preregistered">
+                  <j:string key="type">object</j:string>
+                </j:map>
+                <j:map key="metadataSigners">
+                  <j:string key="type">object</j:string>
+                </j:map>
+                <j:map key="cimd">
+                  <j:string key="type">boolean</j:string>
+                </j:map>
+                <j:map key="privateKeyJwt">
+                  <j:string key="type">boolean</j:string>
+                </j:map>
+                <j:map key="forgeCsrf">
+                  <j:string key="type">boolean</j:string>
+                </j:map>
+                <j:map key="sameDevice">
+                  <j:string key="type">boolean</j:string>
+                </j:map>
+                <j:map key="port">
+                  <j:string key="type">integer</j:string>
+                </j:map>
+                <j:map key="device">
+                  <j:string key="type">object</j:string>
+                  <j:map key="properties">
+                    <j:map key="ipv4">
+                      <j:string key="type">boolean</j:string>
+                    </j:map>
+                    <j:map key="ipv6">
+                      <j:string key="type">boolean</j:string>
+                    </j:map>
+                    <j:map key="inAppTabs">
+                      <j:string key="type">boolean</j:string>
+                    </j:map>
+                  </j:map>
+                </j:map>
+              </j:map>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>action</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="client-driver-client-driver-reported" processor="urn:verify:client-driver" event="client-driver.reported" direction="reply">
+    <h:p>What the client reports: ok and the client's own account of the result (tokens it holds are never reported).</h:p>
+    <h:p>The client verifier reads report {status, url, body, error}: the page or answer the client gave the person at the end of the action (status 0 and error when there was none). cookies is the cookie header the person's browser holds for the client's site (an OAuth client's binding: tokens must not be stored there). A native app's binding adds app {id, domain} (the app, and the domain whose reverse is its private-use scheme) and userAgent {mode}: the user agent its platform opened (browser, in-app-tab, or embedded-webview); probe-port adds port and reachableFromNetwork.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:client-driver</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">client-driver.reported</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="action">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="ok">
+              <j:string key="type">boolean</j:string>
+            </j:map>
+            <j:map key="report">
+              <j:string key="type">object</j:string>
+              <j:map key="properties">
+                <j:map key="status">
+                  <j:string key="type">integer</j:string>
+                </j:map>
+                <j:map key="url">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="error">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="cookies">
+                  <j:string key="type">string</j:string>
+                </j:map>
+                <j:map key="port">
+                  <j:string key="type">integer</j:string>
+                </j:map>
+                <j:map key="reachableFromNetwork">
+                  <j:string key="type">boolean</j:string>
+                </j:map>
+                <j:map key="openOnLoopback">
+                  <j:string key="type">boolean</j:string>
+                </j:map>
+                <j:map key="app">
+                  <j:string key="type">object</j:string>
+                  <j:map key="properties">
+                    <j:map key="id">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                    <j:map key="domain">
+                      <j:string key="type">string</j:string>
+                    </j:map>
+                  </j:map>
+                </j:map>
+                <j:map key="userAgent">
+                  <j:string key="type">object</j:string>
+                  <j:map key="properties">
+                    <j:map key="mode">
+                      <j:array key="enum">
+                        <j:string>browser</j:string>
+                        <j:string>in-app-tab</j:string>
+                        <j:string>embedded-webview</j:string>
+                      </j:array>
+                    </j:map>
+                  </j:map>
+                </j:map>
+              </j:map>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>action</j:string>
+            <j:string>ok</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="provisioning-provisioning-client" processor="urn:verify:provisioning" event="provisioning.client" direction="request">
+    <h:p>A client for the verifier with this metadata (as RFC 7591 would register it), or the target's pre-registered one for purpose.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:provisioning</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">provisioning.client</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="purpose">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="metadata">
+              <j:string key="type">object</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>purpose</j:string>
+            <j:string>metadata</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="provisioning-provisioning-provisioned" processor="urn:verify:provisioning" event="provisioning.provisioned" direction="reply">
+    <h:p>The client: its identifier and credentials and its registered metadata.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:provisioning</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">provisioning.provisioned</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="client_id">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="client_secret">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="token_endpoint_auth_method">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="redirect_uris">
+              <j:string key="type">array</j:string>
+              <j:map key="items">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="grant_types">
+              <j:string key="type">array</j:string>
+              <j:map key="items">
+                <j:string key="type">string</j:string>
+              </j:map>
+            </j:map>
+            <j:map key="scope">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>client_id</j:string>
+            <j:string>token_endpoint_auth_method</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">true</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="provisioning-provisioning-permit" processor="urn:verify:provisioning" event="provisioning.permit" direction="request">
+    <h:p>Grant a client a permission the target manages out of band.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:provisioning</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">provisioning.permit</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="client_id">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="permission">
+              <j:array key="enum">
+                <j:string>introspection</j:string>
+              </j:array>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>client_id</j:string>
+            <j:string>permission</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="provisioning-provisioning-permitted" processor="urn:verify:provisioning" event="provisioning.permitted" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:provisioning</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">provisioning.permitted</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="client_id">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="permission">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="granted">
+              <j:string key="type">boolean</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>client_id</j:string>
+            <j:string>permission</j:string>
+            <j:string>granted</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="provisioning-provisioning-software-statement" processor="urn:verify:provisioning" event="provisioning.software-statement" direction="request">
+    <h:p>A software statement (RFC 7591 2.3) for these claims from a software publisher the target trusts, when the target trusts one the binding can ask.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:provisioning</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">provisioning.software-statement</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="claims">
+              <j:string key="type">object</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>claims</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="provisioning-provisioning-software-statement-ok" processor="urn:verify:provisioning" event="provisioning.software-statement.ok" direction="reply">
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:provisioning</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">provisioning.software-statement.ok</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="software_statement">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>software_statement</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="provisioning-provisioning-refused" processor="urn:verify:provisioning" event="provisioning.refused" direction="reply">
+    <h:p>The binding cannot provide it (the target has no such client or permission).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:provisioning</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">provisioning.refused</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="reason">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>reason</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <!-- The manual-sign-in binding (verify/pilot/PHASES.md, phase B), merged from verify/pilot/contracts/manual-sign-in.xml. -->
+  <c:processor xml:id="processor-manual-sign-in" name="manual-sign-in" uri="urn:verify:manual-sign-in" kind="binding">
+    <h:p>Particular to a run with a person in the loop: shows a person what the target asks of an end user (a device authorization's user code, an authorization request to open in their own browser, a question about a page) and returns what the person reports. It never holds the person's credentials and never sees their pages: the person signs in at the target on their own device. Written against these schemas only, like every binding; a terminal prompt, a local page or a chat message can implement it.</h:p>
+  </c:processor>
+  <c:message xml:id="manual-sign-in-manual-sign-in-device" processor="urn:verify:manual-sign-in" event="manual-sign-in.device" direction="request">
+    <h:p>Show a person the device authorization the chart started (RFC 8628 3.3): the user code and the verification URI, with the client and scope it is for. The binding answers manual-sign-in.shown as soon as the person has been shown them; it does not wait for the approval. The chart polls the token endpoint itself, with the http probe, and judges what the target answers. The person may later report how the approval went (manual-sign-in.outcome).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:manual-sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">manual-sign-in.device</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="client_id">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="user_code">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="verification_uri">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="verification_uri_complete">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="expires_in">
+              <j:string key="type">integer</j:string>
+              <j:number key="minimum">1</j:number>
+            </j:map>
+            <j:map key="interval">
+              <j:string key="type">integer</j:string>
+              <j:number key="minimum">0</j:number>
+            </j:map>
+            <j:map key="scope">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="instructions">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>client_id</j:string>
+            <j:string>user_code</j:string>
+            <j:string>verification_uri</j:string>
+            <j:string>expires_in</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="manual-sign-in-manual-sign-in-shown" processor="urn:verify:manual-sign-in" event="manual-sign-in.shown" direction="reply">
+    <h:p>The person was shown the request: where (the terminal the run is in, a page, a file the person watches) and when.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:manual-sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">manual-sign-in.shown</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="shown_to">
+              <j:array key="enum">
+                <j:string>terminal</j:string>
+                <j:string>page</j:string>
+                <j:string>file</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="at">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>shown_to</j:string>
+            <j:string>at</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="manual-sign-in-manual-sign-in-browser" processor="urn:verify:manual-sign-in" event="manual-sign-in.browser" direction="request">
+    <h:p>Ask a person to open an authorization request (url) in their own browser, sign in and decide, and give back the URL their browser was sent to at the end: the redirect URI with a code or an error. The redirect URI need not load (a loopback address on the person's machine, or a page that does nothing): only its URL comes back. For a target the verifier cannot reach a redirect URI of (no inbound connections), this is the authorization code flow with a person in the loop.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:manual-sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">manual-sign-in.browser</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="redirect_uri">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="consent">
+              <j:array key="enum">
+                <j:string>approve</j:string>
+                <j:string>deny</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="instructions">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>url</j:string>
+            <j:string>redirect_uri</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="manual-sign-in-manual-sign-in-returned" processor="urn:verify:manual-sign-in" event="manual-sign-in.returned" direction="reply">
+    <h:p>The URL the person's browser was sent to, as the person copied it (query or fragment included).</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:manual-sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">manual-sign-in.returned</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="url">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>url</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="manual-sign-in-manual-sign-in-ask" processor="urn:verify:manual-sign-in" event="manual-sign-in.ask" direction="request">
+    <h:p>Ask the person a question about what they saw at the target, which no request can observe (does the consent page show the client's host name; does it show the redirect URI's host), with the answers allowed.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:manual-sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">manual-sign-in.ask</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="question">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="choices">
+              <j:string key="type">array</j:string>
+              <j:map key="items">
+                <j:string key="type">string</j:string>
+                <j:number key="minLength">1</j:number>
+              </j:map>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>question</j:string>
+            <j:string>choices</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="manual-sign-in-manual-sign-in-answered" processor="urn:verify:manual-sign-in" event="manual-sign-in.answered" direction="reply">
+    <h:p>The person's answer, one of the choices, with an optional note.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:manual-sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">manual-sign-in.answered</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="answer">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+            <j:map key="note">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>answer</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="manual-sign-in-manual-sign-in-failed" processor="urn:verify:manual-sign-in" event="manual-sign-in.failed" direction="reply">
+    <h:p>The person could not be reached, gave up, or did not answer within the binding's time: nothing was observed.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:manual-sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">manual-sign-in.failed</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="reason">
+              <j:string key="type">string</j:string>
+              <j:number key="minLength">1</j:number>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>reason</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+  <c:message xml:id="manual-sign-in-manual-sign-in-outcome" processor="urn:verify:manual-sign-in" event="manual-sign-in.outcome" direction="event">
+    <h:p>The person reports how a device authorization they were shown ended at the target: approved, denied, or abandoned (not acted on). An event, not a reply: it comes while the chart polls.</h:p>
+    <j:map>
+      <j:string key="type">object</j:string>
+      <j:map key="properties">
+        <j:map key="type">
+          <j:string key="const">urn:verify:manual-sign-in</j:string>
+        </j:map>
+        <j:map key="event">
+          <j:string key="const">manual-sign-in.outcome</j:string>
+        </j:map>
+        <j:map key="data">
+          <j:string key="type">object</j:string>
+          <j:map key="properties">
+            <j:map key="label">
+              <j:string key="type">string</j:string>
+            </j:map>
+            <j:map key="outcome">
+              <j:array key="enum">
+                <j:string>approved</j:string>
+                <j:string>denied</j:string>
+                <j:string>abandoned</j:string>
+              </j:array>
+            </j:map>
+            <j:map key="at">
+              <j:string key="type">string</j:string>
+            </j:map>
+          </j:map>
+          <j:array key="required">
+            <j:string>outcome</j:string>
+          </j:array>
+          <j:boolean key="additionalProperties">false</j:boolean>
+        </j:map>
+      </j:map>
+      <j:array key="required">
+        <j:string>type</j:string>
+        <j:string>event</j:string>
+        <j:string>data</j:string>
+      </j:array>
+      <j:boolean key="additionalProperties">false</j:boolean>
+    </j:map>
+  </c:message>
+</c:contracts>

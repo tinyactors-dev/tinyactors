@@ -1,0 +1,265 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="client-resolve" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="serviceClient" expr="false" />
+    <data id="serviceExpires" expr="0" />
+    <data id="problem" expr="'invalid_client'" />
+    <data id="keysDigest" expr="''" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="checkTrustedIdentifier">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="checkTrustedIdentifier">
+      <transition cond="(uri(req.client_id) &amp;&amp; uri(req.client_id).scheme==='https' &amp;&amp; (req.client_id===cfg.issuer || req.client_id===cfg.resource)) || ['https://accounts.google.com','accounts.google.com'].indexOf(req.client_id)&gt;=0" target="invalid" />
+      <transition target="lookup" />
+    </state>
+    <state id="lookup">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'clients',key:req.client_id || ''})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; (cfg.mcpRedirectPolicy!==true || _event.data.value.redirect_uris===undefined &amp;&amp; Array.isArray(_event.data.value.grant_types) &amp;&amp; _event.data.value.grant_types.indexOf('authorization_code')&lt;0 &amp;&amp; _event.data.value.grant_types.indexOf('implicit')&lt;0 || Array.isArray(_event.data.value.redirect_uris) &amp;&amp; _event.data.value.redirect_uris.length&gt;0 &amp;&amp; _event.data.value.redirect_uris.every(mcpRedirectValid))" target="resolved">
+        <assign location="client" expr="_event.data.value" />
+      </transition>
+      <!-- A client identifier of this issuer's own CIMD Service is read from the
+           store it provisions into, not fetched over HTTP. -->
+      <transition event="get.ok" cond="typeof req.client_id==='string' &amp;&amp; req.client_id.indexOf(cfg.issuer+'/cimd/')===0" target="serviceDocument" />
+      <!-- RFC 7591 2.3: with the feature, a software statement from a trusted
+           publisher is accepted directly as a client identifier, without a
+           prior registration: a public client whose metadata it asserts. -->
+      <transition event="get.ok" cond="offers(cfg,'software-statements') &amp;&amp; typeof req.client_id==='string' &amp;&amp; /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(req.client_id)" target="statementClient" />
+      <transition event="get.ok" cond="uri(req.client_id) &amp;&amp; uri(req.client_id).scheme==='https' &amp;&amp; uri(req.client_id).path.length&gt;1 &amp;&amp; uri(req.client_id).path.split('/').every(function(segment){return !/^(?:\.|%2e){1,2}$/i.test(segment);}) &amp;&amp; uri(req.client_id).query===undefined &amp;&amp; uri(req.client_id).fragment===undefined" target="document" />
+      <transition event="get.ok" target="invalid" />
+    </state>
+    <state id="statementClient">
+      <invoke id="statementClient" src="software-statement.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="input" expr="({software_statement:req.client_id})" />
+      </invoke>
+      <transition event="done.invoke.statementClient" cond="_event.data.ok" target="statementClientMetadata">
+        <assign location="client" expr="Object.assign(_event.data.input,{token_endpoint_auth_method:'none'})" />
+      </transition>
+      <transition event="done.invoke.statementClient" target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0183">rfc7591-b0183</h:a></h:p></h:aside>
+    </state>
+    <state id="statementClientMetadata">
+      <invoke id="statementMetadata" src="client-metadata.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="input" expr="client" />
+        <param name="urlClient" expr="false" />
+      </invoke>
+      <transition event="done.invoke.statementMetadata" cond="_event.data.client" target="resolved">
+        <assign location="client" expr="Object.assign(_event.data.client,{client_id:req.client_id,software_statement:req.client_id})" />
+      </transition>
+      <transition event="done.invoke.statementMetadata" target="invalid" />
+    </state>
+    <state id="serviceDocument">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'cimd-documents',key:req.client_id.slice((cfg.issuer+'/cimd/').length)})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value &amp;&amp; _event.data.value.document &amp;&amp; typeof _event.data.value.expires==='number'" target="serviceTime">
+        <assign location="client" expr="_event.data.value.document" />
+        <assign location="serviceExpires" expr="_event.data.value.expires" />
+      </transition>
+      <transition event="get.ok" target="invalid" />
+    </state>
+    <!-- An expired service document is no longer provisioned. -->
+    <state id="serviceTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="serviceExpires&gt;_event.data.seconds" target="validate">
+        <assign location="serviceClient" expr="true" />
+      </transition>
+      <transition event="now.ok" target="invalid" />
+    </state>
+    <state id="document">
+      <onentry>
+        <send type="urn:corpo:http" event="http.document" id="http.document">
+          <content expr="({url:req.client_id,clientPolicy:{profile:cfg.profile,scopes:cfg.scopes,mcpRedirectPolicy:cfg.mcpRedirectPolicy===true}})" />
+        </send>
+      </onentry>
+      <transition event="http.documented" cond="_event.data.status===200" target="statement">
+        <assign location="client" expr="_event.data.body" />
+      </transition>
+      <transition event="http.documented" target="invalid" />
+    </state>
+    <!-- CIMD 03: a software statement in the document is an independently
+         verifiable signal; with the feature it is verified like one sent to
+         registration, and its values take precedence. -->
+    <state id="statement">
+      <transition cond="offers(cfg,'software-statements') &amp;&amp; client &amp;&amp; typeof client==='object' &amp;&amp; !Array.isArray(client) &amp;&amp; client.software_statement!==undefined &amp;&amp; (typeof client.software_statement!=='string' || !client.software_statement)" target="forgetDocument" />
+      <transition cond="offers(cfg,'software-statements') &amp;&amp; client &amp;&amp; typeof client==='object' &amp;&amp; !Array.isArray(client) &amp;&amp; client.software_statement!==undefined" target="statementVerify" />
+      <transition target="validate" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0039">cimd-03-b0039</h:a></h:p></h:aside>
+    </state>
+    <state id="statementVerify">
+      <invoke id="statement" src="software-statement.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="input" expr="client" />
+      </invoke>
+      <transition event="done.invoke.statement" cond="_event.data.ok" target="validate">
+        <assign location="client" expr="Object.assign(_event.data.input,{client_id:client.client_id,software_statement:_event.data.statement})" />
+      </transition>
+      <transition event="done.invoke.statement" target="forgetDocument" />
+    </state>
+    <state id="validate">
+      <invoke id="metadata" src="client-metadata.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="input" expr="client" />
+        <param name="urlClient" expr="true" />
+        <param name="exempt" expr="serviceClient===true" />
+      </invoke>
+      <!-- CIMD 03 3: the document's client_id is the URL it was fetched from. -->
+      <transition event="done.invoke.metadata" cond="_event.data.client &amp;&amp; client.client_id===req.client_id &amp;&amp; typeof client.client_name==='string' &amp;&amp; offers(cfg,'cimd-trust-revocation') &amp;&amp; serviceClient!==true" target="keys">
+        <assign location="client" expr="Object.assign(_event.data.client,{client_id:req.client_id},typeof client.software_statement==='string'?{software_statement:client.software_statement}:{})" />
+      </transition>
+      <transition event="done.invoke.metadata" cond="_event.data.client &amp;&amp; client.client_id===req.client_id &amp;&amp; typeof client.client_name==='string'" target="logo">
+        <assign location="client" expr="Object.assign(_event.data.client,{client_id:req.client_id},typeof client.software_statement==='string'?{software_statement:client.software_statement}:{})" />
+      </transition>
+      <transition event="done.invoke.metadata" cond="client &amp;&amp; typeof client==='object' &amp;&amp; !Array.isArray(client) &amp;&amp; typeof client.client_id==='string' &amp;&amp; client.client_id!==req.client_id" target="revokeClientFamilies" />
+      <transition event="done.invoke.metadata" cond="serviceClient===true" target="invalid" />
+      <!-- CIMD 03 "Metadata Discovery Errors": a terminal failure caused by this
+           issuer's own trust or policy MAY invalidate the client's outstanding
+           refresh tokens at once; with the feature, it does. -->
+      <transition event="done.invoke.metadata" cond="offers(cfg,'cimd-trust-revocation') &amp;&amp; policyRefusal(_event.data)" target="revokeForPolicy" />
+      <transition event="done.invoke.metadata" target="forgetDocument" />
+    </state>
+    <state id="revokeForPolicy">
+      <onentry>
+        <send type="urn:corpo:store" event="revoke-client-families" id="revoke-for-policy">
+          <content expr="({clientId:req.client_id})" />
+        </send>
+      </onentry>
+      <transition event="revoke-client-families.ok" target="forgetDocument" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0082">cimd-03-b0082</h:a></h:p></h:aside>
+    </state>
+    <!-- CIMD 03 "Changes in Client Keys": when the jwks_uri, or the keys it or the
+         document holds, changed since the last fetch, the server MAY revoke the
+         client's tokens; with the feature, it revokes its grants' refresh
+         families, and remembers the new keys. -->
+    <state id="keys">
+      <transition cond="typeof client.jwks_uri==='string'" target="keysDocument" />
+      <transition target="keysHash">
+        <assign location="keysDigest" expr="JSON.stringify({jwks:client.jwks===undefined?null:client.jwks})" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-00-b0044">cimd-00-b0044</h:a></h:p></h:aside>
+    </state>
+    <state id="keysDocument">
+      <onentry>
+        <send type="urn:corpo:http" event="http.document" id="client-keys">
+          <content expr="({url:client.jwks_uri})" />
+        </send>
+      </onentry>
+      <transition event="http.documented" target="keysHash">
+        <assign location="keysDigest" expr="JSON.stringify({jwks_uri:client.jwks_uri,jwks:_event.data.status===200?_event.data.body:null})" />
+      </transition>
+    </state>
+    <state id="keysHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="keys-hash">
+          <content expr="({value:keysDigest})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="keysRecord">
+        <assign location="keysDigest" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="keysRecord">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="keys-get">
+          <content expr="({namespace:'cimd-keys',key:req.client_id})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value &amp;&amp; _event.data.value.digest===keysDigest" target="logo" />
+      <transition event="get.ok" cond="_event.data.found" target="revokeForKeys" />
+      <transition event="get.ok" target="keysRemember" />
+    </state>
+    <state id="revokeForKeys">
+      <onentry>
+        <send type="urn:corpo:store" event="revoke-client-families" id="revoke-for-keys">
+          <content expr="({clientId:req.client_id})" />
+        </send>
+      </onentry>
+      <transition event="revoke-client-families.ok" target="keysRemember" />
+    </state>
+    <state id="keysRemember">
+      <onentry>
+        <send type="urn:corpo:store" event="put" id="keys-put">
+          <content expr="({namespace:'cimd-keys',key:req.client_id,value:{digest:keysDigest}})" />
+        </send>
+      </onentry>
+      <transition event="put.ok" target="logo" />
+    </state>
+    <!-- A refused document leaves the processor's cache, so a corrected one is
+         fetched on the next request. -->
+    <state id="forgetDocument">
+      <onentry>
+        <send type="urn:corpo:http" event="http.document.forget" id="http.document.forget">
+          <content expr="({url:req.client_id,clientPolicy:{profile:cfg.profile,scopes:cfg.scopes,mcpRedirectPolicy:cfg.mcpRedirectPolicy===true}})" />
+        </send>
+      </onentry>
+      <transition event="http.document.forget.ok" target="invalid" />
+    </state>
+    <state id="revokeClientFamilies">
+      <onentry>
+        <send type="urn:corpo:store" event="revoke-client-families" id="revoke-client-families">
+          <content expr="({clientId:req.client_id})" />
+        </send>
+      </onentry>
+      <transition event="revoke-client-families.ok" target="invalid" />
+    </state>
+    <!-- CIMD 03 "Displaying Logos to End-Users": a document client's logo is
+         prefetched before the authorization page shows it. -->
+    <state id="logo">
+      <invoke id="logo" src="logo.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="url" expr="serviceClient===true?null:client.logo_uri" />
+      </invoke>
+      <transition event="done.invoke.logo" cond="typeof _event.data.key==='string'" target="resolved">
+        <assign location="client.logo_image" expr="_event.data.key" />
+      </transition>
+      <transition event="done.invoke.logo" target="resolved" />
+    </state>
+    <final id="resolved">
+      <donedata>
+        <content expr="({ok:true,client:client})" />
+      </donedata>
+    </final>
+    <final id="invalid">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_client'})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry />
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

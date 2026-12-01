@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="mtls-over-https">
+    <h:section>
+      <h:p>Mutual-TLS client authentication and certificate-bound access tokens (RFC 8705) over Node's HTTPS server, with certificates made by openssl: a CA for clients, a client certificate it signed, another it signed for someone else, and a self-signed one.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0079">oauth21-13-b0079</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0081">oauth21-17-b0081</h:a>
+    </h:section>
+    <t:check name="The complete profile advertises tls_client_auth at every authenticated endpoint and certificate-bound access tokens" />
+    <t:check name="A client registers for tls_client_auth with its certificate's subject DN and gets no client secret" />
+    <t:check name="Over a TLS connection that presents its CA-signed certificate the client gets an access token bound to the certificate's SHA-256 thumbprint" />
+    <t:check name="Without a certificate, with a self-signed certificate of the same subject, or with another client's CA-signed certificate, the token request is invalid_client" />
+    <t:check name="The resource accepts the bound token only over a connection that presents the same certificate" />
+    <t:check name="A strict profile neither advertises nor registers tls_client_auth" />
+  </t:scenario>
+</t:feature-suite>

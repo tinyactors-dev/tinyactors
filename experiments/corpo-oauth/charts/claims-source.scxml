@@ -1,0 +1,110 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- A Claims Provider (OIDC Core 5.6.2): another issuer that holds Claims about an
+     End-User and returns them as a JWT it signs, to the bearer of an access token
+     it issued. An OpenID Provider aggregates the JWT, or refers a client to this
+     endpoint (distributed). Upstream providers are this provider: the same charts
+     under the Claims Provider's own issuer. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="claims-source" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="claims" expr="null" />
+    <data id="currentTime" expr="null" />
+    <data id="held" expr="null" />
+    <data id="jwt" expr="''" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="access">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <!-- "Access Token enabling retrieval of the Claims from the endpoint URL by
+         using the OAuth 2.0 Bearer Token Usage protocol". -->
+    <state id="access">
+      <invoke id="access" src="access-check.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.access" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.access" cond="_event.data.ok" target="load">
+        <assign location="claims" expr="_event.data.claims" />
+      </transition>
+      <transition event="done.invoke.access" target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0494">oidc-core-b0494</h:a></h:p></h:aside>
+    </state>
+    <state id="load">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'claims-source',key:claims.sub})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" target="clock">
+        <assign location="held" expr="sourceClaims(_event.data.found?_event.data.value.claims:{},req.claims)" />
+      </transition>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="sign">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- "An iss (issuer) Claim SHOULD be included in any JWT issued by a Claims
+         Provider"; "a sub Claim SHOULD NOT be provided" (its subject identifies
+         the End-User at the Claims Provider only, and is left out). -->
+    <state id="sign">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="sign">
+          <content expr="({keyRef:'corpo',type:'JWT',claims:Object.assign({},held,{iss:cfg.issuer,iat:currentTime})})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" target="returned">
+        <assign location="jwt" expr="_event.data.jwt" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0491">oidc-core-b0491</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0492">oidc-core-b0492</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0496">oidc-core-b0496</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0498">oidc-core-b0498</h:a></h:p></h:aside>
+    </state>
+    <!-- "The endpoint URL MUST return the Claim as a JWT." -->
+    <final id="returned">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store','Content-Type':'application/jwt'},body:jwt})" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0493">oidc-core-b0493</h:a></h:p></h:aside>
+    </final>
+    <final id="invalid">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:401,headers:{'Cache-Control':'no-store','WWW-Authenticate':req.bearer?'Bearer error=&quot;invalid_token&quot;':'Bearer realm=&quot;claims&quot;'},body:req.bearer?{error:'invalid_token'}:{}})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="({requestId:req.requestId,status:503,headers:{'Cache-Control':'no-store'},body:{error:'temporarily_unavailable'}})" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<scenario xmlns="urn:corpo:lab" title="Signing in through an upstream provider">
+  <description>
+    Notes is a web application. It signs Alice in at mcp.lab, an OAuth 2.1
+    provider that has no passwords of its own: it logs its users in at idp.lab,
+    an OpenID provider, as that provider's client. Both providers are the same
+    charts under different issuers and profiles.
+  </description>
+  <provider origin="https://idp.lab" profile="oidc-dynamic"/>
+  <provider origin="https://mcp.lab" profile="oauth21" upstream="https://idp.lab"/>
+  <client origin="https://notes.lab" issuer="https://mcp.lab" name="Notes"/>
+  <person name="alice"/>
+  <steps>
+    <open person="alice" url="https://notes.lab/login" say="Alice opens Notes and signs in. Notes reads mcp.lab's metadata and sends her there with a PKCE challenge; mcp.lab sends her on to idp.lab, which shows its login page."/>
+    <expect person="alice" origin="https://login.lab" text="Sign in"/>
+    <press person="alice" button="Alice" say="idp.lab knows who she is now, and asks whether mcp.lab may know it too."/>
+    <expect person="alice" origin="https://idp.lab" text="Allow"/>
+    <press person="alice" button="Allow" say="Back at mcp.lab: it redeemed idp.lab's code, checked the ID token, and asks whether Notes may read for her."/>
+    <expect person="alice" origin="https://mcp.lab" text="Notes"/>
+    <press person="alice" button="Allow" say="Notes gets a code, checks state and iss, and redeems it with its PKCE verifier."/>
+    <expect person="alice" status="200" origin="https://notes.lab" text="signedIn"/>
+    <open person="alice" url="https://notes.lab/call?tool=whoami" say="Notes calls the MCP resource with her access token, in the Authorization header."/>
+    <expect person="alice" status="200" text="user_"/>
+    <advance seconds="301" say="Five minutes pass: the access token expires."/>
+    <open person="alice" url="https://notes.lab/call?tool=whoami" say="The resource answers 401; Notes refreshes once and retries."/>
+    <expect person="alice" status="200" text="user_"/>
+    <open person="alice" url="https://notes.lab/logout" say="Alice signs out: Notes revokes the grant at mcp.lab."/>
+    <expect person="alice" status="200" text="false"/>
+  </steps>
+</scenario>

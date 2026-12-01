@@ -1,0 +1,122 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="response-metadata">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="Canonical metadata exposes the issuer identifier" />
+    <t:check name="Canonical metadata advertises authorization response issuer support" />
+  </t:scenario>
+  <t:scenario xml:id="response-issuer">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="query success contains exactly one issuer equal to metadata" />
+    <t:check name="query error contains exactly one issuer equal to metadata" />
+    <t:check name="query validation error includes the issuer" />
+    <t:check name="form_post success contains exactly one issuer equal to metadata" />
+    <t:check name="form_post error contains exactly one issuer equal to metadata" />
+    <t:check name="form_post validation error includes the issuer" />
+  </t:scenario>
+  <t:scenario xml:id="response-state">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="query success preserves exact special-character state" />
+    <t:check name="query error preserves exact special-character state" />
+    <t:check name="form_post success preserves exact special-character state" />
+    <t:check name="form_post error preserves exact special-character state" />
+    <t:check name="An explicitly empty state is returned" />
+    <t:check name="An omitted state is not invented" />
+  </t:scenario>
+  <t:scenario xml:id="response-parameters">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="query success selects the requested response mode" />
+    <t:check name="query success includes only the corresponding code or error" />
+    <t:check name="query error selects the requested response mode" />
+    <t:check name="query error includes only the corresponding code or error" />
+    <t:check name="form_post success selects the requested response mode" />
+    <t:check name="form_post success includes only the corresponding code or error" />
+    <t:check name="form_post error selects the requested response mode" />
+    <t:check name="form_post error includes only the corresponding code or error" />
+  </t:scenario>
+  <t:scenario xml:id="response-no-pkce-leak">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="query success does not disclose PKCE challenge parameters" />
+    <t:check name="query error does not disclose PKCE challenge parameters" />
+    <t:check name="form_post success does not disclose PKCE challenge parameters" />
+    <t:check name="form_post error does not disclose PKCE challenge parameters" />
+  </t:scenario>
+  <t:scenario xml:id="response-query">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="query success preserves existing registered query" />
+    <t:check name="query error preserves existing registered query" />
+  </t:scenario>
+  <t:scenario xml:id="response-pkce-error">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="query unsupported PKCE method returns invalid_request" />
+    <t:check name="query unsupported PKCE error explains the requirement" />
+    <t:check name="form_post unsupported PKCE method returns invalid_request" />
+    <t:check name="form_post unsupported PKCE error explains the requirement" />
+  </t:scenario>
+  <t:scenario xml:id="response-invalid-redirect">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="Unregistered redirect returns a local error with no Location or form action" />
+  </t:scenario>
+  <t:scenario xml:id="response-resource-validation">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="Invalid or unsupported resource &quot;&quot; returns invalid_target" />
+    <t:check name="Invalid or unsupported resource null returns invalid_target" />
+    <t:check name="Invalid or unsupported resource false returns invalid_target" />
+    <t:check name="Invalid or unsupported resource 42 returns invalid_target" />
+    <t:check name="Invalid or unsupported resource &quot;relative&quot; returns invalid_target" />
+    <t:check name="Invalid or unsupported resource &quot;https://other.example/api&quot; returns invalid_target" />
+    <t:check name="Invalid or unsupported resource &quot;https://corpo.dev/mcp#fragment&quot; returns invalid_target" />
+    <t:check name="Invalid or unsupported resource &quot;https://corpo.dev/mcp?query=1&quot; returns invalid_target" />
+  </t:scenario>
+  <t:scenario xml:id="response-resource-binding">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="Default resource is bound to the code grant" />
+    <t:check name="Default grant cannot be redeemed for another resource" />
+    <t:check name="Explicit resource is bound to the code grant" />
+    <t:check name="Explicit grant cannot be redeemed for another resource" />
+  </t:scenario>
+  <t:scenario xml:id="response-resource-audience">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="Default access token is restricted to the intended audience" />
+    <t:check name="Default introspection exposes the same intended audience" />
+    <t:check name="Explicit access token is restricted to the intended audience" />
+    <t:check name="Explicit introspection exposes the same intended audience" />
+  </t:scenario>
+  <t:scenario xml:id="response-fragment">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="Explicit fragment mode preserves exact state and issuer" />
+  </t:scenario>
+  <t:scenario xml:id="response-implicit-issuer">
+    <h:section>
+      <h:p>Deterministic authorization actor responses and the canonical metadata producer; form-post checks inspect the processor view contract. HTTP rendering and deployment issuer configuration remain separate integration checks.</h:p>
+    </h:section>
+    <t:check name="id_token defaults to fragment with exact state" />
+    <t:check name="id_token front-channel issuer equals ID token issuer" />
+    <t:check name="id_token token defaults to fragment with exact state" />
+    <t:check name="id_token token front-channel issuer equals ID token issuer" />
+  </t:scenario>
+</t:feature-suite>

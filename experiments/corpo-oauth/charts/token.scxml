@@ -1,0 +1,879 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="token" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="version" expr="0" />
+    <data id="digest" expr="''" />
+    <data id="access" expr="''" />
+    <data id="idToken" expr="''" />
+    <data id="atHash" expr="''" />
+    <data id="cHash" expr="''" />
+    <data id="family" expr="''" />
+    <data id="familyVersion" expr="0" />
+    <data id="familyRecord" expr="null" />
+    <data id="sessionRecord" expr="null" />
+    <data id="refresh" expr="''" />
+    <data id="refreshHash" expr="''" />
+    <data id="refreshScope" expr="''" />
+    <data id="error" expr="'invalid_grant'" />
+    <data id="outcome" expr="null" />
+    <data id="appliedProfiles" expr="[]" />
+    <data id="dpopProof" expr="null" />
+    <data id="dpopJkt" expr="''" />
+    <data id="encodedGrant" expr="''" />
+    <data id="refreshExpires" expr="0" />
+    <data id="attributes" expr="({})" />
+    <data id="statelessCode" expr="false" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="compatibility">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="authenticate">
+      <invoke id="authenticate" src="client-auth.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.authenticate" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.authenticate" cond="_event.data.ok" target="dpopPolicy">
+        <assign location="client" expr="_event.data.client" />
+      </transition>
+      <transition event="done.invoke.authenticate" target="invalidClient" />
+    </state>
+    <!-- RFC 9449 (DPoP), as the sender constraint of refresh tokens that OAuth 2.1
+         4.3.1 and RFC 9700 4.14.2 offer beside rotation: a proof sent with a token
+         request is checked here (its shape, its signature by the key in its header,
+         its time and its single use); the refresh token issued with it is bound to
+         that key's thumbprint, and refreshing it needs a proof by the same key. -->
+    <state id="dpopPolicy">
+      <!-- RFC 9449 5 and 5.2 (feature dpop-access-binding): a client registered
+           with dpop_bound_access_tokens gets access tokens bound to its proof's
+           key (cnf.jkt, token_type DPoP), and a token request of such a client
+           without a proof is refused. -->
+      <transition cond="dpopRequired(cfg,client) &amp;&amp; req.dpop===undefined" target="invalidDpopProof" />
+      <transition cond="(offers(cfg,'dpop-refresh-binding') || offers(cfg,'dpop-access-binding')) &amp;&amp; req.dpop!==undefined" target="dpopDecode" />
+      <transition target="dispatch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0395">rfc9700-b0395</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="dpopDecode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="dpopDecode">
+          <content expr="({jwt:typeof req.dpop==='string'?req.dpop:''})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="dpopProofShape(_event.data,cfg)" target="dpopSignature">
+        <assign location="dpopProof" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalidDpopProof" />
+    </state>
+    <state id="dpopSignature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="dpopSignature">
+          <content expr="({jwt:req.dpop,jwk:dpopProof.header.jwk})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="dpopTime" />
+      <transition event="request-signature.ok" target="invalidDpopProof" />
+    </state>
+    <state id="dpopTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="dpopNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="Math.abs(_event.data.seconds-dpopProof.claims.iat)&lt;=60" target="dpopThumbprint">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="invalidDpopProof" />
+    </state>
+    <state id="dpopThumbprint">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="dpopThumbprint">
+          <content expr="({value:jwkThumbprintInput(dpopProof.header.jwk)})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="dpopReplay">
+        <assign location="dpopJkt" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <!-- RFC 9449 11.1: a proof is used once; its jti is remembered past its time window. -->
+    <state id="dpopReplay">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="dpopReplay">
+          <content expr="({namespace:'dpop-proofs',key:dpopJkt+'.'+dpopProof.claims.jti,value:{expires:currentTime+120}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="dispatch" />
+      <transition event="insert.ok" target="invalidDpopProof" />
+    </state>
+    <state id="dispatch">
+      <transition cond="typeof req.grant_type!=='string' || !req.grant_type" target="invalidRequest" />
+      <transition cond="req.resource!==undefined &amp;&amp; req.resource!==cfg.resource" target="invalidTarget" />
+      <transition cond="['authorization_code','refresh_token'].indexOf(req.grant_type)&gt;=0 &amp;&amp; client.grant_types.indexOf(req.grant_type)&lt;0" target="unauthorizedClient" />
+      <transition cond="req.grant_type==='authorization_code' &amp;&amp; (typeof req.code!=='string' || !req.code || (typeof req.code_verifier!=='string' || !req.code_verifier) &amp;&amp; !(req.code_verifier===undefined &amp;&amp; offers(cfg,'pkce-nonce-alternative')))" target="invalidRequest" />
+      <transition cond="req.grant_type==='refresh_token' &amp;&amp; (typeof req.refresh_token!=='string' || !req.refresh_token)" target="invalidRequest" />
+      <transition cond="req.grant_type==='authorization_code' &amp;&amp; typeof req.code==='string' &amp;&amp; req.code_verifier===undefined &amp;&amp; offers(cfg,'pkce-nonce-alternative')" target="hashCode" />
+      <transition cond="req.grant_type==='authorization_code' &amp;&amp; typeof req.code==='string' &amp;&amp; /^[A-Za-z0-9._~-]{43,128}$/.test(req.code_verifier || '')" target="hashCode" />
+      <transition cond="req.grant_type==='refresh_token' &amp;&amp; client.grant_types.indexOf('refresh_token')&gt;=0 &amp;&amp; typeof req.refresh_token==='string'" target="refreshIntegrity" />
+      <transition cond="req.grant_type==='client_credentials' &amp;&amp; cfg.features.grantTypes.indexOf('client_credentials')&gt;=0" target="clientCredentials" />
+      <!-- RFC 8628 3.4: the device grant, an extension grant with endpoints of its own. -->
+      <transition cond="req.grant_type===deviceGrantType() &amp;&amp; deviceGrantOffered(cfg) &amp;&amp; client.grant_types.indexOf(deviceGrantType())&lt;0" target="unauthorizedClient" />
+      <transition cond="req.grant_type===deviceGrantType() &amp;&amp; deviceGrantOffered(cfg) &amp;&amp; (typeof req.device_code!=='string' || !req.device_code)" target="invalidRequest" />
+      <transition cond="req.grant_type===deviceGrantType() &amp;&amp; deviceGrantOffered(cfg)" target="deviceGrant" />
+      <transition cond="['authorization_code','refresh_token'].indexOf(req.grant_type)&lt;0" target="unsupported" />
+      <transition target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0187">oauth21-17-b0187</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="hashCode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:req.code})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" cond="offers(cfg,'stateless-authorization-codes') &amp;&amp; req.code.split('.').length===5" target="openCode">
+        <assign location="digest" expr="_event.data.digest" />
+        <assign location="family" expr="_event.data.digest" />
+      </transition>
+      <transition event="hash.ok" target="loadCode">
+        <assign location="digest" expr="_event.data.digest" />
+        <assign location="family" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <!-- RFC 7636 7.2, stateless codes (authorize.scxml#sealCode): the code is a JWE
+         only this server's processor can open, holding the grant and its challenge.
+         One that does not open, or is not a code of this issuer, is invalid. -->
+    <state id="openCode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="decrypt" id="openCode">
+          <content expr="({keyRef:'corpo-codes',jwe:req.code})" />
+        </send>
+      </onentry>
+      <transition event="decrypt.ok" cond="sealedCodeGrant(_event.data,cfg)!==null" target="codeValidate">
+        <assign location="grant" expr="sealedCodeGrant(_event.data,cfg)" />
+        <assign location="statelessCode" expr="true" />
+      </transition>
+      <transition event="decrypt.ok" target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7636-b0199">rfc7636-b0199</h:a></h:p></h:aside>
+    </state>
+    <!-- A stateless code is still used once: its id goes into a replay cache that
+         keeps it until the code expires. A second use finds it there, fails, and
+         revokes what the first use issued (OAuth 2.1 4.1.3). -->
+    <state id="consumeCodeId">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="consumeCodeId">
+          <content expr="({namespace:'code-ids',key:grant.jti,value:{expires:grant.expires}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="familyTime" />
+      <transition event="insert.ok" target="replayFamily" />
+    </state>
+    <state id="loadCode">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'codes',key:digest})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="codeValidate">
+        <assign location="grant" expr="_event.data.value" />
+        <assign location="version" expr="_event.data.version" />
+      </transition>
+      <!-- "verify that the authorization code is valid": an unknown code is not. -->
+      <transition event="get.ok" target="invalid" />
+    </state>
+    <!-- OAuth 2.1, 4.1.3: the code was issued to this client, is valid, and is
+         redeemed for the redirect and resource it was issued for; PKCE follows. -->
+    <state id="codeValidate">
+      <!-- The stored grant must still be one this server and this client may hold. -->
+      <transition cond="typeof grant.scope!=='string' || !grant.scope || !subset(grant.scope,cfg.scopes) || !subset(grant.scope,client.scope)" target="invalid" />
+      <!-- OIDC Registration 2 (require_auth_time): no verified auth_time, no ID token. -->
+      <transition cond="cfg.features.oidc &amp;&amp; has(grant.scope,'openid') &amp;&amp; client.require_auth_time===true &amp;&amp; (grant.auth_time_verified!==true || typeof grant.auth_time!=='number' || !isFinite(grant.auth_time))" target="invalid" />
+      <!-- "ensure that the authorization code was issued to the authenticated
+           confidential client or ... to the client_id in the request" -->
+      <transition cond="grant.client_id!==client.client_id" target="invalid">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0313">oauth21-17-b0313</h:a></h:p></h:aside>
+      </transition>
+      <!-- "verify that the authorization code is valid": a lifetime it can expire by. -->
+      <transition cond="typeof grant.expires!=='number' || !isFinite(grant.expires)" target="invalid">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0314">oauth21-17-b0314</h:a></h:p></h:aside>
+      </transition>
+      <!-- A redirect_uri, when sent, must be the one the code was issued for
+           (a compatibility profile may require it to be sent). -->
+      <transition cond="req.redirect_uri!==undefined &amp;&amp; grant.redirect_uri!==req.redirect_uri || req.compatibilityRequireRedirect &amp;&amp; typeof req.redirect_uri!=='string'" target="invalid" />
+      <!-- RFC 8707: the resource the code was issued for, the default one when none is named. -->
+      <transition cond="grant.resource!==(req.resource || cfg.resource)" target="invalid" />
+      <transition cond="grant.pkce_omitted===true" target="pkceOmitted" />
+      <transition cond="req.code_verifier===undefined" target="invalid" />
+      <transition cond="grant.challenge_method==='plain'" target="pkcePlain" />
+      <transition target="pkce" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0474">oauth21-17-b0474</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0639">oauth21-17-b0639</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="pkce">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:req.code_verifier})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" cond="grant.challenge_method==='S256' &amp;&amp; _event.data.digest===grant.challenge" target="codeAdmissionTime" />
+      <transition event="hash.ok" target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0267">oauth21-17-b0267</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0474">oauth21-17-b0474</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0141">rfc7636-b0141</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0148">rfc7636-b0148</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <!-- OAuth 2.1 7.5.1 and RFC 9700 2.1.1: a confidential OpenID client that used
+         the nonce instead of PKCE. Its code was issued without a challenge, so its
+         token request carries no code_verifier: one that does is a downgrade
+         (RFC 9700 4.8.2) and fails. RFC 7636 5: this is the server reverting to
+         OAuth 2.0 for a client that does not implement PKCE. -->
+    <state id="pkceOmitted">
+      <transition cond="offers(cfg,'pkce-nonce-alternative') &amp;&amp; req.code_verifier===undefined &amp;&amp; client.token_endpoint_auth_method!=='none' &amp;&amp; has(grant.scope,'openid') &amp;&amp; typeof grant.nonce==='string' &amp;&amp; grant.nonce.length&gt;0" target="codeAdmissionTime" />
+      <transition target="invalid" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0462">oauth21-17-b0462</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0463">oauth21-17-b0463</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0112">rfc9700-b0112</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0154">rfc7636-b0154</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- RFC 7636 4.6, plain: the verifier is the challenge. Only for a client the
+         deployment lists as still migrating (OAuth 2.1 7.5.2). -->
+    <state id="pkcePlain">
+      <transition cond="plainPkceClient(cfg,client) &amp;&amp; typeof grant.challenge==='string' &amp;&amp; req.code_verifier===grant.challenge" target="codeAdmissionTime" />
+      <transition target="invalid" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0471">oauth21-17-b0471</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="codeAdmissionTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="codeNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="statelessCode &amp;&amp; grant.expires&gt;_event.data.seconds" target="consumeCodeId" />
+      <transition event="now.ok" cond="grant.expires&gt;_event.data.seconds &amp;&amp; grant.consumed" target="replayFamily" />
+      <transition event="now.ok" cond="grant.expires&gt;_event.data.seconds &amp;&amp; !grant.consumed" target="consumeCode" />
+      <transition event="now.ok" target="invalid" />
+    </state>
+    <state id="consumeCode">
+      <onentry>
+        <assign location="grant.consumed" expr="true" />
+        <send type="urn:corpo:store" event="cas" id="cas">
+          <content expr="({namespace:'codes',key:digest,version:version,value:grant})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="familyTime" />
+      <transition event="cas.ok" target="replayFamily" />
+    </state>
+    <state id="familyTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="familyTimeNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="createFamily">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="createFamily">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="insert">
+          <content expr="({namespace:'families',key:family,value:Object.assign({revoked:false,client_id:client.client_id,subject:grant.subject,resource:grant.resource,scope:grant.scope,created_at:currentTime,expires:currentTime+(grant.refresh?refreshTokenLifetime(cfg,grant):300)},grant.sessionBinding?{sessionBinding:grant.sessionBinding,sessionEpoch:grant.sessionEpoch}:{},grant.oidc?{oidc:grant.oidc}:{})})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="refreshPolicy" />
+      <transition event="insert.ok" target="invalid" />
+    </state>
+    <!-- OAuth 2.1 4.2: the client credentials grant. The client was authenticated
+         above ("The authorization server MUST authenticate the client"); the
+         token it gets is for itself, so its subject is the client (RFC 9068 2.2),
+         no end user's scope (openid, offline_access) applies, and no refresh
+         token is issued (RFC 6749 4.4.3). -->
+    <state id="clientCredentials">
+      <transition cond="client.token_endpoint_auth_method==='none'" target="unauthorizedClient">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0320">oauth21-17-b0320</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0328">oauth21-17-b0328</h:a></h:p></h:aside>
+      </transition>
+      <transition cond="client.grant_types.indexOf('client_credentials')&lt;0" target="unauthorizedClient" />
+      <!-- "OPTIONAL. The scope of the access request": the client's own scopes when omitted. -->
+      <transition cond="req.scope!==undefined &amp;&amp; (typeof req.scope!=='string' || !/^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*(?![\s\S])/.test(req.scope) || !subset(req.scope,client.scope) || !subset(req.scope,cfg.scopes) || has(req.scope,'openid') || has(req.scope,'offline_access'))" target="invalidScope">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0326">oauth21-17-b0326</h:a></h:p></h:aside>
+      </transition>
+      <transition target="clientCredentialsFamily">
+        <assign location="grant" expr="({subject:client.client_id,resource:cfg.resource,scope:req.scope!==undefined?req.scope:words(client.scope).filter(function(scope){return ['openid','offline_access'].indexOf(scope)&lt;0}).join(' '),refresh:false})" />
+      </transition>
+    </state>
+    <state id="clientCredentialsFamily">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" cond="grant.scope" target="familyTime">
+        <assign location="family" expr="_event.data.values[0]" />
+      </transition>
+      <transition event="random.ok" target="invalidScope" />
+    </state>
+    <!-- OAuth 2.1 4.3.2, implementation note: with self-contained refresh tokens
+         the grant is encoded in the token, so its integrity is checked first: a
+         token whose signature does not verify, or that names another client, is
+         refused before any lookup. -->
+    <state id="refreshIntegrity">
+      <transition cond="offers(cfg,'self-contained-refresh-tokens') &amp;&amp; req.refresh_token.split('.').length===3" target="verifyRefresh" />
+      <transition target="hashRefresh" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0347">oauth21-17-b0347</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0332">oauth21-13-b0332</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0397">rfc9700-b0397</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="verifyRefresh">
+      <onentry>
+        <send type="urn:corpo:crypto" event="verify" id="verifyRefresh">
+          <content expr="({keyRef:'corpo',jwt:req.refresh_token,algorithm:'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="verify.ok" cond="selfContainedRefreshClaims(_event.data,cfg,client)" target="hashRefresh">
+        <assign location="encodedGrant" expr="_event.data.claims.grant" />
+      </transition>
+      <transition event="verify.ok" target="invalid" />
+    </state>
+    <state id="hashRefresh">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:req.refresh_token})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="loadRefresh">
+        <assign location="digest" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="loadRefresh">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'refresh',key:digest})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="refreshValidate">
+        <assign location="grant" expr="_event.data.value" />
+        <assign location="version" expr="_event.data.version" />
+        <assign location="family" expr="_event.data.value.family" />
+      </transition>
+      <transition event="get.ok" target="invalid" />
+    </state>
+    <!-- OAuth 2.1, 4.3.1: validate the refresh token, check it was issued to
+         this client, check the requested scope; then a used token is a
+         replay, and an unused one goes on to the grant's session and family. -->
+    <state id="refreshValidate">
+      <!-- A self-contained token names the grant its stored record belongs to. -->
+      <transition cond="encodedGrant!=='' &amp;&amp; grant.family!==encodedGrant" target="invalid" />
+      <!-- A sender-constrained refresh token (RFC 9449 5): only a proof by its key refreshes it. -->
+      <transition cond="grant.cnf &amp;&amp; typeof grant.cnf.jkt==='string' &amp;&amp; grant.cnf.jkt!==dpopJkt" target="invalid" />
+      <!-- The stored grant must still be one this server and this client may hold. -->
+      <transition cond="typeof grant.scope!=='string' || !grant.scope || !subset(grant.scope,cfg.scopes) || !subset(grant.scope,client.scope)" target="invalid">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0445">oauth21-17-b0445</h:a></h:p></h:aside>
+      </transition>
+      <!-- OIDC Registration 2 (require_auth_time): no verified auth_time, no ID token. -->
+      <transition cond="cfg.features.oidc &amp;&amp; has(grant.scope,'openid') &amp;&amp; client.require_auth_time===true &amp;&amp; (grant.auth_time_verified!==true || typeof grant.auth_time!=='number' || !isFinite(grant.auth_time))" target="invalid" />
+      <!-- "ensure that the refresh token was issued to the authenticated client" -->
+      <transition cond="grant.client_id!==client.client_id" target="invalid">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0340">oauth21-17-b0340</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0330">oauth21-17-b0330</h:a></h:p></h:aside>
+      </transition>
+      <!-- "The requested scope MUST NOT include any scope not originally granted" -->
+      <transition cond="req.scope!==undefined &amp;&amp; (typeof req.scope!=='string' || !req.scope || !subset(req.scope,grant.scope))" target="invalidScope">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0336">oauth21-17-b0336</h:a></h:p></h:aside>
+      </transition>
+      <!-- "validate the refresh token": a record without a finite lifetime is not one. -->
+      <transition cond="typeof grant.expires!=='number' || !isFinite(grant.expires)" target="invalid">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0342">oauth21-17-b0342</h:a></h:p></h:aside>
+      </transition>
+      <!-- RFC 8707: a resource the grant was not issued for. -->
+      <transition cond="req.resource &amp;&amp; req.resource!==grant.resource" target="invalid" />
+      <!-- A refresh token already rotated away: a replay, which ends its family. -->
+      <transition cond="grant.consumed" target="refreshReplayTime" />
+      <transition target="refreshSessionPolicy" />
+    </state>
+    <state id="refreshSessionPolicy">
+      <transition cond="!browserSessionBound(grant.scope,client)" target="refreshFamily" />
+      <transition cond="typeof grant.sessionBinding==='string' &amp;&amp; grant.sessionBinding.length&gt;0 &amp;&amp; typeof grant.sessionEpoch==='string' &amp;&amp; grant.sessionEpoch.length&gt;0" target="refreshSession" />
+      <transition target="invalid" />
+    </state>
+    <state id="refreshSession">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'sessions',key:grant.sessionBinding})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value.id===grant.sessionEpoch &amp;&amp; _event.data.value.subject===grant.subject &amp;&amp; typeof _event.data.value.expires==='number' &amp;&amp; isFinite(_event.data.value.expires)" target="refreshFamily">
+        <assign location="sessionRecord" expr="_event.data.value" />
+      </transition>
+      <transition event="get.ok" target="invalid" />
+    </state>
+    <state id="refreshFamily">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'families',key:family})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; !_event.data.value.revoked &amp;&amp; _event.data.value.client_id===client.client_id" target="refreshAdmissionTime" />
+      <transition event="get.ok" target="invalid" />
+    </state>
+    <state id="refreshAdmissionTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="refreshNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="grant.expires&gt;_event.data.seconds &amp;&amp; (!browserSessionBound(grant.scope,client) || sessionRecord &amp;&amp; sessionRecord.expires&gt;_event.data.seconds)" target="consumeRefresh">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="invalid" />
+    </state>
+    <state id="consumeRefresh">
+      <onentry>
+        <assign location="refreshScope" expr="grant.scope" />
+        <assign location="grant.consumed" expr="true" />
+        <send type="urn:corpo:store" event="cas" id="cas">
+          <content expr="({namespace:'refresh',key:digest,version:version,value:grant})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="refreshPolicy">
+        <assign location="grant.scope" expr="req.scope===undefined?grant.scope:req.scope" />
+      </transition>
+      <transition event="cas.ok" target="replayFamily" />
+    </state>
+    <state id="refreshPolicy">
+      <transition cond="grant.refresh || req.grant_type==='refresh_token'" target="randomRefresh">
+        <assign location="refreshExpires" expr="req.grant_type==='refresh_token'?grant.expires:currentTime+refreshTokenLifetime(cfg,grant)" />
+      </transition>
+      <transition target="clock" />
+    </state>
+    <state id="randomRefresh">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" cond="offers(cfg,'self-contained-refresh-tokens')" target="signRefresh">
+        <assign location="refresh" expr="_event.data.values[0]" />
+      </transition>
+      <transition event="random.ok" target="hashNewRefresh">
+        <assign location="refresh" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <!-- The grant, encoded in the refresh token and signed (OAuth 2.1 4.3.2:
+         "MUST ensure the integrity of the refresh token value ... using signatures"). -->
+    <state id="signRefresh">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="signRefresh">
+          <content expr="({keyRef:'corpo',type:'rt+jwt',claims:{iss:cfg.issuer,client_id:client.client_id,grant:family,jti:refresh,exp:refreshExpires}})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" target="hashNewRefresh">
+        <assign location="refresh" expr="_event.data.jwt" />
+      </transition>
+    </state>
+    <state id="hashNewRefresh">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:refresh})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="saveRefresh">
+        <assign location="refreshHash" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="saveRefresh">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="insert">
+          <content expr="({namespace:'refresh',key:refreshHash,value:Object.assign({},grant,{scope:refreshScope || grant.scope,family:family,expires:refreshExpires,consumed:false,refresh:true},dpopJkt?{cnf:{jkt:dpopJkt}}:{})})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="clock" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="offers(cfg,'access-token-authorization-attributes') &amp;&amp; typeof grant.client_id==='string'" target="authorizationAttributes">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="signAccess">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- RFC 9068 2.2.3.1: the resource owner's groups, roles and entitlements the
+         application keeps for the account, as SCIM User attributes (RFC 7643 4.1.2). -->
+    <state id="authorizationAttributes">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="authorizationAttributes">
+          <content expr="({namespace:'account-attributes',key:grant.subject})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" target="signAccess">
+        <assign location="attributes" expr="_event.data.found?scimAuthorizationAttributes(_event.data.value):({})" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#rfc9068-b0055">rfc9068-b0055</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0056">rfc9068-b0056</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="signAccess">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="sign">
+          <content expr="({keyRef:'corpo',algorithm:accessTokenAlgorithm(cfg),type:'at+jwt',claims:Object.assign({iss:cfg.issuer,sub:grant.subject,aud:grant.resource,client_id:client.client_id,scope:grant.scope,iat:currentTime,exp:currentTime+300,jti:refreshHash || family,sid:family},accessAuthenticationClaims(cfg,grant),attributes,accessConfirmation(cfg,client,req,dpopJkt))})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" cond="accessTokenEncryption(cfg)" target="encryptAccess">
+        <assign location="access" expr="_event.data.jwt" />
+      </transition>
+      <transition event="sign.ok" cond="has(grant.scope,'openid')" target="identityTime">
+        <assign location="access" expr="_event.data.jwt" />
+      </transition>
+      <transition event="sign.ok" target="issued">
+        <assign location="access" expr="_event.data.jwt" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0063">oauth21-17-b0063</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0075">oauth21-17-b0075</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0046">rfc9068-b0046</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <!-- OAuth 2.1 7.4.3: "If the client should be prevented from observing the
+         contents of the access token, content encryption MUST be applied." Where the
+         resource server registered an encryption key, the signed token is encrypted
+         to it (a nested JWT, RFC 7519 5.2), so the client holds an opaque JWE. -->
+    <state id="encryptAccess">
+      <onentry>
+        <send type="urn:corpo:crypto" event="encrypt" id="encryptAccess">
+          <content expr="Object.assign({alg:cfg.resourceEncryption.alg,enc:cfg.resourceEncryption.enc,jwk:cfg.resourceEncryption.jwk,cty:'JWT',plaintext:access},typeof cfg.resourceEncryption.kid==='string'?{kid:cfg.resourceEncryption.kid}:{})" />
+        </send>
+      </onentry>
+      <transition event="encrypt.ok" cond="_event.data.valid &amp;&amp; has(grant.scope,'openid')" target="identityTime">
+        <assign location="access" expr="_event.data.jwe" />
+      </transition>
+      <transition event="encrypt.ok" cond="_event.data.valid" target="issued">
+        <assign location="access" expr="_event.data.jwe" />
+      </transition>
+      <transition event="encrypt.ok" target="failure" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0428">oauth21-17-b0428</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0412">oauth21-13-b0412</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="identityTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="identityTimeNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <!-- OIDC Core 3.1.3.6 (oidc stream): at_hash is OPTIONAL in a Token Endpoint ID
+           token; a profile that offers it includes it, for the client to check. -->
+      <transition event="now.ok" cond="offers(cfg,'id-token-at-hash') &amp;&amp; !!access" target="identityAccessHash">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" cond="tokenResponseBinding(req,cfg)" target="identityCodeHash">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" cond="macIdToken(client,cfg)" target="macIdentity">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="signIdentity">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="identityAccessHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="oidc-hash" id="oidc-hash">
+          <content expr="({value:access})" />
+        </send>
+      </onentry>
+      <transition event="oidc-hash.ok" cond="tokenResponseBinding(req,cfg)" target="identityCodeHash">
+        <assign location="atHash" expr="_event.data.digest" />
+      </transition>
+      <transition event="oidc-hash.ok" cond="macIdToken(client,cfg)" target="macIdentity">
+        <assign location="atHash" expr="_event.data.digest" />
+      </transition>
+      <transition event="oidc-hash.ok" target="signIdentity">
+        <assign location="atHash" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="signIdentity">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="sign">
+          <content expr="({keyRef:'corpo',algorithm:idTokenAlgorithm(client,cfg),type:'JWT',claims:Object.assign({iss:cfg.issuer,sub:grant.subject,aud:client.client_id,acr:'0',iat:currentTime,exp:currentTime+300},grant.auth_time_verified===true &amp;&amp; typeof grant.auth_time==='number' &amp;&amp; isFinite(grant.auth_time)?{auth_time:grant.auth_time}:{},grant.nonce &amp;&amp; req.grant_type!=='refresh_token'?{nonce:grant.nonce}:{},atHash?{at_hash:atHash}:{},cHash?{c_hash:cHash}:{},grant.oidc?grant.oidc.idToken:{})})" />
+        </send>
+      </onentry>
+      <!-- OIDC Core 5.5, 8 (oidc stream): the subject and the Claims the authorization
+           released for the ID token; encrypted when the client registered it (10). -->
+      <transition event="sign.ok" cond="idTokenEncryption(client,cfg)" target="encryptIdentity">
+        <assign location="idToken" expr="_event.data.jwt" />
+      </transition>
+      <transition event="sign.ok" target="issued">
+        <assign location="idToken" expr="_event.data.jwt" />
+      </transition>
+    </state>
+    <!-- OIDC Core 10.1 (oidc stream): an ID token MAC-signed (HS256) with the
+         client_secret, for a client that registered it; never with a secret too
+         short for the key (16.19). -->
+    <!-- OIDC Core 16.11 (oidc stream): where a binding cannot tie a Token Endpoint
+         response to its request, the ID token carries c_hash of the code it
+         answers; a profile that offers it includes it in every binding. -->
+    <state id="identityCodeHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="oidc-hash" id="oidc-hash">
+          <content expr="({value:req.code})" />
+        </send>
+      </onentry>
+      <transition event="oidc-hash.ok" cond="macIdToken(client,cfg)" target="macIdentity">
+        <assign location="cHash" expr="_event.data.digest" />
+      </transition>
+      <transition event="oidc-hash.ok" target="signIdentity">
+        <assign location="cHash" expr="_event.data.digest" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0816">oidc-core-b0816</h:a></h:p></h:aside>
+    </state>
+    <state id="macIdentity">
+      <transition cond="!secretKeyStrong(clientSecretKey(client),32)" target="failure" />
+      <transition target="macSign" />
+    </state>
+    <state id="macSign">
+      <onentry>
+        <send type="urn:corpo:crypto" event="mac-sign" id="mac-sign">
+          <content expr="({secret:clientSecretKey(client),type:'JWT',claims:Object.assign({iss:cfg.issuer,sub:grant.subject,aud:client.client_id,acr:'0',iat:currentTime,exp:currentTime+300},grant.auth_time_verified===true &amp;&amp; typeof grant.auth_time==='number' &amp;&amp; isFinite(grant.auth_time)?{auth_time:grant.auth_time}:{},grant.nonce &amp;&amp; req.grant_type!=='refresh_token'?{nonce:grant.nonce}:{},atHash?{at_hash:atHash}:{},cHash?{c_hash:cHash}:{},grant.oidc?grant.oidc.idToken:{})})" />
+        </send>
+      </onentry>
+      <transition event="mac-sign.ok" cond="idTokenEncryption(client,cfg)" target="encryptIdentity">
+        <assign location="idToken" expr="_event.data.jwt" />
+      </transition>
+      <transition event="mac-sign.ok" target="issued">
+        <assign location="idToken" expr="_event.data.jwt" />
+      </transition>
+    </state>
+    <state id="encryptIdentity">
+      <invoke id="encryptIdentity" src="oidc-encrypt.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="client" expr="client" />
+        <param name="plaintext" expr="idToken" />
+        <param name="alg" expr="client.id_token_encrypted_response_alg" />
+        <param name="enc" expr="client.id_token_encrypted_response_enc" />
+      </invoke>
+      <transition event="done.invoke.encryptIdentity" cond="_event.data.ok" target="issued">
+        <assign location="idToken" expr="_event.data.jwe" />
+      </transition>
+      <transition event="done.invoke.encryptIdentity" target="failure" />
+    </state>
+    <state id="refreshReplayTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="refreshReplayTimeNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="replayFamily" cond="grant.expires&gt;_event.data.seconds">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="invalid" />
+    </state>
+    <state id="replayFamily">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'families',key:family})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="revokeFamily">
+        <assign location="familyVersion" expr="_event.data.version" />
+        <assign location="familyRecord" expr="_event.data.value" />
+      </transition>
+      <transition event="get.ok" target="invalid" />
+    </state>
+    <state id="revokeFamily">
+      <onentry>
+        <assign location="familyRecord.revoked" expr="true" />
+        <send type="urn:corpo:store" event="cas" id="cas">
+          <content expr="({namespace:'families',key:family,version:familyVersion,value:familyRecord})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="invalid" />
+      <transition event="cas.ok" target="replayFamily" />
+    </state>
+    <final id="invalidRequest">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:400,headers:{},body:({error:'invalid_request'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidDpopProof">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store'},body:{error:'invalid_dpop_proof'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidTarget">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:400,headers:{},body:({error:'invalid_target'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidScope">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:400,headers:{},body:({error:'invalid_scope'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="issued">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:({'Cache-Control':'no-store','Pragma':'no-cache'}),body:Object.assign({access_token:access,token_type:accessTokenType(cfg,client,dpopJkt),expires_in:300,scope:grant.scope},idToken?{id_token:idToken}:{},refresh?{refresh_token:refresh}:{})}))" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0207">oauth21-17-b0207</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0208">oauth21-17-b0208</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0210">oauth21-17-b0210</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0209">oauth21-17-b0209</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a>
+        </h:p>
+      </h:aside>
+    </final>
+    <final id="invalid">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:400,headers:{},body:({error:'invalid_grant'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="unsupported">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:400,headers:{},body:({error:'unsupported_grant_type'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidClient">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(scheme){return {requestId:req.requestId,status:scheme?401:400,headers:Object.assign({'Cache-Control':'no-store'},scheme?{'WWW-Authenticate':scheme+' realm=&quot;corpo&quot;'}:{}),body:{error:'invalid_client'}};})(req.authMethod==='client_secret_basic'?'Basic':req.authMethod==='unsupported' &amp;&amp; typeof req.authScheme==='string' &amp;&amp; /^[!#$%&amp;'*+.^_`|~0-9A-Za-z-]+$/.test(req.authScheme)?req.authScheme:null)" />
+        </send>
+      </onentry>
+    </final>
+    <!-- RFC 8628 3.4, 3.5: the device code's poll (device-token.scxml); an approved
+         one becomes a grant issued as any other, a refused poll its error. -->
+    <state id="deviceGrant">
+      <invoke id="deviceGrant" src="device-token.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="client" expr="client" />
+      </invoke>
+      <transition event="done.invoke.deviceGrant" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.deviceGrant" cond="_event.data.ok" target="familyTime">
+        <assign location="grant" expr="_event.data.grant" />
+        <assign location="family" expr="_event.data.family" />
+      </transition>
+      <transition event="done.invoke.deviceGrant" target="deviceError">
+        <assign location="error" expr="_event.data.error" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a></h:p></h:aside>
+    </state>
+    <final id="deviceError">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store'},body:{error:error}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="unauthorizedClient">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store'},body:{error:'unauthorized_client'}})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+    <state id="compatibility">
+      <invoke id="compatibility" src="compatibility-policy.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="role" expr="'client'" />
+        <param name="peer" expr="req.client_id || ''" />
+        <param name="phase" expr="'token'" />
+      </invoke>
+      <transition event="done.invoke.compatibility" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.compatibility" target="authenticate" cond="_event.data.ok">
+        <assign location="req" expr="_event.data.request" />
+        <assign location="appliedProfiles" expr="_event.data.profiles" />
+      </transition>
+      <transition event="done.invoke.compatibility" target="failure" />
+      <h:aside class="compatibility-point">
+        <h:p>Explicit peer policy is evaluated here. Strict behavior remains the default.</h:p>
+        <h:a rel="compatibility" href="../compatibility.xml">Inspect configured peer profiles</h:a>
+      </h:aside>
+    </state>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:503,headers:{},body:({error:cfg.issuer+'/errors/temporarily-unavailable'})}))" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

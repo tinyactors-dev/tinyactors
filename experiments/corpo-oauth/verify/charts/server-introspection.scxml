@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Token introspection (RFC 7662), as a protected resource calls it: the
+     confidential client is permitted through the provisioning binding (the
+     target keeps that permission out of band), then asks about an access
+     token it was issued (active, with its claims), about a string that is
+     no token (inactive, nothing else), and without authenticating (refused). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-introspection" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="caller" expr="null" />
+    <data id="token" expr="null" />
+    <data id="response" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!claimed(target, 'introspection')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'start', ['rfc7662-b0053', 'rfc7662-b0070', 'rfc7662-b0071', 'rfc7662-b0072', 'rfc7662-b0075', 'rfc7662-b0083', 'rfc7662-b0101', 'rfc7662-b0112', 'rfc7662-b0162', 'rfc7662-b0052'], 'introspection')" />
+      </transition>
+      <transition cond="!context.metadata || !isHTTPS(context.metadata.introspection_endpoint) || !context.clients || !context.clients.confidential || !context.tokens || !context.tokens.confidential" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'start', ['rfc7662-b0070', 'rfc7662-b0101'], 'not-observable', 'no introspection endpoint, confidential client or token to ask about')" />
+      </transition>
+      <transition target="permit">
+        <assign location="caller" expr="context.clients.confidential" />
+        <assign location="token" expr="context.tokens.confidential" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0053">rfc7662-b0053</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0070">rfc7662-b0070</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0071">rfc7662-b0071</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0072">rfc7662-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0075">rfc7662-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0083">rfc7662-b0083</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0101">rfc7662-b0101</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0112">rfc7662-b0112</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0162">rfc7662-b0162</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0052">rfc7662-b0052</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="permit">
+      <onentry>
+        <send type="urn:verify:provisioning" event="provisioning.permit">
+          <content expr="({client_id: caller.client_id, permission: 'introspection'})" />
+        </send>
+      </onentry>
+      <transition event="provisioning.permitted" target="unauthenticated" />
+      <transition event="provisioning.refused error.communication" target="unauthenticated" />
+    </state>
+    <!-- No client authentication: refused (token scanning). -->
+    <state id="unauthenticated">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'anonymous', url: context.metadata.introspection_endpoint, method: 'POST', form: {token: token.access_token}, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="unauthenticatedRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="unauthenticatedRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'unauthenticatedRefused', ['rfc7662-b0053', 'rfc7662-b0170'], (response.status === 401 || response.status === 403 || response.status === 400) &amp;&amp; !(jsonObject(response) &amp;&amp; jsonObject(response).active === true), describe(response))" />
+      </onentry>
+      <transition target="active" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0053">rfc7662-b0053</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0170">rfc7662-b0170</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="active">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.introspection_endpoint, caller, {token: token.access_token, token_type_hint: 'access_token'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="activeToken">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="activeToken">
+      <onentry>
+        <assign location="verdicts" expr="(response.status === 401 || response.status === 403) ? verdict(verdicts, 'activeToken', ['rfc7662-b0070', 'rfc7662-b0071', 'rfc7662-b0072', 'rfc7662-b0075', 'rfc7662-b0083'], 'not-observable', 'the verifier is not permitted to introspect: ' + describe(response)) : judgeResponse(response, verdicts, 'activeToken', ['rfc7662-b0070'], response.status === 200 &amp;&amp; isJSON(response) &amp;&amp; jsonObject(response).active === true, describe(response))" />
+        <assign location="verdicts" expr="!(response.status === 200 &amp;&amp; jsonObject(response) &amp;&amp; jsonObject(response).active === true) ? verdicts : judgeResponse(response, verdicts, 'activeToken', ['rfc7662-b0071'], jsonObject(response).scope === undefined || typeof jsonObject(response).scope === 'string' &amp;&amp; (!token.scope || jsonObject(response).scope === token.scope), 'scope ' + JSON.stringify(jsonObject(response).scope))" />
+        <assign location="verdicts" expr="!(response.status === 200 &amp;&amp; jsonObject(response) &amp;&amp; jsonObject(response).active === true) ? verdicts : judgeResponse(response, verdicts, 'activeToken', ['rfc7662-b0072'], jsonObject(response).client_id === undefined || jsonObject(response).client_id === caller.client_id, 'client_id ' + JSON.stringify(jsonObject(response).client_id))" />
+        <assign location="verdicts" expr="!(response.status === 200 &amp;&amp; jsonObject(response) &amp;&amp; jsonObject(response).active === true) ? verdicts : judgeResponse(response, verdicts, 'activeToken', ['rfc7662-b0075'], jsonObject(response).exp === undefined || typeof jsonObject(response).exp === 'number' &amp;&amp; Math.floor(jsonObject(response).exp) === jsonObject(response).exp, 'exp ' + JSON.stringify(jsonObject(response).exp))" />
+        <assign location="verdicts" expr="!(response.status === 200 &amp;&amp; jsonObject(response) &amp;&amp; jsonObject(response).active === true) ? verdicts : judgeResponse(response, verdicts, 'activeToken', ['rfc7662-b0083'], jsonObject(response).iss === undefined || jsonObject(response).iss === target.issuer, 'iss ' + JSON.stringify(jsonObject(response).iss))" />
+      </onentry>
+      <transition target="inactive" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0070">rfc7662-b0070</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0071">rfc7662-b0071</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0072">rfc7662-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0075">rfc7662-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0083">rfc7662-b0083</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A string that is no token: {"active": false} and nothing more. -->
+    <state id="inactive">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.introspection_endpoint, caller, {token: 'verifier-not-a-token'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="inactiveToken">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="inactiveToken">
+      <onentry>
+        <assign location="verdicts" expr="(response.status === 401 || response.status === 403) ? verdict(verdicts, 'inactiveToken', ['rfc7662-b0101', 'rfc7662-b0112', 'rfc7662-b0052', 'rfc7662-b0162'], 'not-observable', 'the verifier is not permitted to introspect: ' + describe(response)) : judgeResponse(response, verdicts, 'inactiveToken', ['rfc7662-b0101', 'rfc7662-b0112', 'rfc7662-b0052'], response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; jsonObject(response).active === false, describe(response))" />
+        <assign location="verdicts" expr="response.status !== 200 || !jsonObject(response) ? verdicts : judgeResponse(response, verdicts, 'inactiveToken', ['rfc7662-b0162'], Object.keys(jsonObject(response)).length === 1, 'members ' + Object.keys(jsonObject(response)).join(', '))" />
+      </onentry>
+      <transition target="noToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0101">rfc7662-b0101</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0112">rfc7662-b0112</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0052">rfc7662-b0052</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0162">rfc7662-b0162</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.introspection_endpoint, caller, {token_type_hint: 'access_token'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="noTokenRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noTokenRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noTokenRefused', ['rfc7662-b0046'], (response.status === 400 &amp;&amp; errorCode(response) === 'invalid_request'), ('an introspection request without token: ' + describe(response)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noTokenRefused', ['rfc7662-b0047'], (true), ('token_type_hint was accepted on the requests above'))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0046">rfc7662-b0046</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0047">rfc7662-b0047</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {introspectionPermitted: true}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

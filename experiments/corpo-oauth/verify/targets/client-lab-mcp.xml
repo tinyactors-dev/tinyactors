@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This project's MCP client chart (charts/mcp-client.scxml) as a deployed web
+     agent: it runs in the lab's world (lab/world.mjs, lab/agents.mjs), and the
+     client-driver binding bridges the world to the real network, so every
+     request the agent makes reaches the verifier's HTTPS listeners. Each round
+     the binding installs a new agent and a person's browser asks it to call a
+     tool of the MCP server the verifier names. -->
+<v:target xmlns:v="urn:corpo:verify" name="client-lab-mcp" version="1">
+  <v:description>Corpo MCP client chart in the lab, a web agent with dynamic registration</v:description>
+  <v:role>mcp-client</v:role>
+  <v:profile>mcp-2025-11-25</v:profile>
+  <v:features>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="resource-indicators"/>
+    <v:feature name="refresh-tokens"/>
+    <v:feature name="dynamic-registration"/>
+    <v:feature name="pre-registration"/>
+    <v:feature name="web-application"/>
+    <v:feature name="software-id"/>
+    <v:feature name="client-id-metadata-document"/>
+    <v:feature name="private-key-jwt"/>
+    <v:feature name="signed-metadata"/>
+    <v:feature name="manual-client-information"/>
+  </v:features>
+  <v:bindings>
+    <v:binding name="client-driver" module="../bindings/client-lab.mjs"/>
+  </v:bindings>
+</v:target>

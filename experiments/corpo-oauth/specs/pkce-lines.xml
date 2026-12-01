@@ -1,0 +1,1124 @@
+<document><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Internet Engineering Task Force (IETF)                  N. Sakimura, Ed.
+</line><line>Request for Comments: 7636                     Nomura Research Institute
+</line><line>Category: Standards Track                                     J. Bradley
+</line><line>ISSN: 2070-1721                                            Ping Identity
+</line><line>                                                              N. Agarwal
+</line><line>                                                                  Google
+</line><line>                                                          September 2015
+</line><line>
+</line><line>
+</line><line>          Proof Key for Code Exchange by OAuth Public Clients
+</line><line>
+</line><line>Abstract
+</line><line>
+</line><line>   OAuth 2.0 public clients utilizing the Authorization Code Grant are
+</line><line>   susceptible to the authorization code interception attack.  This
+</line><line>   specification describes the attack as well as a technique to mitigate
+</line><line>   against the threat through the use of Proof Key for Code Exchange
+</line><line>   (PKCE, pronounced "pixy").
+</line><line>
+</line><line>Status of This Memo
+</line><line>
+</line><line>   This is an Internet Standards Track document.
+</line><line>
+</line><line>   This document is a product of the Internet Engineering Task Force
+</line><line>   (IETF).  It represents the consensus of the IETF community.  It has
+</line><line>   received public review and has been approved for publication by the
+</line><line>   Internet Engineering Steering Group (IESG).  Further information on
+</line><line>   Internet Standards is available in Section 2 of RFC 5741.
+</line><line>
+</line><line>   Information about the current status of this document, any errata,
+</line><line>   and how to provide feedback on it may be obtained at
+</line><line>   http://www.rfc-editor.org/info/rfc7636.
+</line><line>
+</line><line>Copyright Notice
+</line><line>
+</line><line>   Copyright (c) 2015 IETF Trust and the persons identified as the
+</line><line>   document authors.  All rights reserved.
+</line><line>
+</line><line>   This document is subject to BCP 78 and the IETF Trust's Legal
+</line><line>   Provisions Relating to IETF Documents
+</line><line>   (http://trustee.ietf.org/license-info) in effect on the date of
+</line><line>   publication of this document.  Please review these documents
+</line><line>   carefully, as they describe your rights and restrictions with respect
+</line><line>   to this document.  Code Components extracted from this document must
+</line><line>   include Simplified BSD License text as described in Section 4.e of
+</line><line>   the Trust Legal Provisions and are provided without warranty as
+</line><line>   described in the Simplified BSD License.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 1]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>Table of Contents
+</line><line>
+</line><line>   1. Introduction ....................................................3
+</line><line>      1.1. Protocol Flow ..............................................5
+</line><line>   2. Notational Conventions ..........................................6
+</line><line>   3. Terminology .....................................................7
+</line><line>      3.1. Abbreviations ..............................................7
+</line><line>   4. Protocol ........................................................8
+</line><line>      4.1. Client Creates a Code Verifier .............................8
+</line><line>      4.2. Client Creates the Code Challenge ..........................8
+</line><line>      4.3. Client Sends the Code Challenge with the
+</line><line>           Authorization Request ......................................9
+</line><line>      4.4. Server Returns the Code ....................................9
+</line><line>           4.4.1. Error Response ......................................9
+</line><line>      4.5. Client Sends the Authorization Code and the Code
+</line><line>           Verifier to the Token Endpoint ............................10
+</line><line>      4.6. Server Verifies code_verifier before Returning the
+</line><line>           Tokens ....................................................10
+</line><line>   5. Compatibility ..................................................11
+</line><line>   6. IANA Considerations ............................................11
+</line><line>      6.1. OAuth Parameters Registry .................................11
+</line><line>      6.2. PKCE Code Challenge Method Registry .......................11
+</line><line>           6.2.1. Registration Template ..............................12
+</line><line>           6.2.2. Initial Registry Contents ..........................13
+</line><line>   7. Security Considerations ........................................13
+</line><line>      7.1. Entropy of the code_verifier ..............................13
+</line><line>      7.2. Protection against Eavesdroppers ..........................13
+</line><line>      7.3. Salting the code_challenge ................................14
+</line><line>      7.4. OAuth Security Considerations .............................14
+</line><line>      7.5. TLS Security Considerations ...............................15
+</line><line>   8. References .....................................................15
+</line><line>      8.1. Normative References ......................................15
+</line><line>      8.2. Informative References ....................................16
+</line><line>   Appendix A.  Notes on Implementing Base64url Encoding without
+</line><line>                Padding  .............................................17
+</line><line>   Appendix B.  Example for the S256 code_challenge_method ...........17
+</line><line>   Acknowledgements ..................................................19
+</line><line>   Authors' Addresses ................................................20
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 2]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>1.  Introduction
+</line><line>
+</line><line>   OAuth 2.0 [RFC6749] public clients are susceptible to the
+</line><line>   authorization code interception attack.
+</line><line>
+</line><line>   In this attack, the attacker intercepts the authorization code
+</line><line>   returned from the authorization endpoint within a communication path
+</line><line>   not protected by Transport Layer Security (TLS), such as inter-
+</line><line>   application communication within the client's operating system.
+</line><line>
+</line><line>   Once the attacker has gained access to the authorization code, it can
+</line><line>   use it to obtain the access token.
+</line><line>
+</line><line>   Figure 1 shows the attack graphically.  In step (1), the native
+</line><line>   application running on the end device, such as a smartphone, issues
+</line><line>   an OAuth 2.0 Authorization Request via the browser/operating system.
+</line><line>   The Redirection Endpoint URI in this case typically uses a custom URI
+</line><line>   scheme.  Step (1) happens through a secure API that cannot be
+</line><line>   intercepted, though it may potentially be observed in advanced attack
+</line><line>   scenarios.  The request then gets forwarded to the OAuth 2.0
+</line><line>   authorization server in step (2).  Because OAuth requires the use of
+</line><line>   TLS, this communication is protected by TLS and cannot be
+</line><line>   intercepted.  The authorization server returns the authorization code
+</line><line>   in step (3).  In step (4), the Authorization Code is returned to the
+</line><line>   requester via the Redirection Endpoint URI that was provided in step
+</line><line>   (1).
+</line><line>
+</line><line>   Note that it is possible for a malicious app to register itself as a
+</line><line>   handler for the custom scheme in addition to the legitimate OAuth 2.0
+</line><line>   app.  Once it does so, the malicious app is now able to intercept the
+</line><line>   authorization code in step (4).  This allows the attacker to request
+</line><line>   and obtain an access token in steps (5) and (6), respectively.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 3]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>    +~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~+
+</line><line>    | End Device (e.g., Smartphone)  |
+</line><line>    |                                |
+</line><line>    | +-------------+   +----------+ | (6) Access Token  +----------+
+</line><line>    | |Legitimate   |   | Malicious|&lt;--------------------|          |
+</line><line>    | |OAuth 2.0 App|   | App      |--------------------&gt;|          |
+</line><line>    | +-------------+   +----------+ | (5) Authorization |          |
+</line><line>    |        |    ^          ^       |        Grant      |          |
+</line><line>    |        |     \         |       |                   |          |
+</line><line>    |        |      \   (4)  |       |                   |          |
+</line><line>    |    (1) |       \  Authz|       |                   |          |
+</line><line>    |   Authz|        \ Code |       |                   |  Authz   |
+</line><line>    | Request|         \     |       |                   |  Server  |
+</line><line>    |        |          \    |       |                   |          |
+</line><line>    |        |           \   |       |                   |          |
+</line><line>    |        v            \  |       |                   |          |
+</line><line>    | +----------------------------+ |                   |          |
+</line><line>    | |                            | | (3) Authz Code    |          |
+</line><line>    | |     Operating System/      |&lt;--------------------|          |
+</line><line>    | |         Browser            |--------------------&gt;|          |
+</line><line>    | |                            | | (2) Authz Request |          |
+</line><line>    | +----------------------------+ |                   +----------+
+</line><line>    +~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~+
+</line><line>
+</line><line>             Figure 1: Authorization Code Interception Attack
+</line><line>
+</line><line>   A number of pre-conditions need to hold for this attack to work:
+</line><line>
+</line><line>   1. The attacker manages to register a malicious application on the
+</line><line>      client device and registers a custom URI scheme that is also used
+</line><line>      by another application.  The operating systems must allow a custom
+</line><line>      URI scheme to be registered by multiple applications.
+</line><line>
+</line><line>   2. The OAuth 2.0 authorization code grant is used.
+</line><line>
+</line><line>   3. The attacker has access to the OAuth 2.0 [RFC6749] "client_id" and
+</line><line>      "client_secret" (if provisioned).  All OAuth 2.0 native app
+</line><line>      client-instances use the same "client_id".  Secrets provisioned in
+</line><line>      client binary applications cannot be considered confidential.
+</line><line>
+</line><line>   4. Either one of the following condition is met:
+</line><line>
+</line><line>      4a. The attacker (via the installed application) is able to
+</line><line>          observe only the responses from the authorization endpoint.
+</line><line>          When "code_challenge_method" value is "plain", only this
+</line><line>          attack is mitigated.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 4]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>      4b. A more sophisticated attack scenario allows the attacker to
+</line><line>          observe requests (in addition to responses) to the
+</line><line>          authorization endpoint.  The attacker is, however, not able to
+</line><line>          act as a man in the middle.  This was caused by leaking http
+</line><line>          log information in the OS.  To mitigate this,
+</line><line>          "code_challenge_method" value must be set either to "S256" or
+</line><line>          a value defined by a cryptographically secure
+</line><line>          "code_challenge_method" extension.
+</line><line>
+</line><line>   While this is a long list of pre-conditions, the described attack has
+</line><line>   been observed in the wild and has to be considered in OAuth 2.0
+</line><line>   deployments.  While the OAuth 2.0 threat model (Section 4.4.1 of
+</line><line>   [RFC6819]) describes mitigation techniques, they are, unfortunately,
+</line><line>   not applicable since they rely on a per-client instance secret or a
+</line><line>   per-client instance redirect URI.
+</line><line>
+</line><line>   To mitigate this attack, this extension utilizes a dynamically
+</line><line>   created cryptographically random key called "code verifier".  A
+</line><line>   unique code verifier is created for every authorization request, and
+</line><line>   its transformed value, called "code challenge", is sent to the
+</line><line>   authorization server to obtain the authorization code.  The
+</line><line>   authorization code obtained is then sent to the token endpoint with
+</line><line>   the "code verifier", and the server compares it with the previously
+</line><line>   received request code so that it can perform the proof of possession
+</line><line>   of the "code verifier" by the client.  This works as the mitigation
+</line><line>   since the attacker would not know this one-time key, since it is sent
+</line><line>   over TLS and cannot be intercepted.
+</line><line>
+</line><line>1.1.  Protocol Flow
+</line><line>
+</line><line>                                                 +-------------------+
+</line><line>                                                 |   Authz Server    |
+</line><line>       +--------+                                | +---------------+ |
+</line><line>       |        |--(A)- Authorization Request ----&gt;|               | |
+</line><line>       |        |       + t(code_verifier), t_m  | | Authorization | |
+</line><line>       |        |                                | |    Endpoint   | |
+</line><line>       |        |&lt;-(B)---- Authorization Code -----|               | |
+</line><line>       |        |                                | +---------------+ |
+</line><line>       | Client |                                |                   |
+</line><line>       |        |                                | +---------------+ |
+</line><line>       |        |--(C)-- Access Token Request ----&gt;|               | |
+</line><line>       |        |          + code_verifier       | |    Token      | |
+</line><line>       |        |                                | |   Endpoint    | |
+</line><line>       |        |&lt;-(D)------ Access Token ---------|               | |
+</line><line>       +--------+                                | +---------------+ |
+</line><line>                                                 +-------------------+
+</line><line>
+</line><line>                     Figure 2: Abstract Protocol Flow
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 5]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>   This specification adds additional parameters to the OAuth 2.0
+</line><line>   Authorization and Access Token Requests, shown in abstract form in
+</line><line>   Figure 2.
+</line><line>
+</line><line>   A. The client creates and records a secret named the "code_verifier"
+</line><line>      and derives a transformed version "t(code_verifier)" (referred to
+</line><line>      as the "code_challenge"), which is sent in the OAuth 2.0
+</line><line>      Authorization Request along with the transformation method "t_m".
+</line><line>
+</line><line>   B. The Authorization Endpoint responds as usual but records
+</line><line>      "t(code_verifier)" and the transformation method.
+</line><line>
+</line><line>   C. The client then sends the authorization code in the Access Token
+</line><line>      Request as usual but includes the "code_verifier" secret generated
+</line><line>      at (A).
+</line><line>
+</line><line>   D. The authorization server transforms "code_verifier" and compares
+</line><line>      it to "t(code_verifier)" from (B).  Access is denied if they are
+</line><line>      not equal.
+</line><line>
+</line><line>   An attacker who intercepts the authorization code at (B) is unable to
+</line><line>   redeem it for an access token, as they are not in possession of the
+</line><line>   "code_verifier" secret.
+</line><line>
+</line><line>2.  Notational Conventions
+</line><line>
+</line><line>   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+</line><line>   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+</line><line>   "OPTIONAL" in this document are to be interpreted as described in
+</line><line>   "Key words for use in RFCs to Indicate Requirement Levels" [RFC2119].
+</line><line>   If these words are used without being spelled in uppercase, then they
+</line><line>   are to be interpreted with their natural language meanings.
+</line><line>
+</line><line>   This specification uses the Augmented Backus-Naur Form (ABNF)
+</line><line>   notation of [RFC5234].
+</line><line>
+</line><line>   STRING denotes a sequence of zero or more ASCII [RFC20] characters.
+</line><line>
+</line><line>   OCTETS denotes a sequence of zero or more octets.
+</line><line>
+</line><line>   ASCII(STRING) denotes the octets of the ASCII [RFC20] representation
+</line><line>   of STRING where STRING is a sequence of zero or more ASCII
+</line><line>   characters.
+</line><line>
+</line><line>   BASE64URL-ENCODE(OCTETS) denotes the base64url encoding of OCTETS,
+</line><line>   per Appendix A, producing a STRING.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 6]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>   BASE64URL-DECODE(STRING) denotes the base64url decoding of STRING,
+</line><line>   per Appendix A, producing a sequence of octets.
+</line><line>
+</line><line>   SHA256(OCTETS) denotes a SHA2 256-bit hash [RFC6234] of OCTETS.
+</line><line>
+</line><line>3.  Terminology
+</line><line>
+</line><line>   In addition to the terms defined in OAuth 2.0 [RFC6749], this
+</line><line>   specification defines the following terms:
+</line><line>
+</line><line>   code verifier
+</line><line>      A cryptographically random string that is used to correlate the
+</line><line>      authorization request to the token request.
+</line><line>
+</line><line>   code challenge
+</line><line>      A challenge derived from the code verifier that is sent in the
+</line><line>      authorization request, to be verified against later.
+</line><line>
+</line><line>   code challenge method
+</line><line>      A method that was used to derive code challenge.
+</line><line>
+</line><line>   Base64url Encoding
+</line><line>      Base64 encoding using the URL- and filename-safe character set
+</line><line>      defined in Section 5 of [RFC4648], with all trailing '='
+</line><line>      characters omitted (as permitted by Section 3.2 of [RFC4648]) and
+</line><line>      without the inclusion of any line breaks, whitespace, or other
+</line><line>      additional characters.  (See Appendix A for notes on implementing
+</line><line>      base64url encoding without padding.)
+</line><line>
+</line><line>3.1.  Abbreviations
+</line><line>
+</line><line>   ABNF   Augmented Backus-Naur Form
+</line><line>
+</line><line>   Authz  Authorization
+</line><line>
+</line><line>   PKCE   Proof Key for Code Exchange
+</line><line>
+</line><line>   MITM   Man-in-the-middle
+</line><line>
+</line><line>   MTI    Mandatory To Implement
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 7]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>4.  Protocol
+</line><line>
+</line><line>4.1.  Client Creates a Code Verifier
+</line><line>
+</line><line>   The client first creates a code verifier, "code_verifier", for each
+</line><line>   OAuth 2.0 [RFC6749] Authorization Request, in the following manner:
+</line><line>
+</line><line>   code_verifier = high-entropy cryptographic random STRING using the
+</line><line>   unreserved characters [A-Z] / [a-z] / [0-9] / "-" / "." / "_" / "~"
+</line><line>   from Section 2.3 of [RFC3986], with a minimum length of 43 characters
+</line><line>   and a maximum length of 128 characters.
+</line><line>
+</line><line>   ABNF for "code_verifier" is as follows.
+</line><line>
+</line><line>   code-verifier = 43*128unreserved
+</line><line>   unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
+</line><line>   ALPHA = %x41-5A / %x61-7A
+</line><line>   DIGIT = %x30-39
+</line><line>
+</line><line>   NOTE: The code verifier SHOULD have enough entropy to make it
+</line><line>   impractical to guess the value.  It is RECOMMENDED that the output of
+</line><line>   a suitable random number generator be used to create a 32-octet
+</line><line>   sequence.  The octet sequence is then base64url-encoded to produce a
+</line><line>   43-octet URL safe string to use as the code verifier.
+</line><line>
+</line><line>4.2.  Client Creates the Code Challenge
+</line><line>
+</line><line>   The client then creates a code challenge derived from the code
+</line><line>   verifier by using one of the following transformations on the code
+</line><line>   verifier:
+</line><line>
+</line><line>   plain
+</line><line>      code_challenge = code_verifier
+</line><line>
+</line><line>   S256
+</line><line>      code_challenge = BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))
+</line><line>
+</line><line>   If the client is capable of using "S256", it MUST use "S256", as
+</line><line>   "S256" is Mandatory To Implement (MTI) on the server.  Clients are
+</line><line>   permitted to use "plain" only if they cannot support "S256" for some
+</line><line>   technical reason and know via out-of-band configuration that the
+</line><line>   server supports "plain".
+</line><line>
+</line><line>   The plain transformation is for compatibility with existing
+</line><line>   deployments and for constrained environments that can't use the S256
+</line><line>   transformation.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 8]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>   ABNF for "code_challenge" is as follows.
+</line><line>
+</line><line>   code-challenge = 43*128unreserved
+</line><line>   unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
+</line><line>   ALPHA = %x41-5A / %x61-7A
+</line><line>   DIGIT = %x30-39
+</line><line>
+</line><line>4.3.  Client Sends the Code Challenge with the Authorization Request
+</line><line>
+</line><line>   The client sends the code challenge as part of the OAuth 2.0
+</line><line>   Authorization Request (Section 4.1.1 of [RFC6749]) using the
+</line><line>   following additional parameters:
+</line><line>
+</line><line>   code_challenge
+</line><line>      REQUIRED.  Code challenge.
+</line><line>
+</line><line>   code_challenge_method
+</line><line>      OPTIONAL, defaults to "plain" if not present in the request.  Code
+</line><line>      verifier transformation method is "S256" or "plain".
+</line><line>
+</line><line>4.4.  Server Returns the Code
+</line><line>
+</line><line>   When the server issues the authorization code in the authorization
+</line><line>   response, it MUST associate the "code_challenge" and
+</line><line>   "code_challenge_method" values with the authorization code so it can
+</line><line>   be verified later.
+</line><line>
+</line><line>   Typically, the "code_challenge" and "code_challenge_method" values
+</line><line>   are stored in encrypted form in the "code" itself but could
+</line><line>   alternatively be stored on the server associated with the code.  The
+</line><line>   server MUST NOT include the "code_challenge" value in client requests
+</line><line>   in a form that other entities can extract.
+</line><line>
+</line><line>   The exact method that the server uses to associate the
+</line><line>   "code_challenge" with the issued "code" is out of scope for this
+</line><line>   specification.
+</line><line>
+</line><line>4.4.1.  Error Response
+</line><line>
+</line><line>   If the server requires Proof Key for Code Exchange (PKCE) by OAuth
+</line><line>   public clients and the client does not send the "code_challenge" in
+</line><line>   the request, the authorization endpoint MUST return the authorization
+</line><line>   error response with the "error" value set to "invalid_request".  The
+</line><line>   "error_description" or the response of "error_uri" SHOULD explain the
+</line><line>   nature of error, e.g., code challenge required.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                    [Page 9]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>   If the server supporting PKCE does not support the requested
+</line><line>   transformation, the authorization endpoint MUST return the
+</line><line>   authorization error response with "error" value set to
+</line><line>   "invalid_request".  The "error_description" or the response of
+</line><line>   "error_uri" SHOULD explain the nature of error, e.g., transform
+</line><line>   algorithm not supported.
+</line><line>
+</line><line>4.5.  Client Sends the Authorization Code and the Code Verifier to the
+</line><line>      Token Endpoint
+</line><line>
+</line><line>   Upon receipt of the Authorization Code, the client sends the Access
+</line><line>   Token Request to the token endpoint.  In addition to the parameters
+</line><line>   defined in the OAuth 2.0 Access Token Request (Section 4.1.3 of
+</line><line>   [RFC6749]), it sends the following parameter:
+</line><line>
+</line><line>   code_verifier
+</line><line>      REQUIRED.  Code verifier
+</line><line>
+</line><line>   The "code_challenge_method" is bound to the Authorization Code when
+</line><line>   the Authorization Code is issued.  That is the method that the token
+</line><line>   endpoint MUST use to verify the "code_verifier".
+</line><line>
+</line><line>4.6.  Server Verifies code_verifier before Returning the Tokens
+</line><line>
+</line><line>   Upon receipt of the request at the token endpoint, the server
+</line><line>   verifies it by calculating the code challenge from the received
+</line><line>   "code_verifier" and comparing it with the previously associated
+</line><line>   "code_challenge", after first transforming it according to the
+</line><line>   "code_challenge_method" method specified by the client.
+</line><line>
+</line><line>   If the "code_challenge_method" from Section 4.3 was "S256", the
+</line><line>   received "code_verifier" is hashed by SHA-256, base64url-encoded, and
+</line><line>   then compared to the "code_challenge", i.e.:
+</line><line>
+</line><line>   BASE64URL-ENCODE(SHA256(ASCII(code_verifier))) == code_challenge
+</line><line>
+</line><line>   If the "code_challenge_method" from Section 4.3 was "plain", they are
+</line><line>   compared directly, i.e.:
+</line><line>
+</line><line>   code_verifier == code_challenge.
+</line><line>
+</line><line>   If the values are equal, the token endpoint MUST continue processing
+</line><line>   as normal (as defined by OAuth 2.0 [RFC6749]).  If the values are not
+</line><line>   equal, an error response indicating "invalid_grant" as described in
+</line><line>   Section 5.2 of [RFC6749] MUST be returned.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 10]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>5.  Compatibility
+</line><line>
+</line><line>   Server implementations of this specification MAY accept OAuth2.0
+</line><line>   clients that do not implement this extension.  If the "code_verifier"
+</line><line>   is not received from the client in the Authorization Request, servers
+</line><line>   supporting backwards compatibility revert to the OAuth 2.0 [RFC6749]
+</line><line>   protocol without this extension.
+</line><line>
+</line><line>   As the OAuth 2.0 [RFC6749] server responses are unchanged by this
+</line><line>   specification, client implementations of this specification do not
+</line><line>   need to know if the server has implemented this specification or not
+</line><line>   and SHOULD send the additional parameters as defined in Section 4 to
+</line><line>   all servers.
+</line><line>
+</line><line>6.  IANA Considerations
+</line><line>
+</line><line>   IANA has made the following registrations per this document.
+</line><line>
+</line><line>6.1.  OAuth Parameters Registry
+</line><line>
+</line><line>   This specification registers the following parameters in the IANA
+</line><line>   "OAuth Parameters" registry defined in OAuth 2.0 [RFC6749].
+</line><line>
+</line><line>   o  Parameter name: code_verifier
+</line><line>   o  Parameter usage location: token request
+</line><line>   o  Change controller: IESG
+</line><line>   o  Specification document(s): RFC 7636 (this document)
+</line><line>
+</line><line>   o  Parameter name: code_challenge
+</line><line>   o  Parameter usage location: authorization request
+</line><line>   o  Change controller: IESG
+</line><line>   o  Specification document(s): RFC 7636 (this document)
+</line><line>
+</line><line>   o  Parameter name: code_challenge_method
+</line><line>   o  Parameter usage location: authorization request
+</line><line>   o  Change controller: IESG
+</line><line>   o  Specification document(s): RFC 7636 (this document)
+</line><line>
+</line><line>6.2.  PKCE Code Challenge Method Registry
+</line><line>
+</line><line>   This specification establishes the "PKCE Code Challenge Methods"
+</line><line>   registry.  The new registry should be a sub-registry of the "OAuth
+</line><line>   Parameters" registry.
+</line><line>
+</line><line>   Additional "code_challenge_method" types for use with the
+</line><line>   authorization endpoint are registered using the Specification
+</line><line>   Required policy [RFC5226], which includes review of the request by
+</line><line>   one or more Designated Experts (DEs).  The DEs will ensure that there
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 11]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>   is at least a two-week review of the request on the oauth-ext-
+</line><line>   review@ietf.org mailing list and that any discussion on that list
+</line><line>   converges before they respond to the request.  To allow for the
+</line><line>   allocation of values prior to publication, the Designated Expert(s)
+</line><line>   may approve registration once they are satisfied that an acceptable
+</line><line>   specification will be published.
+</line><line>
+</line><line>   Registration requests and discussion on the oauth-ext-review@ietf.org
+</line><line>   mailing list should use an appropriate subject, such as "Request for
+</line><line>   PKCE code_challenge_method: example").
+</line><line>
+</line><line>   The Designated Expert(s) should consider the discussion on the
+</line><line>   mailing list, as well as the overall security properties of the
+</line><line>   challenge method when evaluating registration requests.  New methods
+</line><line>   should not disclose the value of the code_verifier in the request to
+</line><line>   the Authorization endpoint.  Denials should include an explanation
+</line><line>   and, if applicable, suggestions as to how to make the request
+</line><line>   successful.
+</line><line>
+</line><line>6.2.1.  Registration Template
+</line><line>
+</line><line>   Code Challenge Method Parameter Name:
+</line><line>      The name requested (e.g., "example").  Because a core goal of this
+</line><line>      specification is for the resulting representations to be compact,
+</line><line>      it is RECOMMENDED that the name be short -- not to exceed 8
+</line><line>      characters without a compelling reason to do so.  This name is
+</line><line>      case-sensitive.  Names may not match other registered names in a
+</line><line>      case-insensitive manner unless the Designated Expert(s) states
+</line><line>      that there is a compelling reason to allow an exception in this
+</line><line>      particular case.
+</line><line>
+</line><line>   Change Controller:
+</line><line>      For Standards Track RFCs, state "IESG".  For others, give the name
+</line><line>      of the responsible party.  Other details (e.g., postal address,
+</line><line>      email address, and home page URI) may also be included.
+</line><line>
+</line><line>   Specification Document(s):
+</line><line>      Reference to the document(s) that specifies the parameter,
+</line><line>      preferably including URI(s) that can be used to retrieve copies of
+</line><line>      the document(s).  An indication of the relevant sections may also
+</line><line>      be included but is not required.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 12]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>6.2.2.  Initial Registry Contents
+</line><line>
+</line><line>   Per this document, IANA has registered the Code Challenge Method
+</line><line>   Parameter Names defined in Section 4.2 in this registry.
+</line><line>
+</line><line>   o  Code Challenge Method Parameter Name: plain
+</line><line>   o  Change Controller: IESG
+</line><line>   o  Specification Document(s): Section 4.2 of RFC 7636 (this document)
+</line><line>
+</line><line>   o  Code Challenge Method Parameter Name: S256
+</line><line>   o  Change Controller: IESG
+</line><line>   o  Specification Document(s): Section 4.2 of RFC 7636 (this document)
+</line><line>
+</line><line>7.  Security Considerations
+</line><line>
+</line><line>7.1.  Entropy of the code_verifier
+</line><line>
+</line><line>   The security model relies on the fact that the code verifier is not
+</line><line>   learned or guessed by the attacker.  It is vitally important to
+</line><line>   adhere to this principle.  As such, the code verifier has to be
+</line><line>   created in such a manner that it is cryptographically random and has
+</line><line>   high entropy that it is not practical for the attacker to guess.
+</line><line>
+</line><line>   The client SHOULD create a "code_verifier" with a minimum of 256 bits
+</line><line>   of entropy.  This can be done by having a suitable random number
+</line><line>   generator create a 32-octet sequence.  The octet sequence can then be
+</line><line>   base64url-encoded to produce a 43-octet URL safe string to use as a
+</line><line>   "code_challenge" that has the required entropy.
+</line><line>
+</line><line>7.2.  Protection against Eavesdroppers
+</line><line>
+</line><line>   Clients MUST NOT downgrade to "plain" after trying the "S256" method.
+</line><line>   Servers that support PKCE are required to support "S256", and servers
+</line><line>   that do not support PKCE will simply ignore the unknown
+</line><line>   "code_verifier".  Because of this, an error when "S256" is presented
+</line><line>   can only mean that the server is faulty or that a MITM attacker is
+</line><line>   trying a downgrade attack.
+</line><line>
+</line><line>   The "S256" method protects against eavesdroppers observing or
+</line><line>   intercepting the "code_challenge", because the challenge cannot be
+</line><line>   used without the verifier.  With the "plain" method, there is a
+</line><line>   chance that "code_challenge" will be observed by the attacker on the
+</line><line>   device or in the http request.  Since the code challenge is the same
+</line><line>   as the code verifier in this case, the "plain" method does not
+</line><line>   protect against the eavesdropping of the initial request.
+</line><line>
+</line><line>   The use of "S256" protects against disclosure of the "code_verifier"
+</line><line>   value to an attacker.
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 13]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>   Because of this, "plain" SHOULD NOT be used and exists only for
+</line><line>   compatibility with deployed implementations where the request path is
+</line><line>   already protected.  The "plain" method SHOULD NOT be used in new
+</line><line>   implementations, unless they cannot support "S256" for some technical
+</line><line>   reason.
+</line><line>
+</line><line>   The "S256" code challenge method or other cryptographically secure
+</line><line>   code challenge method extension SHOULD be used.  The "plain" code
+</line><line>   challenge method relies on the operating system and transport
+</line><line>   security not to disclose the request to an attacker.
+</line><line>
+</line><line>   If the code challenge method is "plain" and the code challenge is to
+</line><line>   be returned inside authorization "code" to achieve a stateless
+</line><line>   server, it MUST be encrypted in such a manner that only the server
+</line><line>   can decrypt and extract it.
+</line><line>
+</line><line>7.3.  Salting the code_challenge
+</line><line>
+</line><line>   To reduce implementation complexity, salting is not used in the
+</line><line>   production of the code challenge, as the code verifier contains
+</line><line>   sufficient entropy to prevent brute-force attacks.  Concatenating a
+</line><line>   publicly known value to a code verifier (containing 256 bits of
+</line><line>   entropy) and then hashing it with SHA256 to produce a code challenge
+</line><line>   would not increase the number of attempts necessary to brute force a
+</line><line>   valid value for code verifier.
+</line><line>
+</line><line>   While the "S256" transformation is like hashing a password, there are
+</line><line>   important differences.  Passwords tend to be relatively low-entropy
+</line><line>   words that can be hashed offline and the hash looked up in a
+</line><line>   dictionary.  By concatenating a unique though public value to each
+</line><line>   password prior to hashing, the dictionary space that an attacker
+</line><line>   needs to search is greatly expanded.
+</line><line>
+</line><line>   Modern graphics processors now allow attackers to calculate hashes in
+</line><line>   real time faster than they could be looked up from a disk.  This
+</line><line>   eliminates the value of the salt in increasing the complexity of a
+</line><line>   brute-force attack for even low-entropy passwords.
+</line><line>
+</line><line>7.4.  OAuth Security Considerations
+</line><line>
+</line><line>   All the OAuth security analysis presented in [RFC6819] applies, so
+</line><line>   readers SHOULD carefully follow it.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 14]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>7.5.  TLS Security Considerations
+</line><line>
+</line><line>   Current security considerations can be found in "Recommendations for
+</line><line>   Secure Use of Transport Layer Security (TLS) and Datagram Transport
+</line><line>   Layer Security (DTLS)" [BCP195].  This supersedes the TLS version
+</line><line>   recommendations in OAuth 2.0 [RFC6749].
+</line><line>
+</line><line>8.  References
+</line><line>
+</line><line>8.1.  Normative References
+</line><line>
+</line><line>   [BCP195]   Sheffer, Y., Holz, R., and P. Saint-Andre,
+</line><line>              "Recommendations for Secure Use of Transport Layer
+</line><line>              Security (TLS) and Datagram Transport Layer Security
+</line><line>              (DTLS)", BCP 195, RFC 7525, May 2015,
+</line><line>              &lt;http://www.rfc-editor.org/info/bcp195&gt;.
+</line><line>
+</line><line>   [RFC20]    Cerf, V., "ASCII format for network interchange", STD 80,
+</line><line>              RFC 20, DOI 10.17487/RFC0020, October 1969,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc20&gt;.
+</line><line>
+</line><line>   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+</line><line>              Requirement Levels", BCP 14, RFC 2119,
+</line><line>              DOI 10.17487/RFC2119, March 1997,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc2119&gt;.
+</line><line>
+</line><line>   [RFC3986]  Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform
+</line><line>              Resource Identifier (URI): Generic Syntax", STD 66, RFC
+</line><line>              3986, DOI 10.17487/RFC3986, January 2005,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc3986&gt;.
+</line><line>
+</line><line>   [RFC4648]  Josefsson, S., "The Base16, Base32, and Base64 Data
+</line><line>              Encodings", RFC 4648, DOI 10.17487/RFC4648, October 2006,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc4648&gt;.
+</line><line>
+</line><line>   [RFC5226]  Narten, T. and H. Alvestrand, "Guidelines for Writing an
+</line><line>              IANA Considerations Section in RFCs", BCP 26, RFC 5226,
+</line><line>              DOI 10.17487/RFC5226, May 2008,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc5226&gt;.
+</line><line>
+</line><line>   [RFC5234]  Crocker, D., Ed. and P. Overell, "Augmented BNF for Syntax
+</line><line>              Specifications: ABNF", STD 68, RFC 5234,
+</line><line>              DOI 10.17487/RFC5234, January 2008,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc5234&gt;.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 15]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>   [RFC6234]  Eastlake 3rd, D. and T. Hansen, "US Secure Hash Algorithms
+</line><line>              (SHA and SHA-based HMAC and HKDF)", RFC 6234,
+</line><line>              DOI 10.17487/RFC6234, May 2011,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc6234&gt;.
+</line><line>
+</line><line>   [RFC6749]  Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+</line><line>              RFC 6749, DOI 10.17487/RFC6749, October 2012,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc6749&gt;.
+</line><line>
+</line><line>8.2.  Informative References
+</line><line>
+</line><line>   [RFC6819]  Lodderstedt, T., Ed., McGloin, M., and P. Hunt, "OAuth 2.0
+</line><line>              Threat Model and Security Considerations", RFC 6819,
+</line><line>              DOI 10.17487/RFC6819, January 2013,
+</line><line>              &lt;http://www.rfc-editor.org/info/rfc6819&gt;.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 16]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>Appendix A.  Notes on Implementing Base64url Encoding without Padding
+</line><line>
+</line><line>   This appendix describes how to implement a base64url-encoding
+</line><line>   function without padding, based upon the standard base64-encoding
+</line><line>   function that uses padding.
+</line><line>
+</line><line>   To be concrete, example C# code implementing these functions is shown
+</line><line>   below.  Similar code could be used in other languages.
+</line><line>
+</line><line>     static string base64urlencode(byte [] arg)
+</line><line>     {
+</line><line>       string s = Convert.ToBase64String(arg); // Regular base64 encoder
+</line><line>       s = s.Split('=')[0]; // Remove any trailing '='s
+</line><line>       s = s.Replace('+', '-'); // 62nd char of encoding
+</line><line>       s = s.Replace('/', '_'); // 63rd char of encoding
+</line><line>       return s;
+</line><line>     }
+</line><line>
+</line><line>   An example correspondence between unencoded and encoded values
+</line><line>   follows.  The octet sequence below encodes into the string below,
+</line><line>   which when decoded, reproduces the octet sequence.
+</line><line>
+</line><line>   3 236 255 224 193
+</line><line>
+</line><line>   A-z_4ME
+</line><line>
+</line><line>Appendix B.  Example for the S256 code_challenge_method
+</line><line>
+</line><line>   The client uses output of a suitable random number generator to
+</line><line>   create a 32-octet sequence.  The octets representing the value in
+</line><line>   this example (using JSON array notation) are:
+</line><line>
+</line><line>      [116, 24, 223, 180, 151, 153, 224, 37, 79, 250, 96, 125, 216, 173,
+</line><line>      187, 186, 22, 212, 37, 77, 105, 214, 191, 240, 91, 88, 5, 88, 83,
+</line><line>      132, 141, 121]
+</line><line>
+</line><line>   Encoding this octet sequence as base64url provides the value of the
+</line><line>   code_verifier:
+</line><line>
+</line><line>       dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+</line><line>
+</line><line>   The code_verifier is then hashed via the SHA256 hash function to
+</line><line>   produce:
+</line><line>
+</line><line>     [19, 211, 30, 150, 26, 26, 216, 236, 47, 22, 177, 12, 76, 152, 46,
+</line><line>      8, 118, 168, 120, 173, 109, 241, 68, 86, 110, 225, 137, 74, 203,
+</line><line>      112, 249, 195]
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 17]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>   Encoding this octet sequence as base64url provides the value of the
+</line><line>   code_challenge:
+</line><line>
+</line><line>       E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+</line><line>
+</line><line>   The authorization request includes:
+</line><line>
+</line><line>       code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+</line><line>       &amp;code_challenge_method=S256
+</line><line>
+</line><line>   The authorization server then records the code_challenge and
+</line><line>   code_challenge_method along with the code that is granted to the
+</line><line>   client.
+</line><line>
+</line><line>   In the request to the token_endpoint, the client includes the code
+</line><line>   received in the authorization response as well as the additional
+</line><line>   parameter:
+</line><line>
+</line><line>       code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+</line><line>
+</line><line>   The authorization server retrieves the information for the code
+</line><line>   grant.  Based on the recorded code_challenge_method being S256, it
+</line><line>   then hashes and base64url-encodes the value of code_verifier:
+</line><line>
+</line><line>   BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))
+</line><line>
+</line><line>   The calculated value is then compared with the value of
+</line><line>   "code_challenge":
+</line><line>
+</line><line>   BASE64URL-ENCODE(SHA256(ASCII(code_verifier))) == code_challenge
+</line><line>
+</line><line>   If the two values are equal, then the authorization server can
+</line><line>   provide the tokens as long as there are no other errors in the
+</line><line>   request.  If the values are not equal, then the request must be
+</line><line>   rejected, and an error returned.
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 18]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>Acknowledgements
+</line><line>
+</line><line>   The initial draft version of this specification was created by the
+</line><line>   OpenID AB/Connect Working Group of the OpenID Foundation.
+</line><line>
+</line><line>   This specification is the work of the OAuth Working Group, which
+</line><line>   includes dozens of active and dedicated participants.  In particular,
+</line><line>   the following individuals contributed ideas, feedback, and wording
+</line><line>   that shaped and formed the final specification:
+</line><line>
+</line><line>      Anthony Nadalin, Microsoft
+</line><line>      Axel Nenker, Deutsche Telekom
+</line><line>      Breno de Medeiros, Google
+</line><line>      Brian Campbell, Ping Identity
+</line><line>      Chuck Mortimore, Salesforce
+</line><line>      Dirk Balfanz, Google
+</line><line>      Eduardo Gueiros, Jive Communications
+</line><line>      Hannes Tschonfenig, ARM
+</line><line>      James Manger, Telstra
+</line><line>      Justin Richer, MIT Kerberos
+</line><line>      Josh Mandel, Boston Children's Hospital
+</line><line>      Lewis Adam, Motorola Solutions
+</line><line>      Madjid Nakhjiri, Samsung
+</line><line>      Michael B. Jones, Microsoft
+</line><line>      Paul Madsen, Ping Identity
+</line><line>      Phil Hunt, Oracle
+</line><line>      Prateek Mishra, Oracle
+</line><line>      Ryo Ito, mixi
+</line><line>      Scott Tomilson, Ping Identity
+</line><line>      Sergey Beryozkin
+</line><line>      Takamichi Saito
+</line><line>      Torsten Lodderstedt, Deutsche Telekom
+</line><line>      William Denniss, Google
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 19]
+</line><line>
+</line><line>RFC 7636                       OAUTH PKCE                 September 2015
+</line><line>
+</line><line>
+</line><line>Authors' Addresses
+</line><line>
+</line><line>   Nat Sakimura (editor)
+</line><line>   Nomura Research Institute
+</line><line>   1-6-5 Marunouchi, Marunouchi Kitaguchi Bldg.
+</line><line>   Chiyoda-ku, Tokyo  100-0005
+</line><line>   Japan
+</line><line>
+</line><line>   Phone: +81-3-5533-2111
+</line><line>   Email: n-sakimura@nri.co.jp
+</line><line>   URI:   http://nat.sakimura.org/
+</line><line>
+</line><line>
+</line><line>   John Bradley
+</line><line>   Ping Identity
+</line><line>   Casilla 177, Sucursal Talagante
+</line><line>   Talagante, RM
+</line><line>   Chile
+</line><line>
+</line><line>   Phone: +44 20 8133 3718
+</line><line>   Email: ve7jtb@ve7jtb.com
+</line><line>   URI:   http://www.thread-safe.com/
+</line><line>
+</line><line>
+</line><line>   Naveen Agarwal
+</line><line>   Google
+</line><line>   1600 Amphitheatre Parkway
+</line><line>   Mountain View, CA  94043
+</line><line>   United States
+</line><line>
+</line><line>   Phone: +1 650-253-0000
+</line><line>   Email: naa@google.com
+</line><line>   URI:   http://google.com/
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>
+</line><line>Sakimura, et al.             Standards Track                   [Page 20]
+</line><line>
+</line></document>

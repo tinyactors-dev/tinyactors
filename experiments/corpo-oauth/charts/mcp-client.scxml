@@ -1,0 +1,680 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- An MCP client: an agent that calls tools of an MCP server for a person and
+     authorizes itself as the MCP authorization specification asks. One actor per
+     agent session. It learns everything from the server: a 401's
+     WWW-Authenticate challenge names the protected resource metadata (RFC 9728),
+     whose authorization server it discovers (RFC 8414, OpenID Connect
+     Discovery), registers at (a pre-registered client, a Client ID Metadata
+     Document, Dynamic Client Registration, or what the person enters), and
+     authorizes at with PKCE and the resource indicator of the server.
+
+     A web agent (kind 'web') is a site: the person's browser is redirected to the
+     authorization server and back to the agent's redirect URI. A native agent
+     (kind 'native', a desktop or mobile app, a CLI) asks its platform
+     (urn:corpo:platform) to open the request in an external user agent and
+     receives the response through a claimed https link, a private-use URI scheme
+     or a loopback port opened for the response only. An agent whose server runs
+     over STDIO takes its credentials from the environment instead.
+
+     cfg: {kind: 'web'|'native', transport: 'http'|'stdio', name, origin,
+           redirectUri (web), native: {domain, claimedHttps} (native),
+           clientMetadataUrl | null, clients: {issuer: {client_id, client_secret}},
+           software: {id, version}, offlineAccess, command, environment (stdio),
+           privateKeyJwt: with a Client ID Metadata Document, authenticate at the
+           token endpoint with private_key_jwt, the key the document's jwks holds}
+     Events: call {requestId, resource, tool}; callback {requestId, url, params}
+     (web); redirect {url} (native, from the platform); client-info {requestId,
+     client_id, client_secret}. Every answer is an http.response with the
+     requestId. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="mcp-client" datamodel="ecmascript" initial="idle">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="resource" expr="''" />
+    <data id="tool" expr="''" />
+    <data id="challenge" expr="null" />
+    <data id="prmUrl" expr="''" />
+    <data id="prm" expr="null" />
+    <data id="issuer" expr="''" />
+    <data id="candidates" expr="[]" />
+    <data id="candidate" expr="0" />
+    <data id="metadata" expr="null" />
+    <data id="client" expr="null" />
+    <data id="capabilities" expr="null" />
+    <data id="redirectUris" expr="[]" />
+    <data id="redirectUri" expr="''" />
+    <data id="port" expr="0" />
+    <data id="scope" expr="''" />
+    <data id="verifier" expr="''" />
+    <data id="pkce" expr="''" />
+    <data id="state" expr="''" />
+    <data id="response" expr="null" />
+    <data id="tokens" expr="null" />
+    <data id="retried" expr="false" />
+    <data id="failure" expr="''" />
+    <data id="signed" expr="null" />
+    <data id="clientIssuer" expr="''" />
+    <data id="clientAssertion" expr="null" />
+    <data id="afterAssertion" expr="''" />
+    <data id="assertionNow" expr="0" />
+  </datamodel>
+  <script>
+    // RFC 6750 3 / RFC 9110 11.6.1: the auth-params of a Bearer challenge.
+    function bearerChallenge(header) {
+      var result={};if(typeof header!=='string')return result;
+      var match=/^\s*Bearer\b\s*(.*)$/i.exec(header);if(!match)return result;
+      var pattern=/([A-Za-z0-9_!#$%\x26'*+.^`|~-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))/g,part;
+      while((part=pattern.exec(match[1]))!==null)result[part[1].toLowerCase()]=part[2]!==undefined?part[2].replace(/\\(.)/g,'$1'):part[3];
+      return result;
+    }
+    // The parts of an absolute URL, without URL (absent from some engines).
+    function urlParts(value) {
+      var m=/^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/.exec(typeof value==='string'?value:'');
+      return m?{scheme:m[1].toLowerCase(),authority:m[2]===undefined?null:m[2],path:m[3],query:m[4]||'',fragment:m[5]||''}:null;
+    }
+    // RFC 8707 2 and MCP's canonical server URI: lowercase scheme and host, no
+    // default port, no fragment, no trailing slash.
+    function canonicalResource(value) {
+      var u=urlParts(value);if(!u || u.scheme!=='https' || !u.authority)return null;
+      var authority=u.authority.toLowerCase().replace(/:443$/,''),path=u.path==='/'?'':u.path.replace(/\/$/,'');
+      return u.scheme+'://'+authority+path+u.query;
+    }
+    // RFC 9728 3.1: the well-known suffix inserted between host and path.
+    function resourceMetadataUrl(resource) {var u=urlParts(resource);return u.scheme+'://'+u.authority+'/.well-known/oauth-protected-resource'+(u.path==='/'?'':u.path)+u.query;}
+    // MCP authorization server metadata discovery: for an issuer with a path,
+    // OAuth path insertion, OpenID Connect path insertion, then path appending;
+    // without one, OAuth then OpenID Connect.
+    function discoveryUrls(issuer) {
+      var u=urlParts(issuer),origin=u.scheme+'://'+u.authority,path=u.path==='/'?'':u.path.replace(/\/$/,'');
+      return path?[origin+'/.well-known/oauth-authorization-server'+path,origin+'/.well-known/openid-configuration'+path,origin+path+'/.well-known/openid-configuration']:[origin+'/.well-known/oauth-authorization-server',origin+'/.well-known/openid-configuration'];
+    }
+    function scopeWords(value){return typeof value==='string'?value.split(' ').filter(function(s){return s.length>0;}):[];}
+    function scopeUnion(a,b){var out=[];scopeWords(a).concat(scopeWords(b)).forEach(function(s){if(out.indexOf(s)&lt;0)out.push(s);});return out.join(' ');}
+    function query(url) {
+      var u=urlParts(url),out={};if(!u || !u.query)return out;
+      u.query.slice(1).split('&amp;').forEach(function(pair){if(!pair)return;var at=pair.indexOf('='),name=at&lt;0?pair:pair.slice(0,at),value=at&lt;0?'':pair.slice(at+1);try{out[decodeURIComponent(name.replace(/\+/g,' '))]=decodeURIComponent(value.replace(/\+/g,' '));}catch(e){}});
+      return out;
+    }
+    function withoutQuery(url){var u=urlParts(url);return u?u.scheme+':'+(u.authority===null?'':'//'+u.authority)+u.path:'';}
+    function reverseDomain(domain){return domain.split('.').reverse().join('.');}
+    function form(values){return Object.keys(values).filter(function(k){return values[k]!==undefined;}).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(values[k]);}).join('&amp;');}
+  </script>
+
+  <state id="idle">
+    <transition event="call" cond="cfg.transport==='stdio'" target="stdio">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="tool" expr="_event.data.tool" />
+    </transition>
+    <transition event="call" cond="canonicalResource(_event.data.resource)===null" target="idle">
+      <send type="urn:corpo:http" event="http.response" id="badResource">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'invalid_resource',error_description:'An MCP server is an https URL'}})" />
+      </send>
+    </transition>
+    <transition event="call" target="calling">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="resource" expr="canonicalResource(_event.data.resource)" />
+      <assign location="tool" expr="_event.data.tool" />
+      <assign location="retried" expr="false" />
+    </transition>
+  </state>
+
+  <!-- MCP authorization 2: "Implementations using an STDIO transport SHOULD NOT
+       follow this specification, and instead retrieve credentials from the
+       environment." The local server is started with the environment's
+       credentials; no authorization server is ever asked. -->
+  <state id="stdio">
+    <onentry>
+      <send type="urn:corpo:platform" event="stdio" id="stdio">
+        <content expr="({command:cfg.command,environment:cfg.environment,message:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:tool}}})" />
+      </send>
+    </onentry>
+    <transition event="stdio.ok" target="idle">
+      <send type="urn:corpo:http" event="http.response" id="stdioAnswer">
+        <content expr="({requestId:requestId,status:200,headers:{},body:_event.data.message})" />
+      </send>
+    </transition>
+    <transition event="error.communication" target="failed">
+      <assign location="failure" expr="'The local server could not be started'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0020">mcp-auth-b0020</h:a></h:p></h:aside>
+  </state>
+
+  <!-- A call to the MCP server: the access token, once there is one, in the
+       Authorization header of every request and never in the query (MCP
+       authorization, Token Requirements; RFC 6750 2.1), over HTTPS with the
+       certificate checked (the client processor). -->
+  <state id="calling">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="call">
+        <content expr="Object.assign({url:resource,method:'POST',json:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:tool}}},tokens?{bearer:tokens.access_token}:{})" />
+      </send>
+    </onentry>
+    <transition event="error.communication" target="failed">
+      <assign location="failure" expr="'The MCP server could not be reached'" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===0" target="failed">
+      <assign location="failure" expr="'The MCP server was refused: '+_event.data.refused" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===200" target="ready">
+      <send type="urn:corpo:http" event="http.response" id="result">
+        <content expr="({requestId:requestId,status:200,headers:{},body:_event.data.body})" />
+      </send>
+    </transition>
+    <!-- An expired token: refresh it once, if the server issued a refresh token;
+         a client never assumes it did, and authorizes again otherwise. -->
+    <transition event="client.response" cond="_event.data.status===401 &amp;&amp; tokens &amp;&amp; typeof tokens.refresh_token==='string' &amp;&amp; !retried" target="refreshAuthentication" />
+    <!-- RFC 9728 5.3: a new challenge naming protected resource metadata says
+         the metadata may have changed: it is fetched and validated again, and
+         its new values (another authorization server, say) are used. -->
+    <transition event="client.response" cond="_event.data.status===401 &amp;&amp; tokens &amp;&amp; typeof bearerChallenge(_event.data.challenge).resource_metadata==='string'" target="protectedResourceMetadata">
+      <assign location="challenge" expr="bearerChallenge(_event.data.challenge)" />
+      <assign location="prmUrl" expr="bearerChallenge(_event.data.challenge).resource_metadata" />
+      <assign location="tokens" expr="null" />
+      <assign location="metadata" expr="null" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===401 &amp;&amp; tokens &amp;&amp; prm &amp;&amp; metadata" target="authorize">
+      <assign location="challenge" expr="bearerChallenge(_event.data.challenge)" />
+      <assign location="tokens" expr="null" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===401" target="protectedResourceMetadata">
+      <assign location="challenge" expr="bearerChallenge(_event.data.challenge)" />
+      <assign location="prmUrl" expr="bearerChallenge(_event.data.challenge).resource_metadata || resourceMetadataUrl(resource)" />
+    </transition>
+    <!-- Step-up: the scopes the server asks for, joined with those requested
+         before, so earlier permissions are kept. -->
+    <transition event="client.response" cond="_event.data.status===403 &amp;&amp; bearerChallenge(_event.data.challenge).error==='insufficient_scope' &amp;&amp; metadata &amp;&amp; !retried" target="authorize">
+      <assign location="challenge" expr="bearerChallenge(_event.data.challenge)" />
+      <assign location="scope" expr="scopeUnion(scope,bearerChallenge(_event.data.challenge).scope)" />
+      <assign location="retried" expr="true" />
+    </transition>
+    <transition event="client.response" target="ready">
+      <send type="urn:corpo:http" event="http.response" id="refusedCall">
+        <content expr="({requestId:requestId,status:_event.data.status,headers:{},body:_event.data.body})" />
+      </send>
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0049">mcp-auth-b0049</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0050">mcp-auth-b0050</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0054">mcp-auth-b0054</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0061">mcp-auth-b0061</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0421">oauth21-13-b0421</h:a></h:p></h:aside>
+  </state>
+
+  <state id="ready">
+    <transition event="call" cond="canonicalResource(_event.data.resource)!==resource" target="ready">
+      <send type="urn:corpo:http" event="http.response" id="otherResource">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'invalid_resource',error_description:'This session holds a token for '+resource+' only'}})" />
+      </send>
+    </transition>
+    <transition event="call" target="calling">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="tool" expr="_event.data.tool" />
+      <assign location="retried" expr="false" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0421">oauth21-13-b0421</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0166">rfc6750-b0166</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OAuth 2.1 4.3: the refresh token goes to the token endpoint of the
+       validated metadata only, with the resource it was issued for. -->
+  <state id="refreshing">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="refresh">
+        <content expr="Object.assign({url:metadata.token_endpoint,method:'POST',form:Object.assign({grant_type:'refresh_token',refresh_token:tokens.refresh_token,client_id:client.client_id,resource:resource},clientAssertion?{client_assertion_type:'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',client_assertion:clientAssertion}:{})},client.client_secret?{basic:{client_id:client.client_id,client_secret:client.client_secret}}:{})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.access_token==='string'" target="calling">
+      <assign location="tokens" expr="Object.assign({},tokens,_event.data.body)" />
+      <assign location="retried" expr="true" />
+    </transition>
+    <transition event="client.response error.communication" target="authorize">
+      <assign location="tokens" expr="null" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0051">mcp-auth-b0051</h:a></h:p></h:aside>
+  </state>
+
+  <!-- RFC 9728 3 and 3.3: the protected resource metadata, from the URL of the
+       challenge's resource_metadata or the well-known URL of the resource. Its
+       resource MUST be identical, code point for code point after JSON's escapes
+       are removed and with no Unicode normalization (RFC 9728 4), to the URL the
+       client used: otherwise its data is not used (impersonation, RFC 9728 7.3).
+       Its authorization server's metadata is fetched only from a public address
+       (SSRF, RFC 9728 7.7). -->
+  <state id="protectedResourceMetadata">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="prm">
+        <content expr="({url:prmUrl,method:'GET',public:true})" />
+      </send>
+    </onentry>
+    <transition event="error.communication" target="failed">
+      <assign location="failure" expr="'The protected resource metadata could not be fetched'" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status!==200" target="failed">
+      <assign location="failure" expr="'No protected resource metadata'+(_event.data.refused?': '+_event.data.refused:'')" />
+    </transition>
+    <transition event="client.response" target="signedMetadata">
+      <assign location="prm" expr="_event.data.body" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9728-b0079">rfc9728-b0079</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0080">rfc9728-b0080</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0109">rfc9728-b0109</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0110">rfc9728-b0110</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0111">rfc9728-b0111</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0112">rfc9728-b0112</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0117">rfc9728-b0117</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0118">rfc9728-b0118</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0126">rfc9728-b0126</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0038">mcp-auth-b0038</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0039">mcp-auth-b0039</h:a></h:p></h:aside>
+  </state>
+
+  <!-- RFC 9728 2.2: signed metadata, when present, is used only when it was
+       signed by a key of an issuer this client trusts and the signature is
+       valid; its values then take precedence over the plain ones. -->
+  <state id="signedMetadata">
+    <!-- A client that supports signed metadata names the issuers it trusts
+         (cfg.metadataSigners); one that names none does not process it. -->
+    <transition cond="typeof prm.signed_metadata!=='string' || !cfg.metadataSigners" target="adoptMetadata" />
+    <transition target="decodeSigned" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9728-b0082">rfc9728-b0082</h:a></h:p></h:aside>
+  </state>
+  <state id="decodeSigned">
+    <onentry>
+      <send type="urn:corpo:crypto" event="jwt-decode" id="signedDecode">
+        <content expr="({jwt:prm.signed_metadata})" />
+      </send>
+    </onentry>
+    <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; !_event.data.unsecured &amp;&amp; cfg.metadataSigners &amp;&amp; typeof cfg.metadataSigners[_event.data.claims.iss]==='string'" target="signerKeys">
+      <assign location="signed" expr="_event.data" />
+    </transition>
+    <transition event="jwt-decode.ok error.communication" target="failed">
+      <assign location="failure" expr="'The signed metadata is not signed by an issuer this client trusts'" />
+    </transition>
+  </state>
+  <state id="signerKeys">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="signerKeys">
+        <content expr="({url:cfg.metadataSigners[signed.claims.iss],method:'GET',public:true})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; Array.isArray(_event.data.body.keys) &amp;&amp; _event.data.body.keys.some(function(k){return k &amp;&amp; k.kid===signed.header.kid;})" target="checkSigned">
+      <assign location="signed" expr="Object.assign({},signed,{jwk:_event.data.body.keys.filter(function(k){return k &amp;&amp; k.kid===signed.header.kid;})[0]})" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The key of the signed metadata is not the issuer\'s'" />
+    </transition>
+  </state>
+  <state id="checkSigned">
+    <onentry>
+      <send type="urn:corpo:crypto" event="request-signature" id="signedCheck">
+        <content expr="({jwt:prm.signed_metadata,jwk:signed.jwk})" />
+      </send>
+    </onentry>
+    <transition event="request-signature.ok" cond="_event.data.valid" target="adoptMetadata">
+      <assign location="prm" expr="(function(){var out=Object.assign({},prm);Object.keys(signed.claims).forEach(function(k){if(['iss','iat','exp','nbf','jti','sub','aud'].indexOf(k)&lt;0)out[k]=signed.claims[k];});return out;})()" />
+    </transition>
+    <transition event="request-signature.ok error.communication" target="failed">
+      <assign location="failure" expr="'The signature of the signed metadata does not validate'" />
+    </transition>
+  </state>
+
+  <!-- The metadata, signed values included, must name the resource the client
+       called and an https authorization server. -->
+  <state id="adoptMetadata">
+    <transition cond="prm.resource!==resource" target="failed">
+      <assign location="failure" expr="'The protected resource metadata names another resource'" />
+    </transition>
+    <transition cond="!Array.isArray(prm.authorization_servers) || typeof prm.authorization_servers[0]!=='string' || !urlParts(prm.authorization_servers[0]) || urlParts(prm.authorization_servers[0]).scheme!=='https'" target="failed">
+      <assign location="failure" expr="'The protected resource names no https authorization server'" />
+    </transition>
+    <transition target="discover">
+      <assign location="issuer" expr="prm.authorization_servers[0]" />
+      <assign location="candidates" expr="discoveryUrls(prm.authorization_servers[0])" />
+      <assign location="candidate" expr="0" />
+      <!-- Scope selection: the challenge's scope, else every scope the resource
+           supports, else none (the parameter is then omitted). -->
+      <assign location="scope" expr="typeof challenge.scope==='string'?challenge.scope:Array.isArray(prm.scopes_supported)?prm.scopes_supported.join(' '):''" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9728-b0079">rfc9728-b0079</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0080">rfc9728-b0080</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0118">rfc9728-b0118</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0103">rfc9728-b0103</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0038">mcp-auth-b0038</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0039">mcp-auth-b0039</h:a></h:p></h:aside>
+  </state>
+
+  <!-- Authorization server metadata discovery: each well-known URL in turn, the
+       first that answers with metadata for this issuer wins. -->
+  <state id="discover">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="asMetadata">
+        <content expr="({url:candidates[candidate],method:'GET',public:true})" />
+      </send>
+    </onentry>
+    <transition event="error.communication" target="failed">
+      <assign location="failure" expr="'The authorization server could not be reached'" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===0" target="failed">
+      <assign location="failure" expr="'The authorization server was refused: '+_event.data.refused" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; _event.data.body.issuer!==undefined" target="validateMetadata">
+      <assign location="metadata" expr="_event.data.body" />
+    </transition>
+    <transition event="client.response" cond="candidate+1&lt;candidates.length" target="discover">
+      <assign location="candidate" expr="candidate+1" />
+    </transition>
+    <transition event="client.response" target="failed">
+      <assign location="failure" expr="'The authorization server publishes no metadata'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0008">mcp-as-discovery-b0008</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0009">mcp-as-discovery-b0009</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0010">mcp-as-discovery-b0010</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0011">mcp-as-discovery-b0011</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0012">mcp-as-discovery-b0012</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0139">rfc8414-b0139</h:a></h:p></h:aside>
+  </state>
+
+  <!-- The metadata names the issuer the client asked (code point equality), and
+       offers PKCE: "If code_challenge_methods_supported is absent ... MCP clients
+       MUST refuse to proceed", for OAuth and OpenID Connect metadata alike. -->
+  <state id="validateMetadata">
+    <transition cond="metadata.issuer!==issuer" target="failed">
+      <assign location="failure" expr="'The metadata names another issuer'" />
+    </transition>
+    <transition cond="!Array.isArray(metadata.code_challenge_methods_supported)" target="failed">
+      <assign location="failure" expr="'The authorization server does not advertise PKCE (code_challenge_methods_supported is absent)'" />
+    </transition>
+    <transition cond="metadata.code_challenge_methods_supported.indexOf('S256')&lt;0" target="failed">
+      <assign location="failure" expr="'The authorization server does not offer S256 PKCE'" />
+    </transition>
+    <transition cond="[metadata.authorization_endpoint,metadata.token_endpoint].some(function(v){return !urlParts(v) || urlParts(v).scheme!=='https';})" target="failed">
+      <assign location="failure" expr="'The metadata names an endpoint that is not HTTPS'" />
+    </transition>
+    <!-- MCP authorization, Refresh Tokens: offline_access MAY be requested when
+         the authorization server supports it. -->
+    <transition target="chooseRedirect">
+      <assign location="scope" expr="cfg.offlineAccess!==false &amp;&amp; Array.isArray(metadata.scopes_supported) &amp;&amp; metadata.scopes_supported.indexOf('offline_access')&gt;=0?scopeUnion(scope,'offline_access'):scope" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-security-b0016">mcp-security-b0016</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0017">mcp-security-b0017</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0053">mcp-auth-b0053</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0121">rfc8414-b0121</h:a></h:p></h:aside>
+  </state>
+
+  <!-- The redirect URI. A web agent has its own https callback. A native app
+       asks its platform what it supports and prefers, in order, a claimed https
+       link (the operating system guarantees the destination app), its
+       private-use URI scheme (the reverse of a domain it controls), and a
+       loopback port on the IP literals of both IPv4 and IPv6, never the name
+       localhost. -->
+  <state id="chooseRedirect">
+    <transition cond="cfg.kind!=='native'" target="register">
+      <assign location="redirectUris" expr="[cfg.redirectUri]" />
+    </transition>
+    <transition target="platformCapabilities" />
+  </state>
+  <state id="platformCapabilities">
+    <onentry>
+      <send type="urn:corpo:platform" event="capabilities" id="capabilities">
+        <content expr="({})" />
+      </send>
+    </onentry>
+    <transition event="capabilities.ok" cond="_event.data.claimedHttps &amp;&amp; typeof cfg.native.claimedHttps==='string'" target="register">
+      <assign location="capabilities" expr="_event.data" />
+      <assign location="redirectUris" expr="[cfg.native.claimedHttps]" />
+    </transition>
+    <transition event="capabilities.ok" cond="_event.data.schemes.indexOf(reverseDomain(cfg.native.domain))&gt;=0" target="register">
+      <assign location="capabilities" expr="_event.data" />
+      <assign location="redirectUris" expr="[reverseDomain(cfg.native.domain)+':/oauth/callback']" />
+    </transition>
+    <transition event="capabilities.ok" target="register">
+      <assign location="capabilities" expr="_event.data" />
+      <assign location="redirectUris" expr="['http://127.0.0.1/oauth/callback','http://[::1]/oauth/callback']" />
+    </transition>
+    <transition event="error.communication" target="failed">
+      <assign location="failure" expr="'The platform did not answer'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0533">oauth21-13-b0533</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0556">oauth21-17-b0556</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0544">oauth21-13-b0544</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0568">oauth21-17-b0568</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0538">oauth21-13-b0538</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0561">oauth21-17-b0561</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0587">oauth21-17-b0587</h:a></h:p></h:aside>
+  </state>
+
+  <!-- MCP client registration, in order: client information pre-registered for
+       this authorization server; a Client ID Metadata Document, when the server
+       says it supports them; Dynamic Client Registration, when it has a
+       registration endpoint; and last, what the person enters. -->
+  <state id="register">
+    <!-- A client registered at this authorization server already (the metadata
+         was fetched again) keeps its registration. -->
+    <transition cond="client &amp;&amp; clientIssuer===issuer" target="authorize" />
+    <transition cond="cfg.clients &amp;&amp; cfg.clients[issuer]" target="authorize">
+      <assign location="client" expr="cfg.clients[issuer]" />
+      <assign location="clientIssuer" expr="issuer" />
+    </transition>
+    <transition cond="metadata.client_id_metadata_document_supported===true &amp;&amp; typeof cfg.clientMetadataUrl==='string'" target="authorize">
+      <assign location="client" expr="({client_id:cfg.clientMetadataUrl})" />
+      <assign location="clientIssuer" expr="issuer" />
+    </transition>
+    <transition cond="typeof metadata.registration_endpoint==='string'" target="dynamicRegistration" />
+    <transition target="askClientInformation" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0011">mcp-registration-b0011</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0012">mcp-registration-b0012</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0013">mcp-registration-b0013</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0014">mcp-registration-b0014</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0026">mcp-registration-b0026</h:a></h:p></h:aside>
+  </state>
+
+  <!-- RFC 7591 2 and 3: a public client asking for the authorization code and
+       refresh token grants, its application type (native for a local app, web
+       for a remote one), and its software's identifier, the same for every
+       instance, with the version of this release. Members of the response the
+       client does not understand are ignored. -->
+  <state id="dynamicRegistration">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="registration">
+        <content expr="({url:metadata.registration_endpoint,method:'POST',json:Object.assign({client_name:cfg.name,redirect_uris:redirectUris,grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none',application_type:cfg.kind==='native'?'native':'web'},cfg.software?{software_id:cfg.software.id,software_version:cfg.software.version}:{},scopeUnion(scope,prm &amp;&amp; Array.isArray(prm.scopes_supported)?prm.scopes_supported.join(' '):'')?{scope:scopeUnion(scope,prm &amp;&amp; Array.isArray(prm.scopes_supported)?prm.scopes_supported.join(' '):'')}:{})})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="(_event.data.status===201 || _event.data.status===200) &amp;&amp; typeof _event.data.body.client_id==='string'" target="authorize">
+      <assign location="client" expr="Object.assign({client_id:_event.data.body.client_id},typeof _event.data.body.client_secret==='string'?{client_secret:_event.data.body.client_secret}:{})" />
+      <assign location="clientIssuer" expr="issuer" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'Registration failed'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0052">mcp-auth-b0052</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0028">mcp-registration-b0028</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0029">mcp-registration-b0029</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0145">rfc7591-b0145</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0150">rfc7591-b0150</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0266">rfc7591-b0266</h:a></h:p></h:aside>
+  </state>
+
+  <!-- No other way: a page asks the person for the client information of a
+       client they registered themselves. -->
+  <state id="askClientInformation">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="ask">
+        <content expr="({requestId:requestId,status:200,headers:{'Content-Type':'text/html'},body:'&lt;!doctype html&gt;&lt;title&gt;Client information&lt;/title&gt;&lt;p&gt;'+issuer+' cannot register this agent. Register a client there and enter its details.&lt;/p&gt;&lt;form method=&quot;post&quot; action=&quot;/client-info&quot;&gt;&lt;input name=&quot;client_id&quot; value=&quot;&quot;&gt;&lt;input name=&quot;client_secret&quot; value=&quot;&quot;&gt;&lt;button&gt;Save&lt;/button&gt;&lt;/form&gt;'})" />
+      </send>
+    </onentry>
+    <transition event="client-info" cond="typeof _event.data.client_id==='string' &amp;&amp; _event.data.client_id.length&gt;0" target="authorize">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="client" expr="Object.assign({client_id:_event.data.client_id},_event.data.client_secret?{client_secret:_event.data.client_secret}:{})" />
+      <assign location="clientIssuer" expr="issuer" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0014">mcp-registration-b0014</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0027">mcp-registration-b0027</h:a></h:p></h:aside>
+  </state>
+
+  <!-- The authorization request (OAuth 2.1 4.1.1): a fresh verifier and its S256
+       challenge, a state, the selected scope, and the resource parameter, the
+       canonical URI of the MCP server (RFC 8707). -->
+  <state id="authorize" initial="secrets">
+    <state id="secrets">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:2})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="challengeHash">
+        <assign location="verifier" expr="_event.data.values[0]" />
+        <assign location="state" expr="_event.data.values[1]" />
+      </transition>
+    </state>
+    <state id="challengeHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:verifier})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" cond="cfg.kind!=='native' || redirectUris[0].indexOf('http://')!==0" target="sendRequest">
+        <assign location="pkce" expr="_event.data.digest" />
+        <assign location="redirectUri" expr="redirectUris[0]" />
+      </transition>
+      <transition event="hash.ok" target="listen">
+        <assign location="pkce" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <!-- A loopback redirect: the port is opened only now, on the loopback
+         interfaces only, IPv4 and IPv6 both tried and whichever is available
+         used. -->
+    <state id="listen">
+      <onentry>
+        <send type="urn:corpo:platform" event="listen" id="listen">
+          <content expr="({addresses:['127.0.0.1','[::1]']})" />
+        </send>
+      </onentry>
+      <transition event="listen.ok" cond="_event.data.bound.length&gt;0" target="sendRequest">
+        <assign location="port" expr="_event.data.port" />
+        <assign location="redirectUri" expr="'http://'+_event.data.bound[0]+':'+_event.data.port+'/oauth/callback'" />
+      </transition>
+      <transition event="listen.ok error.communication" target="failed">
+        <assign location="failure" expr="'No loopback interface is available'" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0540">oauth21-13-b0540</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0564">oauth21-17-b0564</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0585">oauth21-17-b0585</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0586">oauth21-17-b0586</h:a></h:p></h:aside>
+    </state>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0040">mcp-auth-b0040</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0041">mcp-auth-b0041</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0042">mcp-auth-b0042</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0012">mcp-security-b0012</h:a></h:p></h:aside>
+  </state>
+
+  <!-- A web agent redirects the person's browser. A native app opens the request
+       in an external user agent through its platform, never in a web view it
+       embeds: an in-app browser tab where the platform has them, else the
+       default browser. Then it waits for the response at its redirect URI. -->
+  <state id="sendRequest" initial="dispatchRequest">
+    <onentry>
+      <send event="deadline" id="responseDeadline" delay="600s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="responseDeadline" />
+    </onexit>
+    <state id="dispatchRequest">
+      <transition cond="cfg.kind==='native'" target="openNative" />
+      <transition target="redirectWeb" />
+    </state>
+    <state id="openNative">
+      <onentry>
+        <send type="urn:corpo:platform" event="open" id="open">
+          <content expr="({url:metadata.authorization_endpoint+'?'+form({response_type:'code',client_id:client.client_id,redirect_uri:redirectUri,scope:scope||undefined,state:state,code_challenge:pkce,code_challenge_method:'S256',resource:resource}),mode:capabilities.inAppTabs?'in-app-tab':'browser'})" />
+        </send>
+      </onentry>
+    </state>
+    <state id="redirectWeb">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="redirect">
+          <content expr="({requestId:requestId,status:302,headers:{Location:metadata.authorization_endpoint+'?'+form({response_type:'code',client_id:client.client_id,redirect_uri:redirectUri,scope:scope||undefined,state:state,code_challenge:pkce,code_challenge_method:'S256',resource:resource})},body:''})" />
+        </send>
+      </onentry>
+    </state>
+    <transition event="open.ok" />
+    <transition event="deadline error.communication" target="closePort">
+      <assign location="response" expr="null" />
+    </transition>
+    <transition event="callback" target="closePort">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="response" expr="({url:_event.data.url,params:query(_event.data.url)})" />
+    </transition>
+    <transition event="redirect" target="closePort">
+      <assign location="response" expr="({url:_event.data.url,params:query(_event.data.url)})" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0523">oauth21-13-b0523</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0546">oauth21-17-b0546</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0526">oauth21-13-b0526</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0549">oauth21-17-b0549</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0527">oauth21-13-b0527</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0550">oauth21-17-b0550</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0528">oauth21-13-b0528</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0551">oauth21-17-b0551</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0585">oauth21-17-b0585</h:a></h:p></h:aside>
+  </state>
+
+  <!-- The response: at the redirect URI the request named, for this state, from
+       this issuer (RFC 9207). -->
+  <!-- The loopback port closes once the response has come (or none will). -->
+  <state id="closePort">
+    <transition cond="port&gt;0" target="checkResponse">
+      <send type="urn:corpo:platform" event="close" id="close">
+        <content expr="({port:port})" />
+      </send>
+      <assign location="port" expr="0" />
+    </transition>
+    <transition target="checkResponse" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0585">oauth21-17-b0585</h:a></h:p></h:aside>
+  </state>
+  <state id="checkResponse">
+    <transition cond="response===null" target="failed">
+      <assign location="failure" expr="'No authorization response'" />
+    </transition>
+    <transition cond="withoutQuery(response.url)!==redirectUri" target="failed">
+      <assign location="failure" expr="'The authorization response arrived at another redirect URI'" />
+    </transition>
+    <transition cond="response.params.state!==state" target="failed">
+      <assign location="failure" expr="'The authorization response is for another request'" />
+    </transition>
+    <transition cond="response.params.iss!==undefined &amp;&amp; response.params.iss!==issuer || metadata.authorization_response_iss_parameter_supported===true &amp;&amp; response.params.iss===undefined" target="failed">
+      <assign location="failure" expr="'The authorization response came from another issuer'" />
+    </transition>
+    <transition cond="typeof response.params.error==='string'" target="failed">
+      <assign location="failure" expr="'The authorization server answered '+response.params.error" />
+    </transition>
+    <transition cond="typeof response.params.code==='string' &amp;&amp; response.params.code.length&gt;0" target="exchangeAuthentication" />
+    <transition target="failed">
+      <assign location="failure" expr="'The authorization response carried no code'" />
+    </transition>
+  </state>
+
+  <!-- MCP authorization (Client Registration, private_key_jwt) and CIMD 6.2: a
+       client whose Client ID Metadata Document publishes its keys (jwks) may
+       authenticate at the token endpoint with private_key_jwt (RFC 7523 2.2): a
+       JWT it signs with its own private key, issued by and about its client
+       identifier (the document's URL), for the authorization server (its issuer
+       identifier), short-lived, with a fresh jti, made anew for every request. -->
+  <state id="exchangeAuthentication">
+    <transition cond="cfg.privateKeyJwt===true &amp;&amp; typeof cfg.clientMetadataUrl==='string' &amp;&amp; client.client_id===cfg.clientMetadataUrl" target="assertionClock">
+      <assign location="afterAssertion" expr="'exchange'" />
+    </transition>
+    <transition target="exchange" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0019">mcp-registration-b0019</h:a></h:p></h:aside>
+  </state>
+  <state id="refreshAuthentication">
+    <transition cond="cfg.privateKeyJwt===true &amp;&amp; typeof cfg.clientMetadataUrl==='string' &amp;&amp; client.client_id===cfg.clientMetadataUrl" target="assertionClock">
+      <assign location="afterAssertion" expr="'refreshing'" />
+    </transition>
+    <transition target="refreshing" />
+  </state>
+  <state id="assertionClock">
+    <onentry>
+      <send type="urn:corpo:clock" event="now" id="assertionNow">
+        <content expr="({})" />
+      </send>
+    </onentry>
+    <transition event="now.ok" target="assertionRandom">
+      <assign location="assertionNow" expr="_event.data.seconds" />
+    </transition>
+    <transition event="error.communication" target="failed">
+      <assign location="failure" expr="'No clock for the client assertion'" />
+    </transition>
+  </state>
+  <state id="assertionRandom">
+    <onentry>
+      <send type="urn:corpo:crypto" event="random" id="assertionJti">
+        <content expr="({count:1})" />
+      </send>
+    </onentry>
+    <transition event="random.ok" target="assertionSign">
+      <assign location="clientAssertion" expr="_event.data.values[0]" />
+    </transition>
+  </state>
+  <state id="assertionSign">
+    <onentry>
+      <send type="urn:corpo:crypto" event="sign" id="assertionSign">
+        <content expr="({keyRef:'client',type:'JWT',claims:{iss:client.client_id,sub:client.client_id,aud:metadata.issuer,iat:assertionNow,exp:assertionNow+300,jti:clientAssertion}})" />
+      </send>
+    </onentry>
+    <transition event="sign.ok" cond="afterAssertion==='refreshing'" target="refreshing">
+      <assign location="clientAssertion" expr="_event.data.jwt" />
+    </transition>
+    <transition event="sign.ok" target="exchange">
+      <assign location="clientAssertion" expr="_event.data.jwt" />
+    </transition>
+    <transition event="error.communication error.execution" target="failed">
+      <assign location="failure" expr="'The client could not sign its assertion'" />
+    </transition>
+  </state>
+
+  <!-- The token request carries the resource too. A refresh token, if one is
+       issued, is kept in this actor only and sent to the token endpoint only. -->
+  <state id="exchange">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="token">
+        <content expr="Object.assign({url:metadata.token_endpoint,method:'POST',form:Object.assign({grant_type:'authorization_code',code:response.params.code,redirect_uri:redirectUri,code_verifier:verifier,client_id:client.client_id,resource:resource},clientAssertion?{client_assertion_type:'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',client_assertion:clientAssertion}:{})},client.client_secret?{basic:{client_id:client.client_id,client_secret:client.client_secret}}:{})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.access_token==='string' &amp;&amp; typeof _event.data.body.token_type==='string' &amp;&amp; _event.data.body.token_type.toLowerCase()==='bearer'" target="calling">
+      <assign location="tokens" expr="_event.data.body" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The token endpoint refused the code'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0040">mcp-auth-b0040</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0051">mcp-auth-b0051</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0054">mcp-auth-b0054</h:a></h:p></h:aside>
+  </state>
+
+  <final id="failed">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="failed">
+        <content expr="({requestId:requestId,status:400,headers:{},body:{error:'authorization_failed',error_description:failure}})" />
+      </send>
+    </onentry>
+  </final>
+</scxml>

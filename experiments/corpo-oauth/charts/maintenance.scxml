@@ -1,0 +1,34 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="maintenance" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+  </datamodel>
+  <state id="active" initial="cycle">
+    <state id="cycle">
+      <invoke id="cycle" src="maintenance-cycle.scxml">
+        <param name="cfg" expr="cfg" />
+      </invoke>
+      <transition event="done.invoke.cycle" cond="_event.data.ok" target="waiting" />
+      <transition event="done.invoke.cycle" target="retry" />
+    </state>
+    <state id="waiting">
+      <onentry>
+        <send event="maintenance.tick" delay="60000ms" id="maintenance-tick" />
+      </onentry>
+      <transition event="maintenance.tick" target="cycle" />
+      <onexit>
+        <cancel sendid="maintenance-tick" />
+      </onexit>
+    </state>
+    <transition event="error.communication error.execution" target="retry" />
+    <state id="retry">
+      <onentry>
+        <send event="maintenance.retry" delay="60000ms" id="maintenance-retry" />
+      </onentry>
+      <transition event="maintenance.retry" target="cycle" />
+      <onexit>
+        <cancel sendid="maintenance-retry" />
+      </onexit>
+    </state>
+  </state>
+</scxml>

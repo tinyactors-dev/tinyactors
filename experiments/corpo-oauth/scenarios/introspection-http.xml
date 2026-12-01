@@ -1,0 +1,65 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="introspection-http-optional-fields">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0073">rfc7662-b0073</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0076">rfc7662-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0077">rfc7662-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0084">rfc7662-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0085">rfc7662-b0085</h:a>
+    </h:section>
+    <t:check name="Active HTTP introspection omits optional username iat nbf and jti without disclosing credentials" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-http-owner-privacy">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0170">rfc7662-b0170</h:a>
+    </h:section>
+    <t:check name="Introspection uses opaque local subjects and withholds all token claims from another client" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-http-post-only">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0161">rfc7662-b0161</h:a>
+    </h:section>
+    <t:check name="Introspection rejects GET including token query parameters and accepts form encoded POST" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-http-cors">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0083">rfc7009-b0083</h:a>
+    </h:section>
+    <t:check name="Revocation supports cross origin POST with explicit Authorization header and successful preflight" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-http-no-cache">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0087">rfc7662-b0087</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0163">rfc7662-b0163</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0167">rfc7662-b0167</h:a>
+    </h:section>
+    <t:check name="Revocation is immediately visible to a new introspection request and responses forbid caching" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-http-no-jsonp">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0084">rfc7009-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0085">rfc7009-b0085</h:a>
+    </h:section>
+    <t:check name="Optional JSONP callback support is absent and GET revocation never emits executable callback content" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-http-extra-context">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0048">rfc7662-b0048</h:a>
+    </h:section>
+    <t:check name="Unknown tokens remain inactive when optional extra query context is supplied" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-http-tls-boundary">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0043">rfc7662-b0043</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0160">rfc7662-b0160</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0048">rfc7009-b0048</h:a>
+    </h:section>
+    <t:check name="Loopback HTTP fixtures do not establish production endpoint TLS or certificate validation" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-http-resource-caller-policy">
+    <h:section><h:a rel="specification" href="../claims/registry.xml#rfc7662-b0153">Operator-authorized resource callers</h:a><h:p>The non-HTTP operator API grants the configured resource role independently of open DCR and token ownership.</h:p></h:section>
+    <t:check name="HTTP token ownership alone does not authorize introspection" />
+    <t:check name="HTTP trusted resource callers can inspect other client tokens only at the configured audience" />
+  </t:scenario>
+</t:feature-suite>

@@ -1,0 +1,62 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="security-refresh-consent-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0213">oauth21-17-b0213</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0392">rfc9700-b0392</h:a>
+    </h:section>
+    <t:check name="Refresh grants stay bound to the consented client scope and resource across rotations" />
+  </t:scenario>
+  <t:scenario xml:id="security-refresh-client-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0331">oauth21-17-b0331</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0337">oauth21-17-b0337</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0126">rfc9700-b0126</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0394">rfc9700-b0394</h:a>
+    </h:section>
+    <t:check name="Confidential clients authenticate and public clients rotate refresh tokens to detect replay" />
+  </t:scenario>
+  <t:scenario xml:id="security-refresh-replay-family">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0396">rfc9700-b0396</h:a>
+    </h:section>
+    <t:check name="Every refresh returns a new token and reuse revokes the surviving token family" />
+  </t:scenario>
+  <t:scenario xml:id="security-refresh-max-lifetime">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0354">oauth21-17-b0354</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0606">oauth21-17-b0606</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0401">rfc9700-b0401</h:a>
+    </h:section>
+    <t:check name="Refresh grants have a fixed thirty day maximum lifetime and expire at the exact deadline" /><t:check name="Browser grants expire with the login session while native grants retain their absolute cutoff" />
+  </t:scenario>
+  <t:scenario xml:id="security-refresh-no-extension">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0607">oauth21-17-b0607</h:a>
+    </h:section>
+    <t:check name="Delayed rotations never extend the original refresh token expiration" />
+  </t:scenario>
+  <t:scenario xml:id="security-access-recipient-subject">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0435">oauth21-17-b0435</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0442">oauth21-17-b0442</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0403">rfc9700-b0403</h:a>
+    </h:section>
+    <t:check name="Issued access tokens bind audience scope issuer and local resource owner subject" />
+  </t:scenario>
+  <t:scenario xml:id="security-resource-audience-check">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0128">rfc9700-b0128</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0334">rfc9700-b0334</h:a>
+    </h:section>
+    <t:check name="The resource refuses a correctly signed access token for another audience" />
+  </t:scenario>
+  <t:scenario xml:id="refresh-token-forgery">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0332">Refresh token integrity and unpredictability</h:a>
+      <h:p>Negative controls alter full opaque strings, include aliases that decode to identical bytes, and substitute public identifiers, access tokens and fabricated grant data. Entropy strength is supported by the separate production CSPRNG wiring audit, not inferred from deterministic fixtures.</h:p>
+    </h:section>
+    <t:check name="Refresh token forgeries and equivalent byte aliases are rejected without consuming the legitimate grant" />
+    <t:check name="Rotation entropy failure cannot issue replacement credentials or use a fallback" />
+  </t:scenario>
+</t:feature-suite>

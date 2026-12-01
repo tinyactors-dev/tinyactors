@@ -1,0 +1,304 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="tinyactors-diagram" width="2141.7" height="1584" viewBox="0 0 2141.7 1584" role="img">
+  <style>
+.tinyactors-diagram { --ta-fg1: #1c1c21; --ta-fg2: #484852; --ta-fg3: #6a6a75; --ta-fg4: #85858f; --ta-bg: #f6f6f8; --ta-s1: #ffffff; --ta-s2: #f0f0f3; --ta-b2: #d3d3da; --ta-strong: #8b8b96; --ta-wait: #a8560a; --ta-done: #48566b; --ta-error: #c2332f; --ta-path: #1f6feb; --ta-path-soft: #e3edfd; --ta-on-path: #ffffff; --ta-highlight: #c26a00; --ta-highlight-soft: #fdf1dc; --ta-sans: system-ui, -apple-system, Roboto, sans-serif; --ta-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { .tinyactors-diagram { --ta-fg1: #ececf1; --ta-fg2: #bcbcc6; --ta-fg3: #90909b; --ta-fg4: #777781; --ta-bg: #141417; --ta-s1: #1c1c20; --ta-s2: #242429; --ta-b2: #393940; --ta-strong: #6c6c77; --ta-wait: #ffb46b; --ta-done: #a7b5c9; --ta-error: #ff8a84; --ta-path: #58a6ff; --ta-path-soft: #14243b; --ta-on-path: #0d1117; --ta-highlight: #f5b03d; --ta-highlight-soft: #33260d; --ta-sans: system-ui, -apple-system, Roboto, sans-serif; --ta-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; } }
+.tinyactors-diagram text { font-family: var(--ta-sans); fill: var(--ta-fg1); }
+.tinyactors-diagram .ta-page { fill: var(--ta-bg); }
+.tinyactors-diagram .ta-title { font-size: 15px; font-weight: 600; }
+.tinyactors-diagram .ta-container { fill: var(--ta-s2); fill-opacity: .55; stroke: var(--ta-b2); }
+.tinyactors-diagram .ta-container.ta-even { fill: var(--ta-s1); fill-opacity: .7; }
+.tinyactors-diagram .ta-region { fill: none; stroke: var(--ta-b2); stroke-dasharray: 4 3; }
+.tinyactors-diagram .ta-leaf, .tinyactors-diagram .ta-history { fill: var(--ta-s1); stroke: var(--ta-strong); }
+.tinyactors-diagram .ta-name { font-size: 13px; font-weight: 600; }
+.tinyactors-diagram .ta-kind { font-size: 14px; font-weight: 600; fill: var(--ta-fg3); }
+.tinyactors-diagram .ta-mark { font-family: var(--ta-mono); font-size: 11px; font-weight: 600; fill: var(--ta-fg2); }
+.tinyactors-diagram .ta-pill { fill: var(--ta-bg); stroke: var(--ta-b2); }
+.tinyactors-diagram .ta-pill.ta-done { stroke: var(--ta-done); }
+.tinyactors-diagram .ta-pill.ta-error { stroke: var(--ta-error); }
+.tinyactors-diagram .ta-event { font-family: var(--ta-mono); font-size: 11px; font-weight: 500; fill: var(--ta-fg2); }
+.tinyactors-diagram .ta-event .ta-done { fill: var(--ta-done); }
+.tinyactors-diagram .ta-event .ta-error { fill: var(--ta-error); }
+.tinyactors-diagram .ta-event .ta-condition { fill: var(--ta-wait); font-weight: 400; }
+.tinyactors-diagram .ta-event .ta-to { fill: var(--ta-fg3); font-weight: 400; }
+.tinyactors-diagram .ta-edge { fill: none; stroke: var(--ta-fg4); stroke-width: 1.25; stroke-linejoin: round; }
+.tinyactors-diagram .ta-initial-line { fill: none; stroke: var(--ta-fg1); stroke-width: 1.25; }
+.tinyactors-diagram .ta-arrow { fill: var(--ta-fg4); }
+.tinyactors-diagram .ta-arrow.ta-initial, .tinyactors-diagram .ta-dot { fill: var(--ta-fg1); }
+.tinyactors-diagram .ta-folded-stack { fill: var(--ta-s2); stroke: var(--ta-b2); }
+.tinyactors-diagram .ta-badge { font-family: var(--ta-mono); font-size: 11px; font-weight: 500; fill: var(--ta-fg3); }
+.tinyactors-diagram .ta-highlight { fill: var(--ta-highlight-soft); fill-opacity: 1; stroke: var(--ta-highlight); stroke-width: 2; }
+.tinyactors-diagram .ta-path { stroke: var(--ta-path); stroke-width: 2; }
+.tinyactors-diagram .ta-leaf.ta-path, .tinyactors-diagram .ta-history.ta-path { fill: var(--ta-path-soft); }
+.tinyactors-diagram .ta-arrow.ta-path, .tinyactors-diagram .ta-step { fill: var(--ta-path); }
+.tinyactors-diagram .ta-step-number { font-family: var(--ta-mono); font-size: 10px; font-weight: 700; fill: var(--ta-on-path); }
+</style>
+  <defs>
+    <marker id="tinyactors-arrow" viewBox="0 0 10 7" refX="9.5" refY="3.5" markerWidth="10" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="ta-arrow" d="M0 0 L10 3.5 L0 7 z"/>
+    </marker>
+    <marker id="tinyactors-arrow-initial" viewBox="0 0 10 7" refX="9.5" refY="3.5" markerWidth="10" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="ta-arrow ta-initial" d="M0 0 L10 3.5 L0 7 z"/>
+    </marker>
+    <marker id="tinyactors-arrow-path" viewBox="0 0 10 7" refX="9.5" refY="3.5" markerWidth="10" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="ta-arrow ta-path" d="M0 0 L10 3.5 L0 7 z"/>
+    </marker>
+  </defs>
+  <rect class="ta-page" width="2141.7" height="1584"/>
+  <g>
+    <text class="ta-title" x="12" y="32">oauth-client</text>
+    <rect class="ta-leaf" x="26" y="576" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="37" y="596">idle</text>
+    <rect class="ta-leaf" x="264.5" y="854" width="347" height="34" rx="7"/>
+    <text class="ta-name" x="275.5" y="874">discover</text>
+    <rect class="ta-leaf" x="455.4" y="1118" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="466.4" y="1138">validateMetadata</text>
+    <rect class="ta-leaf" x="332.5" y="1416" width="64" height="34" rx="7"/>
+    <text class="ta-name" x="343.5" y="1436">begin</text>
+    <rect class="ta-leaf" x="884.8" y="56" width="320" height="34" rx="7"/>
+    <text class="ta-name" x="895.8" y="76">challengeHash</text>
+    <rect class="ta-leaf" x="923.7" y="192" width="480" height="106" rx="7"/>
+    <text class="ta-name" x="934.7" y="212">awaitingCallback</text>
+    <rect class="ta-pill" x="934.7" y="221" width="284" height="20" rx="10"/>
+    <text class="ta-event" x="942.7" y="235">
+      <tspan>request-object</tspan>
+      <tspan class="ta-condition">[requestObject!=='' &amp;&amp;…]</tspan>
+    </text>
+    <rect class="ta-pill" x="934.7" y="245" width="114" height="20" rx="10"/>
+    <text class="ta-event" x="942.7" y="259">
+      <tspan>request-object</tspan>
+    </text>
+    <rect class="ta-pill" x="934.7" y="269" width="154" height="20" rx="10"/>
+    <text class="ta-event" x="942.7" y="283">
+      <tspan>requestObjectExpired</tspan>
+    </text>
+    <text class="ta-mark" x="1092.7" y="283">+1 more</text>
+    <rect class="ta-leaf" x="823.2" y="576" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="834.2" y="596">exchange</text>
+    <rect class="ta-leaf" x="1109.7" y="854" width="282" height="82" rx="7"/>
+    <text class="ta-name" x="1120.7" y="874">signedIn</text>
+    <rect class="ta-pill" x="1120.7" y="883" width="270" height="20" rx="10"/>
+    <text class="ta-event" x="1128.7" y="897">
+      <tspan>access-token</tspan>
+      <tspan class="ta-condition">[cfg.architecture==='t…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1120.7" y="907" width="100" height="20" rx="10"/>
+    <text class="ta-event" x="1128.7" y="921">
+      <tspan>access-token</tspan>
+    </text>
+    <rect class="ta-leaf" x="1562.7" y="56" width="172" height="34" rx="7"/>
+    <text class="ta-name" x="1573.7" y="76">chooseTransport</text>
+    <rect class="ta-leaf" x="1451.7" y="192" width="480" height="34" rx="7"/>
+    <text class="ta-name" x="1462.7" y="212">calling</text>
+    <rect class="ta-leaf" x="1577.7" y="576" width="268" height="34" rx="7"/>
+    <text class="ta-name" x="1588.7" y="596">refreshing</text>
+    <rect class="ta-leaf" x="1150.7" y="1118" width="200" height="34" rx="7"/>
+    <text class="ta-name" x="1161.7" y="1138">revoking</text>
+    <rect class="ta-leaf" x="719" y="1416" width="268" height="34" rx="7"/>
+    <text class="ta-name" x="730" y="1436">revokeRefresh</text>
+    <rect class="ta-leaf" x="806.8" y="1512" width="92.4" height="34" rx="17"/>
+    <rect class="ta-leaf" x="809.3" y="1514.5" width="87.4" height="29" rx="14.5"/>
+    <text class="ta-name" x="853" y="1532" text-anchor="middle">signedOut</text>
+    <rect class="ta-leaf" x="88.5" y="1416" width="226" height="34" rx="17"/>
+    <rect class="ta-leaf" x="91" y="1418.5" width="221" height="29" rx="14.5"/>
+    <text class="ta-name" x="201.5" y="1436" text-anchor="middle">failed</text>
+    <path class="ta-edge" d="M146,610 L146,704 L249.5,704 L249.5,998 L228,998 L228,1226 L119.5,1226 L119.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M266,610 L266,714 L239.5,714 L239.5,1008 L218,1008 L218,1236 L131.5,1236 L131.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M438,610 L438,854" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M375,888 L375,1018 L298.3,1018 L298.3,1246 L143.5,1246 L143.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M601.5,888 L601.5,988 L695.4,988 L695.4,1118" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M535.4,1152 L535.4,1256 L155.5,1256 L155.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M615.4,1152 L615.4,1266 L167.5,1266 L167.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M695.4,1152 L695.4,1276 L179.5,1276 L179.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M775.4,1152 L775.4,1286 L191.5,1286 L191.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M855.4,1152 L855.4,1296 L353.8,1296 L353.8,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M375.2,1416 L375.2,1316 L958.4,1316 L958.4,1038 L724.5,1038 L724.5,734 L808.2,734 L808.2,446 L908.7,446 L908.7,162 L964.8,162 L964.8,90" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1044.8,90 L1044.8,192" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1124.8,90 L1124.8,192" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1211.7,298 L1211.7,506 L266,506 L266,576" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1288.7,298 L1288.7,314 L1326.7,314 L1326.7,298" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1336.7,298 L1336.7,314 L1374.7,314 L1374.7,298" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M971.7,298 L971.7,456 L748.2,456 L748.2,744 L634.5,744 L634.5,1048 L370.4,1048 L370.4,1326 L227.5,1326 L227.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1019.7,298 L1019.7,466 L758.2,466 L758.2,754 L644.5,754 L644.5,1058 L380.4,1058 L380.4,1336 L239.5,1336 L239.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1067.7,298 L1067.7,476 L768.2,476 L768.2,774 L654.5,774 L654.5,1078 L390.4,1078 L390.4,1356 L251.5,1356 L251.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1115.7,298 L1115.7,486 L778.2,486 L778.2,784 L664.5,784 L664.5,1088 L400.4,1088 L400.4,1366 L263.5,1366 L263.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1259.7,298 L1259.7,516 L1063.2,516 L1063.2,576" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1163.7,298 L1163.7,496 L788.2,496 L788.2,794 L674.5,794 L674.5,1098 L410.4,1098 L410.4,1386 L275.5,1386 L275.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M943.2,610 L943.2,724 L689.5,724 L689.5,1028 L430.4,1028 L430.4,1306 L203.5,1306 L203.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1183.2,610 L1183.2,854" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1063.2,610 L1063.2,764 L704.5,764 L704.5,1068 L440.4,1068 L440.4,1346 L215.5,1346 L215.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1245.7,854 L1245.7,814 L1326.2,814 L1326.2,536 L1426.7,536 L1426.7,172 L1605.7,172 L1605.7,90" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1250.7,936 L1250.7,1118" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1648.7,90 L1648.7,182 L1436.7,182 L1436.7,556 L1336.2,556 L1336.2,834 L1271.7,834 L1271.7,854" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1691.7,90 L1691.7,192" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1547.7,226 L1547.7,526 L1356.2,526 L1356.2,804 L1281.7,804 L1281.7,854" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1739.7,226 L1739.7,566 L1608.4,566 L1608.4,576" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1643.7,226 L1643.7,546 L1366.2,546 L1366.2,824 L1361.2,824 L1361.2,854" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1835.7,576 L1835.7,226" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1711.7,610 L1711.7,844 L939.5,844 L939.5,1108 L978.4,1108 L978.4,1406 L297.5,1406 L297.5,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1257.7,1152 L1257.7,1396 L1010,1396 L1010,1502 L882.2,1502 L882.2,1512" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1160.7,1152 L1160.7,1376 L853,1376 L853,1416" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M853,1450 L853,1512" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-initial-line" d="M42,560 L42,576" marker-end="url(#tinyactors-arrow-initial)"/>
+    <circle class="ta-dot" cx="42" cy="555" r="4.5"/>
+    <rect class="ta-pill" x="35" y="622" width="222" height="20" rx="10"/>
+    <text class="ta-event" x="43" y="636">
+      <tspan>login</tspan>
+      <tspan class="ta-condition">[(cfg.architecture==='…]</tspan>
+    </text>
+    <rect class="ta-pill" x="155" y="652" width="222" height="20" rx="10"/>
+    <text class="ta-event" x="163" y="666">
+      <tspan>login</tspan>
+      <tspan class="ta-condition">[typeof _event.data.is…]</tspan>
+    </text>
+    <rect class="ta-pill" x="412" y="622" width="52" height="20" rx="10"/>
+    <text class="ta-event" x="420" y="636">
+      <tspan>login</tspan>
+    </text>
+    <rect class="ta-pill" x="270.5" y="900" width="209" height="20" rx="10"/>
+    <text class="ta-event" x="278.5" y="914">
+      <tspan>deadline</tspan>
+      <tspan class="ta-error">error.communication</tspan>
+    </text>
+    <rect class="ta-pill" x="477.5" y="928" width="120" height="20" rx="10"/>
+    <text class="ta-event" x="485.5" y="942">
+      <tspan>client.response</tspan>
+    </text>
+    <rect class="ta-pill" x="444.4" y="1164" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="452.4" y="1178">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[!metadata || typeof m…]</tspan>
+    </text>
+    <rect class="ta-pill" x="457.2" y="1242" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="465.2" y="1256">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[metadata.issuer!==cfg…]</tspan>
+    </text>
+    <rect class="ta-pill" x="183.5" y="1273" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="191.5" y="1287">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[['authorization_endpo…]</tspan>
+    </text>
+    <rect class="ta-pill" x="589.4" y="1269.3" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="597.4" y="1283.3">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[!Array.isArray(metada…]</tspan>
+    </text>
+    <rect class="ta-pill" x="626.8" y="1306" width="80" height="20" rx="10"/>
+    <text class="ta-event" x="634.8" y="1320">
+      <tspan>random.ok</tspan>
+    </text>
+    <rect class="ta-pill" x="926.8" y="166.7" width="236" height="20" rx="10"/>
+    <text class="ta-event" x="934.8" y="180.7">
+      <tspan>hash.ok</tspan>
+      <tspan class="ta-condition">[typeof cfg.requestObj…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1091.8" y="102" width="66" height="20" rx="10"/>
+    <text class="ta-event" x="1099.8" y="116">
+      <tspan>hash.ok</tspan>
+    </text>
+    <rect class="ta-pill" x="1175.2" y="310" width="73" height="20" rx="10"/>
+    <text class="ta-event" x="1183.2" y="324">
+      <tspan>deadline</tspan>
+    </text>
+    <rect class="ta-pill" x="1189.7" y="146" width="236" height="20" rx="10"/>
+    <text class="ta-event" x="1197.7" y="160">
+      <tspan>message</tspan>
+      <tspan class="ta-condition">[cfg.responseMode!=='w…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1370.7" y="614.4" width="243" height="20" rx="10"/>
+    <text class="ta-event" x="1378.7" y="628.4">
+      <tspan>callback</tspan>
+      <tspan class="ta-condition">[_event.data.params.st…]</tspan>
+    </text>
+    <rect class="ta-pill" x="501.2" y="618.8" width="243" height="20" rx="10"/>
+    <text class="ta-event" x="509.2" y="632.8">
+      <tspan>callback</tspan>
+      <tspan class="ta-condition">[defense==='redirect-u…]</tspan>
+    </text>
+    <rect class="ta-pill" x="562.8" y="433.6" width="243" height="20" rx="10"/>
+    <text class="ta-event" x="570.8" y="447.6">
+      <tspan>callback</tspan>
+      <tspan class="ta-condition">[cfg.issParameter==='r…]</tspan>
+    </text>
+    <rect class="ta-pill" x="781.5" y="776.4" width="243" height="20" rx="10"/>
+    <text class="ta-event" x="789.5" y="790.4">
+      <tspan>callback</tspan>
+      <tspan class="ta-condition">[cfg.issParameter!=='u…]</tspan>
+    </text>
+    <rect class="ta-pill" x="396.4" y="1370" width="243" height="20" rx="10"/>
+    <text class="ta-event" x="404.4" y="1384">
+      <tspan>callback</tspan>
+      <tspan class="ta-condition">[typeof _event.data.pa…]</tspan>
+    </text>
+    <rect class="ta-pill" x="941.7" y="536" width="243" height="20" rx="10"/>
+    <text class="ta-event" x="949.7" y="550">
+      <tspan>callback</tspan>
+      <tspan class="ta-condition">[typeof _event.data.pa…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1127.2" y="387" width="73" height="20" rx="10"/>
+    <text class="ta-event" x="1135.2" y="401">
+      <tspan>callback</tspan>
+    </text>
+    <rect class="ta-pill" x="838.7" y="622" width="209" height="20" rx="10"/>
+    <text class="ta-event" x="846.7" y="636">
+      <tspan>deadline</tspan>
+      <tspan class="ta-error">error.communication</tspan>
+    </text>
+    <rect class="ta-pill" x="889.2" y="807.4" width="290" height="20" rx="10"/>
+    <text class="ta-event" x="897.2" y="821.4">
+      <tspan>client.response</tspan>
+      <tspan class="ta-condition">[_event.data.status===…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1003.2" y="677" width="120" height="20" rx="10"/>
+    <text class="ta-event" x="1011.2" y="691">
+      <tspan>client.response</tspan>
+    </text>
+    <rect class="ta-pill" x="1222.7" y="822" width="46" height="20" rx="10"/>
+    <text class="ta-event" x="1230.7" y="836">
+      <tspan>call</tspan>
+    </text>
+    <rect class="ta-pill" x="1221.2" y="948" width="59" height="20" rx="10"/>
+    <text class="ta-event" x="1229.2" y="962">
+      <tspan>logout</tspan>
+    </text>
+    <rect class="ta-pill" x="1412.7" y="565.2" width="154" height="20" rx="10"/>
+    <text class="ta-event" x="1420.7" y="579.2">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[transport==='none']</tspan>
+    </text>
+    <rect class="ta-pill" x="1376.2" y="657.8" width="209" height="20" rx="10"/>
+    <text class="ta-event" x="1384.2" y="671.8">
+      <tspan>deadline</tspan>
+      <tspan class="ta-error">error.communication</tspan>
+    </text>
+    <rect class="ta-pill" x="1743.7" y="386" width="290" height="20" rx="10"/>
+    <text class="ta-event" x="1751.7" y="400">
+      <tspan>client.response</tspan>
+      <tspan class="ta-condition">[_event.data.status===…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1583.7" y="238" width="120" height="20" rx="10"/>
+    <text class="ta-event" x="1591.7" y="252">
+      <tspan>client.response</tspan>
+    </text>
+    <rect class="ta-pill" x="1839.7" y="408.5" width="290" height="20" rx="10"/>
+    <text class="ta-event" x="1847.7" y="422.5">
+      <tspan>client.response</tspan>
+      <tspan class="ta-condition">[_event.data.status===…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1583.7" y="717" width="256" height="20" rx="10"/>
+    <text class="ta-event" x="1591.7" y="731">
+      <tspan>client.response</tspan>
+      <tspan class="ta-error">error.communication</tspan>
+    </text>
+    <rect class="ta-pill" x="1166.7" y="1164" width="182" height="20" rx="10"/>
+    <text class="ta-event" x="1174.7" y="1178">
+      <tspan>ε</tspan>
+      <tspan class="ta-condition">[typeof metadata.revoc…]</tspan>
+    </text>
+    <rect class="ta-pill" x="725" y="1462" width="256" height="20" rx="10"/>
+    <text class="ta-event" x="733" y="1476">
+      <tspan>client.response</tspan>
+      <tspan class="ta-error">error.communication</tspan>
+    </text>
+  </g>
+</svg>

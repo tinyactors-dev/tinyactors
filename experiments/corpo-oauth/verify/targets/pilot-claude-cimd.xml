@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pilot (phase A): Claude as an MCP client, through the one part of it a
+     verifier can see without being connected to: its Client ID Metadata
+     Document. Values as fetched on 2026-12-01: client_id equal to the URL,
+     redirect_uris [https://claude.ai/api/mcp/auth_callback], grant_types
+     authorization_code, refresh_token and
+     urn:ietf:params:oauth:grant-type:jwt-bearer, token_endpoint_auth_method
+     none, Cache-Control public, max-age=300. The flows themselves (phase C)
+     need the client verifier's MCP server reachable from the internet and
+     Claude connected to it; see verify/pilot/PHASES.md. -->
+<v:target xmlns:v="urn:corpo:verify" name="pilot-claude-cimd" version="1">
+  <v:description>Claude (claude.ai) as an MCP client: its Client ID Metadata Document, production</v:description>
+  <v:role>mcp-client</v:role>
+  <v:address purpose="client-id-metadata-document">https://claude.ai/oauth/mcp-oauth-client-metadata</v:address>
+  <v:address purpose="redirect-uri">https://claude.ai/api/mcp/auth_callback</v:address>
+  <v:profile>MCP 2025-11-25 client, CIMD (draft-ietf-oauth-client-id-metadata-document)</v:profile>
+  <v:features>
+    <v:feature name="client-id-metadata-document"/>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="refresh-tokens"/>
+    <v:feature name="jwt-bearer-grant"/>
+    <v:feature name="web-application"/>
+  </v:features>
+  <v:bindings/>
+</v:target>

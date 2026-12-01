@@ -1,0 +1,224 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="google-login" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="state" expr="''" />
+    <data id="nonce" expr="''" />
+    <data id="callbackRequestId" expr="''" />
+    <data id="callbackInput" expr="null" />
+    <data id="callbackBound" expr="false" />
+    <data id="claims" expr="null" />
+    <data id="verifier" expr="''" />
+    <data id="challenge" expr="''" />
+    <data id="outcome" expr="null" />
+    <data id="appliedProfiles" expr="[]" />
+    <data id="upstreamScope" expr="'openid email'" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="compatibility">
+    <onentry>
+      <send event="login.expired" id="loginDeadline" delay="300s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="loginDeadline" />
+    </onexit>
+    <transition event="login.expired" target="failure" />
+    <state id="random">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:3})" />
+        </send>
+        <send event="operation.expired.random" id="operationDeadline.random" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.random" />
+      </onexit>
+      <transition event="operation.expired.random" target="failure" />
+      <transition event="random.ok" target="pkce">
+        <assign location="state" expr="_event.data.values[0]" />
+        <assign location="nonce" expr="_event.data.values[1]" />
+        <assign location="verifier" expr="_event.data.values[2]" />
+      </transition>
+    </state>
+    <state id="pkce">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:verifier})" />
+        </send>
+        <send event="operation.expired.pkce" id="operationDeadline.pkce" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.pkce" />
+      </onexit>
+      <transition event="operation.expired.pkce" target="failure" />
+      <transition event="hash.ok" target="callback">
+        <assign location="challenge" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="callback">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:302,headers:({Location:cfg.googleAuthorization + '?response_type=code&amp;client_id=' + encodeURIComponent(cfg.googleClientId) + '&amp;redirect_uri=' + encodeURIComponent(cfg.googleCallback) + '&amp;scope=' + encodeURIComponent(upstreamScope) + '&amp;state=' + encodeURIComponent(state) + '&amp;nonce=' + encodeURIComponent(nonce) + '&amp;code_challenge_method=S256&amp;code_challenge=' + encodeURIComponent(challenge) + (req.max_age!==undefined || has(req.prompt,'login') || req.requireAuthTime?'&amp;claims='+encodeURIComponent(JSON.stringify({id_token:{auth_time:{essential:true}}})): '') + (has(req.prompt,'select_account')?'&amp;prompt=select_account':'')}),body:''}))" />
+        </send>
+      </onentry>
+      <transition event="google.callback" cond="_event.data.state === state &amp;&amp; _event.data.browserBinding === req.browserBinding" target="callbackPolicy">
+        <assign location="callbackRequestId" expr="_event.data.requestId" />
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <assign location="callbackInput" expr="_event.data" />
+        <assign location="callbackBound" expr="true" />
+      </transition>
+      <transition event="google.callback" target="invalid">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+      </transition>
+    </state>
+    <state id="redeeming" initial="callbackPolicy">
+      <onentry>
+        <send event="exchange.deadline" id="exchangeDeadline" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="exchangeDeadline" />
+      </onexit>
+      <transition event="exchange.deadline" target="failure" />
+      <state id="callbackPolicy">
+        <transition cond="typeof callbackInput.code==='string' &amp;&amp; callbackInput.code.length&gt;0 &amp;&amp; callbackInput.error===undefined" target="exchange">
+          <assign location="req.googleCode" expr="callbackInput.code" />
+        </transition>
+        <transition cond="callbackInput.code===undefined &amp;&amp; typeof callbackInput.error==='string' &amp;&amp; callbackInput.error.length&gt;0" target="upstreamDenied" />
+        <transition target="invalid" />
+      </state>
+      <state id="exchange">
+        <onentry>
+          <send type="urn:corpo:http" event="http.fetch" id="http.fetch">
+            <content expr="({url:cfg.googleToken,method:'POST',form:{grant_type:'authorization_code',code:req.googleCode,client_id:cfg.googleClientId,redirect_uri:cfg.googleCallback,code_verifier:verifier},credentialRef:'google-client-secret'})" />
+          </send>
+        </onentry>
+        <transition event="http.fetched" cond="_event.data.status===200 &amp;&amp; _event.data.body &amp;&amp; typeof _event.data.body==='object' &amp;&amp; !Array.isArray(_event.data.body) &amp;&amp; _event.data.body.error===undefined &amp;&amp; typeof _event.data.body.id_token==='string' &amp;&amp; _event.data.body.id_token.length&gt;0 &amp;&amp; typeof _event.data.body.access_token==='string' &amp;&amp; _event.data.body.access_token.length&gt;0 &amp;&amp; typeof _event.data.body.token_type==='string' &amp;&amp; _event.data.body.token_type.toLowerCase()==='bearer' &amp;&amp; (_event.data.body.expires_in===undefined || typeof _event.data.body.expires_in==='number' &amp;&amp; isFinite(_event.data.body.expires_in) &amp;&amp; _event.data.body.expires_in&gt;=0) &amp;&amp; (_event.data.body.scope===undefined || typeof _event.data.body.scope==='string')" target="verify">
+          <assign location="req.idToken" expr="_event.data.body.id_token" />
+        </transition>
+        <transition event="http.fetched" target="invalid" />
+      </state>
+      <state id="clockVerify">
+        <onentry>
+          <send type="urn:corpo:clock" event="now" id="now">
+            <content expr="({})" />
+          </send>
+        </onentry>
+        <transition event="now.ok" target="identityClaims">
+          <assign location="currentTime" expr="_event.data.seconds" />
+        </transition>
+      </state>
+      <state id="verify">
+        <onentry>
+          <send type="urn:corpo:crypto" event="verify" id="verify">
+            <content expr="({keyRef:'google',jwt:req.idToken,algorithm:'RS256'})" />
+          </send>
+        </onentry>
+        <transition event="verify.ok" cond="_event.data.valid" target="clockVerify">
+          <assign location="claims" expr="_event.data.claims" />
+        </transition>
+        <transition event="verify.ok" target="invalid" />
+      </state>
+      <!-- OIDC Core 3.1.3.7: "Clients MUST validate the ID Token in the Token
+           Response in the following manner". The signature was checked in verify;
+           each step below is one item of that list, in its order. -->
+      <state id="identityClaims">
+        <transition cond="!claims || typeof claims!=='object' || Array.isArray(claims)" target="invalid" />
+        <!-- 2. "The Issuer Identifier ... MUST exactly match the value of the iss Claim." -->
+        <transition cond="claims.iss!==(cfg.googleIssuer || 'https://accounts.google.com')" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0231">oidc-core-b0231</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0069">oidc-core-b0069</h:a></h:p></h:aside>
+        </transition>
+        <!-- 3. aud contains our client_id, and nothing we do not trust (here: nothing else). -->
+        <transition cond="!(Array.isArray(claims.aud)?claims.aud:[claims.aud]).length || !(Array.isArray(claims.aud)?claims.aud:[claims.aud]).every(function(audience){return audience===cfg.googleClientId})" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0232">oidc-core-b0232</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0071">oidc-core-b0071</h:a></h:p></h:aside>
+        </transition>
+        <!-- 4, 5. azp, when present or when there are several audiences, is our client_id. -->
+        <transition cond="(Array.isArray(claims.aud) &amp;&amp; claims.aud.length&gt;1 || claims.azp!==undefined) &amp;&amp; claims.azp!==cfg.googleClientId" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0233">oidc-core-b0233</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0234">oidc-core-b0234</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0078">oidc-core-b0078</h:a></h:p></h:aside>
+        </transition>
+        <!-- 9. "The current time MUST be before the time represented by the exp Claim." -->
+        <transition cond="typeof claims.exp!=='number' || !isFinite(claims.exp) || claims.exp&lt;=currentTime" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0238">oidc-core-b0238</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0072">oidc-core-b0072</h:a></h:p></h:aside>
+        </transition>
+        <!-- 10. iat: reject a token issued in the future (60 s of clock skew). nbf likewise. -->
+        <transition cond="typeof claims.iat!=='number' || !isFinite(claims.iat) || claims.iat&gt;currentTime+60 || claims.nbf!==undefined &amp;&amp; (typeof claims.nbf!=='number' || !isFinite(claims.nbf) || claims.nbf&gt;currentTime)" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0073">oidc-core-b0073</h:a></h:p></h:aside>
+        </transition>
+        <!-- 11. "a nonce Claim MUST be present and its value checked" against ours. -->
+        <transition cond="claims.nonce!==nonce" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0240">oidc-core-b0240</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0075">oidc-core-b0075</h:a></h:p></h:aside>
+        </transition>
+        <!-- OIDC Core 2: sub is at most 255 ASCII characters. -->
+        <transition cond="typeof claims.sub!=='string' || !/^[\x00-\x7f]{1,255}$/.test(claims.sub)" target="invalid" />
+        <!-- 13. auth_time, when present, is a time not in the future. -->
+        <transition cond="claims.auth_time!==undefined &amp;&amp; (typeof claims.auth_time!=='number' || !isFinite(claims.auth_time) || claims.auth_time&gt;currentTime+60)" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0242">oidc-core-b0242</h:a></h:p></h:aside>
+        </transition>
+        <!-- Other claims are not read: they never become local identifiers. -->
+        <transition target="authenticationAge">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0080">oidc-core-b0080</h:a></h:p></h:aside>
+        </transition>
+      </state>
+      <state id="authenticationAge">
+        <transition cond="req.max_age===undefined &amp;&amp; !has(req.prompt,'login') &amp;&amp; !req.requireAuthTime" target="validated" />
+        <transition cond="typeof claims.auth_time==='number' &amp;&amp; claims.auth_time&lt;=currentTime &amp;&amp; (req.max_age===undefined &amp;&amp; !has(req.prompt,'login') || currentTime-claims.auth_time&lt;=(has(req.prompt,'login')?0:Number(req.max_age))+1)" target="validated" />
+        <transition target="freshnessUnavailable" />
+      </state>
+    </state>
+    <final id="freshnessUnavailable">
+      <donedata>
+        <content expr="({ok:false,error:'freshness_unavailable',oauthError:'login_required',bound:callbackBound,requestId:req.requestId})" />
+      </donedata>
+    </final>
+    <final id="validated">
+      <donedata>
+        <content expr="Object.assign({ok:true,issuer:'https://accounts.google.com',subject:claims.sub,auth_time:claims.auth_time,requestId:callbackRequestId},oidcClaimsOffered(cfg)?{profile:{claims:claims,language:typeof claims.locale==='string'?claims.locale:undefined}}:{})" />
+      </donedata>
+    </final>
+    <final id="invalid">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_upstream_identity',oauthError:'server_error',bound:callbackBound,requestId:req.requestId})" />
+      </donedata>
+    </final>
+    <final id="upstreamDenied">
+      <donedata>
+        <content expr="({ok:false,error:'upstream_authorization_error',oauthError:(req.max_age!==undefined || has(req.prompt,'login') || req.requireAuthTime) &amp;&amp; ['login_required','interaction_required','account_selection_required','invalid_request','unsupported_request','unmet_authentication_requirements'].indexOf(callbackInput.error)&gt;=0?'login_required':['access_denied','login_required','interaction_required','account_selection_required','consent_required','temporarily_unavailable','server_error'].indexOf(callbackInput.error)&gt;=0?callbackInput.error:'server_error',bound:true,requestId:req.requestId})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+    <state id="compatibility">
+      <invoke id="compatibility" src="compatibility-policy.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="({scope:upstreamScope})" />
+        <param name="role" expr="'upstream'" />
+        <param name="peer" expr="'https://accounts.google.com'" />
+        <param name="phase" expr="'login'" />
+      </invoke>
+      <transition event="done.invoke.compatibility" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.compatibility" target="random" cond="_event.data.ok">
+        <assign location="upstreamScope" expr="_event.data.request.scope" />
+        <assign location="appliedProfiles" expr="_event.data.profiles" />
+      </transition>
+      <transition event="done.invoke.compatibility" target="failure" />
+      <h:aside class="compatibility-point">
+        <h:p>Explicit peer policy is evaluated here. Strict behavior remains the default.</h:p>
+        <h:a rel="compatibility" href="../compatibility.xml">Inspect configured peer profiles</h:a>
+      </h:aside>
+    </state>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry />
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable',oauthError:'temporarily_unavailable',bound:callbackBound,requestId:req.requestId})" />
+    </donedata>
+  </final>
+</scxml>

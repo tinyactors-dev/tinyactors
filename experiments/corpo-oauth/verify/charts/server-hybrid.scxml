@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The hybrid flow (OpenID Connect Core 3.3), as a relying party sees it: code
+     id_token and code id_token token responses in the fragment, their ID token
+     signed, with the nonce and the c_hash and at_hash of what came with it; the
+     same issuer and subject from the token endpoint; and no response without a
+     nonce. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-hybrid" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="client" expr="null" />
+    <data id="nonce" expr="''" />
+    <data id="front" expr="null" />
+    <data id="frontToken" expr="null" />
+    <data id="verified" expr="null" />
+    <data id="hash" expr="''" />
+    <data id="atHash" expr="''" />
+    <data id="tokens" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'hybrid-flow')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oidc-core-b0321', 'oidc-core-b0274', 'oidc-core-b0275', 'oidc-core-b0355', 'oidc-core-b0359', 'oidc-core-b0357', 'oidc-core-b0273', 'oidc-core-b0322', 'oidc-core-b0369', 'oidc-core-b0297'], 'hybrid-flow')" />
+      </transition>
+      <transition target="register" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0321">oidc-core-b0321</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0274">oidc-core-b0274</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0275">oidc-core-b0275</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0355">oidc-core-b0355</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0359">oidc-core-b0359</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0357">oidc-core-b0357</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0273">oidc-core-b0273</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0322">oidc-core-b0322</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0369">oidc-core-b0369</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0297">oidc-core-b0297</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="register">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {response_types: ['code', 'code id_token', 'code id_token token'], grant_types: ['authorization_code', 'implicit', 'refresh_token'], scope: 'openid'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="registered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="registered">
+      <transition cond="registered201(response)" target="keepClient" />
+      <transition target="done" />
+    </state>
+    <state id="keepClient">
+      <onentry>
+        <assign location="client" expr="clientOf(response)" />
+      </onentry>
+      <transition target="nonceValue" />
+    </state>
+    <state id="nonceValue">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'nonce', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="codeIdToken">
+        <assign location="nonce" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="codeIdToken">
+      <invoke id="codeIdTokenGrant" src="server-grant.scxml">
+        <param name="client" expr="client" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="({response_type: 'code id_token', nonce: nonce.value})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.codeIdTokenGrant" target="frontReturned">
+        <assign location="front" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="frontReturned">
+      <transition cond="codeIssued(front) &amp;&amp; typeof front.result.callback.parameters.id_token !== 'undefined'" target="frontSignature" />
+      <transition target="frontMissing" />
+    </state>
+    <state id="frontMissing">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'frontMissing', ['oidc-core-b0321', 'oidc-core-b0274'], (false), ('code id_token: ' + outcome(front)))" />
+      </onentry>
+      <transition target="noNonce" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0321">oidc-core-b0321</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0274">oidc-core-b0274</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="frontSignature">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'front', jws: single(front.result.callback.parameters, 'id_token'), jwks: context.jwks || {keys: []}, algorithms: ['RS256', 'PS256', 'ES256']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="codeHash">
+        <assign location="verified" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="codeHash">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.hash">
+          <content expr="({label: 'c_hash', value: front.result.callback.code, algorithm: hashFor(verified.header &amp;&amp; verified.header.alg), half: true})" />
+        </send>
+      </onentry>
+      <transition event="crypto.hash.ok" target="frontIdToken">
+        <assign location="hash" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="frontIdToken">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'frontIdToken', ['oidc-core-b0321', 'oidc-core-b0274'], (verified.valid === true), (verified.valid ? 'an ID token signed with ' + verified.header.alg + ' came with the code in the ' + (parseURL(front.result.callback.destination) &amp;&amp; front.result.callback.method === 'GET' ? 'fragment' : 'response') : 'ID token not verified: ' + verified.error))" />
+        <assign location="verdicts" expr="judge(verdicts, 'frontIdToken', ['oidc-core-b0275'], (front.result.callback.state === front.state), ('state ' + (front.result.callback.state === front.state ? 'returned exactly' : JSON.stringify(front.result.callback.state))))" />
+        <assign location="verdicts" expr="judge(verdicts, 'frontIdToken', ['oidc-core-b0355', 'oidc-core-b0297'], (verified.payload &amp;&amp; verified.payload.nonce === nonce.value), ('nonce ' + (verified.payload &amp;&amp; verified.payload.nonce === nonce.value ? 'returned exactly' : JSON.stringify(verified.payload &amp;&amp; verified.payload.nonce))))" />
+        <assign location="verdicts" expr="judge(verdicts, 'frontIdToken', ['rfc9207-b0046'], (!front.result.callback.iss || verified.payload &amp;&amp; front.result.callback.iss === verified.payload.iss), ('iss parameter ' + JSON.stringify(front.result.callback.iss) + ', ID token iss ' + JSON.stringify(verified.payload &amp;&amp; verified.payload.iss)))" />
+        <assign location="verdicts" expr="judge(verdicts, 'frontIdToken', ['oidc-core-b0359'], (verified.payload &amp;&amp; verified.payload.c_hash === hash.digest), ('c_hash ' + (verified.payload &amp;&amp; verified.payload.c_hash === hash.digest ? 'matches the code' : JSON.stringify(verified.payload &amp;&amp; verified.payload.c_hash))))" />
+      </onentry>
+      <transition target="exchange" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0321">oidc-core-b0321</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0274">oidc-core-b0274</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0275">oidc-core-b0275</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0355">oidc-core-b0355</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0297">oidc-core-b0297</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0046">rfc9207-b0046</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0359">oidc-core-b0359</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="exchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, client, {grant_type: 'authorization_code', code: front.result.callback.code, redirect_uri: client.redirect_uri, code_verifier: front.verifier})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="exchanged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="exchanged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'exchanged', ['oidc-core-b0369'], (jsonObject(response) !== null &amp;&amp; payloadOf(jsonObject(response).id_token) !== null &amp;&amp; payloadOf(jsonObject(response).id_token).iss === verified.payload.iss &amp;&amp; payloadOf(jsonObject(response).id_token).sub === verified.payload.sub), (jsonObject(response) &amp;&amp; payloadOf(jsonObject(response).id_token) ? 'token endpoint ID token: iss ' + (payloadOf(jsonObject(response).id_token).iss === verified.payload.iss ? 'identical' : 'differs') + ', sub ' + (payloadOf(jsonObject(response).id_token).sub === verified.payload.sub ? 'identical' : 'differs') : describe(response)))" />
+      </onentry>
+      <transition target="codeIdTokenToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0369">oidc-core-b0369</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="codeIdTokenToken">
+      <invoke id="codeIdTokenTokenGrant" src="server-grant.scxml">
+        <param name="client" expr="client" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="({response_type: 'code id_token token', nonce: nonce.value})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.codeIdTokenTokenGrant" target="tokenReturned">
+        <assign location="frontToken" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="tokenReturned">
+      <transition cond="codeIssued(frontToken) &amp;&amp; single(frontToken.result.callback.parameters, 'access_token')" target="accessHash" />
+      <transition target="tokenMissing" />
+    </state>
+    <state id="tokenMissing">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'tokenMissing', ['oidc-core-b0357', 'oidc-core-b0273'], (false), ('code id_token token: ' + outcome(frontToken)))" />
+      </onentry>
+      <transition target="noNonce" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0357">oidc-core-b0357</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0273">oidc-core-b0273</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="accessHash">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.hash">
+          <content expr="({label: 'at_hash', value: single(frontToken.result.callback.parameters, 'access_token'), algorithm: hashFor(headerOf(single(frontToken.result.callback.parameters, 'id_token')) &amp;&amp; headerOf(single(frontToken.result.callback.parameters, 'id_token')).alg), half: true})" />
+        </send>
+      </onentry>
+      <transition event="crypto.hash.ok" target="frontAccessToken">
+        <assign location="atHash" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="frontAccessToken">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'frontAccessToken', ['oidc-core-b0273', 'oidc-core-b0371'], (/^bearer$/i.test(single(frontToken.result.callback.parameters, 'token_type') || '')), ('token_type ' + JSON.stringify(single(frontToken.result.callback.parameters, 'token_type'))))" />
+        <assign location="verdicts" expr="judge(verdicts, 'frontAccessToken', ['oidc-core-b0357'], (payloadOf(single(frontToken.result.callback.parameters, 'id_token')) &amp;&amp; payloadOf(single(frontToken.result.callback.parameters, 'id_token')).at_hash === atHash.digest), ('at_hash ' + (payloadOf(single(frontToken.result.callback.parameters, 'id_token')) &amp;&amp; payloadOf(single(frontToken.result.callback.parameters, 'id_token')).at_hash === atHash.digest ? 'matches the access token' : 'missing or wrong')))" />
+      </onentry>
+      <transition target="noNonce" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0273">oidc-core-b0273</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0357">oidc-core-b0357</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0371">oidc-core-b0371</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noNonce">
+      <invoke id="noNonceGrant" src="server-grant.scxml">
+        <param name="client" expr="client" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="({response_type: 'code id_token'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.noNonceGrant" target="noNonceRefused">
+        <assign location="front" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noNonceRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'noNonceRefused', ['oidc-core-b0322', 'oidc-core-b0297', 'oidc-core-b0337'], (front.ok &amp;&amp; !codeIssued(front) &amp;&amp; !(front.result.navigated &amp;&amp; front.result.callback.parameters.id_token)), ('code id_token without a nonce: ' + outcome(front)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0322">oidc-core-b0322</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0297">oidc-core-b0297</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0337">oidc-core-b0337</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

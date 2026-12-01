@@ -1,0 +1,4 @@
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="shared" version="1">
+ <t:scenario xml:id="access-type-media-case"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc9068-b0068">Access token types</h:a><h:a rel="source" href="https://www.rfc-editor.org/rfc/rfc7519.html#section-5.1">Media type semantics</h:a></h:section><t:check name="Both access-token media type forms accept case variants"/></t:scenario>
+ <t:scenario xml:id="access-type-confusion"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc9068-b0068">Reject unrelated types</h:a></h:section><t:check name="ID Request Object unknown malformed and non-string types cannot authorize resources"/></t:scenario>
+</t:feature-suite>

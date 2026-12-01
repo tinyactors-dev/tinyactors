@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An independent OpenID provider: panva's oidc-provider (npm), configured as
+     verify-server-test.mjs starts it, behind its own TLS at https://localhost:9443.
+     Its development interactions are the sign-in pages; the test CA is given
+     to the run. -->
+<v:target xmlns:v="urn:corpo:verify" name="oidc-provider" version="1">
+  <v:description>oidc-provider (independent implementation) with PKCE, refresh rotation, revocation, introspection and registration</v:description>
+  <v:role>authorization-server</v:role>
+  <v:role>openid-provider</v:role>
+  <v:issuer>https://localhost:9443</v:issuer>
+  <v:profile>oidc-provider defaults with the features listed</v:profile>
+  <v:features>
+    <v:feature name="openid-discovery"/>
+    <v:feature name="dynamic-registration"/>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="refresh-tokens"/>
+    <v:feature name="refresh-rotation"/>
+    <v:feature name="revocation"/>
+    <v:feature name="introspection"/>
+    <v:feature name="openid"/>
+    <v:feature name="userinfo"/>
+  </v:features>
+  <v:scope purpose="openid">openid</v:scope>
+  <v:scope purpose="refresh">offline_access</v:scope>
+  <v:credentials>
+    <v:account login="verifier" password="any"/>
+  </v:credentials>
+  <v:conduct kind="test"/>
+  <v:bindings>
+    <v:binding name="sign-in" module="../bindings/server-oidc-provider.mjs"/>
+    <v:binding name="provisioning" module="../bindings/server-oidc-provider.mjs"/>
+  </v:bindings>
+</v:target>

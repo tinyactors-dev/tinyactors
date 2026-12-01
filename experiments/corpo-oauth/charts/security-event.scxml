@@ -1,0 +1,117 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- An application security event for one resource owner: a password change,
+     an account compromise, or a logout at the authorization server. Where the
+     issuer's profile offers security-event-revocation, every refresh token
+     family (grant) of the subject is revoked, so neither its refresh tokens nor
+     its access tokens work again (OAuth 2.1 4.3.3: "Authorization servers MAY
+     revoke refresh tokens automatically in case of a security event").
+
+     cfg: the issuer's configuration. req: {subject, event} where event is
+     'password-change', 'account-compromise' or 'logout'. Done data:
+     {ok:true, revoked:n} or {ok:false, error}. Started by the application (an
+     account service) or by grant-management when the owner signs out. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="security-event" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="items" expr="[]" />
+    <data id="index" expr="0" />
+    <data id="truncated" expr="false" />
+    <data id="cursor" expr="''" />
+    <data id="revoked" expr="0" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <state id="active" initial="policy">
+    <onentry>
+      <send event="security.deadline" id="securityDeadline" delay="30s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="securityDeadline" />
+    </onexit>
+    <transition event="security.deadline error.communication error.execution" target="failure" />
+    <state id="policy">
+      <transition cond="!(cfg &amp;&amp; cfg.features &amp;&amp; Array.isArray(cfg.features.optional) &amp;&amp; cfg.features.optional.indexOf('security-event-revocation')&gt;=0)" target="unsupported" />
+      <transition cond="!req || typeof req.subject!=='string' || !req.subject || ['password-change','account-compromise','logout'].indexOf(req.event)&lt;0" target="invalid" />
+      <transition target="list" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0351">oauth21-17-b0351</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0336">oauth21-13-b0336</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0398">rfc9700-b0398</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The subject's grants, a page at a time. -->
+    <state id="list">
+      <onentry>
+        <send type="urn:corpo:store" event="list" id="securityList">
+          <content expr="({namespace:'families',subject:req.subject,limit:100,cursor:cursor})" />
+        </send>
+      </onentry>
+      <transition event="list.ok" target="next">
+        <assign location="items" expr="(Array.isArray(_event.data.items)?_event.data.items:[]).filter(function(item){return item &amp;&amp; item.value &amp;&amp; item.value.subject===req.subject;})" />
+        <assign location="index" expr="0" />
+        <assign location="truncated" expr="_event.data.truncated===true" />
+        <assign location="cursor" expr="_event.data.nextCursor || ''" />
+      </transition>
+    </state>
+    <state id="next">
+      <transition cond="index&lt;items.length &amp;&amp; items[index].value.revoked!==true" target="revoke" />
+      <transition cond="index&lt;items.length" target="next">
+        <assign location="index" expr="index+1" />
+      </transition>
+      <transition cond="truncated &amp;&amp; cursor" target="list" />
+      <transition target="done" />
+    </state>
+    <state id="revoke">
+      <onentry>
+        <send type="urn:corpo:store" event="cas" id="securityRevoke">
+          <content expr="({namespace:'families',key:items[index].key,version:items[index].version,value:Object.assign({},items[index].value,{revoked:true,revoked_by:req.event})})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="next">
+        <assign location="revoked" expr="revoked+1" />
+        <assign location="index" expr="index+1" />
+      </transition>
+      <transition event="cas.ok" target="reread" />
+    </state>
+    <!-- Changed meanwhile: read it again and revoke what is there now. -->
+    <state id="reread">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="securityReread">
+          <content expr="({namespace:'families',key:items[index].key})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="next">
+        <assign location="items[index]" expr="({key:items[index].key,version:_event.data.version,value:_event.data.value})" />
+      </transition>
+      <transition event="get.ok" target="next">
+        <assign location="index" expr="index+1" />
+      </transition>
+    </state>
+    <final id="done">
+      <donedata>
+        <content expr="({ok:true,revoked:revoked})" />
+      </donedata>
+    </final>
+    <final id="unsupported">
+      <donedata>
+        <content expr="({ok:false,error:'unsupported'})" />
+      </donedata>
+    </final>
+    <final id="invalid">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_request'})" />
+      </donedata>
+    </final>
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

@@ -1,0 +1,96 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="revocation-required-token">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0052">rfc7009-b0052</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0046">rfc7662-b0046</h:a>
+    </h:section>
+    <t:check name="Both endpoints require a nonempty string token after successful client authentication" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-authentication">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0155">rfc7662-b0155</h:a>
+    </h:section>
+    <t:check name="Invalid confidential credentials cannot inspect or revoke token state" />
+    <t:check name="Introspection requires an authenticated confidential caller" />
+    <t:check name="Public clients can revoke their own refresh tokens without a client secret" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-active-fields">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0070">rfc7662-b0070</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0071">rfc7662-b0071</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0072">rfc7662-b0072</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0074">rfc7662-b0074</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0075">rfc7662-b0075</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0081">rfc7662-b0081</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0082">rfc7662-b0082</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0083">rfc7662-b0083</h:a>
+    </h:section>
+    <t:check name="Active access and refresh tokens return a Boolean active field and correctly typed scope client type expiry subject audience issuer" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-client-ownership">
+    <h:section />
+    <t:check name="Cross-client token queries disclose only inactive and revocation cannot alter another client family" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-hints">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0047">rfc7662-b0047</h:a>
+    </h:section>
+    <t:check name="Introspection ignores wrong and unknown hints while checking both supported token types" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-token-types">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0042">rfc7009-b0042</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0053">rfc7009-b0053</h:a>
+    </h:section>
+    <t:check name="Revocation supports access and refresh tokens despite wrong or unknown hints" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-family-policy">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0068">rfc7009-b0068</h:a>
+    </h:section>
+    <t:check name="Revoking either token invalidates every token in its authorization family" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-idempotent">
+    <h:section />
+    <t:check name="Unknown and already revoked tokens receive indistinguishable successful empty revocation responses" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-inactive">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0101">rfc7662-b0101</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0112">rfc7662-b0112</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0162">rfc7662-b0162</h:a>
+    </h:section>
+    <t:check name="Authorized inactive unknown and revoked introspection requests succeed with only active false" />
+    <t:check name="Inactive responses never disclose token claims credentials or the reason for inactivity" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-state-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0153">rfc7662-b0153</h:a>
+    </h:section>
+    <t:check name="Introspection checks signature issuer audience expiry not-before refresh consumption and revocation" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-hint-work-bound">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0140">Prevent token hint lookup amplification</h:a>
+      <h:p>The complete raw hint is passed to revocation. Missing, known, wrong, hostile and long hints cannot add token lookups or bypass the caller attempt quota. These checks do not establish general deployment denial-of-service resistance.</h:p>
+    </h:section>
+    <t:check name="Raw token type hints cannot amplify revocation token lookup work" />
+    <t:check name="Changing token hints cannot bypass the revocation client attempt quota" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-admission-time">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0070">Currently active token</h:a>
+      <h:p>Real signed tokens and deterministic reply-time advances exercise current validity after asynchronous signature and family checks. Integer and fractional refresh expiry retain exact semantics. Caller/resource authorization and endpoint deadlines remain separate obligations.</h:p>
+    </h:section>
+    <t:check name="Introspection evaluates access expiration at admission after signature and family replies" />
+    <t:check name="Introspection evaluates not-before and issued-at eligibility at admission" />
+    <t:check name="Introspection evaluates integer and fractional refresh expiration after family replies" />
+    <t:check name="Introspection rejects invalid signatures and malformed dates before family lookup without disclosing claims" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-resource-caller-policy">
+    <h:section><h:a rel="specification" href="../claims/registry.xml#rfc7662-b0153">Resource caller authorization independent of token ownership</h:a><h:p>Trusted configuration authorizes callers for the single configured resource. Open registration and token ownership confer no permission.</h:p></h:section>
+    <t:check name="Introspection requires an explicit trusted resource caller grant instead of DCR ownership" />
+    <t:check name="Trusted resource callers can inspect other client grants only for their configured resource" />
+  </t:scenario>
+</t:feature-suite>

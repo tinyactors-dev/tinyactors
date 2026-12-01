@@ -1,0 +1,61 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="oidc-hybrid-response-types">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0321">oidc-core-b0321</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0355">oidc-core-b0355</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0359">oidc-core-b0359</h:a>
+    </h:section>
+    <t:check name="A client registers the Hybrid Flow response types where the profile offers them" />
+    <t:check name="code id_token returns a code and an ID token in the fragment, with state and iss" />
+    <t:check name="The ID token carries the request's nonce" />
+    <t:check name="The ID token issued with a code carries c_hash, the left half of the code's SHA-256 digest" />
+    <t:check name="Without an access token, the front-channel ID token has no at_hash" />
+    <t:check name="code token returns a code and an access token, and no ID token" />
+    <t:check name="code id_token token returns a code, an ID token and an access token" />
+    <t:check name="An ID token issued with a code and an access token also carries c_hash" />
+    <t:check name="A Hybrid Flow request that issues a code needs PKCE" />
+    <t:check name="offline_access is kept for a response type that returns a code" />
+    <t:check name="A Hybrid Flow code is single use like any other" />
+    <t:check name="An issuer whose profile does not offer the Hybrid Flow answers unsupported_response_type" />
+    <t:check name="Nor can a client register a Hybrid Flow response type there" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-hybrid-nonce">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0322">oidc-core-b0322</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0355">oidc-core-b0355</h:a>
+    </h:section>
+    <t:check name="A nonce is optional for code token" />
+    <t:check name="code id_token without a nonce is refused, in the fragment" />
+    <t:check name="code id_token token without a nonce is refused, in the fragment" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-hybrid-at-hash">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0357">oidc-core-b0357</h:a>
+    </h:section>
+    <t:check name="An ID token issued with an access token carries at_hash" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-hybrid-errors">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0337">oidc-core-b0337</h:a>
+    </h:section>
+    <t:check name="An error response of the Hybrid Flow is returned in the fragment" />
+    <t:check name="A Hybrid Flow response is never in the query" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-hybrid-token-endpoint">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0369">oidc-core-b0369</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0370">oidc-core-b0370</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0371">oidc-core-b0371</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0816">oidc-core-b0816</h:a>
+    </h:section>
+    <t:check name="The code is redeemed at the Token Endpoint for an access token and an ID token" />
+    <t:check name="The ID tokens of both endpoints have identical iss and sub" />
+    <t:check name="The authentication Claims of both ID tokens are the same" />
+    <t:check name="The Token Endpoint's ID token is valid as an Authorization Code Flow ID token" />
+    <t:check name="code id_token token: the Token Endpoint's ID token has the same iss and sub" />
+    <t:check name="The front-channel access token opens the protected resource" />
+    <t:check name="The Token Endpoint issues an access token of its own, different from the front channel's" />
+    <t:check name="The Token Endpoint's ID token carries c_hash of the code it answers" />
+  </t:scenario>
+</t:feature-suite>

@@ -1,0 +1,409 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JWT client authentication (OpenID Connect Core 9, RFC 7523 and 7523bis), as
+     a service client uses it at the token endpoint: private_key_jwt with the
+     registered key and client_secret_jwt with the client secret are accepted;
+     an assertion for another audience, signed by another key, expired, without
+     a jti or used twice is refused. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-jwt-authentication" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="key" expr="null" />
+    <data id="other" expr="null" />
+    <data id="client" expr="null" />
+    <data id="secretClient" expr="null" />
+    <data id="now" expr="0" />
+    <data id="jti" expr="null" />
+    <data id="assertion" expr="null" />
+    <data id="signed" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'private-key-jwt')" target="secretGate">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oidc-core-b0650', 'oidc-core-b0658', 'oidc-core-b0660', 'oidc-core-b0661', 'oidc-core-b0662', 'oidc-core-b0663', 'oidc-core-b0664', 'oidc-core-b0665', 'oauth21-17-b0148'], 'private-key-jwt')" />
+      </transition>
+      <transition target="clock" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0650">oidc-core-b0650</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0658">oidc-core-b0658</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0660">oidc-core-b0660</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0661">oidc-core-b0661</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0662">oidc-core-b0662</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0663">oidc-core-b0663</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0664">oidc-core-b0664</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0665">oidc-core-b0665</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0148">oauth21-17-b0148</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:verify:clock" event="clock.now">
+          <content expr="({label: 'now'})" />
+        </send>
+      </onentry>
+      <transition event="clock.now.ok" target="signingKey">
+        <assign location="now" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="signingKey">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.key.generate">
+          <content expr="({label: 'client', kty: 'RSA', use: 'sig', alg: 'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="crypto.key.generated" target="otherKey">
+        <assign location="key" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="otherKey">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.key.generate">
+          <content expr="({label: 'other', kty: 'RSA', use: 'sig', alg: 'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="crypto.key.generated" target="register">
+        <assign location="other" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="register">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {grant_types: ['client_credentials'], response_types: [], redirect_uris: null, token_endpoint_auth_method: 'private_key_jwt', jwks: {keys: [key.jwk]}, token_endpoint_auth_signing_alg: 'RS256', scope: target.scopes.resource || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="registered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="registered">
+      <transition cond="registered201(response)" target="keepClient" />
+      <transition target="refusedRegistration" />
+    </state>
+    <state id="refusedRegistration">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'refusedRegistration', ['oidc-core-b0660'], (false), ('a private_key_jwt client: ' + describe(response)))" />
+      </onentry>
+      <transition target="secretGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0660">oidc-core-b0660</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="keepClient">
+      <onentry>
+        <assign location="client" expr="clientOf(response)" />
+      </onentry>
+      <transition target="validJti" />
+    </state>
+    <state id="validJti">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'jti', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="validSign">
+        <assign location="jti" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="validSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'valid', keyId: key.keyId, header: {alg: 'RS256', kid: key.keyId, typ: 'JWT'}, payload: assertionClaims(client, target.issuer, jti.value, now.seconds)})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="validRequest">
+        <assign location="signed" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="validRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, client, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="validAccepted">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="validAccepted">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'validAccepted', ['oidc-core-b0650', 'oidc-core-b0658', 'oidc-core-b0660', 'oidc-core-b0661', 'oidc-core-b0662', 'oidc-core-b0663', 'oauth21-17-b0147', 'oauth21-13-b0138', 'oidc-core-b0659', 'oidc-core-b0668', 'oidc-core-b0669', 'oidc-registration-b0063', 'oidc-registration-b0064', 'oidc-registration-b0222', 'rfc9700-b0133'], (response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).access_token === 'string'), ('an assertion with iss and sub the client, aud the issuer, a jti and exp: ' + describe(response)))" />
+      </onentry>
+      <transition target="replay" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0650">oidc-core-b0650</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0658">oidc-core-b0658</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0660">oidc-core-b0660</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0661">oidc-core-b0661</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0662">oidc-core-b0662</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0663">oidc-core-b0663</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0147">oauth21-17-b0147</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0138">oauth21-13-b0138</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0659">oidc-core-b0659</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0668">oidc-core-b0668</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0669">oidc-core-b0669</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0063">oidc-registration-b0063</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0064">oidc-registration-b0064</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0222">oidc-registration-b0222</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0133">rfc9700-b0133</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="replay">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, client, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="replayRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="replayRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'replayRefused', ['oidc-core-b0664', 'oidc-core-b0654'], ((response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client'), ('the same assertion again: ' + describe(response)))" />
+      </onentry>
+      <transition target="tokenEndpointSign" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0664">oidc-core-b0664</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0654">oidc-core-b0654</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="tokenEndpointSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'audience', keyId: key.keyId, header: {alg: 'RS256', kid: key.keyId, typ: 'JWT'}, payload: assertionClaims(client, context.metadata.token_endpoint, jti.value + '-aud', now.seconds)})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="tokenEndpointRequest">
+        <assign location="signed" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="tokenEndpointRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, client, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="audienceJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="audienceJudged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'audienceJudged', ['oauth21-17-b0148'], (claimed(target, 'assertion-audience-issuer-only') ? (response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client' : response.status === 200), ('aud the token endpoint URL (7523bis allows the issuer only' + (claimed(target, 'assertion-audience-issuer-only') ? ', which the target claims' : '') + '): ' + describe(response)))" />
+      </onentry>
+      <transition target="otherSign" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0148">oauth21-17-b0148</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="otherSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'other', keyId: other.keyId, header: {alg: 'RS256', kid: key.keyId, typ: 'JWT'}, payload: assertionClaims(client, target.issuer, jti.value + '-other', now.seconds)})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="otherRequest">
+        <assign location="signed" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="otherRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, client, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="otherRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="otherRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'otherRefused', ['oidc-core-b0660', 'oidc-core-b0650'], ((response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client'), ('an assertion signed by a key the client did not register: ' + describe(response)))" />
+      </onentry>
+      <transition target="expiredSign" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0660">oidc-core-b0660</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0650">oidc-core-b0650</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="expiredSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'expired', keyId: key.keyId, header: {alg: 'RS256', kid: key.keyId, typ: 'JWT'}, payload: assertionClaims(client, target.issuer, jti.value + '-expired', now.seconds - 3600, 60)})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="expiredRequest">
+        <assign location="signed" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="expiredRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, client, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="expiredRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="expiredRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'expiredRefused', ['oidc-core-b0665', 'oidc-core-b0655'], ((response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client'), ('an assertion that expired an hour ago: ' + describe(response)))" />
+      </onentry>
+      <transition target="noJtiSign" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0665">oidc-core-b0665</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0655">oidc-core-b0655</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noJtiSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'nojti', keyId: key.keyId, header: {alg: 'RS256', kid: key.keyId, typ: 'JWT'}, payload: {iss: client.client_id, sub: client.client_id, aud: target.issuer, exp: now.seconds + 120}})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="noJtiRequest">
+        <assign location="signed" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noJtiRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, client, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="noJtiRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noJtiRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noJtiRefused', ['oidc-core-b0664'], ((response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client'), ('an assertion without a jti: ' + describe(response)))" />
+      </onentry>
+      <transition target="wrongIssuerSign" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0664">oidc-core-b0664</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="wrongIssuerSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'iss', keyId: key.keyId, header: {alg: 'RS256', kid: key.keyId, typ: 'JWT'}, payload: merge(assertionClaims(client, target.issuer, jti.value + '-iss', now.seconds), {iss: 'verifier-someone-else'})})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="wrongIssuerRequest">
+        <assign location="signed" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="wrongIssuerRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, client, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="wrongIssuerRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="wrongIssuerRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'wrongIssuerRefused', ['oidc-core-b0661'], ((response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client'), ('an assertion whose iss is not the client: ' + describe(response)))" />
+      </onentry>
+      <transition target="secretGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0661">oidc-core-b0661</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="secretGate">
+      <transition cond="!claimed(target, 'client-secret-jwt')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'secretGate', ['oidc-core-b0650', 'oidc-core-b0651', 'oidc-core-b0652', 'oidc-core-b0653', 'oidc-core-b0680'], 'client-secret-jwt')" />
+      </transition>
+      <transition target="registerSecret" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0650">oidc-core-b0650</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0651">oidc-core-b0651</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0652">oidc-core-b0652</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0653">oidc-core-b0653</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0680">oidc-core-b0680</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="registerSecret">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {grant_types: ['client_credentials'], response_types: [], redirect_uris: null, token_endpoint_auth_method: 'client_secret_jwt', scope: target.scopes.resource || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="secretRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secretRegistered">
+      <transition cond="registered201(response) &amp;&amp; typeof clientOf(response).client_secret === 'string'" target="keepSecret" />
+      <transition target="done" />
+    </state>
+    <state id="keepSecret">
+      <onentry>
+        <assign location="secretClient" expr="clientOf(response)" />
+      </onentry>
+      <transition target="secretJti" />
+    </state>
+    <state id="secretJti">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'jti', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="secretSign">
+        <assign location="jti" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secretSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'hs256', secret: secretClient.client_secret, header: {alg: 'HS256', typ: 'JWT'}, payload: assertionClaims(secretClient, target.issuer, jti.value, now.seconds || Math.floor(Date.now() / 1000))})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="secretRequest">
+        <assign location="signed" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secretRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, secretClient, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="secretAccepted">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secretAccepted">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'secretAccepted', ['oidc-core-b0650', 'oidc-core-b0651', 'oidc-core-b0652', 'oidc-core-b0653', 'oidc-core-b0680'], (response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).access_token === 'string'), ('an HS256 assertion keyed with the client secret: ' + describe(response)))" />
+      </onentry>
+      <transition target="wrongSecretSign" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0650">oidc-core-b0650</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0651">oidc-core-b0651</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0652">oidc-core-b0652</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0653">oidc-core-b0653</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0680">oidc-core-b0680</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="wrongSecretSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'hs256-wrong', secret: 'not-' + secretClient.client_secret, header: {alg: 'HS256', typ: 'JWT'}, payload: assertionClaims(secretClient, target.issuer, jti.value + '-wrong', now.seconds || Math.floor(Date.now() / 1000))})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="wrongSecretRequest">
+        <assign location="signed" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="wrongSecretRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="assertionRequest(context.metadata.token_endpoint, secretClient, {grant_type: 'client_credentials'}, signed.jws)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="wrongSecretRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="wrongSecretRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'wrongSecretRefused', ['oidc-core-b0680', 'oidc-core-b0650'], ((response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client'), ('an HS256 assertion keyed with another secret: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0680">oidc-core-b0680</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0650">oidc-core-b0650</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

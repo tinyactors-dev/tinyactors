@@ -1,0 +1,100 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- A relying party's validation of an ID token from its OpenID Provider (OIDC
+     Core 3.1.3.7, 3.2.2.11): decrypted first when it is a JWE, with the key the
+     client registered for it; refused when encryption was registered and the
+     token is not encrypted; its signature checked with the provider's published
+     keys; then its Claims. Invoked by charts/oidc-rp.scxml.
+     params: cfg {decryptKeyRef|null, expectEncrypted}, jwt, expect {issuer,
+     clientId, nonce, acceptableAcr} -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="oidc-rp-id-token" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="jwt" expr="''" />
+    <data id="expect" expr="null" />
+    <data id="claims" expr="null" />
+    <data id="reason" expr="''" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="envelope">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <!-- OIDC Core 3.1.3.7, 1: "If the ID Token is encrypted, decrypt it using the
+         keys and algorithms that the Client specified during Registration ... If
+         encryption was negotiated with the OP at Registration time and the ID
+         Token is not encrypted, the RP SHOULD reject it." -->
+    <state id="envelope">
+      <transition cond="jwt.split('.').length===5 &amp;&amp; typeof cfg.decryptKeyRef==='string'" target="decrypt" />
+      <transition cond="jwt.split('.').length===5" target="invalid">
+        <assign location="reason" expr="'an encrypted ID token this client cannot decrypt'" />
+      </transition>
+      <transition cond="cfg.expectEncrypted===true" target="invalid">
+        <assign location="reason" expr="'an ID token that is not encrypted'" />
+      </transition>
+      <transition target="verify" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0230">oidc-core-b0230</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0137">oidc-core-b0137</h:a></h:p></h:aside>
+    </state>
+    <state id="decrypt">
+      <onentry>
+        <send type="urn:corpo:crypto" event="decrypt" id="decrypt">
+          <content expr="({keyRef:cfg.decryptKeyRef,jwe:jwt})" />
+        </send>
+      </onentry>
+      <!-- The plaintext of a Nested JWT is the signed ID token (OIDC Core 10). -->
+      <transition event="decrypt.ok" cond="_event.data.valid &amp;&amp; _event.data.plaintext.split('.').length===3" target="verify">
+        <assign location="jwt" expr="_event.data.plaintext" />
+      </transition>
+      <transition event="decrypt.ok" target="invalid">
+        <assign location="reason" expr="'an ID token that does not decrypt'" />
+      </transition>
+    </state>
+    <state id="verify">
+      <onentry>
+        <send type="urn:corpo:crypto" event="verify" id="verify">
+          <content expr="({keyRef:'google',jwt:jwt,algorithm:'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="verify.ok" cond="_event.data.valid" target="clock">
+        <assign location="claims" expr="_event.data.claims" />
+      </transition>
+      <transition event="verify.ok" target="invalid">
+        <assign location="reason" expr="'a signature that does not verify'" />
+      </transition>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="idTokenProblem(claims,Object.assign({},expect,{now:_event.data.seconds}))" target="invalid">
+        <assign location="reason" expr="idTokenProblem(claims,Object.assign({},expect,{now:_event.data.seconds}))" />
+      </transition>
+      <transition event="now.ok" target="valid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0241">oidc-core-b0241</h:a></h:p></h:aside>
+    </state>
+    <final id="valid">
+      <onentry><assign location="outcome" expr="({ok:true,claims:claims,jws:jwt})" /></onentry>
+    </final>
+    <final id="invalid">
+      <onentry><assign location="outcome" expr="({ok:false,reason:reason})" /></onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed" />
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,reason:'unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

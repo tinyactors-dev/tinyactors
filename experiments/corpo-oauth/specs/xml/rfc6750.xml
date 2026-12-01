@@ -1,0 +1,963 @@
+<s:spec xmlns:s="urn:corpo:specs" xml:id="rfc6750" title="Bearer Token Usage" source="https://www.rfc-editor.org/rfc/rfc6750.txt" sha256="9dc385cf4ecdd85024e5a95e447ede9230e11700bf35251906b25b37557d604b" format="text"><s:block xml:id="rfc6750-b0004" source-fragment="" source-path="paragraph[4]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Internet Engineering Task Force (IETF)                          M. Jones
+Request for Comments: 6750                                     Microsoft
+Category: Standards Track                                       D. Hardt
+ISSN: 2070-1721                                              Independent
+                                                            October 2012</h:blockquote><s:original><p>Internet Engineering Task Force (IETF)                          M. Jones
+Request for Comments: 6750                                     Microsoft
+Category: Standards Track                                       D. Hardt
+ISSN: 2070-1721                                              Independent
+                                                            October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0005" source-fragment="" source-path="paragraph[5]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+       The OAuth 2.0 Authorization Framework: Bearer Token Usage</h:blockquote><s:original><p>
+       The OAuth 2.0 Authorization Framework: Bearer Token Usage</p></s:original></s:block><s:block xml:id="rfc6750-b0006" source-fragment="" source-path="paragraph[6]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Abstract</h:blockquote><s:original><p>Abstract</p></s:original></s:block><s:block xml:id="rfc6750-b0007" source-fragment="" source-path="paragraph[7]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification describes how to use bearer tokens in HTTP
+   requests to access OAuth 2.0 protected resources.  Any party in
+   possession of a bearer token (a "bearer") can use it to get access to
+   the associated resources (without demonstrating possession of a
+   cryptographic key).  To prevent misuse, bearer tokens need to be
+   protected from disclosure in storage and in transport.</h:blockquote><s:original><p>   This specification describes how to use bearer tokens in HTTP
+   requests to access OAuth 2.0 protected resources.  Any party in
+   possession of a bearer token (a "bearer") can use it to get access to
+   the associated resources (without demonstrating possession of a
+   cryptographic key).  To prevent misuse, bearer tokens need to be
+   protected from disclosure in storage and in transport.</p></s:original></s:block><s:block xml:id="rfc6750-b0008" source-fragment="" source-path="paragraph[8]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Status of This Memo</h:blockquote><s:original><p>Status of This Memo</p></s:original></s:block><s:block xml:id="rfc6750-b0009" source-fragment="" source-path="paragraph[9]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This is an Internet Standards Track document.</h:blockquote><s:original><p>   This is an Internet Standards Track document.</p></s:original></s:block><s:block xml:id="rfc6750-b0010" source-fragment="" source-path="paragraph[10]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document is a product of the Internet Engineering Task Force
+   (IETF).  It represents the consensus of the IETF community.  It has
+   received public review and has been approved for publication by the
+   Internet Engineering Steering Group (IESG).  Further information on
+   Internet Standards is available in Section 2 of RFC 5741.</h:blockquote><s:original><p>   This document is a product of the Internet Engineering Task Force
+   (IETF).  It represents the consensus of the IETF community.  It has
+   received public review and has been approved for publication by the
+   Internet Engineering Steering Group (IESG).  Further information on
+   Internet Standards is available in Section 2 of RFC 5741.</p></s:original></s:block><s:block xml:id="rfc6750-b0011" source-fragment="" source-path="paragraph[11]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Information about the current status of this document, any errata,
+   and how to provide feedback on it may be obtained at
+   http://www.rfc-editor.org/info/rfc6750.</h:blockquote><s:original><p>   Information about the current status of this document, any errata,
+   and how to provide feedback on it may be obtained at
+   http://www.rfc-editor.org/info/rfc6750.</p></s:original></s:block><s:block xml:id="rfc6750-b0012" source-fragment="" source-path="paragraph[12]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Copyright Notice</h:blockquote><s:original><p>Copyright Notice</p></s:original></s:block><s:block xml:id="rfc6750-b0013" source-fragment="" source-path="paragraph[13]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Copyright (c) 2012 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.</h:blockquote><s:original><p>   Copyright (c) 2012 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.</p></s:original></s:block><s:block xml:id="rfc6750-b0014" source-fragment="" source-path="paragraph[14]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents
+   (http://trustee.ietf.org/license-info) in effect on the date of
+   publication of this document.  Please review these documents
+   carefully, as they describe your rights and restrictions with respect
+   to this document.  Code Components extracted from this document must
+   include Simplified BSD License text as described in Section 4.e of
+   the Trust Legal Provisions and are provided without warranty as
+   described in the Simplified BSD License.</h:blockquote><s:original><p>   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents
+   (http://trustee.ietf.org/license-info) in effect on the date of
+   publication of this document.  Please review these documents
+   carefully, as they describe your rights and restrictions with respect
+   to this document.  Code Components extracted from this document must
+   include Simplified BSD License text as described in Section 4.e of
+   the Trust Legal Provisions and are provided without warranty as
+   described in the Simplified BSD License.</p></s:original></s:block><s:block xml:id="rfc6750-b0017" source-fragment="" source-path="paragraph[17]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                    [Page 1]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                    [Page 1]</p></s:original></s:block><s:block xml:id="rfc6750-b0018" source-fragment="" source-path="paragraph[18]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0019" source-fragment="" source-path="paragraph[19]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Table of Contents</h:blockquote><s:original><p>
+Table of Contents</p></s:original></s:block><s:block xml:id="rfc6750-b0020" source-fragment="" source-path="paragraph[20]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   1. Introduction ....................................................2
+      1.1. Notational Conventions .....................................3
+      1.2. Terminology ................................................3
+      1.3. Overview ...................................................3
+   2. Authenticated Requests ..........................................4
+      2.1. Authorization Request Header Field .........................5
+      2.2. Form-Encoded Body Parameter ................................5
+      2.3. URI Query Parameter ........................................6
+   3. The WWW-Authenticate Response Header Field ......................7
+      3.1. Error Codes ................................................9
+   4. Example Access Token Response ..................................10
+   5. Security Considerations ........................................10
+      5.1. Security Threats ..........................................10
+      5.2. Threat Mitigation .........................................11
+      5.3. Summary of Recommendations ................................13
+   6. IANA Considerations ............................................14
+      6.1. OAuth Access Token Type Registration ......................14
+           6.1.1. The "Bearer" OAuth Access Token Type ...............14
+      6.2. OAuth Extensions Error Registration .......................14
+           6.2.1. The "invalid_request" Error Value ..................14
+           6.2.2. The "invalid_token" Error Value ....................15
+           6.2.3. The "insufficient_scope" Error Value ...............15
+   7. References .....................................................15
+      7.1. Normative References ......................................15
+      7.2. Informative References ....................................17
+   Appendix A. Acknowledgements ......................................18</h:blockquote><s:original><p>   1. Introduction ....................................................2
+      1.1. Notational Conventions .....................................3
+      1.2. Terminology ................................................3
+      1.3. Overview ...................................................3
+   2. Authenticated Requests ..........................................4
+      2.1. Authorization Request Header Field .........................5
+      2.2. Form-Encoded Body Parameter ................................5
+      2.3. URI Query Parameter ........................................6
+   3. The WWW-Authenticate Response Header Field ......................7
+      3.1. Error Codes ................................................9
+   4. Example Access Token Response ..................................10
+   5. Security Considerations ........................................10
+      5.1. Security Threats ..........................................10
+      5.2. Threat Mitigation .........................................11
+      5.3. Summary of Recommendations ................................13
+   6. IANA Considerations ............................................14
+      6.1. OAuth Access Token Type Registration ......................14
+           6.1.1. The "Bearer" OAuth Access Token Type ...............14
+      6.2. OAuth Extensions Error Registration .......................14
+           6.2.1. The "invalid_request" Error Value ..................14
+           6.2.2. The "invalid_token" Error Value ....................15
+           6.2.3. The "insufficient_scope" Error Value ...............15
+   7. References .....................................................15
+      7.1. Normative References ......................................15
+      7.2. Informative References ....................................17
+   Appendix A. Acknowledgements ......................................18</p></s:original></s:block><s:block xml:id="rfc6750-b0021" source-fragment="" source-path="paragraph[21]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">1.  Introduction</h:blockquote><s:original><p>1.  Introduction</p></s:original></s:block><s:block xml:id="rfc6750-b0022" source-fragment="" source-path="paragraph[22]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   OAuth enables clients to access protected resources by obtaining an
+   access token, which is defined in "The OAuth 2.0 Authorization
+   Framework" [RFC6749] as "a string representing an access
+   authorization issued to the client", rather than using the resource
+   owner's credentials directly.</h:blockquote><s:original><p>   OAuth enables clients to access protected resources by obtaining an
+   access token, which is defined in "The OAuth 2.0 Authorization
+   Framework" [RFC6749] as "a string representing an access
+   authorization issued to the client", rather than using the resource
+   owner's credentials directly.</p></s:original></s:block><s:block xml:id="rfc6750-b0023" source-fragment="" source-path="paragraph[23]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Tokens are issued to clients by an authorization server with the
+   approval of the resource owner.  The client uses the access token to
+   access the protected resources hosted by the resource server.  This
+   specification describes how to make protected resource requests when
+   the OAuth access token is a bearer token.</h:blockquote><s:original><p>   Tokens are issued to clients by an authorization server with the
+   approval of the resource owner.  The client uses the access token to
+   access the protected resources hosted by the resource server.  This
+   specification describes how to make protected resource requests when
+   the OAuth access token is a bearer token.</p></s:original></s:block><s:block xml:id="rfc6750-b0024" source-fragment="" source-path="paragraph[24]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification defines the use of bearer tokens over HTTP/1.1
+   [RFC2616] using Transport Layer Security (TLS) [RFC5246] to access
+   protected resources.  TLS is mandatory to implement and use with this
+   specification; other specifications may extend this specification for
+   use with other protocols.  While designed for use with access tokens</h:blockquote><s:original><p>   This specification defines the use of bearer tokens over HTTP/1.1
+   [RFC2616] using Transport Layer Security (TLS) [RFC5246] to access
+   protected resources.  TLS is mandatory to implement and use with this
+   specification; other specifications may extend this specification for
+   use with other protocols.  While designed for use with access tokens</p></s:original></s:block><s:block xml:id="rfc6750-b0026" source-fragment="" source-path="paragraph[26]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                    [Page 2]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                    [Page 2]</p></s:original></s:block><s:block xml:id="rfc6750-b0027" source-fragment="" source-path="paragraph[27]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0028" source-fragment="" source-path="paragraph[28]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   resulting from OAuth 2.0 authorization [RFC6749] flows to access
+   OAuth protected resources, this specification actually defines a
+   general HTTP authorization method that can be used with bearer tokens
+   from any source to access any resources protected by those bearer
+   tokens.  The Bearer authentication scheme is intended primarily for
+   server authentication using the WWW-Authenticate and Authorization
+   HTTP headers but does not preclude its use for proxy authentication.</h:blockquote><s:original><p>
+   resulting from OAuth 2.0 authorization [RFC6749] flows to access
+   OAuth protected resources, this specification actually defines a
+   general HTTP authorization method that can be used with bearer tokens
+   from any source to access any resources protected by those bearer
+   tokens.  The Bearer authentication scheme is intended primarily for
+   server authentication using the WWW-Authenticate and Authorization
+   HTTP headers but does not preclude its use for proxy authentication.</p></s:original></s:block><s:block xml:id="rfc6750-b0029" source-fragment="" source-path="paragraph[29]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">1.1.  Notational Conventions</h:blockquote><s:original><p>1.1.  Notational Conventions</p></s:original></s:block><s:block xml:id="rfc6750-b0030" source-fragment="" source-path="paragraph[30]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this
+   document are to be interpreted as described in "Key words for use in
+   RFCs to Indicate Requirement Levels" [RFC2119].</h:blockquote><s:original><p>   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this
+   document are to be interpreted as described in "Key words for use in
+   RFCs to Indicate Requirement Levels" [RFC2119].</p></s:original></s:block><s:block xml:id="rfc6750-b0031" source-fragment="" source-path="paragraph[31]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document uses the Augmented Backus-Naur Form (ABNF) notation of
+   [RFC5234].  Additionally, the following rules are included from
+   HTTP/1.1 [RFC2617]: auth-param and auth-scheme; and from "Uniform
+   Resource Identifier (URI): Generic Syntax" [RFC3986]: URI-reference.</h:blockquote><s:original><p>   This document uses the Augmented Backus-Naur Form (ABNF) notation of
+   [RFC5234].  Additionally, the following rules are included from
+   HTTP/1.1 [RFC2617]: auth-param and auth-scheme; and from "Uniform
+   Resource Identifier (URI): Generic Syntax" [RFC3986]: URI-reference.</p></s:original></s:block><s:block xml:id="rfc6750-b0032" source-fragment="" source-path="paragraph[32]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Unless otherwise noted, all the protocol parameter names and values
+   are case sensitive.</h:blockquote><s:original><p>   Unless otherwise noted, all the protocol parameter names and values
+   are case sensitive.</p></s:original></s:block><s:block xml:id="rfc6750-b0033" source-fragment="" source-path="paragraph[33]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">1.2.  Terminology</h:blockquote><s:original><p>1.2.  Terminology</p></s:original></s:block><s:block xml:id="rfc6750-b0034" source-fragment="" source-path="paragraph[34]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Bearer Token
+      A security token with the property that any party in possession of
+      the token (a "bearer") can use the token in any way that any other
+      party in possession of it can.  Using a bearer token does not
+      require a bearer to prove possession of cryptographic key material
+      (proof-of-possession).</h:blockquote><s:original><p>   Bearer Token
+      A security token with the property that any party in possession of
+      the token (a "bearer") can use the token in any way that any other
+      party in possession of it can.  Using a bearer token does not
+      require a bearer to prove possession of cryptographic key material
+      (proof-of-possession).</p></s:original></s:block><s:block xml:id="rfc6750-b0035" source-fragment="" source-path="paragraph[35]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   All other terms are as defined in "The OAuth 2.0 Authorization
+   Framework" [RFC6749].</h:blockquote><s:original><p>   All other terms are as defined in "The OAuth 2.0 Authorization
+   Framework" [RFC6749].</p></s:original></s:block><s:block xml:id="rfc6750-b0036" source-fragment="" source-path="paragraph[36]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">1.3.  Overview</h:blockquote><s:original><p>1.3.  Overview</p></s:original></s:block><s:block xml:id="rfc6750-b0037" source-fragment="" source-path="paragraph[37]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   OAuth provides a method for clients to access a protected resource on
+   behalf of a resource owner.  In the general case, before a client can
+   access a protected resource, it must first obtain an authorization
+   grant from the resource owner and then exchange the authorization
+   grant for an access token.  The access token represents the grant's
+   scope, duration, and other attributes granted by the authorization
+   grant.  The client accesses the protected resource by presenting the
+   access token to the resource server.  In some cases, a client can
+   directly present its own credentials to an authorization server to
+   obtain an access token without having to first obtain an
+   authorization grant from a resource owner.</h:blockquote><s:original><p>   OAuth provides a method for clients to access a protected resource on
+   behalf of a resource owner.  In the general case, before a client can
+   access a protected resource, it must first obtain an authorization
+   grant from the resource owner and then exchange the authorization
+   grant for an access token.  The access token represents the grant's
+   scope, duration, and other attributes granted by the authorization
+   grant.  The client accesses the protected resource by presenting the
+   access token to the resource server.  In some cases, a client can
+   directly present its own credentials to an authorization server to
+   obtain an access token without having to first obtain an
+   authorization grant from a resource owner.</p></s:original></s:block><s:block xml:id="rfc6750-b0039" source-fragment="" source-path="paragraph[39]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                    [Page 3]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                    [Page 3]</p></s:original></s:block><s:block xml:id="rfc6750-b0040" source-fragment="" source-path="paragraph[40]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0041" source-fragment="" source-path="paragraph[41]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   The access token provides an abstraction, replacing different
+   authorization constructs (e.g., username and password, assertion) for
+   a single token understood by the resource server.  This abstraction
+   enables issuing access tokens valid for a short time period, as well
+   as removing the resource server's need to understand a wide range of
+   authentication schemes.</h:blockquote><s:original><p>
+   The access token provides an abstraction, replacing different
+   authorization constructs (e.g., username and password, assertion) for
+   a single token understood by the resource server.  This abstraction
+   enables issuing access tokens valid for a short time period, as well
+   as removing the resource server's need to understand a wide range of
+   authentication schemes.</p></s:original></s:block><s:block xml:id="rfc6750-b0042" source-fragment="" source-path="paragraph[42]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     +--------+                               +---------------+
+     |        |--(A)- Authorization Request -&gt;|   Resource    |
+     |        |                               |     Owner     |
+     |        |&lt;-(B)-- Authorization Grant ---|               |
+     |        |                               +---------------+
+     |        |
+     |        |                               +---------------+
+     |        |--(C)-- Authorization Grant --&gt;| Authorization |
+     | Client |                               |     Server    |
+     |        |&lt;-(D)----- Access Token -------|               |
+     |        |                               +---------------+
+     |        |
+     |        |                               +---------------+
+     |        |--(E)----- Access Token ------&gt;|    Resource   |
+     |        |                               |     Server    |
+     |        |&lt;-(F)--- Protected Resource ---|               |
+     +--------+                               +---------------+</h:blockquote><s:original><p>     +--------+                               +---------------+
+     |        |--(A)- Authorization Request -&gt;|   Resource    |
+     |        |                               |     Owner     |
+     |        |&lt;-(B)-- Authorization Grant ---|               |
+     |        |                               +---------------+
+     |        |
+     |        |                               +---------------+
+     |        |--(C)-- Authorization Grant --&gt;| Authorization |
+     | Client |                               |     Server    |
+     |        |&lt;-(D)----- Access Token -------|               |
+     |        |                               +---------------+
+     |        |
+     |        |                               +---------------+
+     |        |--(E)----- Access Token ------&gt;|    Resource   |
+     |        |                               |     Server    |
+     |        |&lt;-(F)--- Protected Resource ---|               |
+     +--------+                               +---------------+</p></s:original></s:block><s:block xml:id="rfc6750-b0043" source-fragment="" source-path="paragraph[43]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">                     Figure 1: Abstract Protocol Flow</h:blockquote><s:original><p>                     Figure 1: Abstract Protocol Flow</p></s:original></s:block><s:block xml:id="rfc6750-b0044" source-fragment="" source-path="paragraph[44]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The abstract OAuth 2.0 flow illustrated in Figure 1 describes the
+   interaction between the client, resource owner, authorization server,
+   and resource server (described in [RFC6749]).  The following two
+   steps are specified within this document:</h:blockquote><s:original><p>   The abstract OAuth 2.0 flow illustrated in Figure 1 describes the
+   interaction between the client, resource owner, authorization server,
+   and resource server (described in [RFC6749]).  The following two
+   steps are specified within this document:</p></s:original></s:block><s:block xml:id="rfc6750-b0045" source-fragment="" source-path="paragraph[45]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   (E)  The client requests the protected resource from the resource
+        server and authenticates by presenting the access token.</h:blockquote><s:original><p>   (E)  The client requests the protected resource from the resource
+        server and authenticates by presenting the access token.</p></s:original></s:block><s:block xml:id="rfc6750-b0046" source-fragment="" source-path="paragraph[46]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   (F)  The resource server validates the access token, and if valid,
+        serves the request.</h:blockquote><s:original><p>   (F)  The resource server validates the access token, and if valid,
+        serves the request.</p></s:original></s:block><s:block xml:id="rfc6750-b0047" source-fragment="" source-path="paragraph[47]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document also imposes semantic requirements upon the access
+   token returned in step (D).</h:blockquote><s:original><p>   This document also imposes semantic requirements upon the access
+   token returned in step (D).</p></s:original></s:block><s:block xml:id="rfc6750-b0048" source-fragment="" source-path="paragraph[48]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">2.  Authenticated Requests</h:blockquote><s:original><p>2.  Authenticated Requests</p></s:original></s:block><s:block xml:id="rfc6750-b0049" source-fragment="" source-path="paragraph[49]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This section defines three methods of sending bearer access tokens in
+   resource requests to resource servers.  Clients MUST NOT use more
+   than one method to transmit the token in each request.</h:blockquote><s:original><p>   This section defines three methods of sending bearer access tokens in
+   resource requests to resource servers.  Clients MUST NOT use more
+   than one method to transmit the token in each request.</p></s:original></s:block><s:block xml:id="rfc6750-b0052" source-fragment="" source-path="paragraph[52]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                    [Page 4]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                    [Page 4]</p></s:original></s:block><s:block xml:id="rfc6750-b0053" source-fragment="" source-path="paragraph[53]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0054" source-fragment="" source-path="paragraph[54]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+2.1.  Authorization Request Header Field</h:blockquote><s:original><p>
+2.1.  Authorization Request Header Field</p></s:original></s:block><s:block xml:id="rfc6750-b0055" source-fragment="" source-path="paragraph[55]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   When sending the access token in the "Authorization" request header
+   field defined by HTTP/1.1 [RFC2617], the client uses the "Bearer"
+   authentication scheme to transmit the access token.</h:blockquote><s:original><p>   When sending the access token in the "Authorization" request header
+   field defined by HTTP/1.1 [RFC2617], the client uses the "Bearer"
+   authentication scheme to transmit the access token.</p></s:original></s:block><s:block xml:id="rfc6750-b0056" source-fragment="" source-path="paragraph[56]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   For example:</h:blockquote><s:original><p>   For example:</p></s:original></s:block><s:block xml:id="rfc6750-b0057" source-fragment="" source-path="paragraph[57]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     GET /resource HTTP/1.1
+     Host: server.example.com
+     Authorization: Bearer mF_9.B5f-4.1JqM</h:blockquote><s:original><p>     GET /resource HTTP/1.1
+     Host: server.example.com
+     Authorization: Bearer mF_9.B5f-4.1JqM</p></s:original></s:block><s:block xml:id="rfc6750-b0058" source-fragment="" source-path="paragraph[58]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The syntax of the "Authorization" header field for this scheme
+   follows the usage of the Basic scheme defined in Section 2 of
+   [RFC2617].  Note that, as with Basic, it does not conform to the
+   generic syntax defined in Section 1.2 of [RFC2617] but is compatible
+   with the general authentication framework being developed for
+   HTTP 1.1 [HTTP-AUTH], although it does not follow the preferred
+   practice outlined therein in order to reflect existing deployments.
+   The syntax for Bearer credentials is as follows:</h:blockquote><s:original><p>   The syntax of the "Authorization" header field for this scheme
+   follows the usage of the Basic scheme defined in Section 2 of
+   [RFC2617].  Note that, as with Basic, it does not conform to the
+   generic syntax defined in Section 1.2 of [RFC2617] but is compatible
+   with the general authentication framework being developed for
+   HTTP 1.1 [HTTP-AUTH], although it does not follow the preferred
+   practice outlined therein in order to reflect existing deployments.
+   The syntax for Bearer credentials is as follows:</p></s:original></s:block><s:block xml:id="rfc6750-b0059" source-fragment="" source-path="paragraph[59]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     b64token    = 1*( ALPHA / DIGIT /
+                       "-" / "." / "_" / "~" / "+" / "/" ) *"="
+     credentials = "Bearer" 1*SP b64token</h:blockquote><s:original><p>     b64token    = 1*( ALPHA / DIGIT /
+                       "-" / "." / "_" / "~" / "+" / "/" ) *"="
+     credentials = "Bearer" 1*SP b64token</p></s:original></s:block><s:block xml:id="rfc6750-b0060" source-fragment="" source-path="paragraph[60]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Clients SHOULD make authenticated requests with a bearer token using
+   the "Authorization" request header field with the "Bearer" HTTP
+   authorization scheme.  Resource servers MUST support this method.</h:blockquote><s:original><p>   Clients SHOULD make authenticated requests with a bearer token using
+   the "Authorization" request header field with the "Bearer" HTTP
+   authorization scheme.  Resource servers MUST support this method.</p></s:original></s:block><s:block xml:id="rfc6750-b0061" source-fragment="" source-path="paragraph[61]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">2.2.  Form-Encoded Body Parameter</h:blockquote><s:original><p>2.2.  Form-Encoded Body Parameter</p></s:original></s:block><s:block xml:id="rfc6750-b0062" source-fragment="" source-path="paragraph[62]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   When sending the access token in the HTTP request entity-body, the
+   client adds the access token to the request-body using the
+   "access_token" parameter.  The client MUST NOT use this method unless
+   all of the following conditions are met:</h:blockquote><s:original><p>   When sending the access token in the HTTP request entity-body, the
+   client adds the access token to the request-body using the
+   "access_token" parameter.  The client MUST NOT use this method unless
+   all of the following conditions are met:</p></s:original></s:block><s:block xml:id="rfc6750-b0063" source-fragment="" source-path="paragraph[63]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  The HTTP request entity-header includes the "Content-Type" header
+      field set to "application/x-www-form-urlencoded".</h:blockquote><s:original><p>   o  The HTTP request entity-header includes the "Content-Type" header
+      field set to "application/x-www-form-urlencoded".</p></s:original></s:block><s:block xml:id="rfc6750-b0064" source-fragment="" source-path="paragraph[64]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  The entity-body follows the encoding requirements of the
+      "application/x-www-form-urlencoded" content-type as defined by
+      HTML 4.01 [W3C.REC-html401-19991224].</h:blockquote><s:original><p>   o  The entity-body follows the encoding requirements of the
+      "application/x-www-form-urlencoded" content-type as defined by
+      HTML 4.01 [W3C.REC-html401-19991224].</p></s:original></s:block><s:block xml:id="rfc6750-b0065" source-fragment="" source-path="paragraph[65]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  The HTTP request entity-body is single-part.</h:blockquote><s:original><p>   o  The HTTP request entity-body is single-part.</p></s:original></s:block><s:block xml:id="rfc6750-b0069" source-fragment="" source-path="paragraph[69]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                    [Page 5]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                    [Page 5]</p></s:original></s:block><s:block xml:id="rfc6750-b0070" source-fragment="" source-path="paragraph[70]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0071" source-fragment="" source-path="paragraph[71]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   o  The content to be encoded in the entity-body MUST consist entirely
+      of ASCII [USASCII] characters.</h:blockquote><s:original><p>
+   o  The content to be encoded in the entity-body MUST consist entirely
+      of ASCII [USASCII] characters.</p></s:original></s:block><s:block xml:id="rfc6750-b0072" source-fragment="" source-path="paragraph[72]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  The HTTP request method is one for which the request-body has
+      defined semantics.  In particular, this means that the "GET"
+      method MUST NOT be used.</h:blockquote><s:original><p>   o  The HTTP request method is one for which the request-body has
+      defined semantics.  In particular, this means that the "GET"
+      method MUST NOT be used.</p></s:original></s:block><s:block xml:id="rfc6750-b0073" source-fragment="" source-path="paragraph[73]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The entity-body MAY include other request-specific parameters, in
+   which case the "access_token" parameter MUST be properly separated
+   from the request-specific parameters using "&amp;" character(s) (ASCII
+   code 38).</h:blockquote><s:original><p>   The entity-body MAY include other request-specific parameters, in
+   which case the "access_token" parameter MUST be properly separated
+   from the request-specific parameters using "&amp;" character(s) (ASCII
+   code 38).</p></s:original></s:block><s:block xml:id="rfc6750-b0074" source-fragment="" source-path="paragraph[74]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   For example, the client makes the following HTTP request using
+   transport-layer security:</h:blockquote><s:original><p>   For example, the client makes the following HTTP request using
+   transport-layer security:</p></s:original></s:block><s:block xml:id="rfc6750-b0075" source-fragment="" source-path="paragraph[75]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     POST /resource HTTP/1.1
+     Host: server.example.com
+     Content-Type: application/x-www-form-urlencoded</h:blockquote><s:original><p>     POST /resource HTTP/1.1
+     Host: server.example.com
+     Content-Type: application/x-www-form-urlencoded</p></s:original></s:block><s:block xml:id="rfc6750-b0076" source-fragment="" source-path="paragraph[76]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     access_token=mF_9.B5f-4.1JqM</h:blockquote><s:original><p>     access_token=mF_9.B5f-4.1JqM</p></s:original></s:block><s:block xml:id="rfc6750-b0077" source-fragment="" source-path="paragraph[77]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The "application/x-www-form-urlencoded" method SHOULD NOT be used
+   except in application contexts where participating browsers do not
+   have access to the "Authorization" request header field.  Resource
+   servers MAY support this method.</h:blockquote><s:original><p>   The "application/x-www-form-urlencoded" method SHOULD NOT be used
+   except in application contexts where participating browsers do not
+   have access to the "Authorization" request header field.  Resource
+   servers MAY support this method.</p></s:original></s:block><s:block xml:id="rfc6750-b0078" source-fragment="" source-path="paragraph[78]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">2.3.  URI Query Parameter</h:blockquote><s:original><p>2.3.  URI Query Parameter</p></s:original></s:block><s:block xml:id="rfc6750-b0079" source-fragment="" source-path="paragraph[79]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   When sending the access token in the HTTP request URI, the client
+   adds the access token to the request URI query component as defined
+   by "Uniform Resource Identifier (URI): Generic Syntax" [RFC3986],
+   using the "access_token" parameter.</h:blockquote><s:original><p>   When sending the access token in the HTTP request URI, the client
+   adds the access token to the request URI query component as defined
+   by "Uniform Resource Identifier (URI): Generic Syntax" [RFC3986],
+   using the "access_token" parameter.</p></s:original></s:block><s:block xml:id="rfc6750-b0080" source-fragment="" source-path="paragraph[80]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   For example, the client makes the following HTTP request using
+   transport-layer security:</h:blockquote><s:original><p>   For example, the client makes the following HTTP request using
+   transport-layer security:</p></s:original></s:block><s:block xml:id="rfc6750-b0081" source-fragment="" source-path="paragraph[81]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     GET /resource?access_token=mF_9.B5f-4.1JqM HTTP/1.1
+     Host: server.example.com</h:blockquote><s:original><p>     GET /resource?access_token=mF_9.B5f-4.1JqM HTTP/1.1
+     Host: server.example.com</p></s:original></s:block><s:block xml:id="rfc6750-b0082" source-fragment="" source-path="paragraph[82]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The HTTP request URI query can include other request-specific
+   parameters, in which case the "access_token" parameter MUST be
+   properly separated from the request-specific parameters using "&amp;"
+   character(s) (ASCII code 38).</h:blockquote><s:original><p>   The HTTP request URI query can include other request-specific
+   parameters, in which case the "access_token" parameter MUST be
+   properly separated from the request-specific parameters using "&amp;"
+   character(s) (ASCII code 38).</p></s:original></s:block><s:block xml:id="rfc6750-b0086" source-fragment="" source-path="paragraph[86]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones &amp; Hardt                Standards Track                    [Page 6]</h:blockquote><s:original><p>
+Jones &amp; Hardt                Standards Track                    [Page 6]</p></s:original></s:block><s:block xml:id="rfc6750-b0087" source-fragment="" source-path="paragraph[87]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0088" source-fragment="" source-path="paragraph[88]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   For example:</h:blockquote><s:original><p>
+   For example:</p></s:original></s:block><s:block xml:id="rfc6750-b0089" source-fragment="" source-path="paragraph[89]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">    https://server.example.com/resource?access_token=mF_9.B5f-4.1JqM&amp;p=q</h:blockquote><s:original><p>    https://server.example.com/resource?access_token=mF_9.B5f-4.1JqM&amp;p=q</p></s:original></s:block><s:block xml:id="rfc6750-b0090" source-fragment="" source-path="paragraph[90]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Clients using the URI Query Parameter method SHOULD also send a
+   Cache-Control header containing the "no-store" option.  Server
+   success (2XX status) responses to these requests SHOULD contain a
+   Cache-Control header with the "private" option.</h:blockquote><s:original><p>   Clients using the URI Query Parameter method SHOULD also send a
+   Cache-Control header containing the "no-store" option.  Server
+   success (2XX status) responses to these requests SHOULD contain a
+   Cache-Control header with the "private" option.</p></s:original></s:block><s:block xml:id="rfc6750-b0091" source-fragment="" source-path="paragraph[91]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Because of the security weaknesses associated with the URI method
+   (see Section 5), including the high likelihood that the URL
+   containing the access token will be logged, it SHOULD NOT be used
+   unless it is impossible to transport the access token in the
+   "Authorization" request header field or the HTTP request entity-body.
+   Resource servers MAY support this method.</h:blockquote><s:original><p>   Because of the security weaknesses associated with the URI method
+   (see Section 5), including the high likelihood that the URL
+   containing the access token will be logged, it SHOULD NOT be used
+   unless it is impossible to transport the access token in the
+   "Authorization" request header field or the HTTP request entity-body.
+   Resource servers MAY support this method.</p></s:original></s:block><s:block xml:id="rfc6750-b0092" source-fragment="" source-path="paragraph[92]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This method is included to document current use; its use is not
+   recommended, due to its security deficiencies (see Section 5) and
+   also because it uses a reserved query parameter name, which is
+   counter to URI namespace best practices, per "Architecture of the
+   World Wide Web, Volume One" [W3C.REC-webarch-20041215].</h:blockquote><s:original><p>   This method is included to document current use; its use is not
+   recommended, due to its security deficiencies (see Section 5) and
+   also because it uses a reserved query parameter name, which is
+   counter to URI namespace best practices, per "Architecture of the
+   World Wide Web, Volume One" [W3C.REC-webarch-20041215].</p></s:original></s:block><s:block xml:id="rfc6750-b0093" source-fragment="" source-path="paragraph[93]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">3.  The WWW-Authenticate Response Header Field</h:blockquote><s:original><p>3.  The WWW-Authenticate Response Header Field</p></s:original></s:block><s:block xml:id="rfc6750-b0094" source-fragment="" source-path="paragraph[94]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the protected resource request does not include authentication
+   credentials or does not contain an access token that enables access
+   to the protected resource, the resource server MUST include the HTTP
+   "WWW-Authenticate" response header field; it MAY include it in
+   response to other conditions as well.  The "WWW-Authenticate" header
+   field uses the framework defined by HTTP/1.1 [RFC2617].</h:blockquote><s:original><p>   If the protected resource request does not include authentication
+   credentials or does not contain an access token that enables access
+   to the protected resource, the resource server MUST include the HTTP
+   "WWW-Authenticate" response header field; it MAY include it in
+   response to other conditions as well.  The "WWW-Authenticate" header
+   field uses the framework defined by HTTP/1.1 [RFC2617].</p></s:original></s:block><s:block xml:id="rfc6750-b0095" source-fragment="" source-path="paragraph[95]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   All challenges defined by this specification MUST use the auth-scheme
+   value "Bearer".  This scheme MUST be followed by one or more
+   auth-param values.  The auth-param attributes used or defined by this
+   specification are as follows.  Other auth-param attributes MAY be
+   used as well.</h:blockquote><s:original><p>   All challenges defined by this specification MUST use the auth-scheme
+   value "Bearer".  This scheme MUST be followed by one or more
+   auth-param values.  The auth-param attributes used or defined by this
+   specification are as follows.  Other auth-param attributes MAY be
+   used as well.</p></s:original></s:block><s:block xml:id="rfc6750-b0096" source-fragment="" source-path="paragraph[96]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   A "realm" attribute MAY be included to indicate the scope of
+   protection in the manner described in HTTP/1.1 [RFC2617].  The
+   "realm" attribute MUST NOT appear more than once.</h:blockquote><s:original><p>   A "realm" attribute MAY be included to indicate the scope of
+   protection in the manner described in HTTP/1.1 [RFC2617].  The
+   "realm" attribute MUST NOT appear more than once.</p></s:original></s:block><s:block xml:id="rfc6750-b0097" source-fragment="" source-path="paragraph[97]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The "scope" attribute is defined in Section 3.3 of [RFC6749].  The
+   "scope" attribute is a space-delimited list of case-sensitive scope
+   values indicating the required scope of the access token for
+   accessing the requested resource. "scope" values are implementation
+   defined; there is no centralized registry for them; allowed values
+   are defined by the authorization server.  The order of "scope" values
+   is not significant.  In some cases, the "scope" value will be used</h:blockquote><s:original><p>   The "scope" attribute is defined in Section 3.3 of [RFC6749].  The
+   "scope" attribute is a space-delimited list of case-sensitive scope
+   values indicating the required scope of the access token for
+   accessing the requested resource. "scope" values are implementation
+   defined; there is no centralized registry for them; allowed values
+   are defined by the authorization server.  The order of "scope" values
+   is not significant.  In some cases, the "scope" value will be used</p></s:original></s:block><s:block xml:id="rfc6750-b0099" source-fragment="" source-path="paragraph[99]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                    [Page 7]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                    [Page 7]</p></s:original></s:block><s:block xml:id="rfc6750-b0100" source-fragment="" source-path="paragraph[100]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0101" source-fragment="" source-path="paragraph[101]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   when requesting a new access token with sufficient scope of access to
+   utilize the protected resource.  Use of the "scope" attribute is
+   OPTIONAL.  The "scope" attribute MUST NOT appear more than once.  The
+   "scope" value is intended for programmatic use and is not meant to be
+   displayed to end-users.</h:blockquote><s:original><p>
+   when requesting a new access token with sufficient scope of access to
+   utilize the protected resource.  Use of the "scope" attribute is
+   OPTIONAL.  The "scope" attribute MUST NOT appear more than once.  The
+   "scope" value is intended for programmatic use and is not meant to be
+   displayed to end-users.</p></s:original></s:block><s:block xml:id="rfc6750-b0102" source-fragment="" source-path="paragraph[102]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Two example scope values follow; these are taken from the OpenID
+   Connect [OpenID.Messages] and the Open Authentication Technology
+   Committee (OATC) Online Multimedia Authorization Protocol [OMAP]
+   OAuth 2.0 use cases, respectively:</h:blockquote><s:original><p>   Two example scope values follow; these are taken from the OpenID
+   Connect [OpenID.Messages] and the Open Authentication Technology
+   Committee (OATC) Online Multimedia Authorization Protocol [OMAP]
+   OAuth 2.0 use cases, respectively:</p></s:original></s:block><s:block xml:id="rfc6750-b0103" source-fragment="" source-path="paragraph[103]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     scope="openid profile email"
+     scope="urn:example:channel=HBO&amp;urn:example:rating=G,PG-13"</h:blockquote><s:original><p>     scope="openid profile email"
+     scope="urn:example:channel=HBO&amp;urn:example:rating=G,PG-13"</p></s:original></s:block><s:block xml:id="rfc6750-b0104" source-fragment="" source-path="paragraph[104]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the protected resource request included an access token and failed
+   authentication, the resource server SHOULD include the "error"
+   attribute to provide the client with the reason why the access
+   request was declined.  The parameter value is described in
+   Section 3.1.  In addition, the resource server MAY include the
+   "error_description" attribute to provide developers a human-readable
+   explanation that is not meant to be displayed to end-users.  It also
+   MAY include the "error_uri" attribute with an absolute URI
+   identifying a human-readable web page explaining the error.  The
+   "error", "error_description", and "error_uri" attributes MUST NOT
+   appear more than once.</h:blockquote><s:original><p>   If the protected resource request included an access token and failed
+   authentication, the resource server SHOULD include the "error"
+   attribute to provide the client with the reason why the access
+   request was declined.  The parameter value is described in
+   Section 3.1.  In addition, the resource server MAY include the
+   "error_description" attribute to provide developers a human-readable
+   explanation that is not meant to be displayed to end-users.  It also
+   MAY include the "error_uri" attribute with an absolute URI
+   identifying a human-readable web page explaining the error.  The
+   "error", "error_description", and "error_uri" attributes MUST NOT
+   appear more than once.</p></s:original></s:block><s:block xml:id="rfc6750-b0105" source-fragment="" source-path="paragraph[105]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Values for the "scope" attribute (specified in Appendix A.4 of
+   [RFC6749]) MUST NOT include characters outside the set %x21 / %x23-5B
+   / %x5D-7E for representing scope values and %x20 for delimiters
+   between scope values.  Values for the "error" and "error_description"
+   attributes (specified in Appendixes A.7 and A.8 of [RFC6749]) MUST
+   NOT include characters outside the set %x20-21 / %x23-5B / %x5D-7E.
+   Values for the "error_uri" attribute (specified in Appendix A.9 of
+   [RFC6749]) MUST conform to the URI-reference syntax and thus MUST NOT
+   include characters outside the set %x21 / %x23-5B / %x5D-7E.</h:blockquote><s:original><p>   Values for the "scope" attribute (specified in Appendix A.4 of
+   [RFC6749]) MUST NOT include characters outside the set %x21 / %x23-5B
+   / %x5D-7E for representing scope values and %x20 for delimiters
+   between scope values.  Values for the "error" and "error_description"
+   attributes (specified in Appendixes A.7 and A.8 of [RFC6749]) MUST
+   NOT include characters outside the set %x20-21 / %x23-5B / %x5D-7E.
+   Values for the "error_uri" attribute (specified in Appendix A.9 of
+   [RFC6749]) MUST conform to the URI-reference syntax and thus MUST NOT
+   include characters outside the set %x21 / %x23-5B / %x5D-7E.</p></s:original></s:block><s:block xml:id="rfc6750-b0106" source-fragment="" source-path="paragraph[106]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   For example, in response to a protected resource request without
+   authentication:</h:blockquote><s:original><p>   For example, in response to a protected resource request without
+   authentication:</p></s:original></s:block><s:block xml:id="rfc6750-b0107" source-fragment="" source-path="paragraph[107]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     HTTP/1.1 401 Unauthorized
+     WWW-Authenticate: Bearer realm="example"</h:blockquote><s:original><p>     HTTP/1.1 401 Unauthorized
+     WWW-Authenticate: Bearer realm="example"</p></s:original></s:block><s:block xml:id="rfc6750-b0112" source-fragment="" source-path="paragraph[112]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones &amp; Hardt                Standards Track                    [Page 8]</h:blockquote><s:original><p>
+Jones &amp; Hardt                Standards Track                    [Page 8]</p></s:original></s:block><s:block xml:id="rfc6750-b0113" source-fragment="" source-path="paragraph[113]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0114" source-fragment="" source-path="paragraph[114]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   And in response to a protected resource request with an
+   authentication attempt using an expired access token:</h:blockquote><s:original><p>
+   And in response to a protected resource request with an
+   authentication attempt using an expired access token:</p></s:original></s:block><s:block xml:id="rfc6750-b0115" source-fragment="" source-path="paragraph[115]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     HTTP/1.1 401 Unauthorized
+     WWW-Authenticate: Bearer realm="example",
+                       error="invalid_token",
+                       error_description="The access token expired"</h:blockquote><s:original><p>     HTTP/1.1 401 Unauthorized
+     WWW-Authenticate: Bearer realm="example",
+                       error="invalid_token",
+                       error_description="The access token expired"</p></s:original></s:block><s:block xml:id="rfc6750-b0116" source-fragment="" source-path="paragraph[116]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">3.1.  Error Codes</h:blockquote><s:original><p>3.1.  Error Codes</p></s:original></s:block><s:block xml:id="rfc6750-b0117" source-fragment="" source-path="paragraph[117]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   When a request fails, the resource server responds using the
+   appropriate HTTP status code (typically, 400, 401, 403, or 405) and
+   includes one of the following error codes in the response:</h:blockquote><s:original><p>   When a request fails, the resource server responds using the
+   appropriate HTTP status code (typically, 400, 401, 403, or 405) and
+   includes one of the following error codes in the response:</p></s:original></s:block><s:block xml:id="rfc6750-b0118" source-fragment="" source-path="paragraph[118]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   invalid_request
+         The request is missing a required parameter, includes an
+         unsupported parameter or parameter value, repeats the same
+         parameter, uses more than one method for including an access
+         token, or is otherwise malformed.  The resource server SHOULD
+         respond with the HTTP 400 (Bad Request) status code.</h:blockquote><s:original><p>   invalid_request
+         The request is missing a required parameter, includes an
+         unsupported parameter or parameter value, repeats the same
+         parameter, uses more than one method for including an access
+         token, or is otherwise malformed.  The resource server SHOULD
+         respond with the HTTP 400 (Bad Request) status code.</p></s:original></s:block><s:block xml:id="rfc6750-b0119" source-fragment="" source-path="paragraph[119]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   invalid_token
+         The access token provided is expired, revoked, malformed, or
+         invalid for other reasons.  The resource SHOULD respond with
+         the HTTP 401 (Unauthorized) status code.  The client MAY
+         request a new access token and retry the protected resource
+         request.</h:blockquote><s:original><p>   invalid_token
+         The access token provided is expired, revoked, malformed, or
+         invalid for other reasons.  The resource SHOULD respond with
+         the HTTP 401 (Unauthorized) status code.  The client MAY
+         request a new access token and retry the protected resource
+         request.</p></s:original></s:block><s:block xml:id="rfc6750-b0120" source-fragment="" source-path="paragraph[120]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   insufficient_scope
+         The request requires higher privileges than provided by the
+         access token.  The resource server SHOULD respond with the HTTP
+         403 (Forbidden) status code and MAY include the "scope"
+         attribute with the scope necessary to access the protected
+         resource.</h:blockquote><s:original><p>   insufficient_scope
+         The request requires higher privileges than provided by the
+         access token.  The resource server SHOULD respond with the HTTP
+         403 (Forbidden) status code and MAY include the "scope"
+         attribute with the scope necessary to access the protected
+         resource.</p></s:original></s:block><s:block xml:id="rfc6750-b0121" source-fragment="" source-path="paragraph[121]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the request lacks any authentication information (e.g., the client
+   was unaware that authentication is necessary or attempted using an
+   unsupported authentication method), the resource server SHOULD NOT
+   include an error code or other error information.</h:blockquote><s:original><p>   If the request lacks any authentication information (e.g., the client
+   was unaware that authentication is necessary or attempted using an
+   unsupported authentication method), the resource server SHOULD NOT
+   include an error code or other error information.</p></s:original></s:block><s:block xml:id="rfc6750-b0122" source-fragment="" source-path="paragraph[122]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   For example:</h:blockquote><s:original><p>   For example:</p></s:original></s:block><s:block xml:id="rfc6750-b0123" source-fragment="" source-path="paragraph[123]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     HTTP/1.1 401 Unauthorized
+     WWW-Authenticate: Bearer realm="example"</h:blockquote><s:original><p>     HTTP/1.1 401 Unauthorized
+     WWW-Authenticate: Bearer realm="example"</p></s:original></s:block><s:block xml:id="rfc6750-b0127" source-fragment="" source-path="paragraph[127]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                    [Page 9]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                    [Page 9]</p></s:original></s:block><s:block xml:id="rfc6750-b0128" source-fragment="" source-path="paragraph[128]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0129" source-fragment="" source-path="paragraph[129]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+4.  Example Access Token Response</h:blockquote><s:original><p>
+4.  Example Access Token Response</p></s:original></s:block><s:block xml:id="rfc6750-b0130" source-fragment="" source-path="paragraph[130]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Typically, a bearer token is returned to the client as part of an
+   OAuth 2.0 [RFC6749] access token response.  An example of such a
+   response is:</h:blockquote><s:original><p>   Typically, a bearer token is returned to the client as part of an
+   OAuth 2.0 [RFC6749] access token response.  An example of such a
+   response is:</p></s:original></s:block><s:block xml:id="rfc6750-b0131" source-fragment="" source-path="paragraph[131]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     HTTP/1.1 200 OK
+     Content-Type: application/json;charset=UTF-8
+     Cache-Control: no-store
+     Pragma: no-cache</h:blockquote><s:original><p>     HTTP/1.1 200 OK
+     Content-Type: application/json;charset=UTF-8
+     Cache-Control: no-store
+     Pragma: no-cache</p></s:original></s:block><s:block xml:id="rfc6750-b0132" source-fragment="" source-path="paragraph[132]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     {
+       "access_token":"mF_9.B5f-4.1JqM",
+       "token_type":"Bearer",
+       "expires_in":3600,
+       "refresh_token":"tGzv3JOkF0XG5Qx2TlKWIA"
+     }</h:blockquote><s:original><p>     {
+       "access_token":"mF_9.B5f-4.1JqM",
+       "token_type":"Bearer",
+       "expires_in":3600,
+       "refresh_token":"tGzv3JOkF0XG5Qx2TlKWIA"
+     }</p></s:original></s:block><s:block xml:id="rfc6750-b0133" source-fragment="" source-path="paragraph[133]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">5.  Security Considerations</h:blockquote><s:original><p>5.  Security Considerations</p></s:original></s:block><s:block xml:id="rfc6750-b0134" source-fragment="" source-path="paragraph[134]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This section describes the relevant security threats regarding token
+   handling when using bearer tokens and describes how to mitigate these
+   threats.</h:blockquote><s:original><p>   This section describes the relevant security threats regarding token
+   handling when using bearer tokens and describes how to mitigate these
+   threats.</p></s:original></s:block><s:block xml:id="rfc6750-b0135" source-fragment="" source-path="paragraph[135]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">5.1.  Security Threats</h:blockquote><s:original><p>5.1.  Security Threats</p></s:original></s:block><s:block xml:id="rfc6750-b0136" source-fragment="" source-path="paragraph[136]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The following list presents several common threats against protocols
+   utilizing some form of tokens.  This list of threats is based on NIST
+   Special Publication 800-63 [NIST800-63].  Since this document builds
+   on the OAuth 2.0 Authorization specification [RFC6749], we exclude a
+   discussion of threats that are described there or in related
+   documents.</h:blockquote><s:original><p>   The following list presents several common threats against protocols
+   utilizing some form of tokens.  This list of threats is based on NIST
+   Special Publication 800-63 [NIST800-63].  Since this document builds
+   on the OAuth 2.0 Authorization specification [RFC6749], we exclude a
+   discussion of threats that are described there or in related
+   documents.</p></s:original></s:block><s:block xml:id="rfc6750-b0137" source-fragment="" source-path="paragraph[137]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Token manufacture/modification:  An attacker may generate a bogus
+      token or modify the token contents (such as the authentication or
+      attribute statements) of an existing token, causing the resource
+      server to grant inappropriate access to the client.  For example,
+      an attacker may modify the token to extend the validity period; a
+      malicious client may modify the assertion to gain access to
+      information that they should not be able to view.</h:blockquote><s:original><p>   Token manufacture/modification:  An attacker may generate a bogus
+      token or modify the token contents (such as the authentication or
+      attribute statements) of an existing token, causing the resource
+      server to grant inappropriate access to the client.  For example,
+      an attacker may modify the token to extend the validity period; a
+      malicious client may modify the assertion to gain access to
+      information that they should not be able to view.</p></s:original></s:block><s:block xml:id="rfc6750-b0138" source-fragment="" source-path="paragraph[138]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Token disclosure:  Tokens may contain authentication and attribute
+      statements that include sensitive information.</h:blockquote><s:original><p>   Token disclosure:  Tokens may contain authentication and attribute
+      statements that include sensitive information.</p></s:original></s:block><s:block xml:id="rfc6750-b0142" source-fragment="" source-path="paragraph[142]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones &amp; Hardt                Standards Track                   [Page 10]</h:blockquote><s:original><p>
+Jones &amp; Hardt                Standards Track                   [Page 10]</p></s:original></s:block><s:block xml:id="rfc6750-b0143" source-fragment="" source-path="paragraph[143]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0144" source-fragment="" source-path="paragraph[144]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   Token redirect:  An attacker uses a token generated for consumption
+      by one resource server to gain access to a different resource
+      server that mistakenly believes the token to be for it.</h:blockquote><s:original><p>
+   Token redirect:  An attacker uses a token generated for consumption
+      by one resource server to gain access to a different resource
+      server that mistakenly believes the token to be for it.</p></s:original></s:block><s:block xml:id="rfc6750-b0145" source-fragment="" source-path="paragraph[145]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Token replay:  An attacker attempts to use a token that has already
+      been used with that resource server in the past.</h:blockquote><s:original><p>   Token replay:  An attacker attempts to use a token that has already
+      been used with that resource server in the past.</p></s:original></s:block><s:block xml:id="rfc6750-b0146" source-fragment="" source-path="paragraph[146]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">5.2.  Threat Mitigation</h:blockquote><s:original><p>5.2.  Threat Mitigation</p></s:original></s:block><s:block xml:id="rfc6750-b0147" source-fragment="" source-path="paragraph[147]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   A large range of threats can be mitigated by protecting the contents
+   of the token by using a digital signature or a Message Authentication
+   Code (MAC).  Alternatively, a bearer token can contain a reference to
+   authorization information, rather than encoding the information
+   directly.  Such references MUST be infeasible for an attacker to
+   guess; using a reference may require an extra interaction between a
+   server and the token issuer to resolve the reference to the
+   authorization information.  The mechanics of such an interaction are
+   not defined by this specification.</h:blockquote><s:original><p>   A large range of threats can be mitigated by protecting the contents
+   of the token by using a digital signature or a Message Authentication
+   Code (MAC).  Alternatively, a bearer token can contain a reference to
+   authorization information, rather than encoding the information
+   directly.  Such references MUST be infeasible for an attacker to
+   guess; using a reference may require an extra interaction between a
+   server and the token issuer to resolve the reference to the
+   authorization information.  The mechanics of such an interaction are
+   not defined by this specification.</p></s:original></s:block><s:block xml:id="rfc6750-b0148" source-fragment="" source-path="paragraph[148]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document does not specify the encoding or the contents of the
+   token; hence, detailed recommendations about the means of
+   guaranteeing token integrity protection are outside the scope of this
+   document.  The token integrity protection MUST be sufficient to
+   prevent the token from being modified.</h:blockquote><s:original><p>   This document does not specify the encoding or the contents of the
+   token; hence, detailed recommendations about the means of
+   guaranteeing token integrity protection are outside the scope of this
+   document.  The token integrity protection MUST be sufficient to
+   prevent the token from being modified.</p></s:original></s:block><s:block xml:id="rfc6750-b0149" source-fragment="" source-path="paragraph[149]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To deal with token redirect, it is important for the authorization
+   server to include the identity of the intended recipients (the
+   audience), typically a single resource server (or a list of resource
+   servers), in the token.  Restricting the use of the token to a
+   specific scope is also RECOMMENDED.</h:blockquote><s:original><p>   To deal with token redirect, it is important for the authorization
+   server to include the identity of the intended recipients (the
+   audience), typically a single resource server (or a list of resource
+   servers), in the token.  Restricting the use of the token to a
+   specific scope is also RECOMMENDED.</p></s:original></s:block><s:block xml:id="rfc6750-b0150" source-fragment="" source-path="paragraph[150]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The authorization server MUST implement TLS.  Which version(s) ought
+   to be implemented will vary over time and will depend on the
+   widespread deployment and known security vulnerabilities at the time
+   of implementation.  At the time of this writing, TLS version 1.2
+   [RFC5246] is the most recent version, but it has very limited actual
+   deployment and might not be readily available in implementation
+   toolkits.  TLS version 1.0 [RFC2246] is the most widely deployed
+   version and will give the broadest interoperability.</h:blockquote><s:original><p>   The authorization server MUST implement TLS.  Which version(s) ought
+   to be implemented will vary over time and will depend on the
+   widespread deployment and known security vulnerabilities at the time
+   of implementation.  At the time of this writing, TLS version 1.2
+   [RFC5246] is the most recent version, but it has very limited actual
+   deployment and might not be readily available in implementation
+   toolkits.  TLS version 1.0 [RFC2246] is the most widely deployed
+   version and will give the broadest interoperability.</p></s:original></s:block><s:block xml:id="rfc6750-b0151" source-fragment="" source-path="paragraph[151]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To protect against token disclosure, confidentiality protection MUST
+   be applied using TLS [RFC5246] with a ciphersuite that provides
+   confidentiality and integrity protection.  This requires that the
+   communication interaction between the client and the authorization
+   server, as well as the interaction between the client and the
+   resource server, utilize confidentiality and integrity protection.
+   Since TLS is mandatory to implement and to use with this
+   specification, it is the preferred approach for preventing token</h:blockquote><s:original><p>   To protect against token disclosure, confidentiality protection MUST
+   be applied using TLS [RFC5246] with a ciphersuite that provides
+   confidentiality and integrity protection.  This requires that the
+   communication interaction between the client and the authorization
+   server, as well as the interaction between the client and the
+   resource server, utilize confidentiality and integrity protection.
+   Since TLS is mandatory to implement and to use with this
+   specification, it is the preferred approach for preventing token</p></s:original></s:block><s:block xml:id="rfc6750-b0153" source-fragment="" source-path="paragraph[153]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                   [Page 11]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                   [Page 11]</p></s:original></s:block><s:block xml:id="rfc6750-b0154" source-fragment="" source-path="paragraph[154]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0155" source-fragment="" source-path="paragraph[155]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   disclosure via the communication channel.  For those cases where the
+   client is prevented from observing the contents of the token, token
+   encryption MUST be applied in addition to the usage of TLS
+   protection.  As a further defense against token disclosure, the
+   client MUST validate the TLS certificate chain when making requests
+   to protected resources, including checking the Certificate Revocation
+   List (CRL) [RFC5280].</h:blockquote><s:original><p>
+   disclosure via the communication channel.  For those cases where the
+   client is prevented from observing the contents of the token, token
+   encryption MUST be applied in addition to the usage of TLS
+   protection.  As a further defense against token disclosure, the
+   client MUST validate the TLS certificate chain when making requests
+   to protected resources, including checking the Certificate Revocation
+   List (CRL) [RFC5280].</p></s:original></s:block><s:block xml:id="rfc6750-b0156" source-fragment="" source-path="paragraph[156]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Cookies are typically transmitted in the clear.  Thus, any
+   information contained in them is at risk of disclosure.  Therefore,
+   bearer tokens MUST NOT be stored in cookies that can be sent in the
+   clear.  See "HTTP State Management Mechanism" [RFC6265] for security
+   considerations about cookies.</h:blockquote><s:original><p>   Cookies are typically transmitted in the clear.  Thus, any
+   information contained in them is at risk of disclosure.  Therefore,
+   bearer tokens MUST NOT be stored in cookies that can be sent in the
+   clear.  See "HTTP State Management Mechanism" [RFC6265] for security
+   considerations about cookies.</p></s:original></s:block><s:block xml:id="rfc6750-b0157" source-fragment="" source-path="paragraph[157]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   In some deployments, including those utilizing load balancers, the
+   TLS connection to the resource server terminates prior to the actual
+   server that provides the resource.  This could leave the token
+   unprotected between the front-end server where the TLS connection
+   terminates and the back-end server that provides the resource.  In
+   such deployments, sufficient measures MUST be employed to ensure
+   confidentiality of the token between the front-end and back-end
+   servers; encryption of the token is one such possible measure.</h:blockquote><s:original><p>   In some deployments, including those utilizing load balancers, the
+   TLS connection to the resource server terminates prior to the actual
+   server that provides the resource.  This could leave the token
+   unprotected between the front-end server where the TLS connection
+   terminates and the back-end server that provides the resource.  In
+   such deployments, sufficient measures MUST be employed to ensure
+   confidentiality of the token between the front-end and back-end
+   servers; encryption of the token is one such possible measure.</p></s:original></s:block><s:block xml:id="rfc6750-b0158" source-fragment="" source-path="paragraph[158]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To deal with token capture and replay, the following recommendations
+   are made: First, the lifetime of the token MUST be limited; one means
+   of achieving this is by putting a validity time field inside the
+   protected part of the token.  Note that using short-lived (one hour
+   or less) tokens reduces the impact of them being leaked.  Second,
+   confidentiality protection of the exchanges between the client and
+   the authorization server and between the client and the resource
+   server MUST be applied.  As a consequence, no eavesdropper along the
+   communication path is able to observe the token exchange.
+   Consequently, such an on-path adversary cannot replay the token.
+   Furthermore, when presenting the token to a resource server, the
+   client MUST verify the identity of that resource server, as per
+   Section 3.1 of "HTTP Over TLS" [RFC2818].  Note that the client MUST
+   validate the TLS certificate chain when making these requests to
+   protected resources.  Presenting the token to an unauthenticated and
+   unauthorized resource server or failing to validate the certificate
+   chain will allow adversaries to steal the token and gain unauthorized
+   access to protected resources.</h:blockquote><s:original><p>   To deal with token capture and replay, the following recommendations
+   are made: First, the lifetime of the token MUST be limited; one means
+   of achieving this is by putting a validity time field inside the
+   protected part of the token.  Note that using short-lived (one hour
+   or less) tokens reduces the impact of them being leaked.  Second,
+   confidentiality protection of the exchanges between the client and
+   the authorization server and between the client and the resource
+   server MUST be applied.  As a consequence, no eavesdropper along the
+   communication path is able to observe the token exchange.
+   Consequently, such an on-path adversary cannot replay the token.
+   Furthermore, when presenting the token to a resource server, the
+   client MUST verify the identity of that resource server, as per
+   Section 3.1 of "HTTP Over TLS" [RFC2818].  Note that the client MUST
+   validate the TLS certificate chain when making these requests to
+   protected resources.  Presenting the token to an unauthenticated and
+   unauthorized resource server or failing to validate the certificate
+   chain will allow adversaries to steal the token and gain unauthorized
+   access to protected resources.</p></s:original></s:block><s:block xml:id="rfc6750-b0163" source-fragment="" source-path="paragraph[163]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones &amp; Hardt                Standards Track                   [Page 12]</h:blockquote><s:original><p>
+Jones &amp; Hardt                Standards Track                   [Page 12]</p></s:original></s:block><s:block xml:id="rfc6750-b0164" source-fragment="" source-path="paragraph[164]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0165" source-fragment="" source-path="paragraph[165]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+5.3.  Summary of Recommendations</h:blockquote><s:original><p>
+5.3.  Summary of Recommendations</p></s:original></s:block><s:block xml:id="rfc6750-b0166" source-fragment="" source-path="paragraph[166]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Safeguard bearer tokens:  Client implementations MUST ensure that
+      bearer tokens are not leaked to unintended parties, as they will
+      be able to use them to gain access to protected resources.  This
+      is the primary security consideration when using bearer tokens and
+      underlies all the more specific recommendations that follow.</h:blockquote><s:original><p>   Safeguard bearer tokens:  Client implementations MUST ensure that
+      bearer tokens are not leaked to unintended parties, as they will
+      be able to use them to gain access to protected resources.  This
+      is the primary security consideration when using bearer tokens and
+      underlies all the more specific recommendations that follow.</p></s:original></s:block><s:block xml:id="rfc6750-b0167" source-fragment="" source-path="paragraph[167]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Validate TLS certificate chains:  The client MUST validate the TLS
+      certificate chain when making requests to protected resources.
+      Failing to do so may enable DNS hijacking attacks to steal the
+      token and gain unintended access.</h:blockquote><s:original><p>   Validate TLS certificate chains:  The client MUST validate the TLS
+      certificate chain when making requests to protected resources.
+      Failing to do so may enable DNS hijacking attacks to steal the
+      token and gain unintended access.</p></s:original></s:block><s:block xml:id="rfc6750-b0168" source-fragment="" source-path="paragraph[168]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Always use TLS (https):  Clients MUST always use TLS [RFC5246]
+      (https) or equivalent transport security when making requests with
+      bearer tokens.  Failing to do so exposes the token to numerous
+      attacks that could give attackers unintended access.</h:blockquote><s:original><p>   Always use TLS (https):  Clients MUST always use TLS [RFC5246]
+      (https) or equivalent transport security when making requests with
+      bearer tokens.  Failing to do so exposes the token to numerous
+      attacks that could give attackers unintended access.</p></s:original></s:block><s:block xml:id="rfc6750-b0169" source-fragment="" source-path="paragraph[169]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Don't store bearer tokens in cookies:  Implementations MUST NOT store
+      bearer tokens within cookies that can be sent in the clear (which
+      is the default transmission mode for cookies).  Implementations
+      that do store bearer tokens in cookies MUST take precautions
+      against cross-site request forgery.</h:blockquote><s:original><p>   Don't store bearer tokens in cookies:  Implementations MUST NOT store
+      bearer tokens within cookies that can be sent in the clear (which
+      is the default transmission mode for cookies).  Implementations
+      that do store bearer tokens in cookies MUST take precautions
+      against cross-site request forgery.</p></s:original></s:block><s:block xml:id="rfc6750-b0170" source-fragment="" source-path="paragraph[170]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Issue short-lived bearer tokens:  Token servers SHOULD issue
+      short-lived (one hour or less) bearer tokens, particularly when
+      issuing tokens to clients that run within a web browser or other
+      environments where information leakage may occur.  Using
+      short-lived bearer tokens can reduce the impact of them being
+      leaked.</h:blockquote><s:original><p>   Issue short-lived bearer tokens:  Token servers SHOULD issue
+      short-lived (one hour or less) bearer tokens, particularly when
+      issuing tokens to clients that run within a web browser or other
+      environments where information leakage may occur.  Using
+      short-lived bearer tokens can reduce the impact of them being
+      leaked.</p></s:original></s:block><s:block xml:id="rfc6750-b0171" source-fragment="" source-path="paragraph[171]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Issue scoped bearer tokens:  Token servers SHOULD issue bearer tokens
+      that contain an audience restriction, scoping their use to the
+      intended relying party or set of relying parties.</h:blockquote><s:original><p>   Issue scoped bearer tokens:  Token servers SHOULD issue bearer tokens
+      that contain an audience restriction, scoping their use to the
+      intended relying party or set of relying parties.</p></s:original></s:block><s:block xml:id="rfc6750-b0172" source-fragment="" source-path="paragraph[172]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Don't pass bearer tokens in page URLs:  Bearer tokens SHOULD NOT be
+      passed in page URLs (for example, as query string parameters).
+      Instead, bearer tokens SHOULD be passed in HTTP message headers or
+      message bodies for which confidentiality measures are taken.
+      Browsers, web servers, and other software may not adequately
+      secure URLs in the browser history, web server logs, and other
+      data structures.  If bearer tokens are passed in page URLs,
+      attackers might be able to steal them from the history data, logs,
+      or other unsecured locations.</h:blockquote><s:original><p>   Don't pass bearer tokens in page URLs:  Bearer tokens SHOULD NOT be
+      passed in page URLs (for example, as query string parameters).
+      Instead, bearer tokens SHOULD be passed in HTTP message headers or
+      message bodies for which confidentiality measures are taken.
+      Browsers, web servers, and other software may not adequately
+      secure URLs in the browser history, web server logs, and other
+      data structures.  If bearer tokens are passed in page URLs,
+      attackers might be able to steal them from the history data, logs,
+      or other unsecured locations.</p></s:original></s:block><s:block xml:id="rfc6750-b0176" source-fragment="" source-path="paragraph[176]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                   [Page 13]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                   [Page 13]</p></s:original></s:block><s:block xml:id="rfc6750-b0177" source-fragment="" source-path="paragraph[177]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0178" source-fragment="" source-path="paragraph[178]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+6.  IANA Considerations</h:blockquote><s:original><p>
+6.  IANA Considerations</p></s:original></s:block><s:block xml:id="rfc6750-b0179" source-fragment="" source-path="paragraph[179]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.1.  OAuth Access Token Type Registration</h:blockquote><s:original><p>6.1.  OAuth Access Token Type Registration</p></s:original></s:block><s:block xml:id="rfc6750-b0180" source-fragment="" source-path="paragraph[180]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification registers the following access token type in the
+   OAuth Access Token Types registry defined in [RFC6749].</h:blockquote><s:original><p>   This specification registers the following access token type in the
+   OAuth Access Token Types registry defined in [RFC6749].</p></s:original></s:block><s:block xml:id="rfc6750-b0181" source-fragment="" source-path="paragraph[181]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.1.1.  The "Bearer" OAuth Access Token Type</h:blockquote><s:original><p>6.1.1.  The "Bearer" OAuth Access Token Type</p></s:original></s:block><s:block xml:id="rfc6750-b0182" source-fragment="" source-path="paragraph[182]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Type name:
+      Bearer</h:blockquote><s:original><p>   Type name:
+      Bearer</p></s:original></s:block><s:block xml:id="rfc6750-b0183" source-fragment="" source-path="paragraph[183]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Additional Token Endpoint Response Parameters:
+      (none)</h:blockquote><s:original><p>   Additional Token Endpoint Response Parameters:
+      (none)</p></s:original></s:block><s:block xml:id="rfc6750-b0184" source-fragment="" source-path="paragraph[184]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   HTTP Authentication Scheme(s):
+      Bearer</h:blockquote><s:original><p>   HTTP Authentication Scheme(s):
+      Bearer</p></s:original></s:block><s:block xml:id="rfc6750-b0185" source-fragment="" source-path="paragraph[185]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Change controller:
+      IETF</h:blockquote><s:original><p>   Change controller:
+      IETF</p></s:original></s:block><s:block xml:id="rfc6750-b0186" source-fragment="" source-path="paragraph[186]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Specification document(s):
+      RFC 6750</h:blockquote><s:original><p>   Specification document(s):
+      RFC 6750</p></s:original></s:block><s:block xml:id="rfc6750-b0187" source-fragment="" source-path="paragraph[187]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.2.  OAuth Extensions Error Registration</h:blockquote><s:original><p>6.2.  OAuth Extensions Error Registration</p></s:original></s:block><s:block xml:id="rfc6750-b0188" source-fragment="" source-path="paragraph[188]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification registers the following error values in the OAuth
+   Extensions Error registry defined in [RFC6749].</h:blockquote><s:original><p>   This specification registers the following error values in the OAuth
+   Extensions Error registry defined in [RFC6749].</p></s:original></s:block><s:block xml:id="rfc6750-b0189" source-fragment="" source-path="paragraph[189]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.2.1.  The "invalid_request" Error Value</h:blockquote><s:original><p>6.2.1.  The "invalid_request" Error Value</p></s:original></s:block><s:block xml:id="rfc6750-b0190" source-fragment="" source-path="paragraph[190]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Error name:
+      invalid_request</h:blockquote><s:original><p>   Error name:
+      invalid_request</p></s:original></s:block><s:block xml:id="rfc6750-b0191" source-fragment="" source-path="paragraph[191]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Error usage location:
+      Resource access error response</h:blockquote><s:original><p>   Error usage location:
+      Resource access error response</p></s:original></s:block><s:block xml:id="rfc6750-b0192" source-fragment="" source-path="paragraph[192]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Related protocol extension:
+      Bearer access token type</h:blockquote><s:original><p>   Related protocol extension:
+      Bearer access token type</p></s:original></s:block><s:block xml:id="rfc6750-b0193" source-fragment="" source-path="paragraph[193]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Change controller:
+      IETF</h:blockquote><s:original><p>   Change controller:
+      IETF</p></s:original></s:block><s:block xml:id="rfc6750-b0194" source-fragment="" source-path="paragraph[194]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Specification document(s):
+      RFC 6750</h:blockquote><s:original><p>   Specification document(s):
+      RFC 6750</p></s:original></s:block><s:block xml:id="rfc6750-b0197" source-fragment="" source-path="paragraph[197]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones &amp; Hardt                Standards Track                   [Page 14]</h:blockquote><s:original><p>
+Jones &amp; Hardt                Standards Track                   [Page 14]</p></s:original></s:block><s:block xml:id="rfc6750-b0198" source-fragment="" source-path="paragraph[198]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0199" source-fragment="" source-path="paragraph[199]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+6.2.2.  The "invalid_token" Error Value</h:blockquote><s:original><p>
+6.2.2.  The "invalid_token" Error Value</p></s:original></s:block><s:block xml:id="rfc6750-b0200" source-fragment="" source-path="paragraph[200]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Error name:
+      invalid_token</h:blockquote><s:original><p>   Error name:
+      invalid_token</p></s:original></s:block><s:block xml:id="rfc6750-b0201" source-fragment="" source-path="paragraph[201]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Error usage location:
+      Resource access error response</h:blockquote><s:original><p>   Error usage location:
+      Resource access error response</p></s:original></s:block><s:block xml:id="rfc6750-b0202" source-fragment="" source-path="paragraph[202]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Related protocol extension:
+      Bearer access token type</h:blockquote><s:original><p>   Related protocol extension:
+      Bearer access token type</p></s:original></s:block><s:block xml:id="rfc6750-b0203" source-fragment="" source-path="paragraph[203]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Change controller:
+      IETF</h:blockquote><s:original><p>   Change controller:
+      IETF</p></s:original></s:block><s:block xml:id="rfc6750-b0204" source-fragment="" source-path="paragraph[204]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Specification document(s):
+      RFC 6750</h:blockquote><s:original><p>   Specification document(s):
+      RFC 6750</p></s:original></s:block><s:block xml:id="rfc6750-b0205" source-fragment="" source-path="paragraph[205]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.2.3.  The "insufficient_scope" Error Value</h:blockquote><s:original><p>6.2.3.  The "insufficient_scope" Error Value</p></s:original></s:block><s:block xml:id="rfc6750-b0206" source-fragment="" source-path="paragraph[206]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Error name:
+      insufficient_scope</h:blockquote><s:original><p>   Error name:
+      insufficient_scope</p></s:original></s:block><s:block xml:id="rfc6750-b0207" source-fragment="" source-path="paragraph[207]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Error usage location:
+      Resource access error response</h:blockquote><s:original><p>   Error usage location:
+      Resource access error response</p></s:original></s:block><s:block xml:id="rfc6750-b0208" source-fragment="" source-path="paragraph[208]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Related protocol extension:
+      Bearer access token type</h:blockquote><s:original><p>   Related protocol extension:
+      Bearer access token type</p></s:original></s:block><s:block xml:id="rfc6750-b0209" source-fragment="" source-path="paragraph[209]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Change controller:
+      IETF</h:blockquote><s:original><p>   Change controller:
+      IETF</p></s:original></s:block><s:block xml:id="rfc6750-b0210" source-fragment="" source-path="paragraph[210]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Specification document(s):
+      RFC 6750</h:blockquote><s:original><p>   Specification document(s):
+      RFC 6750</p></s:original></s:block><s:block xml:id="rfc6750-b0211" source-fragment="" source-path="paragraph[211]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">7.  References</h:blockquote><s:original><p>7.  References</p></s:original></s:block><s:block xml:id="rfc6750-b0212" source-fragment="" source-path="paragraph[212]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">7.1.  Normative References</h:blockquote><s:original><p>7.1.  Normative References</p></s:original></s:block><s:block xml:id="rfc6750-b0213" source-fragment="" source-path="paragraph[213]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC2119]    Bradner, S., "Key words for use in RFCs to Indicate
+                Requirement Levels", BCP 14, RFC 2119, March 1997.</h:blockquote><s:original><p>   [RFC2119]    Bradner, S., "Key words for use in RFCs to Indicate
+                Requirement Levels", BCP 14, RFC 2119, March 1997.</p></s:original></s:block><s:block xml:id="rfc6750-b0214" source-fragment="" source-path="paragraph[214]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC2246]    Dierks, T. and C. Allen, "The TLS Protocol Version 1.0",
+                RFC 2246, January 1999.</h:blockquote><s:original><p>   [RFC2246]    Dierks, T. and C. Allen, "The TLS Protocol Version 1.0",
+                RFC 2246, January 1999.</p></s:original></s:block><s:block xml:id="rfc6750-b0215" source-fragment="" source-path="paragraph[215]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC2616]    Fielding, R., Gettys, J., Mogul, J., Frystyk, H.,
+                Masinter, L., Leach, P., and T. Berners-Lee, "Hypertext
+                Transfer Protocol -- HTTP/1.1", RFC 2616, June 1999.</h:blockquote><s:original><p>   [RFC2616]    Fielding, R., Gettys, J., Mogul, J., Frystyk, H.,
+                Masinter, L., Leach, P., and T. Berners-Lee, "Hypertext
+                Transfer Protocol -- HTTP/1.1", RFC 2616, June 1999.</p></s:original></s:block><s:block xml:id="rfc6750-b0217" source-fragment="" source-path="paragraph[217]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones &amp; Hardt                Standards Track                   [Page 15]</h:blockquote><s:original><p>
+Jones &amp; Hardt                Standards Track                   [Page 15]</p></s:original></s:block><s:block xml:id="rfc6750-b0218" source-fragment="" source-path="paragraph[218]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0219" source-fragment="" source-path="paragraph[219]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   [RFC2617]    Franks, J., Hallam-Baker, P., Hostetler, J., Lawrence,
+                S., Leach, P., Luotonen, A., and L. Stewart, "HTTP
+                Authentication: Basic and Digest Access Authentication",
+                RFC 2617, June 1999.</h:blockquote><s:original><p>
+   [RFC2617]    Franks, J., Hallam-Baker, P., Hostetler, J., Lawrence,
+                S., Leach, P., Luotonen, A., and L. Stewart, "HTTP
+                Authentication: Basic and Digest Access Authentication",
+                RFC 2617, June 1999.</p></s:original></s:block><s:block xml:id="rfc6750-b0220" source-fragment="" source-path="paragraph[220]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC2818]    Rescorla, E., "HTTP Over TLS", RFC 2818, May 2000.</h:blockquote><s:original><p>   [RFC2818]    Rescorla, E., "HTTP Over TLS", RFC 2818, May 2000.</p></s:original></s:block><s:block xml:id="rfc6750-b0221" source-fragment="" source-path="paragraph[221]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC3986]    Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform
+                Resource Identifier (URI): Generic Syntax", STD 66,
+                RFC 3986, January 2005.</h:blockquote><s:original><p>   [RFC3986]    Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform
+                Resource Identifier (URI): Generic Syntax", STD 66,
+                RFC 3986, January 2005.</p></s:original></s:block><s:block xml:id="rfc6750-b0222" source-fragment="" source-path="paragraph[222]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC5234]    Crocker, D. and P. Overell, "Augmented BNF for Syntax
+                Specifications: ABNF", STD 68, RFC 5234, January 2008.</h:blockquote><s:original><p>   [RFC5234]    Crocker, D. and P. Overell, "Augmented BNF for Syntax
+                Specifications: ABNF", STD 68, RFC 5234, January 2008.</p></s:original></s:block><s:block xml:id="rfc6750-b0223" source-fragment="" source-path="paragraph[223]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC5246]    Dierks, T. and E. Rescorla, "The Transport Layer
+                Security (TLS) Protocol Version 1.2", RFC 5246,
+                August 2008.</h:blockquote><s:original><p>   [RFC5246]    Dierks, T. and E. Rescorla, "The Transport Layer
+                Security (TLS) Protocol Version 1.2", RFC 5246,
+                August 2008.</p></s:original></s:block><s:block xml:id="rfc6750-b0224" source-fragment="" source-path="paragraph[224]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC5280]    Cooper, D., Santesson, S., Farrell, S., Boeyen, S.,
+                Housley, R., and W. Polk, "Internet X.509 Public Key
+                Infrastructure Certificate and Certificate Revocation
+                List (CRL) Profile", RFC 5280, May 2008.</h:blockquote><s:original><p>   [RFC5280]    Cooper, D., Santesson, S., Farrell, S., Boeyen, S.,
+                Housley, R., and W. Polk, "Internet X.509 Public Key
+                Infrastructure Certificate and Certificate Revocation
+                List (CRL) Profile", RFC 5280, May 2008.</p></s:original></s:block><s:block xml:id="rfc6750-b0225" source-fragment="" source-path="paragraph[225]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC6265]    Barth, A., "HTTP State Management Mechanism", RFC 6265,
+                April 2011.</h:blockquote><s:original><p>   [RFC6265]    Barth, A., "HTTP State Management Mechanism", RFC 6265,
+                April 2011.</p></s:original></s:block><s:block xml:id="rfc6750-b0226" source-fragment="" source-path="paragraph[226]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC6749]    Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+                RFC 6749, October 2012.</h:blockquote><s:original><p>   [RFC6749]    Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+                RFC 6749, October 2012.</p></s:original></s:block><s:block xml:id="rfc6750-b0227" source-fragment="" source-path="paragraph[227]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [USASCII]    American National Standards Institute, "Coded Character
+                Set -- 7-bit American Standard Code for Information
+                Interchange", ANSI X3.4, 1986.</h:blockquote><s:original><p>   [USASCII]    American National Standards Institute, "Coded Character
+                Set -- 7-bit American Standard Code for Information
+                Interchange", ANSI X3.4, 1986.</p></s:original></s:block><s:block xml:id="rfc6750-b0228" source-fragment="" source-path="paragraph[228]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [W3C.REC-html401-19991224]
+                Raggett, D., Le Hors, A., and I. Jacobs, "HTML 4.01
+                Specification", World Wide Web Consortium
+                Recommendation REC-html401-19991224, December 1999,
+                &lt;http://www.w3.org/TR/1999/REC-html401-19991224&gt;.</h:blockquote><s:original><p>   [W3C.REC-html401-19991224]
+                Raggett, D., Le Hors, A., and I. Jacobs, "HTML 4.01
+                Specification", World Wide Web Consortium
+                Recommendation REC-html401-19991224, December 1999,
+                &lt;http://www.w3.org/TR/1999/REC-html401-19991224&gt;.</p></s:original></s:block><s:block xml:id="rfc6750-b0229" source-fragment="" source-path="paragraph[229]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [W3C.REC-webarch-20041215]
+                Jacobs, I. and N. Walsh, "Architecture of the World Wide
+                Web, Volume One", World Wide Web Consortium
+                Recommendation REC-webarch-20041215, December 2004,
+                &lt;http://www.w3.org/TR/2004/REC-webarch-20041215&gt;.</h:blockquote><s:original><p>   [W3C.REC-webarch-20041215]
+                Jacobs, I. and N. Walsh, "Architecture of the World Wide
+                Web, Volume One", World Wide Web Consortium
+                Recommendation REC-webarch-20041215, December 2004,
+                &lt;http://www.w3.org/TR/2004/REC-webarch-20041215&gt;.</p></s:original></s:block><s:block xml:id="rfc6750-b0233" source-fragment="" source-path="paragraph[233]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones &amp; Hardt                Standards Track                   [Page 16]</h:blockquote><s:original><p>Jones &amp; Hardt                Standards Track                   [Page 16]</p></s:original></s:block><s:block xml:id="rfc6750-b0234" source-fragment="" source-path="paragraph[234]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0235" source-fragment="" source-path="paragraph[235]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+7.2.  Informative References</h:blockquote><s:original><p>
+7.2.  Informative References</p></s:original></s:block><s:block xml:id="rfc6750-b0236" source-fragment="" source-path="paragraph[236]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [HTTP-AUTH]  Fielding, R., Ed., and J. Reschke, Ed., "Hypertext
+                Transfer Protocol (HTTP/1.1): Authentication", Work
+                in Progress, October 2012.</h:blockquote><s:original><p>   [HTTP-AUTH]  Fielding, R., Ed., and J. Reschke, Ed., "Hypertext
+                Transfer Protocol (HTTP/1.1): Authentication", Work
+                in Progress, October 2012.</p></s:original></s:block><s:block xml:id="rfc6750-b0237" source-fragment="" source-path="paragraph[237]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [NIST800-63] Burr, W., Dodson, D., Newton, E., Perlner, R., Polk, T.,
+                Gupta, S., and E. Nabbus, "NIST Special Publication
+                800-63-1, INFORMATION SECURITY", December 2011,
+                &lt;http://csrc.nist.gov/publications/&gt;.</h:blockquote><s:original><p>   [NIST800-63] Burr, W., Dodson, D., Newton, E., Perlner, R., Polk, T.,
+                Gupta, S., and E. Nabbus, "NIST Special Publication
+                800-63-1, INFORMATION SECURITY", December 2011,
+                &lt;http://csrc.nist.gov/publications/&gt;.</p></s:original></s:block><s:block xml:id="rfc6750-b0238" source-fragment="" source-path="paragraph[238]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [OMAP]       Huff, J., Schlacht, D., Nadalin, A., Simmons, J.,
+                Rosenberg, P., Madsen, P., Ace, T., Rickelton-Abdi, C.,
+                and B. Boyer, "Online Multimedia Authorization Protocol:
+                An Industry Standard for Authorized Access to Internet
+                Multimedia Resources", April 2012,
+                &lt;http://www.oatc.us/Standards/Download.aspx&gt;.</h:blockquote><s:original><p>   [OMAP]       Huff, J., Schlacht, D., Nadalin, A., Simmons, J.,
+                Rosenberg, P., Madsen, P., Ace, T., Rickelton-Abdi, C.,
+                and B. Boyer, "Online Multimedia Authorization Protocol:
+                An Industry Standard for Authorized Access to Internet
+                Multimedia Resources", April 2012,
+                &lt;http://www.oatc.us/Standards/Download.aspx&gt;.</p></s:original></s:block><s:block xml:id="rfc6750-b0239" source-fragment="" source-path="paragraph[239]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [OpenID.Messages]
+                Sakimura, N., Bradley, J., Jones, M., de Medeiros, B.,
+                Mortimore, C., and E. Jay, "OpenID Connect Messages
+                1.0", June 2012, &lt;http://openid.net/specs/
+                openid-connect-messages-1_0.html&gt;.</h:blockquote><s:original><p>   [OpenID.Messages]
+                Sakimura, N., Bradley, J., Jones, M., de Medeiros, B.,
+                Mortimore, C., and E. Jay, "OpenID Connect Messages
+                1.0", June 2012, &lt;http://openid.net/specs/
+                openid-connect-messages-1_0.html&gt;.</p></s:original></s:block><s:block xml:id="rfc6750-b0253" source-fragment="" source-path="paragraph[253]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones &amp; Hardt                Standards Track                   [Page 17]</h:blockquote><s:original><p>
+Jones &amp; Hardt                Standards Track                   [Page 17]</p></s:original></s:block><s:block xml:id="rfc6750-b0254" source-fragment="" source-path="paragraph[254]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</h:blockquote><s:original><p>RFC 6750              OAuth 2.0 Bearer Token Usage          October 2012</p></s:original></s:block><s:block xml:id="rfc6750-b0255" source-fragment="" source-path="paragraph[255]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Appendix A.  Acknowledgements</h:blockquote><s:original><p>
+Appendix A.  Acknowledgements</p></s:original></s:block><s:block xml:id="rfc6750-b0256" source-fragment="" source-path="paragraph[256]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The following people contributed to preliminary versions of this
+   document: Blaine Cook (BT), Brian Eaton (Google), Yaron Y. Goland
+   (Microsoft), Brent Goldman (Facebook), Raffi Krikorian (Twitter),
+   Luke Shepard (Facebook), and Allen Tom (Yahoo!).  The content and
+   concepts within are a product of the OAuth community, the Web
+   Resource Authorization Profiles (WRAP) community, and the OAuth
+   Working Group.  David Recordon created a preliminary version of this
+   specification based upon an early draft of the specification that
+   evolved into OAuth 2.0 [RFC6749].  Michael B. Jones in turn created
+   the first version (00) of this specification using portions of
+   David's preliminary document and edited all subsequent versions.</h:blockquote><s:original><p>   The following people contributed to preliminary versions of this
+   document: Blaine Cook (BT), Brian Eaton (Google), Yaron Y. Goland
+   (Microsoft), Brent Goldman (Facebook), Raffi Krikorian (Twitter),
+   Luke Shepard (Facebook), and Allen Tom (Yahoo!).  The content and
+   concepts within are a product of the OAuth community, the Web
+   Resource Authorization Profiles (WRAP) community, and the OAuth
+   Working Group.  David Recordon created a preliminary version of this
+   specification based upon an early draft of the specification that
+   evolved into OAuth 2.0 [RFC6749].  Michael B. Jones in turn created
+   the first version (00) of this specification using portions of
+   David's preliminary document and edited all subsequent versions.</p></s:original></s:block><s:block xml:id="rfc6750-b0257" source-fragment="" source-path="paragraph[257]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The OAuth Working Group has dozens of very active contributors who
+   proposed ideas and wording for this document, including Michael
+   Adams, Amanda Anganes, Andrew Arnott, Derek Atkins, Dirk Balfanz,
+   John Bradley, Brian Campbell, Francisco Corella, Leah Culver, Bill de
+   hOra, Breno de Medeiros, Brian Ellin, Stephen Farrell, Igor Faynberg,
+   George Fletcher, Tim Freeman, Evan Gilbert, Yaron Y. Goland, Eran
+   Hammer, Thomas Hardjono, Dick Hardt, Justin Hart, Phil Hunt, John
+   Kemp, Chasen Le Hara, Barry Leiba, Amos Jeffries, Michael B. Jones,
+   Torsten Lodderstedt, Paul Madsen, Eve Maler, James Manger, Laurence
+   Miao, William J. Mills, Chuck Mortimore, Anthony Nadalin, Axel
+   Nennker, Mark Nottingham, David Recordon, Julian Reschke, Rob
+   Richards, Justin Richer, Peter Saint-Andre, Nat Sakimura, Rob Sayre,
+   Marius Scurtescu, Naitik Shah, Justin Smith, Christian Stuebner,
+   Jeremy Suriel, Doug Tangren, Paul Tarjan, Hannes Tschofenig, Franklin
+   Tse, Sean Turner, Paul Walker, Shane Weeden, Skylar Woodward, and
+   Zachary Zeltsan.</h:blockquote><s:original><p>   The OAuth Working Group has dozens of very active contributors who
+   proposed ideas and wording for this document, including Michael
+   Adams, Amanda Anganes, Andrew Arnott, Derek Atkins, Dirk Balfanz,
+   John Bradley, Brian Campbell, Francisco Corella, Leah Culver, Bill de
+   hOra, Breno de Medeiros, Brian Ellin, Stephen Farrell, Igor Faynberg,
+   George Fletcher, Tim Freeman, Evan Gilbert, Yaron Y. Goland, Eran
+   Hammer, Thomas Hardjono, Dick Hardt, Justin Hart, Phil Hunt, John
+   Kemp, Chasen Le Hara, Barry Leiba, Amos Jeffries, Michael B. Jones,
+   Torsten Lodderstedt, Paul Madsen, Eve Maler, James Manger, Laurence
+   Miao, William J. Mills, Chuck Mortimore, Anthony Nadalin, Axel
+   Nennker, Mark Nottingham, David Recordon, Julian Reschke, Rob
+   Richards, Justin Richer, Peter Saint-Andre, Nat Sakimura, Rob Sayre,
+   Marius Scurtescu, Naitik Shah, Justin Smith, Christian Stuebner,
+   Jeremy Suriel, Doug Tangren, Paul Tarjan, Hannes Tschofenig, Franklin
+   Tse, Sean Turner, Paul Walker, Shane Weeden, Skylar Woodward, and
+   Zachary Zeltsan.</p></s:original></s:block><s:block xml:id="rfc6750-b0258" source-fragment="" source-path="paragraph[258]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Authors' Addresses</h:blockquote><s:original><p>Authors' Addresses</p></s:original></s:block><s:block xml:id="rfc6750-b0259" source-fragment="" source-path="paragraph[259]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Michael B. Jones
+   Microsoft</h:blockquote><s:original><p>   Michael B. Jones
+   Microsoft</p></s:original></s:block><s:block xml:id="rfc6750-b0260" source-fragment="" source-path="paragraph[260]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   EMail: mbj@microsoft.com
+   URI:   http://self-issued.info/</h:blockquote><s:original><p>   EMail: mbj@microsoft.com
+   URI:   http://self-issued.info/</p></s:original></s:block><s:block xml:id="rfc6750-b0261" source-fragment="" source-path="paragraph[261]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   Dick Hardt
+   Independent</h:blockquote><s:original><p>
+   Dick Hardt
+   Independent</p></s:original></s:block><s:block xml:id="rfc6750-b0262" source-fragment="" source-path="paragraph[262]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   EMail: dick.hardt@gmail.com
+   URI:   http://dickhardt.org/</h:blockquote><s:original><p>   EMail: dick.hardt@gmail.com
+   URI:   http://dickhardt.org/</p></s:original></s:block><s:block xml:id="rfc6750-b0265" source-fragment="" source-path="paragraph[265]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones &amp; Hardt                Standards Track                   [Page 18]</h:blockquote><s:original><p>
+Jones &amp; Hardt                Standards Track                   [Page 18]</p></s:original></s:block></s:spec>

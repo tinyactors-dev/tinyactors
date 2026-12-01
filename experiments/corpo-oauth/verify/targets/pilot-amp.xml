@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pilot (phase A): Amp's MCP server and its authorization server, in
+     production, as a third party runs them. Declares only what the target
+     advertises, as fetched on 2026-12-01:
+     - https://ampcode.com/.well-known/oauth-protected-resource/mcp: resource
+       https://ampcode.com/mcp, authorization_servers [https://auth.ampcode.com],
+       bearer_methods_supported [header];
+     - https://auth.ampcode.com/.well-known/oauth-authorization-server and
+       /.well-known/openid-configuration: S256 only, the iss parameter,
+       client_id_metadata_document_supported, device authorization, revocation,
+       introspection, grants authorization_code, refresh_token, device_code and
+       token-exchange (the OpenID configuration adds client_credentials),
+       token auth none, client_secret_post and client_secret_basic, no
+       registration_endpoint; the OpenID configuration has a userinfo_endpoint
+       and RS256 ID tokens.
+     No account: phase A signs in nowhere and has no bindings. The one client
+     it uses is another party's public client known by its metadata document
+     (Claude's), which the target fetches; no request completes a flow for it.
+     Run with verify/pilot/run.mjs, which keeps the request budget. -->
+<v:target xmlns:v="urn:corpo:verify" name="pilot-amp" version="1">
+  <v:description>Amp (ampcode.com) MCP server with its authorization server auth.ampcode.com, production, observed without signing in</v:description>
+  <v:role>authorization-server</v:role>
+  <v:role>openid-provider</v:role>
+  <v:role>resource-server</v:role>
+  <v:issuer>https://auth.ampcode.com</v:issuer>
+  <v:resource>https://ampcode.com/mcp</v:resource>
+  <v:profile>as advertised by its metadata (MCP 2025-11-25 authorization, CIMD)</v:profile>
+  <v:features>
+    <v:feature name="authorization-server-metadata"/>
+    <v:feature name="openid-discovery"/>
+    <v:feature name="protected-resource-metadata"/>
+    <v:feature name="client-id-metadata-documents"/>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="refresh-tokens"/>
+    <v:feature name="revocation"/>
+    <v:feature name="introspection"/>
+    <v:feature name="device-authorization-grant"/>
+    <v:feature name="token-exchange"/>
+    <v:feature name="client-credentials"/>
+    <v:feature name="openid"/>
+    <v:feature name="userinfo"/>
+  </v:features>
+  <v:scope purpose="openid">openid</v:scope>
+  <v:scope purpose="refresh">offline_access</v:scope>
+  <v:credentials>
+    <v:client purpose="cimd-public" id="https://claude.ai/oauth/mcp-oauth-client-metadata" auth-method="none" redirect-uri="https://claude.ai/api/mcp/auth_callback"/>
+  </v:credentials>
+  <v:bindings/>
+</v:target>

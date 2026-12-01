@@ -1,0 +1,86 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="account" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="identity" expr="null" />
+    <data id="key" expr="''" />
+    <data id="subject" expr="''" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="lookup">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="lookup">
+      <onentry>
+        <assign location="key" expr="identity.issuer + '|' + identity.subject" />
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'identities',key:key})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="profile">
+        <assign location="subject" expr="_event.data.value.subject" />
+      </transition>
+      <transition event="get.ok" target="random" />
+    </state>
+    <state id="random">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="insert">
+        <assign location="subject" expr="'user_' + _event.data.values[0]" />
+      </transition>
+    </state>
+    <state id="insert">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="insert">
+          <content expr="({namespace:'identities',key:key,value:{subject:subject,issuer:identity.issuer,upstreamSubject:identity.subject}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="profile" />
+      <transition event="insert.ok" target="lookup" />
+    </state>
+    <!-- The End-User's Claims, as the authentication returned them, kept for the
+         authorizations that release them (OIDC Core 5.1). -->
+    <state id="profile">
+      <transition cond="!profileFromIdentity(identity)" target="known" />
+      <transition target="saveProfile" />
+    </state>
+    <state id="saveProfile">
+      <onentry>
+        <send type="urn:corpo:store" event="put" id="put">
+          <content expr="({namespace:'profiles',key:subject,value:profileFromIdentity(identity)})" />
+        </send>
+      </onentry>
+      <transition event="put.ok" target="known" />
+    </state>
+    <final id="known">
+      <donedata>
+        <content expr="({ok:true,subject:subject})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry />
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

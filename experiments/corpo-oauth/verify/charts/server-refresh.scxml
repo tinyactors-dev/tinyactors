@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The refresh token grant, for the public client's tokens from server-token:
+     a refresh rotates the refresh token; a wider scope, another client and
+     the rotated-out token are refused; and the reuse of a rotated-out token
+     is detected (the family it belongs to stops working). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-refresh" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="client" expr="null" />
+    <data id="first" expr="null" />
+    <data id="second" expr="null" />
+    <data id="response" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!claimed(target, 'refresh-tokens')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'start', ['oauth21-17-b0335', 'oauth21-13-b0321', 'oauth21-17-b0342', 'oauth21-13-b0328', 'oauth21-17-b0346', 'oauth21-17-b0344', 'oauth21-13-b0329', 'rfc9700-b0126', 'rfc9700-b0394', 'rfc9700-b0396', 'oauth21-17-b0350', 'oauth21-13-b0335', 'oauth21-17-b0336', 'oauth21-13-b0322', 'oauth21-17-b0213', 'oauth21-13-b0200', 'rfc9700-b0392', 'oauth21-17-b0340', 'oauth21-13-b0326', 'oauth21-17-b0337', 'oauth21-13-b0323', 'oauth21-17-b0331', 'oauth21-13-b0317'], 'refresh-tokens')" />
+      </transition>
+      <transition cond="!context.tokens || !context.tokens.public || typeof context.tokens.public.refresh_token !== 'string'" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'start', ['oauth21-17-b0335', 'oauth21-13-b0321', 'oauth21-17-b0346'], 'not-observable', 'the token chart obtained no refresh token for the public client')" />
+      </transition>
+      <transition target="refresh">
+        <assign location="first" expr="context.tokens.public" />
+        <assign location="client" expr="context.tokens.public.client" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0335">oauth21-17-b0335</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0321">oauth21-13-b0321</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0342">oauth21-17-b0342</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0328">oauth21-13-b0328</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0346">oauth21-17-b0346</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0344">oauth21-17-b0344</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0329">oauth21-13-b0329</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0126">rfc9700-b0126</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0394">rfc9700-b0394</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0396">rfc9700-b0396</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0350">oauth21-17-b0350</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0335">oauth21-13-b0335</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0336">oauth21-17-b0336</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0322">oauth21-13-b0322</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0213">oauth21-17-b0213</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0200">oauth21-13-b0200</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0392">rfc9700-b0392</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0340">oauth21-17-b0340</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0326">oauth21-13-b0326</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0337">oauth21-17-b0337</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0323">oauth21-13-b0323</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0331">oauth21-17-b0331</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0317">oauth21-13-b0317</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="refresh">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, client, merge({grant_type: 'refresh_token', refresh_token: first.refresh_token}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="refreshed">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="refreshed">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'refreshed', ['oauth21-17-b0335', 'oauth21-13-b0321', 'oauth21-17-b0342', 'oauth21-13-b0328', 'oauth21-13-b0331'], response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).access_token === 'string', describe(response))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'refreshed', ['oauth21-17-b0215', 'oauth21-13-b0202'], noStore(response), 'Cache-Control ' + JSON.stringify(header(response, 'cache-control')) + ' on the refresh response')" />
+        <assign location="verdicts" expr="!claimed(target, 'refresh-rotation') ? notClaimed(verdicts, 'refreshed', ['oauth21-17-b0346', 'oauth21-17-b0344', 'oauth21-13-b0329', 'rfc9700-b0126', 'rfc9700-b0394', 'rfc9700-b0396'], 'refresh-rotation') : judgeResponse(response, verdicts, 'refreshed', ['oauth21-17-b0346', 'oauth21-17-b0344', 'oauth21-13-b0329', 'rfc9700-b0126', 'rfc9700-b0394', 'rfc9700-b0396'], jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).refresh_token === 'string' &amp;&amp; jsonObject(response).refresh_token !== first.refresh_token, jsonObject(response) &amp;&amp; typeof jsonObject(response).refresh_token === 'string' ? (jsonObject(response).refresh_token !== first.refresh_token ? 'a new refresh token for the public client' : 'the same refresh token again') : 'no refresh token in the refresh response')" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'refreshed', ['oauth21-17-b0350', 'oauth21-13-b0335', 'oauth21-17-b0213', 'oauth21-13-b0200', 'rfc9700-b0392'], jsonObject(response) !== null &amp;&amp; (jsonObject(response).scope === undefined || jsonObject(response).scope === first.scope || first.scope === undefined), jsonObject(response) ? 'scope ' + JSON.stringify(jsonObject(response).scope) + ', first issued ' + JSON.stringify(first.scope) : 'no response document')" />
+      </onentry>
+      <transition cond="jsonObject(response) &amp;&amp; typeof jsonObject(response).refresh_token === 'string'" target="widerScope">
+        <assign location="second" expr="jsonObject(response)" />
+      </transition>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0335">oauth21-17-b0335</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0321">oauth21-13-b0321</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0342">oauth21-17-b0342</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0328">oauth21-13-b0328</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0202">oauth21-13-b0202</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0346">oauth21-17-b0346</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0344">oauth21-17-b0344</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0329">oauth21-13-b0329</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0126">rfc9700-b0126</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0394">rfc9700-b0394</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0396">rfc9700-b0396</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0350">oauth21-17-b0350</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0335">oauth21-13-b0335</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0213">oauth21-17-b0213</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0200">oauth21-13-b0200</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0392">rfc9700-b0392</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0331">oauth21-13-b0331</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A scope the resource owner did not grant. -->
+    <state id="widerScope">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, client, merge({grant_type: 'refresh_token', refresh_token: second.refresh_token, scope: (first.scope || scopeOf(target)) + ' verifier:never-granted'}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="widerScopeRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="widerScopeRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'widerScopeRefused', ['oauth21-17-b0336', 'oauth21-13-b0322'], response.status === 400 &amp;&amp; (errorCode(response) === 'invalid_scope' || errorCode(response) === 'invalid_grant'), describe(response))" />
+      </onentry>
+      <transition target="otherClient" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0336">oauth21-17-b0336</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0322">oauth21-13-b0322</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The public client's refresh token presented by the confidential client. -->
+    <state id="otherClient">
+      <transition cond="!context.clients.confidential" target="reuse">
+        <assign location="verdicts" expr="verdict(verdicts, 'otherClient', ['oauth21-17-b0340', 'oauth21-13-b0326', 'oauth21-17-b0337', 'oauth21-13-b0323', 'oauth21-17-b0331', 'oauth21-13-b0317'], 'not-observable', 'no second client')" />
+      </transition>
+      <transition target="otherClientRequest" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0340">oauth21-17-b0340</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0326">oauth21-13-b0326</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0337">oauth21-17-b0337</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0323">oauth21-13-b0323</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0331">oauth21-17-b0331</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0317">oauth21-13-b0317</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="otherClientRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, context.clients.confidential, merge({grant_type: 'refresh_token', refresh_token: second.refresh_token}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="otherClientRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="otherClientRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'otherClientRefused', ['oauth21-17-b0340', 'oauth21-13-b0326', 'oauth21-17-b0337', 'oauth21-13-b0323', 'oauth21-17-b0331', 'oauth21-13-b0317'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_grant', describe(response))" />
+      </onentry>
+      <transition target="reuse" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0340">oauth21-17-b0340</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0326">oauth21-13-b0326</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0337">oauth21-17-b0337</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0323">oauth21-13-b0323</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0331">oauth21-17-b0331</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0317">oauth21-13-b0317</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The rotated-out refresh token again: refused, and, as rotation is the
+         public client's replay detection, the family it belongs to with it. -->
+    <state id="reuse">
+      <transition cond="!claimed(target, 'refresh-rotation') || second.refresh_token === first.refresh_token" target="done" />
+      <transition target="reuseRequest" />
+    </state>
+    <state id="reuseRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, client, merge({grant_type: 'refresh_token', refresh_token: first.refresh_token}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="reuseRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="reuseRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'reuseRefused', ['oauth21-17-b0346', 'rfc9700-b0396'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_grant', describe(response))" />
+      </onentry>
+      <transition target="familyRequest" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0346">oauth21-17-b0346</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0396">rfc9700-b0396</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="familyRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, client, merge({grant_type: 'refresh_token', refresh_token: second.refresh_token}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="familyRevoked">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="familyRevoked">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'familyRevoked', ['oauth21-17-b0344', 'oauth21-13-b0329', 'rfc9700-b0394', 'rfc9700-b0398'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_grant', 'the active refresh token after its predecessor was replayed: ' + describe(response))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0344">oauth21-17-b0344</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0329">oauth21-13-b0329</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0394">rfc9700-b0394</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0398">rfc9700-b0398</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

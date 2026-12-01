@@ -1,0 +1,9 @@
+{"stages": [
+  ["Final flows", "final-flows-test.mjs"],
+  ["Lab final flows", "lab-final-flows-test.mjs"]
+ ],
+ "producers": {
+  "final-flows.xml": "Final flows",
+  "lab-final-flows.xml": "Lab final flows"
+ }
+}

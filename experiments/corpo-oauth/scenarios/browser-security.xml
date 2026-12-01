@@ -1,0 +1,84 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="browser-cookie-policy">
+    <h:section>
+      <h:p>Real loopback HTTP renderer/router with local signed Google fixtures under both service runtimes. A configured HTTPS public origin checks cookie attributes; the test does not establish deployed TLS or browser enforcement.</h:p>
+    </h:section>
+    <t:check name="HTTPS issuer uses a host-only Secure HttpOnly SameSite browser cookie" />
+    <t:check name="A browser cookie alone does not authorize the resource" />
+    <t:check name="Bearer tokens never appear in response cookies" />
+  </t:scenario>
+  <t:scenario xml:id="browser-html-escaping">
+    <h:section>
+      <h:p>Real loopback HTTP renderer/router with local signed Google fixtures under both service runtimes. A configured HTTPS public origin checks cookie attributes; the test does not establish deployed TLS or browser enforcement.</h:p>
+    </h:section>
+    <t:check name="Untrusted client metadata is escaped in consent title and body" />
+    <t:check name="Form-post output escapes attacker-controlled state attributes" />
+    <t:check name="Form-post output targets only the registered callback" />
+  </t:scenario>
+  <t:scenario xml:id="browser-consent-csrf">
+    <h:section>
+      <h:p>Real loopback HTTP renderer/router with local signed Google fixtures under both service runtimes. A configured HTTPS public origin checks cookie attributes; the test does not establish deployed TLS or browser enforcement.</h:p>
+    </h:section>
+    <t:check name="Wrong consent CSRF receives 403 without a redirect" />
+    <t:check name="Correct consent CSRF with another browser cookie is rejected" />
+    <t:check name="Cross-origin consent submission is rejected before actor input" />
+    <t:check name="Legitimate consent still succeeds after rejected attacks" />
+    <t:check name="Completed consent cannot be replayed" />
+  </t:scenario>
+  <t:scenario xml:id="browser-upstream-csrf">
+    <h:section>
+      <h:p>Real loopback HTTP renderer/router with local signed Google fixtures under both service runtimes. A configured HTTPS public origin checks cookie attributes; the test does not establish deployed TLS or browser enforcement.</h:p>
+    </h:section>
+    <t:check name="Unissued Google callback state receives a local error" />
+    <t:check name="A Google callback from another browser fails authentication" />
+  </t:scenario>
+  <t:scenario xml:id="browser-trusted-redirect">
+    <h:section>
+      <h:p>Real loopback HTTP renderer/router with local signed Google fixtures under both service runtimes. A configured HTTPS public origin checks cookie attributes; the test does not establish deployed TLS or browser enforcement.</h:p>
+    </h:section>
+    <t:check name="An unregistered authorization callback never receives a redirect" />
+    <t:check name="A missing client produces no redirect or form action" />
+  </t:scenario>
+  <t:scenario xml:id="browser-post-redirect">
+    <h:section>
+      <h:p>Real loopback HTTP renderer/router with local signed Google fixtures under both service runtimes. A configured HTTPS public origin checks cookie attributes; the test does not establish deployed TLS or browser enforcement.</h:p>
+    </h:section>
+    <t:check name="POST authorization redirects with 303 rather than preserving credentials" />
+  </t:scenario>
+  <t:scenario xml:id="browser-frame-protection">
+    <h:section>
+      <h:p>Real loopback HTTP renderer/router with local signed Google fixtures under both service runtimes. A configured HTTPS public origin checks cookie attributes; the test does not establish deployed TLS or browser enforcement.</h:p>
+    </h:section>
+    <t:check name="Authorization login callback consent and errors all forbid framing with CSP" />
+    <t:check name="Authorization login callback consent and errors all send X-Frame-Options DENY" />
+    <t:check name="Authorization pages forbid caching and referrer leakage" />
+  </t:scenario>
+  <t:scenario xml:id="browser-client-website-link">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0132">Clickable client website on authorization consent</h:a>
+      <h:p>Actual consent HTML displays registered HTTPS client metadata without fetching it. Omitted metadata and unsafe persisted values never produce links; URI attributes and visible text remain escaped.</h:p>
+    </h:section>
+    <t:check name="Registered client website is a clickable escaped HTTPS link without a new tab" />
+    <t:check name="Absent or unsafe persisted client websites never become clickable links" />
+    <t:check name="Consent display performs no request to the registered client website" />
+  </t:scenario>
+  <t:scenario xml:id="browser-client-privacy-policy">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0142">Privacy policy displayed during authorization</h:a>
+      <h:p>The supported registered HTTPS policy_uri is displayed without an automatic request. Actual HTTP tests cover attribute/text escaping, omission and hostile persisted values on both profiles and server runtimes.</h:p>
+    </h:section>
+    <t:check name="Registered privacy policy is shown as an escaped same-tab HTTPS link" />
+    <t:check name="Absent or unsafe persisted privacy policies never become clickable links" />
+    <t:check name="Displaying a client privacy policy performs no document fetch" />
+  </t:scenario>
+  <t:scenario xml:id="browser-client-terms-of-service">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0141">Client terms displayed during authorization</h:a>
+      <h:p>Registered website, privacy-policy and terms links coexist with independently escaped destinations and labels. Omitted or unsafe stored terms do not remove the other links or trigger an automatic fetch.</h:p>
+    </h:section>
+    <t:check name="Consent displays independently escaped website privacy and terms links together" />
+    <t:check name="Absent or unsafe persisted terms never replace other consent document links" />
+    <t:check name="Displaying client terms performs no document fetch" />
+  </t:scenario>
+</t:feature-suite>

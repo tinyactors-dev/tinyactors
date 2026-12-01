@@ -1,0 +1,32 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="mcp-private-key-jwt">
+    <h:section>
+      <h:p>An MCP agent (charts/mcp-client.scxml) whose Client ID Metadata Document publishes a key of its own authenticates at the token endpoint with private_key_jwt.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0019">mcp-registration-b0019</h:a>
+    </h:section>
+    <t:check name="The agent's metadata document publishes a key made for the agent alone, unlike any key of the provider or the lab's fixtures, and names private_key_jwt as its only method" />
+    <t:check name="The agent redeems its code with a JWT assertion and no secret, and the flow completes" />
+    <t:check name="The assertion is issued by and about the document URL, for the issuer, with a jti, RS256 by the published key" />
+    <t:check name="The provider refuses the agent's client without an assertion, with a replayed assertion and with one signed by another key" />
+  </t:scenario>
+  <t:scenario xml:id="lab-mtls">
+    <h:section>
+      <h:p>Mutual TLS in the lab: the lab's root certifies clients too, and the provider authenticates a tls_client_auth client and binds its tokens to the certificate.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0079">oauth21-13-b0079</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0081">oauth21-17-b0081</h:a>
+    </h:section>
+    <t:check name="A party with a client certificate from the lab's root gets a certificate-bound access token" />
+    <t:check name="Without a certificate, or with a certificate of the same subject from an untrusted issuer, it gets none" />
+    <t:check name="The resource takes the bound token only with the same certificate" />
+  </t:scenario>
+  <t:scenario xml:id="lab-dpop">
+    <h:section>
+      <h:p>DPoP-bound access tokens through the gateway: the DPoP header at the token endpoint, the DPoP authorization scheme and proof at the resource, and the DPoP challenge.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0101">rfc9728-b0101</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0107">rfc9728-b0107</h:a>
+    </h:section>
+    <t:check name="The DPoP header at the token endpoint gets a DPoP-bound token" />
+    <t:check name="The resource takes it with the DPoP authorization scheme and a proof, and refuses it as a Bearer token with a challenge that offers both schemes and names the resource metadata" />
+  </t:scenario>
+</t:feature-suite>

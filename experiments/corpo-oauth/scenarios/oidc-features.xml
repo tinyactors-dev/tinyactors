@@ -1,0 +1,62 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="oidc-dynamic" version="1">
+  <t:scenario xml:id="oidc-implicit-response-types">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0751">oidc-core-b0751</h:a>
+    </h:section>
+    <t:check name="id_token: ID token signature/nonce/audience" />
+    <t:check name="id_token: response issuer and state" />
+    <t:check name="ID-only response has no access token or at_hash" />
+    <t:check name="id_token token: ID token signature/nonce/audience" />
+    <t:check name="id_token token: response issuer and state" />
+    <t:check name="implicit access token is audience/scope-bound" />
+    <t:check name="implicit at_hash" />
+    <t:check name="no implicit refresh token" />
+    <t:check name="implicit nonce required" />
+    <t:check name="implicit tokens never use query" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-request-object-assembly">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0524">oidc-core-b0524</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0570">oidc-core-b0570</h:a>
+    </h:section>
+    <t:check name="Request Object takes precedence over outer values" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-request-object-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0525">oidc-core-b0525</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0529">oidc-core-b0529</h:a>
+    </h:section>
+    <t:check name="Request Object validation client_id" />
+    <t:check name="Request Object validation response_type" />
+    <t:check name="Request Object validation request_uri" />
+    <t:check name="Request Object validation exp" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-request-uri-supported">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0756">oidc-core-b0756</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0553">oidc-core-b0553</h:a>
+    </h:section>
+    <t:check name="Request URI retrieval and assembly" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-request-object-signature">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0568">oidc-core-b0568</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0569">oidc-core-b0569</h:a>
+    </h:section>
+    <t:check name="registered client Request Object signature" />
+    <t:check name="Request Object signature tampering rejected" />
+    <t:check name="registered RS256 cannot downgrade to none" />
+  </t:scenario>
+  <t:scenario xml:id="provider-profile-isolation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0594">oauth21-17-b0594</h:a>
+    </h:section>
+    <t:check name="modern issuer profile rejects implicit registration" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-acr-preferences">
+    <h:section><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0747">ACR preferences must not cause errors</h:a></h:section>
+    <t:check name="unsupported acr preferences do not reject authentication" />
+    <t:check name="provider reports only its actual authentication context" /><t:check name="registered default ACR and explicit voluntary overrides report only actual context" />
+  </t:scenario>
+<t:scenario xml:id="oidc-unknown-scope-interoperability"><h:section><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0109">OIDC scope processing</h:a></h:section><t:check name="unknown OpenID scopes are ignored without granting them"/><t:check name="known scopes still respect the registered client ceiling"/></t:scenario><t:scenario xml:id="oidc-preference-minimum-support"><h:section><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0743">Display minimum support</h:a><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0744">Locale minimum support</h:a></h:section><t:check name="display and unsupported UI or claims locale preferences never cause errors"/></t:scenario></t:feature-suite>

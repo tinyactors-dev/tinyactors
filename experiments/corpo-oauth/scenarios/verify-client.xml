@@ -1,0 +1,61 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="verify-client-own-oauth">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0139">oauth21-17-b0139</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8707-b0027">rfc8707-b0027</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0360">oauth21-17-b0360</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0439">oauth21-17-b0439</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0349">oauth21-17-b0349</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0142">rfc7009-b0142</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0043">rfc9207-b0043</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0529">oauth21-17-b0529</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0124">rfc8414-b0124</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0438">oauth21-17-b0438</h:a>
+    </h:section>
+    <t:check name="The verifier passes this project's OAuth client chart over real HTTPS: no claim fails" />
+    <t:check name="The OAuth client verifier judges PKCE, state, the resource, the bearer header, TLS, refresh, revocation and the mix-up defenses of the OAuth client chart" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-transport">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0438">oauth21-17-b0438</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0422">oauth21-13-b0422</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0167">rfc6750-b0167</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0139">rfc8414-b0139</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0117">rfc9728-b0117</h:a>
+    </h:section>
+    <t:check name="A client that refuses a certificate aborts the handshake at the verifier's listener, and no request follows" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-runner">
+    <h:section>
+
+    </h:section>
+    <t:check name="Every message of the client verifier charts conforms to the processor contracts" />
+    <t:check name="The report lists the claims of the role no chart checks, with the reason, and claims no more than it ran" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-mutants-oauth">
+    <h:section>
+
+    </h:section>
+    <t:check name="Mutant no-state of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant no-pkce of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant plain-pkce of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant no-resource of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant token-in-query of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-iss of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-state of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant no-tls-validation of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-metadata-issuer of the OAuth client fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-redirect-uri of the OAuth client fails the claims it breaks and no other" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-independent">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0123">rfc8414-b0123</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0124">rfc8414-b0124</h:a>
+    </h:section>
+    <t:check name="The verifier runs every round against a client written with oauth4webapi, over the same contracts" />
+    <t:check name="The oauth4webapi client refuses the mix-up, a foreign state, a missing iss, metadata of another issuer and untrusted certificates, and uses PKCE, state, the resource and the bearer header" />
+    <t:check name="oauth4webapi compares the metadata issuer after URL normalization (new URL(issuer).href), not code point by code point: rfc8414-b0123 and b0124 fail, and nothing else" />
+  </t:scenario>
+</t:feature-suite>

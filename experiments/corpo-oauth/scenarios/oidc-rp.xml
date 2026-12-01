@@ -1,0 +1,162 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="oidc-rp-hybrid-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0339">oidc-core-b0339</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0340">oidc-core-b0340</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0341">oidc-core-b0341</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0342">oidc-core-b0342</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0361">oidc-core-b0361</h:a>
+    </h:section>
+    <t:check name="The relying party completes code id_token: the front channel's ID token, c_hash, the code exchanged" />
+    <t:check name="The request carries the nonce the Hybrid Flow requires, PKCE and the response type" />
+    <t:check name="A Hybrid Flow response in the query is refused: it must come in the fragment" />
+    <t:check name="A code id_token response without its ID token does not conform and is refused" />
+    <t:check name="A response for another state is not this session's" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-rp-code-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0344">oidc-core-b0344</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0347">oidc-core-b0347</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0351">oidc-core-b0351</h:a>
+    </h:section>
+    <t:check name="A code that is not the one the ID token's c_hash names is refused" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-rp-access-token-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0343">oidc-core-b0343</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0244">oidc-core-b0244</h:a>
+    </h:section>
+    <t:check name="code id_token token: the access token is checked against at_hash, then UserInfo is read" />
+    <t:check name="An access token that does not match the ID token's at_hash is refused" />
+    <t:check name="A code flow ID token with at_hash: the client validates the access token with it" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-rp-token-endpoint-id-token">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0370">oidc-core-b0370</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0369">oidc-core-b0369</h:a>
+    </h:section>
+    <t:check name="The relying party exchanged the code at the Token Endpoint and validated its ID token too" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-rp-acr">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0241">oidc-core-b0241</h:a>
+    </h:section>
+    <t:check name="An ID token whose acr is not one the client finds appropriate is refused" />
+    <t:check name="An appropriate acr is accepted" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-rp-distributed-claims">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0495">oidc-core-b0495</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0493">oidc-core-b0493</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0494">oidc-core-b0494</h:a>
+    </h:section>
+    <t:check name="The client reads a distributed Claim from the Claims Provider's endpoint with its access token, and verifies the JWT" />
+    <t:check name="The client verifies an aggregated Claim's JWT with the Claims Provider's keys" />
+    <t:check name="A Claim a source does not return is simply not returned: no error" />
+    <t:check name="The Claims Provider answers the distributed request" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-rp-encrypted-id-token">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0230">oidc-core-b0230</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0137">oidc-core-b0137</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0692">oidc-core-b0692</h:a>
+    </h:section>
+    <t:check name="The client decrypts an encrypted ID token with the key it registered, then validates the signed token inside" />
+    <t:check name="To use an encrypted ID token as id_token_hint, the client sends the signed ID token inside it" />
+    <t:check name="Or encrypts it again to the provider's published key, which the provider decrypts" />
+    <t:check name="When encryption was registered and the ID token is not encrypted, the client rejects it" />
+    <t:check name="The provider's JWK Set publishes its decryption key and a max-age to fetch it again after a rotation" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-third-party-login">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0376">oidc-core-b0376</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0377">oidc-core-b0377</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0378">oidc-core-b0378</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0381">oidc-core-b0381</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0382">oidc-core-b0382</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0068">oidc-registration-b0068</h:a>
+    </h:section>
+    <t:check name="A third party names the issuer: the client sends the End-User there" />
+    <t:check name="The login_hint is passed on to the provider" />
+    <t:check name="After the login the client goes to the target_link_uri, a page of its own" />
+    <t:check name="Parameters the client does not understand are ignored" />
+    <t:check name="An issuer the client does not know is refused" />
+    <t:check name="An issuer that is not an https URL is refused" />
+    <t:check name="A target_link_uri on another site is refused: no open redirector" />
+    <t:check name="The login pages cannot be framed by a third party" />
+    <t:check name="The login initiation endpoint accepts POST as well as GET, with iss, login_hint and target_link_uri" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-self-issued-request">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0584">oidc-core-b0584</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0586">oidc-core-b0586</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0592">oidc-core-b0592</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0593">oidc-core-b0593</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0594">oidc-core-b0594</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0595">oidc-core-b0595</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0596">oidc-core-b0596</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0597">oidc-core-b0597</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0598">oidc-core-b0598</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0600">oidc-core-b0600</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0601">oidc-core-b0601</h:a>
+    </h:section>
+    <t:check name="The client sends a Self-Issued request: response_type id_token, its redirect_uri as client_id, its metadata in registration" />
+    <t:check name="The Self-Issued OP shows the client by the name its registration parameter gives" />
+    <t:check name="The scope must include openid" />
+    <t:check name="The response_type must be id_token" />
+    <t:check name="The client_id is the client's redirect URI, which must be https" />
+    <t:check name="A redirect_uri, which is not required, must be the client_id" />
+    <t:check name="A request URL longer than 2048 ASCII characters is refused" />
+    <t:check name="A registration parameter that is not a JSON object is refused" />
+    <t:check name="Without a registration parameter the request still works: none of it is required" />
+    <t:check name="An encrypted id_token_hint is refused: encrypting to a Self-Issued OP is not supported" />
+    <t:check name="An id_token_hint of this device's End-User is accepted" />
+    <t:check name="A Request Object by value is used, its parameters taking precedence" />
+    <t:check name="The claims parameter's Claims are returned in the ID token" />
+    <t:check name="An encrypted Request Object is refused by a Self-Issued OP" />
+    <t:check name="Other parameters are ignored" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-self-issued-response">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0604">oidc-core-b0604</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0610">oidc-core-b0610</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0611">oidc-core-b0611</h:a>
+    </h:section>
+    <t:check name="Its iss is https://self-issued.me and its aud the client's redirect_uri" />
+    <t:check name="sub_jwk is a bare public RSA key" />
+    <t:check name="sub is the base64url SHA-256 thumbprint of sub_jwk" />
+    <t:check name="All Claims returned are in the ID token, and no access token is returned" />
+    <t:check name="The nonce of the request comes back in the Self-Issued ID token" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-self-issued-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0613">oidc-core-b0613</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0615">oidc-core-b0615</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0616">oidc-core-b0616</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0617">oidc-core-b0617</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0618">oidc-core-b0618</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0619">oidc-core-b0619</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0620">oidc-core-b0620</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0622">oidc-core-b0622</h:a>
+    </h:section>
+    <t:check name="The Self-Issued ID token is validated and the End-User signed in" />
+    <t:check name="The client records the nonce, so a replay is refused" />
+    <t:check name="A Self-Issued ID token signed with the key in its sub_jwk, whose sub is that key's thumbprint, is accepted" />
+    <t:check name="A Self-Issued ID token whose aud is not the client's redirect_uri is refused" />
+    <t:check name="A Self-Issued ID token whose sub is not the thumbprint of sub_jwk is refused" />
+    <t:check name="A Self-Issued ID token not signed by the key in sub_jwk is refused" />
+    <t:check name="A Self-Issued ID token not signed with RS256 is refused" />
+    <t:check name="An expired Self-Issued ID token is refused" />
+    <t:check name="A Self-Issued ID token without the request's nonce is refused" />
+    <t:check name="A Self-Issued ID token whose nonce was seen before is refused as a replay" />
+    <t:check name="An ID token whose iss is not https://self-issued.me is validated as an OpenID Provider's" />
+    <t:check name="and refused when it is not one from the provider the client uses" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-token-response-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0816">oidc-core-b0816</h:a>
+    </h:section>
+    <t:check name="The Token Endpoint's ID token names the code it answers in c_hash; an answer for another code is refused" />
+  </t:scenario>
+</t:feature-suite>

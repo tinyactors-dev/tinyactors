@@ -1,0 +1,8 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:p="urn:corpo:parameters" targetNamespace="urn:corpo:parameters" elementFormDefault="qualified" version="1.1">
+  <xs:element name="parameters"><xs:complexType><xs:sequence>
+    <xs:element name="endpoint" maxOccurs="unbounded"><xs:complexType><xs:sequence>
+      <xs:element name="parameter" maxOccurs="unbounded"><xs:complexType><xs:attribute name="name" type="xs:NCName" use="required"/><xs:attribute name="repeat" type="xs:boolean" use="required"/><xs:assert test="@repeat = false() or @name = 'resource'"/></xs:complexType></xs:element>
+    </xs:sequence><xs:attribute name="path" type="xs:string" use="required"/><xs:assert test="starts-with(@path, '/')"/></xs:complexType><xs:unique name="parameter-name"><xs:selector xpath="p:parameter"/><xs:field xpath="@name"/></xs:unique></xs:element>
+    <xs:any namespace="http://www.w3.org/1999/xhtml" processContents="skip" maxOccurs="unbounded"/>
+  </xs:sequence><xs:attribute name="version" fixed="1" use="required"/></xs:complexType><xs:unique name="endpoint-path"><xs:selector xpath="p:endpoint"/><xs:field xpath="@path"/></xs:unique></xs:element>
+</xs:schema>

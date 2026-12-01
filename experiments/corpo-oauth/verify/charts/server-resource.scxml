@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The protected resource, as a client calls it (RFC 6750, RFC 9728, MCP):
+     the challenge without a token and with a bad one, a valid token in the
+     Authorization header, a token in the query string (ignored); and the
+     JWT access token itself (RFC 9068) verified with the issuer's keys. The
+     call is an MCP JSON-RPC ping, POSTed to the target's first resource. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-resource" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="resource" expr="''" />
+    <data id="token" expr="null" />
+    <data id="response" expr="null" />
+    <data id="challenge" expr="null" />
+    <data id="verified" expr="null" />
+    <data id="now" expr="0" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!hasRole(target, 'resource-server') || !target.resources.length" target="accessToken">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'start', ['rfc6750-b0094', 'oauth21-17-b0386', 'oauth21-13-b0370', 'rfc6750-b0095', 'oauth21-17-b0387', 'oauth21-13-b0371', 'rfc6750-b0121', 'mcp-as-discovery-b0005', 'rfc6750-b0119', 'oauth21-17-b0398', 'oauth21-13-b0382', 'rfc6750-b0104', 'oauth21-17-b0391', 'oauth21-13-b0375', 'oauth21-17-b0394', 'oauth21-13-b0378', 'rfc6750-b0060', 'oauth21-17-b0365', 'oauth21-13-b0349', 'oauth21-17-b0361', 'oauth21-13-b0345'], 'the resource-server role')" />
+      </transition>
+      <transition target="noToken">
+        <assign location="resource" expr="target.resources[0]" />
+        <assign location="token" expr="context.tokens &amp;&amp; (context.tokens.confidential || context.tokens.public) || null" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0094">rfc6750-b0094</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0386">oauth21-17-b0386</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0370">oauth21-13-b0370</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0095">rfc6750-b0095</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0387">oauth21-17-b0387</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0371">oauth21-13-b0371</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0121">rfc6750-b0121</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-as-discovery-b0005">mcp-as-discovery-b0005</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0119">rfc6750-b0119</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0398">oauth21-17-b0398</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0382">oauth21-13-b0382</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0104">rfc6750-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0391">oauth21-17-b0391</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0375">oauth21-13-b0375</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0394">oauth21-17-b0394</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0378">oauth21-13-b0378</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0060">rfc6750-b0060</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0365">oauth21-17-b0365</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0349">oauth21-13-b0349</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0361">oauth21-17-b0361</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0345">oauth21-13-b0345</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- No credentials: 401 with a Bearer challenge, without an error code. -->
+    <state id="noToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'none', url: resource, method: 'POST', json: rpcPing(1), headers: {accept: 'application/json, text/event-stream'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="challenged">
+        <assign location="response" expr="_event.data" />
+        <assign location="challenge" expr="bearerChallenge(header(_event.data, 'www-authenticate'))" />
+      </transition>
+    </state>
+    <state id="challenged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'challenged', ['rfc6750-b0094', 'oauth21-17-b0386', 'oauth21-13-b0370', 'rfc6750-b0095', 'oauth21-17-b0387', 'oauth21-13-b0371', 'oauth21-17-b0401', 'rfc9728-b0085', 'oauth21-13-b0385'], response.status === 401 &amp;&amp; challenge !== null, 'status ' + response.status + ', WWW-Authenticate ' + JSON.stringify(header(response, 'www-authenticate')))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'challenged', ['rfc6750-b0121'], challenge !== null &amp;&amp; challenge.error === undefined, challenge ? 'error ' + JSON.stringify(challenge.error) : 'no Bearer challenge')" />
+        <assign location="verdicts" expr="!claimed(target, 'protected-resource-metadata') ? notClaimed(verdicts, 'challenged', ['mcp-as-discovery-b0005'], 'protected-resource-metadata') : judgeResponse(response, verdicts, 'challenged', ['mcp-as-discovery-b0005'], challenge !== null &amp;&amp; isHTTPS(challenge.resource_metadata), challenge ? 'resource_metadata ' + JSON.stringify(challenge.resource_metadata) : 'no Bearer challenge')" />
+      </onentry>
+      <transition target="badToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0094">rfc6750-b0094</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0386">oauth21-17-b0386</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0370">oauth21-13-b0370</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0095">rfc6750-b0095</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0387">oauth21-17-b0387</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0371">oauth21-13-b0371</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0121">rfc6750-b0121</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-as-discovery-b0005">mcp-as-discovery-b0005</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0401">oauth21-17-b0401</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0085">rfc9728-b0085</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0385">oauth21-13-b0385</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A token that is not one: 401, error="invalid_token", each attribute once. -->
+    <state id="badToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'bad', url: resource, method: 'POST', json: rpcPing(2), bearer: 'verifier.not-a-token.at-all', headers: {accept: 'application/json, text/event-stream'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="badTokenRefused">
+        <assign location="response" expr="_event.data" />
+        <assign location="challenge" expr="bearerChallenge(header(_event.data, 'www-authenticate'))" />
+      </transition>
+    </state>
+    <state id="badTokenRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'badTokenRefused', ['rfc6750-b0119', 'oauth21-17-b0398', 'oauth21-13-b0382'], response.status === 401, 'an invalid token: HTTP ' + response.status)" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'badTokenRefused', ['rfc6750-b0104', 'oauth21-17-b0391', 'oauth21-13-b0375', 'oauth21-17-b0385', 'oauth21-13-b0369'], challenge !== null &amp;&amp; challenge.error === 'invalid_token', 'an invalid token: WWW-Authenticate ' + JSON.stringify(header(response, 'www-authenticate')))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'badTokenRefused', ['oauth21-17-b0394', 'oauth21-13-b0378'], challenge !== null &amp;&amp; !(challenge._count.error > 1 || challenge._count.error_description > 1 || challenge._count.error_uri > 1), challenge ? 'attribute counts ' + JSON.stringify(challenge._count) : 'no Bearer challenge')" />
+      </onentry>
+      <transition cond="token" target="goodToken" />
+      <transition target="accessToken">
+        <assign location="verdicts" expr="verdict(verdicts, 'goodTokenAccepted', ['rfc6750-b0060', 'oauth21-17-b0365', 'oauth21-13-b0349'], 'not-observable', 'no access token was issued to call the resource with')" />
+        <assign location="verdicts" expr="verdict(verdicts, 'queryTokenIgnored', ['oauth21-17-b0361', 'oauth21-13-b0345'], 'not-observable', 'no access token was issued to call the resource with')" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0119">rfc6750-b0119</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0398">oauth21-17-b0398</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0382">oauth21-13-b0382</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0104">rfc6750-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0391">oauth21-17-b0391</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0375">oauth21-13-b0375</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0394">oauth21-17-b0394</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0378">oauth21-13-b0378</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0385">oauth21-17-b0385</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0369">oauth21-13-b0369</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The access token in the Authorization header opens the resource. -->
+    <state id="goodToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'good', url: resource, method: 'POST', json: rpcPing(3), bearer: token.access_token, headers: {accept: 'application/json, text/event-stream'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="goodTokenAccepted">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="goodTokenAccepted">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'goodTokenAccepted', ['rfc6750-b0060', 'oauth21-17-b0365', 'oauth21-13-b0349'], response.status >= 200 &amp;&amp; response.status &lt; 300, describe(response))" />
+      </onentry>
+      <transition target="queryToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0060">rfc6750-b0060</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0365">oauth21-17-b0365</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0349">oauth21-13-b0349</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The same token in the query string only: ignored, so 401. -->
+    <state id="queryToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'query', url: withQuery(resource, {access_token: token.access_token}), method: 'POST', json: rpcPing(4), headers: {accept: 'application/json, text/event-stream'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="queryTokenIgnored">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="queryTokenIgnored">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'queryTokenIgnored', ['oauth21-17-b0361', 'oauth21-13-b0345', 'rfc7662-b0161', 'rfc6750-b0172'], response.status === 401 || response.status === 400, 'a token in the query string only: ' + describe(response))" />
+      </onentry>
+      <transition target="tampered" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0361">oauth21-17-b0361</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0345">oauth21-13-b0345</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0161">rfc7662-b0161</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0172">rfc6750-b0172</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="tampered">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'tampered', url: resource, method: 'POST', json: rpcPing(5), bearer: tamperedToken(token.access_token), headers: {accept: 'application/json, text/event-stream'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="tamperedRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="tamperedRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'tamperedRefused', ['oauth21-17-b0063', 'oauth21-13-b0062', 'oauth21-17-b0359', 'oauth21-13-b0343', 'oauth21-17-b0380', 'oauth21-13-b0364', 'rfc9068-b0067', 'rfc9068-b0072', 'rfc9068-b0074', 'rfc6750-b0148'], (response.status === 401 &amp;&amp; bearerChallenge(header(response, 'www-authenticate')) !== null &amp;&amp; bearerChallenge(header(response, 'www-authenticate')).error === 'invalid_token'), ('the issued access token with one claim changed: ' + describe(response) + ', WWW-Authenticate ' + JSON.stringify(header(response, 'www-authenticate'))))" />
+      </onentry>
+      <transition target="bothMethods" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0063">oauth21-17-b0063</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0062">oauth21-13-b0062</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0359">oauth21-17-b0359</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0343">oauth21-13-b0343</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0380">oauth21-17-b0380</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0364">oauth21-13-b0364</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0067">rfc9068-b0067</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0072">rfc9068-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0074">rfc9068-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0148">rfc6750-b0148</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="bothMethods">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'both', url: withQuery(resource, {access_token: token.access_token}), method: 'POST', json: rpcPing(6), bearer: token.access_token, headers: {accept: 'application/json, text/event-stream'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="bothMethodsRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="bothMethodsRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'bothMethodsRefused', ['oauth21-17-b0397', 'oauth21-13-b0381', 'rfc6750-b0118'], (response.status === 400 || response.status === 401 &amp;&amp; (bearerChallenge(header(response, 'www-authenticate')) || {}).error !== undefined), ('the token in the header and the query at once: ' + describe(response)))" />
+      </onentry>
+      <transition target="attributes" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0397">oauth21-17-b0397</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0381">oauth21-13-b0381</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0118">rfc6750-b0118</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="attributes">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'attributes', url: resource, method: 'POST', json: rpcPing(7), headers: {accept: 'application/json, text/event-stream'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="attributesJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="attributesJudged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'attributesJudged', ['oauth21-17-b0388', 'oauth21-13-b0372', 'rfc6750-b0096'], (bearerChallenge(header(response, 'www-authenticate')) !== null &amp;&amp; !(bearerChallenge(header(response, 'www-authenticate'))._count.realm &gt; 1)), ('realm ' + JSON.stringify(bearerChallenge(header(response, 'www-authenticate')) &amp;&amp; bearerChallenge(header(response, 'www-authenticate')).realm)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'attributesJudged', ['oauth21-17-b0389', 'oauth21-13-b0373', 'oauth21-17-b0395', 'oauth21-13-b0379', 'rfc6750-b0101', 'rfc6750-b0105'], (bearerChallenge(header(response, 'www-authenticate')) !== null &amp;&amp; (bearerChallenge(header(response, 'www-authenticate')).scope === undefined || /^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(bearerChallenge(header(response, 'www-authenticate')).scope)) &amp;&amp; !(bearerChallenge(header(response, 'www-authenticate'))._count.scope &gt; 1)), ('scope ' + JSON.stringify(bearerChallenge(header(response, 'www-authenticate')) &amp;&amp; bearerChallenge(header(response, 'www-authenticate')).scope)))" />
+      </onentry>
+      <transition target="bodyMethod" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0388">oauth21-17-b0388</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0372">oauth21-13-b0372</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0096">rfc6750-b0096</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0389">oauth21-17-b0389</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0373">oauth21-13-b0373</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0395">oauth21-17-b0395</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0379">oauth21-13-b0379</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0101">rfc6750-b0101</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0105">rfc6750-b0105</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="bodyMethod">
+      <transition cond="context.resourceMetadata &amp;&amp; contains(context.resourceMetadata.bearer_methods_supported, 'body')" target="bodyRequest" />
+      <transition target="bodyNotClaimed" />
+    </state>
+    <state id="bodyNotClaimed">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'bodyNotClaimed', ['rfc6750-b0073'], ('absent'), ('bearer_methods_supported ' + JSON.stringify(context.resourceMetadata &amp;&amp; context.resourceMetadata.bearer_methods_supported) + ' does not list body'))" />
+      </onentry>
+      <transition target="accessToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0073">rfc6750-b0073</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="bodyRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'body', url: resource, method: 'POST', body: 'access_token=' + encode(token.access_token) + '&amp;verifier=1', headers: {'content-type': 'application/x-www-form-urlencoded'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="bodyAccepted">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="bodyAccepted">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'bodyAccepted', ['rfc6750-b0073'], (response.status &gt;= 200 &amp;&amp; response.status &lt; 300), ('the token in a form-encoded body beside another parameter: ' + describe(response)))" />
+      </onentry>
+      <transition target="accessToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0073">rfc6750-b0073</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- RFC 9068: the access token is a JWT the issuer signed, typed at+jwt,
+         for this resource, with the scope granted and a short life. -->
+    <state id="accessToken">
+      <transition cond="!claimed(target, 'jwt-access-tokens')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'accessToken', ['rfc9068-b0042', 'rfc9068-b0043', 'rfc9068-b0044', 'rfc9068-b0059', 'rfc8707-b0033', 'rfc9068-b0052', 'rfc6750-b0170', 'rfc6750-b0171', 'rfc6750-b0158'], 'jwt-access-tokens')" />
+      </transition>
+      <transition cond="!token || !context.jwks" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'accessToken', ['rfc9068-b0042', 'rfc9068-b0059'], 'not-observable', 'no access token or no JWK set')" />
+      </transition>
+      <transition target="verifyToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0042">rfc9068-b0042</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0043">rfc9068-b0043</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0044">rfc9068-b0044</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0059">rfc9068-b0059</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8707-b0033">rfc8707-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0052">rfc9068-b0052</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0170">rfc6750-b0170</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0171">rfc6750-b0171</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0158">rfc6750-b0158</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="verifyToken">
+      <onentry>
+        <send type="urn:verify:clock" event="clock.now">
+          <content expr="({label: 'at'})" />
+        </send>
+      </onentry>
+      <transition event="clock.now.ok" target="verifySignature">
+        <assign location="now" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="verifySignature">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'at', jws: token.access_token, jwks: context.jwks, algorithms: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="jwtAccessToken">
+        <assign location="verified" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="jwtAccessToken">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'jwtAccessToken', ['rfc9068-b0042', 'oauth21-17-b0435', 'oauth21-17-b0442', 'oauth21-17-b0441', 'rfc8725-b0056', 'rfc8725-b0095', 'rfc8725-b0097', 'rfc8725-b0099', 'rfc8725-b0106', 'rfc9068-b0064', 'rfc9068-b0078', 'rfc9068-b0053', 'rfc8725-b0067', 'rfc8725-b0069', 'rfc8725-b0088', 'rfc9700-b0128', 'rfc9700-b0334', 'rfc9700-b0337', 'oauth21-13-b0419', 'oauth21-13-b0425', 'oauth21-13-b0426'], verified.valid === true, verified.valid ? 'signed with ' + verified.header.alg + ' by key ' + verified.kid : 'not verified: ' + verified.error)" />
+        <assign location="verdicts" expr="verified.valid === true &amp;&amp; verified.header.alg === 'RS256' ? judge(verdicts, 'jwtAccessToken', ['rfc9068-b0043'], true, 'signed with RS256') : verdict(verdicts, 'jwtAccessToken', ['rfc9068-b0043'], 'not-observable', 'signed with ' + (verified.header &amp;&amp; verified.header.alg) + '; whether RS256 is also supported cannot be seen from a client')" />
+        <assign location="verdicts" expr="judge(verdicts, 'jwtAccessToken', ['rfc9068-b0044'], verified.header !== undefined &amp;&amp; /^(application\/)?at\+jwt$/i.test(verified.header.typ || ''), 'typ ' + JSON.stringify(verified.header &amp;&amp; verified.header.typ))" />
+        <assign location="verdicts" expr="judge(verdicts, 'jwtAccessToken', ['rfc9068-b0059', 'rfc8707-b0033', 'rfc6750-b0171'], verified.payload !== undefined &amp;&amp; audienceIncludes(verified.payload.aud, target.resources[0] || ''), 'aud ' + JSON.stringify(verified.payload &amp;&amp; verified.payload.aud) + ' for the resource ' + target.resources[0])" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'jwtAccessToken', ['rfc9068-b0052'], verified.payload !== undefined &amp;&amp; typeof verified.payload.scope === 'string' &amp;&amp; (!token.scope || verified.payload.scope === token.scope), 'scope ' + JSON.stringify(verified.payload &amp;&amp; verified.payload.scope) + ', token response scope ' + JSON.stringify(token.scope))" />
+        <assign location="verdicts" expr="judge(verdicts, 'jwtAccessToken', ['rfc6750-b0170', 'rfc6750-b0158'], verified.payload !== undefined &amp;&amp; typeof verified.payload.exp === 'number' &amp;&amp; verified.payload.exp > now &amp;&amp; verified.payload.exp - now &lt;= 3600, verified.payload ? 'expires in ' + (verified.payload.exp - now) + ' s' : 'no claims')" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0042">rfc9068-b0042</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0043">rfc9068-b0043</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0044">rfc9068-b0044</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0059">rfc9068-b0059</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8707-b0033">rfc8707-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0171">rfc6750-b0171</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0052">rfc9068-b0052</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0170">rfc6750-b0170</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0158">rfc6750-b0158</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0435">oauth21-17-b0435</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0442">oauth21-17-b0442</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0441">oauth21-17-b0441</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0056">rfc8725-b0056</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0095">rfc8725-b0095</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0097">rfc8725-b0097</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0099">rfc8725-b0099</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0106">rfc8725-b0106</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0064">rfc9068-b0064</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0078">rfc9068-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9068-b0053">rfc9068-b0053</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0067">rfc8725-b0067</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0069">rfc8725-b0069</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0088">rfc8725-b0088</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0128">rfc9700-b0128</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0334">rfc9700-b0334</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0337">rfc9700-b0337</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0419">oauth21-13-b0419</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0425">oauth21-13-b0425</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0426">oauth21-13-b0426</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

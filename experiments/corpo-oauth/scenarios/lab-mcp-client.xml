@@ -1,0 +1,336 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="mcp-challenge-discovery">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0080">rfc9728-b0080</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0011">mcp-as-discovery-b0011</h:a>
+    </h:section>
+    <t:check name="An unauthorized call is answered 401, and the agent fetches the resource_metadata its challenge names" />
+    <t:check name="The authorization server of the protected resource metadata is discovered at its OAuth well-known URL" />
+    <t:check name="After the person allows it, the agent calls the tool and the person sees the result" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-dynamic-registration">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0013">mcp-registration-b0013</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0029">mcp-registration-b0029</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0052">mcp-auth-b0052</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0145">rfc7591-b0145</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0150">rfc7591-b0150</h:a>
+    </h:section>
+    <t:check name="With no pre-registration and no metadata document, the agent registers dynamically" />
+    <t:check name="A remote web agent registers as application_type web" />
+    <t:check name="The registration asks for the authorization_code and refresh_token grants" />
+    <t:check name="The registration names the software and its version" />
+    <t:check name="Every instance of the software registers the same software_id and gets its own client_id" />
+    <t:check name="An updated release registers another software_version under the same software_id" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-scope-selection">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0038">mcp-auth-b0038</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0039">mcp-auth-b0039</h:a>
+    </h:section>
+    <t:check name="The scope requested is the one of the 401 challenge" />
+    <t:check name="Without a scope in the challenge, every scope of scopes_supported is requested" />
+    <t:check name="Without either, the scope parameter is omitted" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-offline-access">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0053">mcp-auth-b0053</h:a>
+    </h:section>
+    <t:check name="offline_access is added because the authorization server lists it in scopes_supported" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-resource-indicator">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0040">mcp-auth-b0040</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0041">mcp-auth-b0041</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0042">mcp-auth-b0042</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0012">mcp-security-b0012</h:a>
+    </h:section>
+    <t:check name="The authorization request carries the resource parameter, the canonical URI of the MCP server (lowercase scheme and host)" />
+    <t:check name="The token request carries the same resource parameter" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-bearer">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0049">mcp-auth-b0049</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0050">mcp-auth-b0050</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0421">oauth21-13-b0421</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0166">rfc6750-b0166</h:a>
+    </h:section>
+    <t:check name="The access token is sent in the Authorization header" />
+    <t:check name="The access token is never in the query string of a request" />
+    <t:check name="The person's browser never receives the access token or the refresh token" />
+    <t:check name="A session asked to call another server does not send it the token it holds" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-refresh-confidential">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0051">mcp-auth-b0051</h:a>
+    </h:section>
+    <t:check name="The refresh token is sent only to the token endpoint, over a verified TLS connection" />
+    <t:check name="An expired access token is refreshed at the token endpoint with the resource, and the call retried" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-no-refresh-assumed">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0054">mcp-auth-b0054</h:a>
+    </h:section>
+    <t:check name="A token response without a refresh token is accepted" />
+    <t:check name="When that access token expires the agent authorizes again rather than refresh" />
+    <t:check name="After the person allows it again, the call goes through" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-preregistered">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0011">mcp-registration-b0011</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0026">mcp-registration-b0026</h:a>
+    </h:section>
+    <t:check name="An agent with client information for the authorization server uses it, and registers nothing" />
+    <t:check name="The pre-registered client completes the flow" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-cimd">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0012">mcp-registration-b0012</h:a>
+    </h:section>
+    <t:check name="When the server supports Client ID Metadata Documents, the agent uses its document URL as client_id and does not register" />
+    <t:check name="The authorization server fetches the document from the agent and the flow completes" />
+    <t:check name="A pre-registration wins over the metadata document, which wins over dynamic registration" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-ask-person">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0014">mcp-registration-b0014</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0027">mcp-registration-b0027</h:a>
+    </h:section>
+    <t:check name="With no registration endpoint and no metadata document support, the agent asks the person for client information" />
+    <t:check name="The client information the person enters is used for the authorization request" />
+    <t:check name="The flow completes with it" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-registration-extensions">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0266">rfc7591-b0266</h:a>
+    </h:section>
+    <t:check name="Members of the registration response the client does not understand are ignored" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-as-discovery-path">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0008">mcp-as-discovery-b0008</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0009">mcp-as-discovery-b0009</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0010">mcp-as-discovery-b0010</h:a>
+    </h:section>
+    <t:check name="An issuer with a path is looked up first at OAuth metadata with path insertion" />
+    <t:check name="Then at OpenID Connect discovery with path insertion" />
+    <t:check name="Then at OpenID Connect discovery with the path appended" />
+    <t:check name="A server found at none of them is refused" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-as-discovery-root">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0011">mcp-as-discovery-b0011</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0012">mcp-as-discovery-b0012</h:a>
+    </h:section>
+    <t:check name="An issuer without a path is looked up at OAuth metadata first" />
+    <t:check name="Then at OpenID Connect discovery" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-pkce-required">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0016">mcp-security-b0016</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0017">mcp-security-b0017</h:a>
+    </h:section>
+    <t:check name="OAuth metadata without code_challenge_methods_supported: the agent refuses to proceed" />
+    <t:check name="OpenID provider metadata without code_challenge_methods_supported: the agent refuses to proceed" />
+    <t:check name="The same for OpenID provider metadata found by path insertion" />
+  </t:scenario>
+  <t:scenario xml:id="prm-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0079">rfc9728-b0079</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0080">rfc9728-b0080</h:a>
+    </h:section>
+    <t:check name="Metadata fetched from the challenge's resource_metadata must name the URL the client called: another resource is not used" />
+    <t:check name="Without resource_metadata, the metadata comes from the well-known URL built from the resource, and must name that resource" />
+    <t:check name="The same metadata naming the resource itself is used" />
+  </t:scenario>
+  <t:scenario xml:id="prm-impersonation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0118">rfc9728-b0118</h:a>
+    </h:section>
+    <t:check name="A resource whose metadata claims the identifier of another protected resource is refused" />
+  </t:scenario>
+  <t:scenario xml:id="prm-string-comparison">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0109">rfc9728-b0109</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0110">rfc9728-b0110</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0111">rfc9728-b0111</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0112">rfc9728-b0112</h:a>
+    </h:section>
+    <t:check name="A resource value written with JSON escapes is the same string once they are removed" />
+    <t:check name="A resource value that equals the URL only after Unicode normalization (NFKC) is a different string" />
+    <t:check name="A combining character makes a different string, code point by code point" />
+  </t:scenario>
+  <t:scenario xml:id="as-metadata-string-comparison">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0121">rfc8414-b0121</h:a>
+    </h:section>
+    <t:check name="An issuer written with JSON escapes is the issuer once they are removed" />
+    <t:check name="An issuer equal only after Unicode normalization is another issuer, and its metadata is not used" />
+  </t:scenario>
+  <t:scenario xml:id="prm-tls">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0117">rfc9728-b0117</h:a>
+    </h:section>
+    <t:check name="The certificate of the metadata host is checked: a DNS hijacker without a certificate for the host is refused before any request" />
+  </t:scenario>
+  <t:scenario xml:id="prm-ssrf">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0126">rfc9728-b0126</h:a>
+    </h:section>
+    <t:check name="An authorization server at an internal address (169.254.169.254) is never requested" />
+    <t:check name="Nor at a private IP literal" />
+    <t:check name="Nor over plain http" />
+  </t:scenario>
+  <t:scenario xml:id="as-metadata-tls">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0139">rfc8414-b0139</h:a>
+    </h:section>
+    <t:check name="The authorization server's certificate is checked when its metadata is requested" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-step-up">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0061">mcp-auth-b0061</h:a>
+    </h:section>
+    <t:check name="The first call is authorized with the challenge's scope" />
+    <t:check name="A 403 insufficient_scope starts a new authorization for the union of the previous scopes and the challenge's" />
+    <t:check name="With the new token the tool call succeeds, and the earlier permission is kept" />
+    <t:check name="The earlier tool still works with the new token" />
+  </t:scenario>
+  <t:scenario xml:id="prm-refetch">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0103">rfc9728-b0103</h:a>
+    </h:section>
+    <t:check name="The agent signs in with the authorization server the metadata names" />
+    <t:check name="A new 401 challenge naming the metadata makes the agent fetch it again" />
+    <t:check name="and use its new values: the authorization server it now names" />
+    <t:check name="The call then succeeds with a token of the new authorization server" />
+  </t:scenario>
+  <t:scenario xml:id="prm-signed">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0082">rfc9728-b0082</h:a>
+    </h:section>
+    <t:check name="Signed metadata from a trusted issuer, whose signature validates with that issuer's key, is used, its values over the plain ones" />
+    <t:check name="Signed metadata from an issuer the client does not trust is an error" />
+    <t:check name="Signed metadata whose signature does not validate is an error" />
+    <t:check name="Signed values are validated too: a signed resource that is not the one called is not used" />
+  </t:scenario>
+  <t:scenario xml:id="bearer-tls">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0422">oauth21-13-b0422</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0423">oauth21-13-b0423</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0438">oauth21-17-b0438</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0167">rfc6750-b0167</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0168">rfc6750-b0168</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0155">rfc6750-b0155</h:a>
+    </h:section>
+    <t:check name="A protected resource whose certificate does not chain to a trusted root for its name gets no request and no token" />
+    <t:check name="A certificate on the revocation list is refused too" />
+    <t:check name="A server that is not https is refused before any request" />
+  </t:scenario>
+  <t:scenario xml:id="native-loopback">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0538">oauth21-13-b0538</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0561">oauth21-17-b0561</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0587">oauth21-17-b0587</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0540">oauth21-13-b0540</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0564">oauth21-17-b0564</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0585">oauth21-17-b0585</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0586">oauth21-17-b0586</h:a>
+    </h:section>
+    <t:check name="Before the request, no loopback port is open" />
+    <t:check name="The redirect URI is the loopback IP literal, never the name localhost" />
+    <t:check name="The app listens on the loopback interfaces of IPv4 and IPv6, and nothing on the network reaches the port" />
+    <t:check name="The response comes back to the app on its loopback port and the call succeeds" />
+    <t:check name="The port is closed once the response has come" />
+    <t:check name="On a device without IPv4 the app uses the IPv6 loopback literal" />
+    <t:check name="And the response reaches it there" />
+  </t:scenario>
+  <t:scenario xml:id="native-registration">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0028">mcp-registration-b0028</h:a>
+    </h:section>
+    <t:check name="A native app registers as application_type native" />
+  </t:scenario>
+  <t:scenario xml:id="native-external-agent">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0523">oauth21-13-b0523</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0546">oauth21-17-b0546</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0526">oauth21-13-b0526</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0549">oauth21-17-b0549</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0527">oauth21-13-b0527</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0550">oauth21-17-b0550</h:a>
+    </h:section>
+    <t:check name="The authorization request is opened in the system browser through the platform, not in the app" />
+    <t:check name="The person signs in in the browser: the credentials are entered there, never in the app" />
+    <t:check name="Without in-app tabs, the request opens in the default browser" />
+  </t:scenario>
+  <t:scenario xml:id="native-claimed-https">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0533">oauth21-13-b0533</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0556">oauth21-17-b0556</h:a>
+    </h:section>
+    <t:check name="Where the platform verified the app's claim on an https link, the app uses it over its private-use scheme" />
+    <t:check name="The operating system hands the claimed link to the app: the response never crosses the network" />
+  </t:scenario>
+  <t:scenario xml:id="native-in-app-tab">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0528">oauth21-13-b0528</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0551">oauth21-17-b0551</h:a>
+    </h:section>
+    <t:check name="Where the platform has in-app browser tabs, the request opens in one, sharing the browser's cookies" />
+  </t:scenario>
+  <t:scenario xml:id="native-private-scheme">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0544">oauth21-13-b0544</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0568">oauth21-17-b0568</h:a>
+    </h:section>
+    <t:check name="Without a verified link, the app uses its private-use URI scheme, the reverse of a domain name it controls" />
+    <t:check name="The operating system hands the scheme's URL to the app that registered it, and the call succeeds" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-stdio">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0020">mcp-auth-b0020</h:a>
+    </h:section>
+    <t:check name="A server over STDIO gets its credentials from the environment" />
+    <t:check name="and the agent does not follow the authorization specification: no metadata, registration or authorization request" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-publish">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0023">cimd-03-b0023</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0027">cimd-03-b0027</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0030">cimd-03-b0030</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0032">cimd-03-b0032</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0015">mcp-registration-b0015</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0018">mcp-registration-b0018</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0010">cimd-00-b0010</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0021">cimd-03-b0021</h:a>
+    </h:section>
+    <t:check name="The document is served at the Client Identifier URL with 200 OK and a JSON media type" />
+    <t:check name="The Client Identifier URL is a short https URL with a path and no query" />
+    <t:check name="Its client_id is exactly the URL it is served at" />
+    <t:check name="It carries neither client_secret nor client_secret_expires_at, and no private key" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-fixed-content">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0048">cimd-03-b0048</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0010">cimd-00-b0010</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0021">cimd-03-b0021</h:a>
+    </h:section>
+    <t:check name="Its content does not depend on the request: a query, headers or cookies of the requester change nothing" />
+    <t:check name="The URL and the document stay the same over time and across a restart of the publisher" />
+  </t:scenario>
+  <t:scenario xml:id="cimd-publish-refused">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0030">cimd-03-b0030</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0032">cimd-03-b0032</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0015">mcp-registration-b0015</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0018">mcp-registration-b0018</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0010">cimd-00-b0010</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0021">cimd-03-b0021</h:a>
+    </h:section>
+    <t:check name="A document with client_secret, client_secret_expires_at, a private key or another client_id is never published" />
+    <t:check name="A document is published at an https URL only" />
+    <t:check name="A long URL, or one whose query could vary per instance, is not used as the Client Identifier URL" />
+  </t:scenario>
+</t:feature-suite>

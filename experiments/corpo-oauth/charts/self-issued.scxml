@@ -1,0 +1,191 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- A Self-Issued OpenID Provider (OIDC Core 7): the End-User's own OP, on their
+     device, at https://self-issued.me. It signs ID tokens with the device's key,
+     names itself as iss and the key's thumbprint as sub, and puts every Claim it
+     returns in the ID token. One actor per request.
+     cfg: {profile: the End-User's Claims record}
+     Events from the device's page: authorize {requestId, params} (params._length
+     is the request URL's length), share {requestId}, decline {requestId}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="self-issued" datamodel="ecmascript" initial="idle">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="req" expr="null" />
+    <data id="registration" expr="null" />
+    <data id="decoded" expr="null" />
+    <data id="jwk" expr="null" />
+    <data id="sub" expr="''" />
+    <data id="currentTime" expr="null" />
+    <data id="idToken" expr="''" />
+    <data id="error" expr="''" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="idle">
+    <transition event="authorize" target="validate">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="req" expr="_event.data.params" />
+    </transition>
+  </state>
+  <!-- OIDC Core 7.3: scope (with openid), response_type id_token, and the
+       client's redirect URI as its client_id; the whole URL at most 2048 ASCII
+       characters. Other parameters are ignored. -->
+  <state id="validate">
+    <transition cond="selfIssuedRequestProblem(req)==='invalid_client' || typeof req._length==='number' &amp;&amp; req._length&gt;2048" target="refused">
+      <assign location="error" expr="selfIssuedRequestProblem(req)" />
+    </transition>
+    <transition cond="selfIssuedRequestProblem(req)" target="errorResponse">
+      <assign location="error" expr="selfIssuedRequestProblem(req)" />
+    </transition>
+    <transition cond="typeof req.request==='string'" target="requestObject" />
+    <transition target="hint" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0592">oidc-core-b0592</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0593">oidc-core-b0593</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0594">oidc-core-b0594</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0600">oidc-core-b0600</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0601">oidc-core-b0601</h:a></h:p></h:aside>
+  </state>
+  <!-- OIDC Core 7.3: a Request Object by value (6.1), unsigned or signed with a key
+       of the client's registration parameter; its parameters take precedence. -->
+  <state id="requestObject">
+    <onentry>
+      <send type="urn:corpo:crypto" event="jwt-decode" id="jwt-decode">
+        <content expr="({jwt:req.request})" />
+      </send>
+    </onentry>
+    <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; _event.data.unsecured &amp;&amp; _event.data.header.alg==='none'" target="assembled">
+      <assign location="decoded" expr="_event.data" />
+    </transition>
+    <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; _event.data.header.alg==='RS256' &amp;&amp; registrationObject(req.registration) &amp;&amp; registrationObject(req.registration).jwks &amp;&amp; requestObjectKey(registrationObject(req.registration).jwks.keys,_event.data.header)" target="requestSignature">
+      <assign location="decoded" expr="_event.data" />
+    </transition>
+    <transition event="jwt-decode.ok" target="errorResponse">
+      <assign location="error" expr="'invalid_request_object'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0598">oidc-core-b0598</h:a></h:p></h:aside>
+  </state>
+  <state id="requestSignature">
+    <onentry>
+      <send type="urn:corpo:crypto" event="request-signature" id="request-signature">
+        <content expr="({jwt:req.request,jwk:requestObjectKey(registrationObject(req.registration).jwks.keys,decoded.header)})" />
+      </send>
+    </onentry>
+    <transition event="request-signature.ok" cond="_event.data.valid" target="assembled" />
+    <transition event="request-signature.ok" target="errorResponse">
+      <assign location="error" expr="'invalid_request_object'" />
+    </transition>
+  </state>
+  <state id="assembled">
+    <transition cond="decoded.claims.client_id!==undefined &amp;&amp; decoded.claims.client_id!==req.client_id || decoded.claims.response_type!==undefined &amp;&amp; decoded.claims.response_type!=='id_token'" target="errorResponse">
+      <assign location="error" expr="'invalid_request_object'" />
+    </transition>
+    <transition target="validate">
+      <assign location="req" expr="Object.assign(assembleRequest(req,decoded.claims),{_length:req._length})" />
+    </transition>
+  </state>
+  <!-- OIDC Core 7.3: an id_token_hint names this device's End-User, or the
+       request is for someone else. -->
+  <state id="hint">
+    <transition cond="typeof req.id_token_hint!=='string'" target="key" />
+    <transition target="hintDecode" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0595">oidc-core-b0595</h:a></h:p></h:aside>
+  </state>
+  <state id="hintDecode">
+    <onentry>
+      <send type="urn:corpo:crypto" event="jwt-decode" id="jwt-decode">
+        <content expr="({jwt:req.id_token_hint})" />
+      </send>
+    </onentry>
+    <transition event="jwt-decode.ok" cond="_event.data.valid" target="key">
+      <assign location="decoded" expr="_event.data" />
+    </transition>
+    <transition event="jwt-decode.ok" target="errorResponse">
+      <assign location="error" expr="'invalid_request'" />
+    </transition>
+  </state>
+  <!-- OIDC Core 7.4: sub_jwk, the device key's public part, and sub, its
+       thumbprint: base64url(SHA-256) of the JWK's required members (RFC 7638). -->
+  <state id="key">
+    <onentry>
+      <send type="urn:corpo:crypto" event="public-key" id="public-key">
+        <content expr="({keyRef:'self-issued'})" />
+      </send>
+    </onentry>
+    <transition event="public-key.ok" target="thumbprint">
+      <assign location="jwk" expr="({kty:_event.data.jwk.kty,n:_event.data.jwk.n,e:_event.data.jwk.e})" />
+    </transition>
+  </state>
+  <state id="thumbprint">
+    <onentry>
+      <send type="urn:corpo:crypto" event="hash" id="hash">
+        <content expr="({value:thumbprintInput(jwk)})" />
+      </send>
+    </onentry>
+    <transition event="hash.ok" cond="decoded &amp;&amp; typeof req.id_token_hint==='string' &amp;&amp; decoded.claims.sub!==_event.data.digest" target="errorResponse">
+      <assign location="error" expr="'login_required'" />
+    </transition>
+    <transition event="hash.ok" target="consent">
+      <assign location="sub" expr="_event.data.digest" />
+      <assign location="registration" expr="req.registration===undefined?null:registrationObject(req.registration)" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0604">oidc-core-b0604</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0610">oidc-core-b0610</h:a></h:p></h:aside>
+  </state>
+  <!-- The End-User decides on the device. OIDC Core 7.2.1: the registration
+       parameter tells the Self-Issued OP about the client; none of it is
+       required. -->
+  <state id="consent">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="consent">
+        <content expr="({requestId:requestId,status:200,headers:{'Content-Type':'text/html','X-Frame-Options':'DENY'},body:'&lt;!doctype html&gt;&lt;title&gt;Share your identity&lt;/title&gt;&lt;h1&gt;Share your identity with '+String(registration &amp;&amp; typeof registration.client_name==='string'?registration.client_name:req.client_id).replace(/[&lt;&gt;&amp;&quot;]/g,'')+'?&lt;/h1&gt;&lt;p&gt;Shared: '+Object.keys(selfIssuedClaims(cfg.profile,req)).join(', ').replace(/[&lt;&gt;&amp;&quot;]/g,'')+'&lt;/p&gt;&lt;form method=&quot;post&quot; action=&quot;/share&quot;&gt;&lt;button&gt;Share&lt;/button&gt;&lt;/form&gt;&lt;form method=&quot;post&quot; action=&quot;/decline&quot;&gt;&lt;button&gt;Decline&lt;/button&gt;&lt;/form&gt;'})" />
+      </send>
+    </onentry>
+    <transition event="share" target="clock">
+      <assign location="requestId" expr="_event.data.requestId" />
+    </transition>
+    <transition event="decline" target="errorResponse">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="error" expr="'access_denied'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0584">oidc-core-b0584</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0586">oidc-core-b0586</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0597">oidc-core-b0597</h:a></h:p></h:aside>
+  </state>
+  <state id="clock">
+    <onentry>
+      <send type="urn:corpo:clock" event="now" id="now">
+        <content expr="({})" />
+      </send>
+    </onentry>
+    <transition event="now.ok" target="sign">
+      <assign location="currentTime" expr="_event.data.seconds" />
+    </transition>
+  </state>
+  <!-- OIDC Core 7.4: "No Access Token is returned for accessing a UserInfo
+       Endpoint, so all Claims returned MUST be in the ID Token". -->
+  <state id="sign">
+    <onentry>
+      <send type="urn:corpo:crypto" event="sign" id="sign">
+        <content expr="({keyRef:'self-issued',type:'JWT',claims:Object.assign(selfIssuedClaims(cfg.profile,req),{iss:'https://self-issued.me',sub:sub,aud:req.client_id,iat:currentTime,exp:currentTime+300,sub_jwk:jwk},req.nonce!==undefined?{nonce:req.nonce}:{})})" />
+      </send>
+    </onentry>
+    <transition event="sign.ok" target="issued">
+      <assign location="idToken" expr="_event.data.jwt" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0596">oidc-core-b0596</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0611">oidc-core-b0611</h:a></h:p></h:aside>
+  </state>
+  <final id="issued">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="issued">
+        <content expr="({requestId:requestId,status:302,headers:{Location:req.client_id+'#'+['id_token='+encodeURIComponent(idToken)].concat(req.state!==undefined?['state='+encodeURIComponent(req.state)]:[]).join('&amp;')},body:''})" />
+      </send>
+    </onentry>
+  </final>
+  <final id="errorResponse">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="error">
+        <content expr="({requestId:requestId,status:302,headers:{Location:req.client_id+'#'+['error='+encodeURIComponent(error)].concat(req.state!==undefined?['state='+encodeURIComponent(req.state)]:[]).join('&amp;')},body:''})" />
+      </send>
+    </onentry>
+  </final>
+  <!-- No redirect URI to trust: the error stays on the device. -->
+  <final id="refused">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="refused">
+        <content expr="({requestId:requestId,status:400,headers:{},body:{error:error || 'invalid_request'}})" />
+      </send>
+    </onentry>
+  </final>
+</scxml>

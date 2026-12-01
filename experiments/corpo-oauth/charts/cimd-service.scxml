@@ -1,0 +1,170 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The CIMD Service of this authorization server (CIMD 03 appendix A, CIMD 00
+     "Client Metadata Documents for Development Purposes"): a developer posts
+     client metadata and gets a stable client identifier URL on this issuer,
+     <issuer>/cimd/<id>, which resolves to that metadata as a Client ID Metadata
+     Document until it expires. Documents it provisions are exempt from the MCP
+     redirect restriction (HTTPS or loopback), so an application on a developer's
+     machine can be authorized without exposing that machine; client-resolve
+     reads them from the store, never over HTTP.
+
+     req.operation is "provision" (req.metadata: the posted document) or "serve"
+     (req.id: the last path segment of the client identifier URL). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="cimd-service" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="refusal" expr="null" />
+    <data id="document" expr="null" />
+    <data id="identifier" expr="''" />
+    <data id="expires" expr="0" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="operation">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="operation">
+      <transition cond="req.operation==='provision'" target="provision" />
+      <transition cond="req.operation==='serve' &amp;&amp; typeof req.id==='string' &amp;&amp; /^[A-Za-z0-9_-]{16,128}$/.test(req.id)" target="serve" />
+      <transition target="notFound" />
+    </state>
+
+    <!-- Provisioning. "This service MAY require developers to provide additional
+         information about the client": here, nothing beyond the metadata. -->
+    <state id="provision" initial="validate">
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0160">cimd-03-b0160</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0163">cimd-03-b0163</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0164">cimd-03-b0164</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0024">cimd-00-b0024</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0025">cimd-00-b0025</h:a></h:p></h:aside>
+      <!-- The posted document is held to the rules of any Client ID Metadata
+           Document but the issuer's extra redirect restriction ("at least one
+           CIMD Service which is exempt from these restrictions"). The service,
+           not the developer, chooses the client_id. -->
+      <state id="validate">
+        <invoke id="metadata" src="client-metadata.scxml">
+          <param name="cfg" expr="cfg" />
+          <param name="input" expr="serviceDocumentInput(req.metadata,cfg)" />
+          <param name="urlClient" expr="true" />
+          <param name="exempt" expr="true" />
+        </invoke>
+        <transition event="done.invoke.metadata" cond="_event.data.client" target="identify">
+          <assign location="document" expr="_event.data.client" />
+        </transition>
+        <transition event="done.invoke.metadata" target="refused">
+          <assign location="refusal" expr="_event.data" />
+        </transition>
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0161">cimd-03-b0161</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0022">cimd-00-b0022</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0051">cimd-03-b0051</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0061">cimd-03-b0061</h:a></h:p></h:aside>
+      </state>
+      <state id="identify">
+        <onentry>
+          <send type="urn:corpo:crypto" event="random" id="random">
+            <content expr="({count:1})" />
+          </send>
+        </onentry>
+        <transition event="random.ok" target="provisionTime">
+          <assign location="identifier" expr="_event.data.values[0]" />
+          <assign location="document" expr="Object.assign(document,{client_id:cfg.issuer+'/cimd/'+_event.data.values[0]})" />
+        </transition>
+      </state>
+      <!-- "This service MAY expire clients from time to time": after a week. -->
+      <state id="provisionTime">
+        <onentry>
+          <send type="urn:corpo:clock" event="now" id="now">
+            <content expr="({})" />
+          </send>
+        </onentry>
+        <transition event="now.ok" target="save">
+          <assign location="expires" expr="_event.data.seconds+(cfg.cimdServiceLifetime || 604800)" />
+        </transition>
+      </state>
+      <state id="save">
+        <onentry>
+          <send type="urn:corpo:store" event="insert" id="insert">
+            <content expr="({namespace:'cimd-documents',key:identifier,value:{document:document,expires:expires}})" />
+          </send>
+        </onentry>
+        <transition event="insert.ok" cond="_event.data.inserted" target="provisioned" />
+        <transition event="insert.ok" target="failure" />
+      </state>
+    </state>
+
+    <!-- Serving. "The only requirement on a CIMD Service is that it MUST return
+         valid Client ID Metadata Documents for the client_ids that it provisions,
+         or return a status code indicating an error response (e.g., 404)." -->
+    <state id="serve" initial="load">
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0165">cimd-03-b0165</h:a></h:p></h:aside>
+      <state id="load">
+        <onentry>
+          <send type="urn:corpo:store" event="get" id="get">
+            <content expr="({namespace:'cimd-documents',key:req.id})" />
+          </send>
+        </onentry>
+        <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value &amp;&amp; _event.data.value.document &amp;&amp; typeof _event.data.value.expires==='number'" target="serveTime">
+          <assign location="document" expr="_event.data.value.document" />
+          <assign location="expires" expr="_event.data.value.expires" />
+        </transition>
+        <transition event="get.ok" target="notFound" />
+      </state>
+      <state id="serveTime">
+        <onentry>
+          <send type="urn:corpo:clock" event="now" id="now">
+            <content expr="({})" />
+          </send>
+        </onentry>
+        <transition event="now.ok" cond="expires&gt;_event.data.seconds" target="served" />
+        <transition event="now.ok" target="notFound" />
+      </state>
+    </state>
+
+    <final id="provisioned">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:201,headers:{'Cache-Control':'no-store'},body:{client_id:document.client_id,expires_at:expires,document:document}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="refused">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store'},body:refusal})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="served">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'max-age=60'},body:document})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="notFound">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:404,headers:{'Cache-Control':'no-store'},body:{error:'not_found'}})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="({requestId:req.requestId,status:503,headers:{'Cache-Control':'no-store'},body:{error:'temporarily_unavailable'}})" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

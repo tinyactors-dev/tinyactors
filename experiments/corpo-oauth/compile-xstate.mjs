@@ -1,0 +1,21 @@
+import {sxmlPath} from './toolchain.mjs';
+import { readdirSync,readFileSync,writeFileSync,mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {createHash} from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+const root=fileURLToPath(new URL('.',import.meta.url));
+const files=readdirSync(root+'charts').filter(n=>n.endsWith('.scxml')).sort();
+writeFileSync(root+'generated/chart-catalog.xml','<model xmlns="urn:corpo:model">'+files.map(file=>'<chart file="'+file+'"/>').join('')+'</model>');
+const sxml=sxmlPath();
+const model=JSON.parse(execFileSync(sxml,['xquery','--context-item=generated/chart-catalog.xml','--param','root='+root.replace(/\/$/,''),'--method=json','queries/scxml-json.xq'],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024}));
+const allowed=new Set(['scxml','datamodel','data','script','state','final','transition','onentry','onexit','send','content','param','cancel','assign','invoke','donedata','raise','log']);
+const attributes={scxml:['name','version','datamodel','initial'],state:['id','initial'],final:['id'],datamodel:[],data:['id','expr'],script:['src'],transition:['event','cond','target','type'],onentry:[],onexit:[],send:['type','event','eventexpr','target','targetexpr','delay','delayexpr','id','idlocation'],content:['expr'],param:['name','expr','location'],cancel:['sendid','sendidexpr'],assign:['location','expr'],invoke:['id','src'],donedata:[],raise:['event','eventexpr'],log:['label','expr']};
+function walk(n,file){if(n.ns!=='http://www.w3.org/2005/07/scxml')return;if(!allowed.has(n.tag))throw Error('Unsupported SCXML construct: '+n.tag);for(const a of Object.keys(n.attrs))if(!attributes[n.tag]?.includes(a))throw Error('Unsupported SCXML attribute '+n.tag+'@'+a);if(n.tag==='content' && n.children.length)throw Error('Literal XML content requires a supported serialization contract');if(n.tag==='script' && n.attrs.src){n.text=readFileSync(new URL(n.attrs.src,new URL('charts/'+file,import.meta.url)),'utf8');delete n.attrs.src;}for(const c of n.children)walk(c,file);}
+model.forEach((m,i)=>walk(m,files[i]));
+const factories=model.map((m,i)=>({name:m.attrs.name,identifier:m.attrs.name.replaceAll('-','_'),index:i}));
+writeFileSync(root+'generated/xstate-model.json',JSON.stringify(model));
+writeFileSync(root+'generated/provider-machines.ts','// Generated automatically from canonical SCXML. Do not edit.\nimport { buildMachine } from "../xstate-runtime.mjs";\nexport const model = '+JSON.stringify(model,null,2)+' as const;\n'+factories.map(m=>'export const '+m.identifier+' = (runtime: any) => buildMachine(model['+m.index+'], runtime);').join('\n')+'\nexport const factories = {'+factories.map(m=>JSON.stringify(m.name)+':'+m.identifier).join(',')+'};\n');
+writeFileSync(root+'generated/provider-machines.mjs','// Generated automatically from canonical SCXML. Plain JavaScript for package consumers.\nimport { buildMachine } from \"../xstate-runtime.mjs\";\nexport const model = '+JSON.stringify(model,null,2)+';\n'+factories.map(m=>'export const '+m.identifier+' = (runtime) => buildMachine(model['+m.index+'], runtime);').join('\n')+'\nexport const factories = {'+factories.map(m=>JSON.stringify(m.name)+':'+m.identifier).join(',')+'};\n');
+const sources=files.map(f=>'charts/'+f).concat(['protocol/policy.js','xstate-runtime.mjs','generated/xstate-model.json','generated/provider-machines.ts','generated/provider-machines.mjs']);
+writeFileSync(root+'generated/xstate-sources.mjs','// Generated source manifest.\nexport const sources='+JSON.stringify(sources.map(file=>({file,sha256:createHash('sha256').update(readFileSync(root+file)).digest('hex')})))+';\n');
+console.log('Generated '+model.length+' XState machine factories as TypeScript and package JavaScript');

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This project's server (server.mjs) in its oidc-dynamic profile, behind a TLS
+     frontend at https://localhost:8444. The test CA is given to the run. -->
+<v:target xmlns:v="urn:corpo:verify" name="corpo-dynamic" version="1">
+  <v:description>Corpo dynamic OpenID provider, authorization server and MCP resource, oidc-dynamic profile</v:description>
+  <v:role>authorization-server</v:role>
+  <v:role>openid-provider</v:role>
+  <v:role>resource-server</v:role>
+  <v:issuer>https://localhost:8444</v:issuer>
+  <v:resource>https://localhost:8444/mcp</v:resource>
+  <v:profile>oidc-dynamic</v:profile>
+  <v:features>
+    <v:feature name="authorization-server-metadata"/>
+    <v:feature name="openid-discovery"/>
+    <v:feature name="dynamic-registration"/>
+    <v:feature name="client-id-metadata-documents"/>
+    <v:feature name="cimd-service"/>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="refresh-tokens"/>
+    <v:feature name="refresh-rotation"/>
+    <v:feature name="revocation"/>
+    <v:feature name="introspection"/>
+    <v:feature name="protected-resource-metadata"/>
+    <v:feature name="jwt-access-tokens"/>
+    <v:feature name="openid"/>
+    <v:feature name="userinfo"/>
+    <v:feature name="implicit-flow"/>
+  </v:features>
+  <v:scope purpose="resource">mcp:read</v:scope>
+  <v:scope purpose="openid">openid</v:scope>
+  <v:scope purpose="offline">offline_access</v:scope>
+  <v:conduct kind="test"/>
+  <v:bindings>
+    <v:binding name="sign-in" module="../bindings/server-corpo.mjs"/>
+    <v:binding name="provisioning" module="../bindings/server-corpo.mjs"/>
+  </v:bindings>
+</v:target>

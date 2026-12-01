@@ -1,0 +1,1227 @@
+<s:spec xmlns:s="urn:corpo:specs" xml:id="rfc9728" title="Protected Resource Metadata" source="https://www.rfc-editor.org/rfc/rfc9728.xml" sha256="a9a4a22b371afb868ca03e1310339a164133d29f30421e4e82e84c465f4be1c7" format="rfcxml"><s:block xml:id="rfc9728-b0001" source-fragment="section-abstract-1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	This specification defines a metadata format that
+	an OAuth 2.0 client or authorization server can use to obtain
+	the information needed to interact with
+	an OAuth 2.0 protected resource.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-abstract-1">
+	This specification defines a metadata format that
+	an OAuth 2.0 client or authorization server can use to obtain
+	the information needed to interact with
+	an OAuth 2.0 protected resource.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0002" source-fragment="section-boilerplate.1-1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[1]/Q{}t[1]" heading="Status of This Memo" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            This is an Internet Standards Track document.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-boilerplate.1-1">
+            This is an Internet Standards Track document.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0003" source-fragment="section-boilerplate.1-2" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[1]/Q{}t[2]" heading="Status of This Memo" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            This document is a product of the Internet Engineering Task Force
+            (IETF).  It represents the consensus of the IETF community.  It has
+            received public review and has been approved for publication by
+            the Internet Engineering Steering Group (IESG).  Further
+            information on Internet Standards is available in Section 2 of 
+            RFC 7841.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-boilerplate.1-2">
+            This document is a product of the Internet Engineering Task Force
+            (IETF).  It represents the consensus of the IETF community.  It has
+            received public review and has been approved for publication by
+            the Internet Engineering Steering Group (IESG).  Further
+            information on Internet Standards is available in Section 2 of 
+            RFC 7841.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0004" source-fragment="section-boilerplate.1-3" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[1]/Q{}t[3]" heading="Status of This Memo" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            Information about the current status of this document, any
+            errata, and how to provide feedback on it may be obtained at
+            <h:a href="https://www.rfc-editor.org/info/rfc9728">[https://www.rfc-editor.org/info/rfc9728]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-boilerplate.1-3">
+            Information about the current status of this document, any
+            errata, and how to provide feedback on it may be obtained at
+            <eref target="https://www.rfc-editor.org/info/rfc9728" brackets="none"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0005" source-fragment="section-boilerplate.2-1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[2]/Q{}t[1]" heading="Copyright Notice" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            Copyright (c) 2025 IETF Trust and the persons identified as the
+            document authors. All rights reserved.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-boilerplate.2-1">
+            Copyright (c) 2025 IETF Trust and the persons identified as the
+            document authors. All rights reserved.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0006" source-fragment="section-boilerplate.2-2" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[2]/Q{}t[2]" heading="Copyright Notice" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            This document is subject to BCP 78 and the IETF Trust's Legal
+            Provisions Relating to IETF Documents
+            (<h:a href="https://trustee.ietf.org/license-info">[https://trustee.ietf.org/license-info]</h:a>) in effect on the date of
+            publication of this document. Please review these documents
+            carefully, as they describe your rights and restrictions with
+            respect to this document. Code Components extracted from this
+            document must include Revised BSD License text as described in
+            Section 4.e of the Trust Legal Provisions and are provided without
+            warranty as described in the Revised BSD License.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-boilerplate.2-2">
+            This document is subject to BCP 78 and the IETF Trust's Legal
+            Provisions Relating to IETF Documents
+            (<eref target="https://trustee.ietf.org/license-info" brackets="none"/>) in effect on the date of
+            publication of this document. Please review these documents
+            carefully, as they describe your rights and restrictions with
+            respect to this document. Code Components extracted from this
+            document must include Revised BSD License text as described in
+            Section 4.e of the Trust Legal Provisions and are provided without
+            warranty as described in the Revised BSD License.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0007" source-fragment="section-toc.1-1.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-1">[section-1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-introduction">Introduction</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" keepWithNext="true" pn="section-toc.1-1.1.1"><xref derivedContent="1" format="counter" sectionFormat="of" target="section-1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-introduction">Introduction</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0008" source-fragment="section-toc.1-1.1.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[1]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-1.1">[section-1.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-requirements-notation-and-c">Requirements Notation and Conventions</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" keepWithNext="true" pn="section-toc.1-1.1.2.1.1"><xref derivedContent="1.1" format="counter" sectionFormat="of" target="section-1.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-requirements-notation-and-c">Requirements Notation and Conventions</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0009" source-fragment="section-toc.1-1.1.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[1]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-1.2">[section-1.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-terminology">Terminology</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" keepWithNext="true" pn="section-toc.1-1.1.2.2.1"><xref derivedContent="1.2" format="counter" sectionFormat="of" target="section-1.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-terminology">Terminology</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0010" source-fragment="section-toc.1-1.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-2">[section-2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-protected-resource-metadata">Protected Resource Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.2.1"><xref derivedContent="2" format="counter" sectionFormat="of" target="section-2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-protected-resource-metadata">Protected Resource Metadata</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0011" source-fragment="section-toc.1-1.2.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-2.1">[section-2.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-human-readable-resource-met">Human-Readable Resource Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.2.2.1.1"><xref derivedContent="2.1" format="counter" sectionFormat="of" target="section-2.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-human-readable-resource-met">Human-Readable Resource Metadata</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0012" source-fragment="section-toc.1-1.2.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-2.2">[section-2.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-signed-protected-resource-m">Signed Protected Resource Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.2.2.2.1"><xref derivedContent="2.2" format="counter" sectionFormat="of" target="section-2.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-signed-protected-resource-m">Signed Protected Resource Metadata</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0013" source-fragment="section-toc.1-1.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-3">[section-3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-obtaining-protected-resourc">Obtaining Protected Resource Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.3.1"><xref derivedContent="3" format="counter" sectionFormat="of" target="section-3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-obtaining-protected-resourc">Obtaining Protected Resource Metadata</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0014" source-fragment="section-toc.1-1.3.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-3.1">[section-3.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-protected-resource-metadata-">Protected Resource Metadata Request</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.3.2.1.1"><xref derivedContent="3.1" format="counter" sectionFormat="of" target="section-3.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-protected-resource-metadata-">Protected Resource Metadata Request</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0015" source-fragment="section-toc.1-1.3.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-3.2">[section-3.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-protected-resource-metadata-r">Protected Resource Metadata Response</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.3.2.2.1"><xref derivedContent="3.2" format="counter" sectionFormat="of" target="section-3.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-protected-resource-metadata-r">Protected Resource Metadata Response</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0016" source-fragment="section-toc.1-1.3.2.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-3.3">[section-3.3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-protected-resource-metadata-v">Protected Resource Metadata Validation</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.3.2.3.1"><xref derivedContent="3.3" format="counter" sectionFormat="of" target="section-3.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-protected-resource-metadata-v">Protected Resource Metadata Validation</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0017" source-fragment="section-toc.1-1.4.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[4]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-4">[section-4]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-authorization-server-metada">Authorization Server Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.4.1"><xref derivedContent="4" format="counter" sectionFormat="of" target="section-4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-authorization-server-metada">Authorization Server Metadata</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0018" source-fragment="section-toc.1-1.5.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[5]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-5">[section-5]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-use-of-www-authenticate-for">Use of WWW-Authenticate for Protected Resource Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.5.1"><xref derivedContent="5" format="counter" sectionFormat="of" target="section-5"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-use-of-www-authenticate-for">Use of WWW-Authenticate for Protected Resource Metadata</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0019" source-fragment="section-toc.1-1.5.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[5]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-5.1">[section-5.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-www-authenticate-response">WWW-Authenticate Response</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.5.2.1.1"><xref derivedContent="5.1" format="counter" sectionFormat="of" target="section-5.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-www-authenticate-response">WWW-Authenticate Response</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0020" source-fragment="section-toc.1-1.5.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[5]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-5.2">[section-5.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-changes-to-resource-metadat">Changes to Resource Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.5.2.2.1"><xref derivedContent="5.2" format="counter" sectionFormat="of" target="section-5.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-changes-to-resource-metadat">Changes to Resource Metadata</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0021" source-fragment="section-toc.1-1.5.2.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[5]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-5.3">[section-5.3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-client-identifier-and-clien">Client Identifier and Client Authentication</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.5.2.3.1"><xref derivedContent="5.3" format="counter" sectionFormat="of" target="section-5.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-client-identifier-and-clien">Client Identifier and Client Authentication</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0022" source-fragment="section-toc.1-1.5.2.4.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[5]/Q{}ul[1]/Q{}li[4]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-5.4">[section-5.4]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-compatibility-with-other-au">Compatibility with Other Authentication Methods</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.5.2.4.1"><xref derivedContent="5.4" format="counter" sectionFormat="of" target="section-5.4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-compatibility-with-other-au">Compatibility with Other Authentication Methods</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0023" source-fragment="section-toc.1-1.6.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[6]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-6">[section-6]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-string-operations">String Operations</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.6.1"><xref derivedContent="6" format="counter" sectionFormat="of" target="section-6"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-string-operations">String Operations</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0024" source-fragment="section-toc.1-1.7.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7">[section-7]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-security-considerations">Security Considerations</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.1"><xref derivedContent="7" format="counter" sectionFormat="of" target="section-7"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-security-considerations">Security Considerations</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0025" source-fragment="section-toc.1-1.7.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.1">[section-7.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-tls-requirements">TLS Requirements</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.1.1"><xref derivedContent="7.1" format="counter" sectionFormat="of" target="section-7.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-tls-requirements">TLS Requirements</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0026" source-fragment="section-toc.1-1.7.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.2">[section-7.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-scopes">Scopes</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.2.1"><xref derivedContent="7.2" format="counter" sectionFormat="of" target="section-7.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-scopes">Scopes</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0027" source-fragment="section-toc.1-1.7.2.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.3">[section-7.3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-impersonation-attacks">Impersonation Attacks</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.3.1"><xref derivedContent="7.3" format="counter" sectionFormat="of" target="section-7.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-impersonation-attacks">Impersonation Attacks</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0028" source-fragment="section-toc.1-1.7.2.4.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[4]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.4">[section-7.4]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-audience-restricted-access-">Audience-Restricted Access Tokens</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.4.1"><xref derivedContent="7.4" format="counter" sectionFormat="of" target="section-7.4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-audience-restricted-access-">Audience-Restricted Access Tokens</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0029" source-fragment="section-toc.1-1.7.2.5.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[5]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.5">[section-7.5]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-publishing-metadata-in-a-st">Publishing Metadata in a Standard Format</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.5.1"><xref derivedContent="7.5" format="counter" sectionFormat="of" target="section-7.5"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-publishing-metadata-in-a-st">Publishing Metadata in a Standard Format</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0030" source-fragment="section-toc.1-1.7.2.6.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[6]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.6">[section-7.6]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-authorization-servers">Authorization Servers</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.6.1"><xref derivedContent="7.6" format="counter" sectionFormat="of" target="section-7.6"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-authorization-servers">Authorization Servers</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0031" source-fragment="section-toc.1-1.7.2.7.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[7]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.7">[section-7.7]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-server-side-request-forgery">Server-Side Request Forgery (SSRF)</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.7.1"><xref derivedContent="7.7" format="counter" sectionFormat="of" target="section-7.7"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-server-side-request-forgery">Server-Side Request Forgery (SSRF)</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0032" source-fragment="section-toc.1-1.7.2.8.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[8]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.8">[section-7.8]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-phishing">Phishing</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.8.1"><xref derivedContent="7.8" format="counter" sectionFormat="of" target="section-7.8"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-phishing">Phishing</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0033" source-fragment="section-toc.1-1.7.2.9.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[9]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.9">[section-7.9]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-differences-between-unsigne">Differences Between Unsigned and Signed Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.9.1"><xref derivedContent="7.9" format="counter" sectionFormat="of" target="section-7.9"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-differences-between-unsigne">Differences Between Unsigned and Signed Metadata</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0034" source-fragment="section-toc.1-1.7.2.10.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[10]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-7.10">[section-7.10]</h:a>. <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-metadata-caching">Metadata Caching</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.7.2.10.1"><xref derivedContent="7.10" format="counter" sectionFormat="of" target="section-7.10"/>. <xref derivedContent="" format="title" sectionFormat="of" target="name-metadata-caching">Metadata Caching</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0035" source-fragment="section-toc.1-1.8.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-8">[section-8]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-iana-considerations">IANA Considerations</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.8.1"><xref derivedContent="8" format="counter" sectionFormat="of" target="section-8"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-iana-considerations">IANA Considerations</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0036" source-fragment="section-toc.1-1.8.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-8.1">[section-8.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-oauth-protected-resource-me">OAuth Protected Resource Metadata Registry</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.8.2.1.1"><xref derivedContent="8.1" format="counter" sectionFormat="of" target="section-8.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-oauth-protected-resource-me">OAuth Protected Resource Metadata Registry</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0037" source-fragment="section-toc.1-1.8.2.1.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}ul[1]/Q{}li[1]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-8.1.1">[section-8.1.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-registration-template">Registration Template</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.8.2.1.2.1.1"><xref derivedContent="8.1.1" format="counter" sectionFormat="of" target="section-8.1.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-registration-template">Registration Template</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0038" source-fragment="section-toc.1-1.8.2.1.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}ul[1]/Q{}li[1]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-8.1.2">[section-8.1.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-initial-registry-contents">Initial Registry Contents</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.8.2.1.2.2.1"><xref derivedContent="8.1.2" format="counter" sectionFormat="of" target="section-8.1.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-initial-registry-contents">Initial Registry Contents</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0039" source-fragment="section-toc.1-1.8.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-8.2">[section-8.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-oauth-authorization-server-">OAuth Authorization Server Metadata Registry</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.8.2.2.1"><xref derivedContent="8.2" format="counter" sectionFormat="of" target="section-8.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-oauth-authorization-server-">OAuth Authorization Server Metadata Registry</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0040" source-fragment="section-toc.1-1.8.2.2.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-8.2.1">[section-8.2.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-registry-contents">Registry Contents</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.8.2.2.2.1.1"><xref derivedContent="8.2.1" format="counter" sectionFormat="of" target="section-8.2.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-registry-contents">Registry Contents</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0041" source-fragment="section-toc.1-1.8.2.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-8.3">[section-8.3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-well-known-uris-registry">Well-Known URIs Registry</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.8.2.3.1"><xref derivedContent="8.3" format="counter" sectionFormat="of" target="section-8.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-well-known-uris-registry">Well-Known URIs Registry</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0042" source-fragment="section-toc.1-1.8.2.3.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}ul[1]/Q{}li[3]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-8.3.1">[section-8.3.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-registry-contents-2">Registry Contents</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.8.2.3.2.1.1"><xref derivedContent="8.3.1" format="counter" sectionFormat="of" target="section-8.3.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-registry-contents-2">Registry Contents</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0043" source-fragment="section-toc.1-1.9.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-9">[section-9]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-references">References</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.9.1"><xref derivedContent="9" format="counter" sectionFormat="of" target="section-9"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-references">References</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0044" source-fragment="section-toc.1-1.9.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-9.1">[section-9.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-normative-references">Normative References</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.9.2.1.1"><xref derivedContent="9.1" format="counter" sectionFormat="of" target="section-9.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-normative-references">Normative References</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0045" source-fragment="section-toc.1-1.9.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-9.2">[section-9.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-informative-references">Informative References</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.9.2.2.1"><xref derivedContent="9.2" format="counter" sectionFormat="of" target="section-9.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-informative-references">Informative References</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0046" source-fragment="section-toc.1-1.10.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[10]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-appendix.a">[section-appendix.a]</h:a><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-acknowledgements">Acknowledgements</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.10.1"><xref derivedContent="" format="none" sectionFormat="of" target="section-appendix.a"/><xref derivedContent="" format="title" sectionFormat="of" target="name-acknowledgements">Acknowledgements</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0047" source-fragment="section-toc.1-1.11.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[11]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#section-appendix.b">[section-appendix.b]</h:a><h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#name-authors-addresses">Authors' Addresses</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-toc.1-1.11.1"><xref derivedContent="" format="none" sectionFormat="of" target="section-appendix.b"/><xref derivedContent="" format="title" sectionFormat="of" target="name-authors-addresses">Authors' Addresses</xref></t></s:original></s:block><s:block xml:id="rfc9728-b0048" source-fragment="section-1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[1]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	This specification defines a metadata format
+	enabling OAuth 2.0 clients and authorization servers to obtain information needed
+	to interact with an OAuth 2.0 protected resource.
+	The structure and content of this specification are intentionally as parallel as possible to
+	(1) <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7591">"OAuth 2.0 Dynamic Client Registration Protocol"</h:a>,
+	which enables a client to provide metadata about itself
+	to an OAuth 2.0 authorization server and (2) "<h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>" <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>,
+	which enables a client to obtain metadata about
+	an OAuth 2.0 authorization server.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1-1">
+	This specification defines a metadata format
+	enabling OAuth 2.0 clients and authorization servers to obtain information needed
+	to interact with an OAuth 2.0 protected resource.
+	The structure and content of this specification are intentionally as parallel as possible to
+	(1) <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591">"OAuth 2.0 Dynamic Client Registration Protocol"</xref>,
+	which enables a client to provide metadata about itself
+	to an OAuth 2.0 authorization server and (2) "<xref target="RFC8414" format="title" sectionFormat="of" derivedContent="OAuth 2.0 Authorization Server Metadata"/>" <xref target="RFC8414" format="default" sectionFormat="of" derivedContent="RFC8414"/>,
+	which enables a client to obtain metadata about
+	an OAuth 2.0 authorization server.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0049" source-fragment="section-1-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[2]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	The means by which the client obtains the location
+	of the protected resource
+	is out of scope for this document.
+	In some cases, the location may be manually configured into the client;
+	for example, an email client could provide an interface for a user to enter
+	the URL of their <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8620">JSON Meta Application Protocol (JMAP) server</h:a>.
+	In other cases, it may be dynamically discovered;
+	for example, a user could enter their email address into an email client,
+	the client could perform <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7033">WebFinger discovery</h:a>
+	(in a manner related to the description in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#OpenID.Discovery">[OpenID.Discovery]</h:a>) to find the resource server, and the client could then fetch the resource server metadata
+	to find the authorization server to use to obtain authorization
+	to access the user's email.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1-2">
+	The means by which the client obtains the location
+	of the protected resource
+	is out of scope for this document.
+	In some cases, the location may be manually configured into the client;
+	for example, an email client could provide an interface for a user to enter
+	the URL of their <xref target="RFC8620" format="default" sectionFormat="of" derivedContent="RFC8620">JSON Meta Application Protocol (JMAP) server</xref>.
+	In other cases, it may be dynamically discovered;
+	for example, a user could enter their email address into an email client,
+	the client could perform <xref target="RFC7033" format="default" sectionFormat="of" derivedContent="RFC7033">WebFinger discovery</xref>
+	(in a manner related to the description in <xref target="OpenID.Discovery" section="2" relative="#IssuerDiscovery" format="default" sectionFormat="of" derivedLink="https://openid.net/specs/openid-connect-discovery-1_0.html#IssuerDiscovery" derivedContent="OpenID.Discovery"/>) to find the resource server, and the client could then fetch the resource server metadata
+	to find the authorization server to use to obtain authorization
+	to access the user's email.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0050" source-fragment="section-1-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[3]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	The metadata for a protected resource
+	is retrieved from a well-known location as a JSON <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8259">[RFC8259]</h:a> document,
+	which declares information about its capabilities and, optionally, its relationships with other services.
+	This process is described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfig">[PRConfig]</h:a>.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1-3">
+	The metadata for a protected resource
+	is retrieved from a well-known location as a JSON <xref target="RFC8259" format="default" sectionFormat="of" derivedContent="RFC8259"/> document,
+	which declares information about its capabilities and, optionally, its relationships with other services.
+	This process is described in <xref target="PRConfig" format="default" sectionFormat="of" derivedContent="Section 3"/>.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0051" source-fragment="section-1-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[4]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	This metadata can be communicated either in a self-asserted fashion or as
+	a set of signed metadata values represented as claims
+	in a JSON Web Token (JWT) <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7519">[RFC7519]</h:a>.
+	In the JWT case, the issuer is vouching for
+	the validity of the data about the protected resource.
+	This is analogous to the role that the software statement
+	plays in OAuth Dynamic Client Registration <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7591">[RFC7591]</h:a>.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1-4">
+	This metadata can be communicated either in a self-asserted fashion or as
+	a set of signed metadata values represented as claims
+	in a JSON Web Token (JWT) <xref target="RFC7519" format="default" sectionFormat="of" derivedContent="JWT"/>.
+	In the JWT case, the issuer is vouching for
+	the validity of the data about the protected resource.
+	This is analogous to the role that the software statement
+	plays in OAuth Dynamic Client Registration <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/>.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0052" source-fragment="section-1-5" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[5]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Each protected resource publishing metadata about itself makes its own
+	metadata document available at a well-known location
+	deterministically derived from the protected resource's URL,
+	even when the resource server implements multiple protected resources.
+	This prevents attackers from publishing metadata that supposedly describes
+	the protected resource but that is not actually authoritative for
+	the protected resource, as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#Impersonation">[Impersonation]</h:a>.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1-5">
+	Each protected resource publishing metadata about itself makes its own
+	metadata document available at a well-known location
+	deterministically derived from the protected resource's URL,
+	even when the resource server implements multiple protected resources.
+	This prevents attackers from publishing metadata that supposedly describes
+	the protected resource but that is not actually authoritative for
+	the protected resource, as described in <xref target="Impersonation" format="default" sectionFormat="of" derivedContent="Section 7.3"/>.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0053" source-fragment="section-1-6" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[6]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	<h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRMetadata">[PRMetadata]</h:a> defines metadata parameters that a protected
+	      resource can publish, which includes things like which scopes are
+	      supported, how a client can present an access token, and more.
+	      These values, such as the <h:code>jwks_uri</h:code> (see <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRMetadata">[PRMetadata]</h:a>),
+              may be used with other specifications; for example, the public keys
+              published in the <h:code>jwks_uri</h:code> can be used to verify the signed
+              resource responses, as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#FAPI.MessageSigning">[FAPI.MessageSigning]</h:a>.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1-6">
+	<xref target="PRMetadata" format="default" sectionFormat="of" derivedContent="Section 2"/> defines metadata parameters that a protected
+	      resource can publish, which includes things like which scopes are
+	      supported, how a client can present an access token, and more.
+	      These values, such as the <tt>jwks_uri</tt> (see <xref target="PRMetadata" format="default" sectionFormat="of" derivedContent="Section 2"/>),
+              may be used with other specifications; for example, the public keys
+              published in the <tt>jwks_uri</tt> can be used to verify the signed
+              resource responses, as described in <xref target="FAPI.MessageSigning" format="default" sectionFormat="of" derivedContent="FAPI.MessageSigning"/>.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0054" source-fragment="section-1-7" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[7]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	<h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#WWW-Authenticate">[WWW-Authenticate]</h:a> describes the use of
+	<h:code>WWW-Authenticate</h:code> by protected resources
+	to dynamically inform clients of
+	the URL of their protected resource metadata.
+	This use of <h:code>WWW-Authenticate</h:code> can indicate that
+	the protected resource metadata may have changed.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1-7">
+	<xref target="WWW-Authenticate" format="default" sectionFormat="of" derivedContent="Section 5"/> describes the use of
+	<tt>WWW-Authenticate</tt> by protected resources
+	to dynamically inform clients of
+	the URL of their protected resource metadata.
+	This use of <tt>WWW-Authenticate</tt> can indicate that
+	the protected resource metadata may have changed.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0055" source-fragment="section-1.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}section[1]/Q{}t[1]" heading="Requirements Notation and Conventions" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+    The key words "MUST", "MUST NOT",
+    "REQUIRED", "SHALL", "SHALL NOT",
+    "SHOULD", "SHOULD NOT",
+    "RECOMMENDED", "NOT RECOMMENDED",
+    "MAY", and "OPTIONAL" in this document are to be
+    interpreted as described in BCP 14 <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC2119">[RFC2119]</h:a> <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8174">[RFC8174]</h:a> when, and only when, they appear in all capitals, as
+    shown here.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1.1-1">
+    The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>",
+    "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>",
+    "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>",
+    "<bcp14>RECOMMENDED</bcp14>", "<bcp14>NOT RECOMMENDED</bcp14>",
+    "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be
+    interpreted as described in BCP 14 <xref target="RFC2119" format="default" sectionFormat="of" derivedContent="RFC2119"/> <xref target="RFC8174" format="default" sectionFormat="of" derivedContent="RFC8174"/> when, and only when, they appear in all capitals, as
+    shown here.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0056" source-fragment="section-1.1-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}section[1]/Q{}t[2]" heading="Requirements Notation and Conventions" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  All applications of <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7515">JSON Web Signature (JWS) data structures</h:a>
+	  and <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7516">JSON Web Encryption (JWE) data structures</h:a>
+	  as discussed in this specification utilize
+	  the JWS Compact Serialization or the JWE Compact Serialization;
+	  the JWS JSON Serialization and the JWE JSON Serialization are not used.
+	  Choosing a single serialization is intended to facilitate interoperability.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1.1-2">
+	  All applications of <xref target="RFC7515" format="default" sectionFormat="of" derivedContent="JWS">JSON Web Signature (JWS) data structures</xref>
+	  and <xref target="RFC7516" format="default" sectionFormat="of" derivedContent="JWE">JSON Web Encryption (JWE) data structures</xref>
+	  as discussed in this specification utilize
+	  the JWS Compact Serialization or the JWE Compact Serialization;
+	  the JWS JSON Serialization and the JWE JSON Serialization are not used.
+	  Choosing a single serialization is intended to facilitate interoperability.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0057" source-fragment="section-1.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}section[2]/Q{}t[1]" heading="Terminology" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  This specification uses the terms "access token", "authorization code",
+	  "authorization server",
+	  "client", "client authentication", "client identifier",
+	  "protected resource", and
+	  "resource server"
+	  defined by <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC6749">OAuth 2.0</h:a>, and
+	  the terms "Claim Name" and "JSON Web Token (JWT)"
+	  defined by "<h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7519">[RFC7519]</h:a>" <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7519">[RFC7519]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1.2-1">
+	  This specification uses the terms "access token", "authorization code",
+	  "authorization server",
+	  "client", "client authentication", "client identifier",
+	  "protected resource", and
+	  "resource server"
+	  defined by <xref target="RFC6749" format="default" sectionFormat="of" derivedContent="RFC6749">OAuth 2.0</xref>, and
+	  the terms "Claim Name" and "JSON Web Token (JWT)"
+	  defined by "<xref target="RFC7519" format="title" sectionFormat="of" derivedContent="JSON Web Token (JWT)"/>" <xref target="RFC7519" format="default" sectionFormat="of" derivedContent="JWT"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0058" source-fragment="section-1.2-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}section[2]/Q{}t[2]" heading="Terminology" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  This specification defines the following term:
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-1.2-2">
+	  This specification defines the following term:
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0059" source-fragment="section-2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}t[1]" heading="Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Protected resources can have metadata describing their configuration.
+	The following protected resource metadata parameters
+	are used by this specification and are registered in the
+	"OAuth Protected Resource Metadata" registry
+	established in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRMetadataReg">[PRMetadataReg]</h:a>:
+
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-2-1">
+	Protected resources can have metadata describing their configuration.
+	The following protected resource metadata parameters
+	are used by this specification and are registered in the
+	"OAuth Protected Resource Metadata" registry
+	established in <xref target="PRMetadataReg" format="default" sectionFormat="of" derivedContent="Section 8.1"/>:
+
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0060" source-fragment="section-2-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}t[2]" heading="Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Additional protected resource metadata parameters MAY also be used.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-2-3">
+	Additional protected resource metadata parameters <bcp14>MAY</bcp14> also be used.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0061" source-fragment="section-2.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[1]/Q{}t[1]" heading="Human-Readable Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Human-readable resource metadata values
+	  and resource metadata values that reference human-readable content
+	  MAY be represented in multiple languages and scripts.
+	  For example, the values of fields such as
+	  <h:code>resource_name</h:code>,
+	  <h:code>resource_documentation</h:code>,
+	  <h:code>resource_tos_uri</h:code>, and
+	  <h:code>resource_policy_uri</h:code>
+	  might have multiple locale-specific metadata values
+	  to facilitate use in different locations.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-2.1-1">
+	  Human-readable resource metadata values
+	  and resource metadata values that reference human-readable content
+	  <bcp14>MAY</bcp14> be represented in multiple languages and scripts.
+	  For example, the values of fields such as
+	  <tt>resource_name</tt>,
+	  <tt>resource_documentation</tt>,
+	  <tt>resource_tos_uri</tt>, and
+	  <tt>resource_policy_uri</tt>
+	  might have multiple locale-specific metadata values
+	  to facilitate use in different locations.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0062" source-fragment="section-2.1-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[1]/Q{}t[2]" heading="Human-Readable Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  To specify the languages and scripts, language tags <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#BCP47">[BCP47]</h:a>
+	  are added to resource metadata parameter names,
+	  delimited by a <h:code>#</h:code> character.
+	  Since member names as discussed in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8259">JSON</h:a> are case sensitive,
+	  it is RECOMMENDED that language tag values used in Claim Names be spelled
+	  using the character case with which they are registered in the
+	  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#IANA.Language">"Language Subtag Registry"</h:a>.
+	  In particular, normally, language names are spelled with lowercase
+	  characters, region names are spelled with uppercase characters,
+	  and languages are spelled with mixed-case characters.
+	  However, since language tag values are case insensitive per <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#BCP47">[BCP47]</h:a>,
+	  implementations SHOULD interpret the language tag values supplied
+	  in a case-insensitive manner.
+	  Per the recommendations in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#BCP47">[BCP47]</h:a>, language tag values used in
+	  metadata parameter names should only be as specific as is necessary.
+	  For instance, using <h:code>fr</h:code> might be sufficient
+	  in many contexts, rather than <h:code>fr-CA</h:code>
+	  or <h:code>fr-FR</h:code>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-2.1-2">
+	  To specify the languages and scripts, language tags <xref target="BCP47" format="default" sectionFormat="of" derivedContent="BCP47"/>
+	  are added to resource metadata parameter names,
+	  delimited by a <tt>#</tt> character.
+	  Since member names as discussed in <xref target="RFC8259" format="default" sectionFormat="of" derivedContent="RFC8259">JSON</xref> are case sensitive,
+	  it is <bcp14>RECOMMENDED</bcp14> that language tag values used in Claim Names be spelled
+	  using the character case with which they are registered in the
+	  <xref target="IANA.Language" format="default" sectionFormat="of" derivedContent="IANA.Language">"Language Subtag Registry"</xref>.
+	  In particular, normally, language names are spelled with lowercase
+	  characters, region names are spelled with uppercase characters,
+	  and languages are spelled with mixed-case characters.
+	  However, since language tag values are case insensitive per <xref target="BCP47" format="default" sectionFormat="of" derivedContent="BCP47"/>,
+	  implementations <bcp14>SHOULD</bcp14> interpret the language tag values supplied
+	  in a case-insensitive manner.
+	  Per the recommendations in <xref target="BCP47" format="default" sectionFormat="of" derivedContent="BCP47"/>, language tag values used in
+	  metadata parameter names should only be as specific as is necessary.
+	  For instance, using <tt>fr</tt> might be sufficient
+	  in many contexts, rather than <tt>fr-CA</tt>
+	  or <tt>fr-FR</tt>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0063" source-fragment="section-2.1-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[1]/Q{}t[3]" heading="Human-Readable Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  For example, a resource could represent its name in English as
+	  <h:code>"resource_name#en": "My Resource"</h:code>
+	  and its name in Italian as
+	  <h:code>"resource_name#it": "La mia bella risorsa"</h:code>
+	  within its metadata.
+	  Any or all of these names MAY be displayed to the end user,
+	  choosing which names to display based on system configuration,
+	  user preferences, or other factors.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-2.1-3">
+	  For example, a resource could represent its name in English as
+	  <tt>"resource_name#en": "My Resource"</tt>
+	  and its name in Italian as
+	  <tt>"resource_name#it": "La mia bella risorsa"</tt>
+	  within its metadata.
+	  Any or all of these names <bcp14>MAY</bcp14> be displayed to the end user,
+	  choosing which names to display based on system configuration,
+	  user preferences, or other factors.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0064" source-fragment="section-2.1-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[1]/Q{}t[4]" heading="Human-Readable Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  If any human-readable field is sent without a language tag,
+	  parties using it MUST NOT make any assumptions about the language,
+	  character set, or script of the string value, and the string value
+	  MUST be used as is wherever it is presented in a user interface.
+	  To facilitate interoperability, it is RECOMMENDED that
+	  each kind of human-readable metadata provided include
+	  an instance of its metadata parameter without any language tags
+	  in addition to any language-specific parameters, and it is RECOMMENDED that
+	  any human-readable fields sent without language tags contain values
+	  suitable for display on a wide variety of systems.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-2.1-4">
+	  If any human-readable field is sent without a language tag,
+	  parties using it <bcp14>MUST NOT</bcp14> make any assumptions about the language,
+	  character set, or script of the string value, and the string value
+	  <bcp14>MUST</bcp14> be used as is wherever it is presented in a user interface.
+	  To facilitate interoperability, it is <bcp14>RECOMMENDED</bcp14> that
+	  each kind of human-readable metadata provided include
+	  an instance of its metadata parameter without any language tags
+	  in addition to any language-specific parameters, and it is <bcp14>RECOMMENDED</bcp14> that
+	  any human-readable fields sent without language tags contain values
+	  suitable for display on a wide variety of systems.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0065" source-fragment="section-2.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[2]/Q{}t[1]" heading="Signed Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  In addition to JSON elements, metadata values MAY also be provided
+	  as a <h:code>signed_metadata</h:code> value,
+	  which is a JSON Web Token (JWT) <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7519">[RFC7519]</h:a>
+	  that asserts metadata values about the protected resource as a bundle.
+	  A set of metadata parameters that can be used in signed metadata as claims
+	  are defined in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRMetadata">[PRMetadata]</h:a>.
+	  The signed metadata MUST be digitally signed or MACed
+	  (protected with a Message Authentication Code) using a <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7515">JSON Web Signature (JWS)</h:a>
+	  and MUST contain an <h:code>iss</h:code> (issuer) claim
+	  denoting the party attesting to the claims in the signed metadata.
+	  Consumers of the metadata MAY ignore the signed metadata
+	  if they do not support this feature.
+	  If the consumer of the metadata supports signed metadata,
+	  metadata values conveyed in the signed metadata
+	  MUST take precedence over the corresponding values conveyed using plain JSON elements.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-2.2-1">
+	  In addition to JSON elements, metadata values <bcp14>MAY</bcp14> also be provided
+	  as a <tt>signed_metadata</tt> value,
+	  which is a JSON Web Token (JWT) <xref target="RFC7519" format="default" sectionFormat="of" derivedContent="JWT"/>
+	  that asserts metadata values about the protected resource as a bundle.
+	  A set of metadata parameters that can be used in signed metadata as claims
+	  are defined in <xref target="PRMetadata" format="default" sectionFormat="of" derivedContent="Section 2"/>.
+	  The signed metadata <bcp14>MUST</bcp14> be digitally signed or MACed
+	  (protected with a Message Authentication Code) using a <xref target="RFC7515" format="default" sectionFormat="of" derivedContent="JWS">JSON Web Signature (JWS)</xref>
+	  and <bcp14>MUST</bcp14> contain an <tt>iss</tt> (issuer) claim
+	  denoting the party attesting to the claims in the signed metadata.
+	  Consumers of the metadata <bcp14>MAY</bcp14> ignore the signed metadata
+	  if they do not support this feature.
+	  If the consumer of the metadata supports signed metadata,
+	  metadata values conveyed in the signed metadata
+	  <bcp14>MUST</bcp14> take precedence over the corresponding values conveyed using plain JSON elements.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0066" source-fragment="section-2.2-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[2]/Q{}t[2]" heading="Signed Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Signed metadata is included in the protected resource metadata JSON object
+	  using this OPTIONAL metadata parameter:
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-2.2-2">
+	  Signed metadata is included in the protected resource metadata JSON object
+	  using this <bcp14>OPTIONAL</bcp14> metadata parameter:
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0067" source-fragment="section-3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[1]" heading="Obtaining Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Protected resources supporting metadata
+	MUST make a JSON document containing metadata as specified in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRMetadata">[PRMetadata]</h:a>
+	available at a URL formed by
+	inserting a well-known URI string into the protected resource's resource identifier
+	between the host component and the path and/or query components, if any.
+	By default, the well-known URI string used is
+	<h:code>/.well-known/oauth-protected-resource</h:code>.
+	The syntax and semantics of <h:code>.well-known</h:code>
+	are defined in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8615">[RFC8615]</h:a>.
+	The well-known URI path suffix used MUST be registered in the 
+	"Well-Known URIs" registry <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#IANA.well-known">[IANA.well-known]</h:a>.
+	Examples of this construction can be found in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfigurationRequest">[PRConfigurationRequest]</h:a>.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3-1">
+	Protected resources supporting metadata
+	<bcp14>MUST</bcp14> make a JSON document containing metadata as specified in <xref target="PRMetadata" format="default" sectionFormat="of" derivedContent="Section 2"/>
+	available at a URL formed by
+	inserting a well-known URI string into the protected resource's resource identifier
+	between the host component and the path and/or query components, if any.
+	By default, the well-known URI string used is
+	<tt>/.well-known/oauth-protected-resource</tt>.
+	The syntax and semantics of <tt>.well-known</tt>
+	are defined in <xref target="RFC8615" format="default" sectionFormat="of" derivedContent="RFC8615"/>.
+	The well-known URI path suffix used <bcp14>MUST</bcp14> be registered in the 
+	"Well-Known URIs" registry <xref target="IANA.well-known" format="default" sectionFormat="of" derivedContent="IANA.well-known"/>.
+	Examples of this construction can be found in <xref target="PRConfigurationRequest" format="default" sectionFormat="of" derivedContent="Section 3.1"/>.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0068" source-fragment="section-3-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[2]" heading="Obtaining Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	The term "application", as used below (and as used in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>),
+	encompasses all the components used to accomplish the task for the use case.
+	That can include OAuth clients, authorization servers, protected resources,
+	and non-OAuth components, inclusive of the code running in each of them.
+	Applications are built to solve particular problems
+	and may utilize many components and services.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3-2">
+	The term "application", as used below (and as used in <xref target="RFC8414" format="default" sectionFormat="of" derivedContent="RFC8414"/>),
+	encompasses all the components used to accomplish the task for the use case.
+	That can include OAuth clients, authorization servers, protected resources,
+	and non-OAuth components, inclusive of the code running in each of them.
+	Applications are built to solve particular problems
+	and may utilize many components and services.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0069" source-fragment="section-3-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[3]" heading="Obtaining Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Different applications utilizing OAuth protected resources in application-specific ways
+	MAY define and register different well-known URI path suffixes
+	for publishing protected resource metadata used by those applications.
+	For instance, if the Example application uses an OAuth protected resource in an Example-specific way
+	and there are Example-specific metadata values that it needs to publish,
+	then it might register and use the
+	<h:code>example-protected-resource</h:code> URI path suffix and publish
+	the metadata document at the URL formed by inserting
+	<h:code>/.well-known/example-protected-resource</h:code>
+	between the host and path and/or query components of the
+	protected resource's resource identifier.
+	Alternatively, many such applications will use the default well-known URI string
+	<h:code>/.well-known/oauth-protected-resource</h:code>,
+	which is the right choice for general-purpose OAuth protected resources,
+	and not register an application-specific one.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3-3">
+	Different applications utilizing OAuth protected resources in application-specific ways
+	<bcp14>MAY</bcp14> define and register different well-known URI path suffixes
+	for publishing protected resource metadata used by those applications.
+	For instance, if the Example application uses an OAuth protected resource in an Example-specific way
+	and there are Example-specific metadata values that it needs to publish,
+	then it might register and use the
+	<tt>example-protected-resource</tt> URI path suffix and publish
+	the metadata document at the URL formed by inserting
+	<tt>/.well-known/example-protected-resource</tt>
+	between the host and path and/or query components of the
+	protected resource's resource identifier.
+	Alternatively, many such applications will use the default well-known URI string
+	<tt>/.well-known/oauth-protected-resource</tt>,
+	which is the right choice for general-purpose OAuth protected resources,
+	and not register an application-specific one.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0070" source-fragment="section-3-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[4]" heading="Obtaining Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	An OAuth 2.0 application using this specification MUST specify
+	what well-known URI suffix it will use for this purpose.
+	The same protected resource MAY choose to publish its metadata at multiple
+	well-known locations derived from its resource identifier --
+	for example, publishing metadata at both
+	<h:code>/.well-known/example-protected-resource</h:code> and
+	<h:code>/.well-known/oauth-protected-resource</h:code>.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3-4">
+	An OAuth 2.0 application using this specification <bcp14>MUST</bcp14> specify
+	what well-known URI suffix it will use for this purpose.
+	The same protected resource <bcp14>MAY</bcp14> choose to publish its metadata at multiple
+	well-known locations derived from its resource identifier --
+	for example, publishing metadata at both
+	<tt>/.well-known/example-protected-resource</tt> and
+	<tt>/.well-known/oauth-protected-resource</tt>.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0071" source-fragment="section-3.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[1]/Q{}t[1]" heading="Protected Resource Metadata Request" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  A protected resource metadata document MUST be queried using an HTTP
+	  <h:code>GET</h:code> request at the previously specified URL.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.1-1">
+	  A protected resource metadata document <bcp14>MUST</bcp14> be queried using an HTTP
+	  <tt>GET</tt> request at the previously specified URL.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0072" source-fragment="section-3.1-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[1]/Q{}t[2]" heading="Protected Resource Metadata Request" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The consumer of the metadata would make the following request when the
+	  resource identifier is <h:code>https://resource.example.com</h:code>
+	  and the well-known URI path suffix is <h:code>oauth-protected-resource</h:code>
+	  to obtain the metadata,
+	  since the resource identifier contains no path component:
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.1-2">
+	  The consumer of the metadata would make the following request when the
+	  resource identifier is <tt>https://resource.example.com</tt>
+	  and the well-known URI path suffix is <tt>oauth-protected-resource</tt>
+	  to obtain the metadata,
+	  since the resource identifier contains no path component:
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0073" source-fragment="section-3.1-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[1]/Q{}t[3]" heading="Protected Resource Metadata Request" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  If the resource identifier value contains a path or query component,
+	  any terminating slash (<h:code>/</h:code>) following the host component
+	  MUST be removed before inserting
+	  <h:code>/.well-known/</h:code> and the well-known URI path suffix
+	  between the host component and the path and/or query components.
+	  The consumer of the metadata would make the following request when the
+	  resource identifier is <h:code>https://resource.example.com/resource1</h:code>
+	  and the well-known URI path suffix is <h:code>oauth-protected-resource</h:code>
+	  to obtain the metadata,
+	  since the resource identifier contains a path component:
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.1-4">
+	  If the resource identifier value contains a path or query component,
+	  any terminating slash (<tt>/</tt>) following the host component
+	  <bcp14>MUST</bcp14> be removed before inserting
+	  <tt>/.well-known/</tt> and the well-known URI path suffix
+	  between the host component and the path and/or query components.
+	  The consumer of the metadata would make the following request when the
+	  resource identifier is <tt>https://resource.example.com/resource1</tt>
+	  and the well-known URI path suffix is <tt>oauth-protected-resource</tt>
+	  to obtain the metadata,
+	  since the resource identifier contains a path component:
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0074" source-fragment="section-3.1-6" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[1]/Q{}t[4]" heading="Protected Resource Metadata Request" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Using path components enables supporting multiple resources per host.
+	  This is required in some multi-tenant hosting configurations.
+	  This use of <h:code>.well-known</h:code> is for supporting
+	  multiple resources per host; unlike its use in
+	  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8615">[RFC8615]</h:a>, it does not provide
+	  general information about the host.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.1-6">
+	  Using path components enables supporting multiple resources per host.
+	  This is required in some multi-tenant hosting configurations.
+	  This use of <tt>.well-known</tt> is for supporting
+	  multiple resources per host; unlike its use in
+	  <xref target="RFC8615" format="default" sectionFormat="of" derivedContent="RFC8615"/>, it does not provide
+	  general information about the host.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0075" source-fragment="section-3.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[2]/Q{}t[1]" heading="Protected Resource Metadata Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The response is a set of metadata parameters about the protected resource's
+	  configuration.
+	  A successful response MUST use the 200 OK HTTP status code and return
+	  a JSON object using the <h:code>application/json</h:code> content type
+	  that contains a set of metadata parameters as its members
+	  that are a subset of the metadata parameters defined in
+	  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRMetadata">[PRMetadata]</h:a>.
+	  Additional metadata parameters MAY be defined and used;
+	  any metadata parameters that are not understood MUST be ignored.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.2-1">
+	  The response is a set of metadata parameters about the protected resource's
+	  configuration.
+	  A successful response <bcp14>MUST</bcp14> use the 200 OK HTTP status code and return
+	  a JSON object using the <tt>application/json</tt> content type
+	  that contains a set of metadata parameters as its members
+	  that are a subset of the metadata parameters defined in
+	  <xref target="PRMetadata" format="default" sectionFormat="of" derivedContent="Section 2"/>.
+	  Additional metadata parameters <bcp14>MAY</bcp14> be defined and used;
+	  any metadata parameters that are not understood <bcp14>MUST</bcp14> be ignored.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0076" source-fragment="section-3.2-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[2]/Q{}t[2]" heading="Protected Resource Metadata Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Parameters with multiple values are represented as JSON arrays.
+	  Parameters with zero values MUST be omitted from the response.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.2-2">
+	  Parameters with multiple values are represented as JSON arrays.
+	  Parameters with zero values <bcp14>MUST</bcp14> be omitted from the response.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0077" source-fragment="section-3.2-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[2]/Q{}t[3]" heading="Protected Resource Metadata Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  An error response uses the applicable HTTP status code value.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.2-3">
+	  An error response uses the applicable HTTP status code value.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0078" source-fragment="section-3.2-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[2]/Q{}t[4]" heading="Protected Resource Metadata Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The following is a non-normative example response:</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" indent="0" pn="section-3.2-4">The following is a non-normative example response:</t></s:original></s:block><s:block xml:id="rfc9728-b0079" source-fragment="section-3.3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[3]/Q{}t[1]" heading="Protected Resource Metadata Validation" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The <h:code>resource</h:code> value returned MUST be identical to
+	  the protected resource's resource identifier value into which
+	  the well-known URI path suffix was inserted to create the URL
+	  used to retrieve the metadata.
+	  If these values are not identical, the data contained in the response MUST NOT be used.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.3-1">
+	  The <tt>resource</tt> value returned <bcp14>MUST</bcp14> be identical to
+	  the protected resource's resource identifier value into which
+	  the well-known URI path suffix was inserted to create the URL
+	  used to retrieve the metadata.
+	  If these values are not identical, the data contained in the response <bcp14>MUST NOT</bcp14> be used.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0080" source-fragment="section-3.3-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[3]/Q{}t[2]" heading="Protected Resource Metadata Validation" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  If the protected resource metadata was retrieved from a URL
+	  returned by the protected resource via the <h:code>WWW-Authenticate</h:code>
+          <h:code>resource_metadata</h:code> parameter, then
+	  the <h:code>resource</h:code> value returned MUST be identical to
+	  the URL that the client used to make the request to the resource server.
+	  If these values are not identical, the data contained in the response MUST NOT be used.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.3-2">
+	  If the protected resource metadata was retrieved from a URL
+	  returned by the protected resource via the <tt>WWW-Authenticate</tt>
+          <tt>resource_metadata</tt> parameter, then
+	  the <tt>resource</tt> value returned <bcp14>MUST</bcp14> be identical to
+	  the URL that the client used to make the request to the resource server.
+	  If these values are not identical, the data contained in the response <bcp14>MUST NOT</bcp14> be used.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0081" source-fragment="section-3.3-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[3]/Q{}t[3]" heading="Protected Resource Metadata Validation" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  These validation actions can thwart impersonation attacks,
+	  as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#Impersonation">[Impersonation]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.3-3">
+	  These validation actions can thwart impersonation attacks,
+	  as described in <xref target="Impersonation" format="default" sectionFormat="of" derivedContent="Section 7.3"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0082" source-fragment="section-3.3-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[3]/Q{}t[4]" heading="Protected Resource Metadata Validation" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The recipient MUST validate that any signed metadata was signed
+	  by a key belonging to the issuer and that the signature is valid.
+	  If the signature does not validate or the issuer is not trusted,
+	  the recipient SHOULD treat this as an error condition.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-3.3-4">
+	  The recipient <bcp14>MUST</bcp14> validate that any signed metadata was signed
+	  by a key belonging to the issuer and that the signature is valid.
+	  If the signature does not validate or the issuer is not trusted,
+	  the recipient <bcp14>SHOULD</bcp14> treat this as an error condition.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0083" source-fragment="section-4-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[4]/Q{}t[1]" heading="Authorization Server Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	To support use cases in which the set of legitimate protected resources
+	to use with the authorization server is enumerable,
+	this specification defines the authorization server metadata parameter
+	<h:code>protected_resources</h:code>,
+	which enables the authorization server to explicitly list the protected resources.
+	Note that if the set of legitimate authorization servers
+	to use with a protected resource is also enumerable,
+	lists in the authorization server metadata and protected resource metadata
+	should be cross-checked against one another for consistency
+	when these lists are used by the application profile.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-4-1">
+	To support use cases in which the set of legitimate protected resources
+	to use with the authorization server is enumerable,
+	this specification defines the authorization server metadata parameter
+	<tt>protected_resources</tt>,
+	which enables the authorization server to explicitly list the protected resources.
+	Note that if the set of legitimate authorization servers
+	to use with a protected resource is also enumerable,
+	lists in the authorization server metadata and protected resource metadata
+	should be cross-checked against one another for consistency
+	when these lists are used by the application profile.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0084" source-fragment="section-4-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[4]/Q{}t[2]" heading="Authorization Server Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	The following authorization server metadata parameter
+	is defined by this specification and is registered in the 
+	"OAuth Authorization Server Metadata" registry established in
+"<h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>" <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>.
+
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-4-2">
+	The following authorization server metadata parameter
+	is defined by this specification and is registered in the 
+	"OAuth Authorization Server Metadata" registry established in
+"<xref target="RFC8414" format="title" sectionFormat="of" derivedContent="OAuth 2.0 Authorization Server Metadata"/>" <xref target="RFC8414" format="default" sectionFormat="of" derivedContent="RFC8414"/>.
+
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0085" source-fragment="section-5-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	A protected resource MAY use the <h:code>WWW-Authenticate</h:code>
+        HTTP response header field, as discussed in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC9110">[RFC9110]</h:a>,
+	to return a URL to its protected resource metadata to the client.
+	The client can then retrieve protected resource metadata as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfig">[PRConfig]</h:a>.
+	The client might then, for instance, determine what authorization server to use for the resource
+	based on protected resource metadata retrieved.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-1">
+	A protected resource <bcp14>MAY</bcp14> use the <tt>WWW-Authenticate</tt>
+        HTTP response header field, as discussed in <xref target="RFC9110" format="default" sectionFormat="of" derivedContent="RFC9110"/>,
+	to return a URL to its protected resource metadata to the client.
+	The client can then retrieve protected resource metadata as described in <xref target="PRConfig" format="default" sectionFormat="of" derivedContent="Section 3"/>.
+	The client might then, for instance, determine what authorization server to use for the resource
+	based on protected resource metadata retrieved.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0086" source-fragment="section-5-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}t[2]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	A typical end-to-end flow doing so is as follows.
+	Note that while this example uses the OAuth 2.0 authorization code flow,
+	a similar sequence could also be implemented with any other OAuth flow.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-2">
+	A typical end-to-end flow doing so is as follows.
+	Note that while this example uses the OAuth 2.0 authorization code flow,
+	a similar sequence could also be implemented with any other OAuth flow.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0087" source-fragment="section-5-4.1.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[1]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The client makes a request to a protected resource without presenting an access token.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.1.1">
+	    The client makes a request to a protected resource without presenting an access token.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0088" source-fragment="section-5-4.2.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[2]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The resource server responds with a <h:code>WWW-Authenticate</h:code> header including the URL of the protected resource metadata.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.2.1">
+	    The resource server responds with a <tt>WWW-Authenticate</tt> header including the URL of the protected resource metadata.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0089" source-fragment="section-5-4.3.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[3]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The client fetches the protected resource metadata from this URL.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.3.1">
+	    The client fetches the protected resource metadata from this URL.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0090" source-fragment="section-5-4.4.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[4]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The resource server responds with the protected resource metadata
+	    according to <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfigurationResponse">[PRConfigurationResponse]</h:a>.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.4.1">
+	    The resource server responds with the protected resource metadata
+	    according to <xref target="PRConfigurationResponse" format="default" sectionFormat="of" derivedContent="Section 3.2"/>.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0091" source-fragment="section-5-4.5.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[5]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The client validates the protected resource metadata,
+	    as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfigurationValidation">[PRConfigurationValidation]</h:a>,
+            and builds the authorization server metadata URL from an issuer
+            identifier in the resource metadata according to <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.5.1">
+	    The client validates the protected resource metadata,
+	    as described in <xref target="PRConfigurationValidation" format="default" sectionFormat="of" derivedContent="Section 3.3"/>,
+            and builds the authorization server metadata URL from an issuer
+            identifier in the resource metadata according to <xref target="RFC8414" format="default" sectionFormat="of" derivedContent="RFC8414"/>.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0092" source-fragment="section-5-4.6.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[6]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The client makes a request to fetch the authorization server metadata.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.6.1">
+	    The client makes a request to fetch the authorization server metadata.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0093" source-fragment="section-5-4.7.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[7]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The authorization server responds with the authorization server metadata document according to <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.7.1">
+	    The authorization server responds with the authorization server metadata document according to <xref target="RFC8414" format="default" sectionFormat="of" derivedContent="RFC8414"/>.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0094" source-fragment="section-5-4.8.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[8]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The client directs the user agent to the authorization server to begin the authorization flow.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.8.1">
+	    The client directs the user agent to the authorization server to begin the authorization flow.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0095" source-fragment="section-5-4.9.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[9]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The authorization exchange is completed and the authorization server returns an access token to the client.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.9.1">
+	    The authorization exchange is completed and the authorization server returns an access token to the client.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0096" source-fragment="section-5-4.10.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[10]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The client repeats the resource request from step 1, presenting the newly obtained access token.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.10.1">
+	    The client repeats the resource request from step 1, presenting the newly obtained access token.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0097" source-fragment="section-5-4.11.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}ol[1]/Q{}li[11]/Q{}t[1]" heading="Use of WWW-Authenticate for Protected Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    The resource server returns the requested protected resource.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5-4.11.1">
+	    The resource server returns the requested protected resource.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0098" source-fragment="section-5.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[1]/Q{}t[1]" heading="WWW-Authenticate Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  This specification introduces a new parameter in the
+	  <h:code>WWW-Authenticate</h:code> HTTP response header field
+	  to indicate the protected resource metadata URL:
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.1-1">
+	  This specification introduces a new parameter in the
+	  <tt>WWW-Authenticate</tt> HTTP response header field
+	  to indicate the protected resource metadata URL:
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0099" source-fragment="section-5.1-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[1]/Q{}t[2]" heading="WWW-Authenticate Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The response below is an example of a <h:code>WWW-Authenticate</h:code> header that includes the resource identifier.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" indent="0" pn="section-5.1-3">The response below is an example of a <tt>WWW-Authenticate</tt> header that includes the resource identifier.</t></s:original></s:block><s:block xml:id="rfc9728-b0100" source-fragment="section-5.1-5" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[1]/Q{}t[3]" heading="WWW-Authenticate Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The HTTP status code in the example response above
+	  is defined by <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC6750">[RFC6750]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.1-5">
+	  The HTTP status code in the example response above
+	  is defined by <xref target="RFC6750" format="default" sectionFormat="of" derivedContent="RFC6750"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0101" source-fragment="section-5.1-6" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[1]/Q{}t[4]" heading="WWW-Authenticate Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  This parameter MAY also be used in
+	  <h:code>WWW-Authenticate</h:code> responses using
+	  <h:code>authorization</h:code> schemes other than
+	  <h:code>"Bearer"</h:code> <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC6750">[RFC6750]</h:a>,
+	  such as the <h:code>DPoP</h:code> scheme
+	  defined by <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC9449">[RFC9449]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.1-6">
+	  This parameter <bcp14>MAY</bcp14> also be used in
+	  <tt>WWW-Authenticate</tt> responses using
+	  <tt>authorization</tt> schemes other than
+	  <tt>"Bearer"</tt> <xref target="RFC6750" format="default" sectionFormat="of" derivedContent="RFC6750"/>,
+	  such as the <tt>DPoP</tt> scheme
+	  defined by <xref target="RFC9449" format="default" sectionFormat="of" derivedContent="RFC9449"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0102" source-fragment="section-5.1-7" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[1]/Q{}t[5]" heading="WWW-Authenticate Response" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The <h:code>resource_metadata</h:code> parameter MAY be combined with other parameters defined in other extensions,
+	  such as the <h:code>max_age</h:code> parameter defined by <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC9470">[RFC9470]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.1-7">
+	  The <tt>resource_metadata</tt> parameter <bcp14>MAY</bcp14> be combined with other parameters defined in other extensions,
+	  such as the <tt>max_age</tt> parameter defined by <xref target="RFC9470" format="default" sectionFormat="of" derivedContent="RFC9470"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0103" source-fragment="section-5.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[2]/Q{}t[1]" heading="Changes to Resource Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  At any point, for any reason determined by the resource server,
+	  the protected resource MAY respond with a new <h:code>WWW-Authenticate</h:code> challenge
+	  that includes a value for the protected resource metadata URL to indicate that its metadata may have changed.
+	  If the client receives such a <h:code>WWW-Authenticate</h:code> response,
+	  it SHOULD retrieve the updated protected resource metadata
+	  and use the new metadata values obtained, after validating them
+	  as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfigurationValidation">[PRConfigurationValidation]</h:a>.
+	  Among other things,
+	  this enables a resource server to change which authorization servers it uses without any other coordination with clients.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.2-1">
+	  At any point, for any reason determined by the resource server,
+	  the protected resource <bcp14>MAY</bcp14> respond with a new <tt>WWW-Authenticate</tt> challenge
+	  that includes a value for the protected resource metadata URL to indicate that its metadata may have changed.
+	  If the client receives such a <tt>WWW-Authenticate</tt> response,
+	  it <bcp14>SHOULD</bcp14> retrieve the updated protected resource metadata
+	  and use the new metadata values obtained, after validating them
+	  as described in <xref target="PRConfigurationValidation" format="default" sectionFormat="of" derivedContent="Section 3.3"/>.
+	  Among other things,
+	  this enables a resource server to change which authorization servers it uses without any other coordination with clients.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0104" source-fragment="section-5.3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[3]/Q{}t[1]" heading="Client Identifier and Client Authentication" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The way in which the client identifier is established at the authorization server is out of scope for this specification.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.3-1">
+	  The way in which the client identifier is established at the authorization server is out of scope for this specification.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0105" source-fragment="section-5.3-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[3]/Q{}t[2]" heading="Client Identifier and Client Authentication" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+
+
+	  This specification is intended to be deployed in scenarios where the client has no prior knowledge about the resource server
+	  and where the resource server might or might not have prior knowledge about the client.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.3-2">
+
+
+	  This specification is intended to be deployed in scenarios where the client has no prior knowledge about the resource server
+	  and where the resource server might or might not have prior knowledge about the client.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0106" source-fragment="section-5.3-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[3]/Q{}t[3]" heading="Client Identifier and Client Authentication" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  There are some existing methods by which an unrecognized client can make use of an authorization server,
+	  such as using Dynamic Client Registration <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC7591">[RFC7591]</h:a>
+	  to register the client prior to initiating the authorization flow.
+	  Future OAuth extensions might define alternatives, such as using URLs to identify clients.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.3-3">
+	  There are some existing methods by which an unrecognized client can make use of an authorization server,
+	  such as using Dynamic Client Registration <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/>
+	  to register the client prior to initiating the authorization flow.
+	  Future OAuth extensions might define alternatives, such as using URLs to identify clients.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0107" source-fragment="section-5.4-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}section[4]/Q{}t[1]" heading="Compatibility with Other Authentication Methods" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Resource servers MAY return other <h:code>WWW-Authenticate</h:code> headers indicating various authentication schemes.
+	  This allows the resource server to support clients that may or may not implement this specification
+	  and allows clients to choose their preferred authentication scheme.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-5.4-1">
+	  Resource servers <bcp14>MAY</bcp14> return other <tt>WWW-Authenticate</tt> headers indicating various authentication schemes.
+	  This allows the resource server to support clients that may or may not implement this specification
+	  and allows clients to choose their preferred authentication scheme.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0108" source-fragment="section-6-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}t[1]" heading="String Operations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Processing some OAuth 2.0 messages requires comparing
+	values in the messages to known values. For example, the
+	member names in the metadata response might be
+	compared to specific member names such as <h:code>resource</h:code>.  Comparing Unicode strings <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#UNICODE">[UNICODE]</h:a>,
+	however, has significant security implications.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-6-1">
+	Processing some OAuth 2.0 messages requires comparing
+	values in the messages to known values. For example, the
+	member names in the metadata response might be
+	compared to specific member names such as <tt>resource</tt>.  Comparing Unicode strings <xref target="UNICODE" format="default" sectionFormat="of" derivedContent="UNICODE"/>,
+	however, has significant security implications.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0109" source-fragment="section-6-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}t[2]" heading="String Operations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Therefore, comparisons between JSON strings and other Unicode
+	strings MUST be performed as specified below:
+
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-6-2">
+	Therefore, comparisons between JSON strings and other Unicode
+	strings <bcp14>MUST</bcp14> be performed as specified below:
+
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0110" source-fragment="section-6-3.1.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}ol[1]/Q{}li[1]/Q{}t[1]" heading="String Operations" inherited-normative="Therefore, comparisons between JSON strings and other Unicode strings MUST be performed as specified below:"><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    Remove any JSON-applied escaping to produce an array of
+	    Unicode code points.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-6-3.1.1">
+	    Remove any JSON-applied escaping to produce an array of
+	    Unicode code points.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0111" source-fragment="section-6-3.2.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}ol[1]/Q{}li[2]/Q{}t[1]" heading="String Operations" inherited-normative="Therefore, comparisons between JSON strings and other Unicode strings MUST be performed as specified below:"><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    Unicode Normalization <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#USA15">[USA15]</h:a> MUST NOT
+	    be applied at any point to either the JSON string or
+	    the string it is to be compared against.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-6-3.2.1">
+	    Unicode Normalization <xref target="USA15" format="default" sectionFormat="of" derivedContent="USA15"/> <bcp14>MUST NOT</bcp14>
+	    be applied at any point to either the JSON string or
+	    the string it is to be compared against.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0112" source-fragment="section-6-3.3.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}ol[1]/Q{}li[3]/Q{}t[1]" heading="String Operations" inherited-normative="Therefore, comparisons between JSON strings and other Unicode strings MUST be performed as specified below:"><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	    Comparisons between the two strings MUST be performed as a
+	    Unicode code-point-to-code-point equality comparison.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-6-3.3.1">
+	    Comparisons between the two strings <bcp14>MUST</bcp14> be performed as a
+	    Unicode code-point-to-code-point equality comparison.
+          </t></s:original></s:block><s:block xml:id="rfc9728-b0113" source-fragment="section-6-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}t[3]" heading="String Operations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Note that this is the same equality comparison procedure as that described in
+	<h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8259">[RFC8259]</h:a>.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-6-4">
+	Note that this is the same equality comparison procedure as that described in
+	<xref section="8.3" sectionFormat="of" target="RFC8259" format="default" derivedLink="https://rfc-editor.org/rfc/rfc8259#section-8.3" derivedContent="RFC8259"/>.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0114" source-fragment="section-7.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[1]/Q{}t[1]" heading="TLS Requirements" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Implementations MUST support TLS.
+	  They MUST follow the guidance in
+	  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#BCP195">[BCP195]</h:a>,
+	  which provides recommendations and requirements
+	  for improving the security of deployed services that use TLS.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.1-1">
+	  Implementations <bcp14>MUST</bcp14> support TLS.
+	  They <bcp14>MUST</bcp14> follow the guidance in
+	  <xref target="BCP195" format="default" sectionFormat="of" derivedContent="BCP195"/>,
+	  which provides recommendations and requirements
+	  for improving the security of deployed services that use TLS.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0115" source-fragment="section-7.1-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[1]/Q{}t[2]" heading="TLS Requirements" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The use of TLS at the protected resource metadata URLs
+	  protects against information disclosure and tampering.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.1-2">
+	  The use of TLS at the protected resource metadata URLs
+	  protects against information disclosure and tampering.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0116" source-fragment="section-7.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[2]/Q{}t[1]" heading="Scopes" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+					The <h:code>scopes_supported</h:code> parameter is the list of scopes the resource server is willing to disclose that it supports. It is not meant to indicate that an OAuth client should request all scopes in the list. The client SHOULD still follow OAuth best practices and request tokens with as limited a scope as possible for the given operation, as described in 
+<h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC9700">"Best Current Practice for OAuth 2.0 Security"</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.2-1">
+					The <tt>scopes_supported</tt> parameter is the list of scopes the resource server is willing to disclose that it supports. It is not meant to indicate that an OAuth client should request all scopes in the list. The client <bcp14>SHOULD</bcp14> still follow OAuth best practices and request tokens with as limited a scope as possible for the given operation, as described in 
+<xref section="2.3" sectionFormat="of" target="RFC9700" format="default" derivedLink="https://rfc-editor.org/rfc/rfc9700#section-2.3" derivedContent="RFC9700">"Best Current Practice for OAuth 2.0 Security"</xref>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0117" source-fragment="section-7.3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[3]/Q{}t[1]" heading="Impersonation Attacks" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  TLS certificate checking MUST be performed by the client
+	  as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC9525">[RFC9525]</h:a>
+	  when making a protected resource metadata request.
+	  Checking that the server certificate is valid for the resource identifier URL
+	  prevents adversary-in-the-middle and DNS-based attacks.
+	  These attacks could cause a client to be tricked into using an attacker's
+	  resource server, which would enable impersonation of the legitimate protected resource.
+	  If an attacker can accomplish this, they can access the resources
+	  that the affected client has access to,
+	  using the protected resource that they are impersonating.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.3-1">
+	  TLS certificate checking <bcp14>MUST</bcp14> be performed by the client
+	  as described in <xref target="RFC9525" format="default" sectionFormat="of" derivedContent="RFC9525"/>
+	  when making a protected resource metadata request.
+	  Checking that the server certificate is valid for the resource identifier URL
+	  prevents adversary-in-the-middle and DNS-based attacks.
+	  These attacks could cause a client to be tricked into using an attacker's
+	  resource server, which would enable impersonation of the legitimate protected resource.
+	  If an attacker can accomplish this, they can access the resources
+	  that the affected client has access to,
+	  using the protected resource that they are impersonating.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0118" source-fragment="section-7.3-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[3]/Q{}t[2]" heading="Impersonation Attacks" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  An attacker may also attempt to impersonate a protected resource by publishing
+	  a metadata document that contains a <h:code>resource</h:code> metadata parameter
+	  using the resource identifier URL of the protected resource being impersonated
+	  but that contains information of the attacker's choosing.
+	  This would enable it to impersonate that protected resource, if accepted by the client.
+	  To prevent this, the client MUST ensure that the resource identifier URL it is using
+	  as the prefix for the metadata request exactly matches the value of
+	  the <h:code>resource</h:code> metadata parameter
+	  in the protected resource metadata document received by the client,
+	  as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfigurationValidation">[PRConfigurationValidation]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.3-2">
+	  An attacker may also attempt to impersonate a protected resource by publishing
+	  a metadata document that contains a <tt>resource</tt> metadata parameter
+	  using the resource identifier URL of the protected resource being impersonated
+	  but that contains information of the attacker's choosing.
+	  This would enable it to impersonate that protected resource, if accepted by the client.
+	  To prevent this, the client <bcp14>MUST</bcp14> ensure that the resource identifier URL it is using
+	  as the prefix for the metadata request exactly matches the value of
+	  the <tt>resource</tt> metadata parameter
+	  in the protected resource metadata document received by the client,
+	  as described in <xref target="PRConfigurationValidation" format="default" sectionFormat="of" derivedContent="Section 3.3"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0119" source-fragment="section-7.4-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[4]/Q{}t[1]" heading="Audience-Restricted Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      		If a client expects to interact with multiple resource servers, the client
+      		SHOULD request audience-restricted access tokens using <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8707">[RFC8707]</h:a>,
+      		and the authorization server SHOULD support audience-restricted access tokens.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.4-1">
+      		If a client expects to interact with multiple resource servers, the client
+      		<bcp14>SHOULD</bcp14> request audience-restricted access tokens using <xref target="RFC8707" format="default" sectionFormat="of" derivedContent="RFC8707"/>,
+      		and the authorization server <bcp14>SHOULD</bcp14> support audience-restricted access tokens.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0120" source-fragment="section-7.4-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[4]/Q{}t[2]" heading="Audience-Restricted Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      		Without audience-restricted access tokens, a malicious resource server (RS1) may be
+      		able to use the <h:code>WWW-Authenticate</h:code> header to get a client
+      		to request an access token with a scope used by a legitimate resource server (RS2), and
+      		after the client sends a request to RS1, then RS1 could reuse the access token at RS2.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.4-2">
+      		Without audience-restricted access tokens, a malicious resource server (RS1) may be
+      		able to use the <tt>WWW-Authenticate</tt> header to get a client
+      		to request an access token with a scope used by a legitimate resource server (RS2), and
+      		after the client sends a request to RS1, then RS1 could reuse the access token at RS2.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0121" source-fragment="section-7.4-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[4]/Q{}t[3]" heading="Audience-Restricted Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      		While this attack is not explicitly enabled by this specification and is possible in
+      		a plain OAuth 2.0 deployment, it is made somewhat more likely by the use of
+      		dynamically configured clients. As such, the use
+      		of audience-restricted access tokens and Resource Indicators <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8707">[RFC8707]</h:a>
+      		is RECOMMENDED when using the features in this specification.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.4-3">
+      		While this attack is not explicitly enabled by this specification and is possible in
+      		a plain OAuth 2.0 deployment, it is made somewhat more likely by the use of
+      		dynamically configured clients. As such, the use
+      		of audience-restricted access tokens and Resource Indicators <xref target="RFC8707" format="default" sectionFormat="of" derivedContent="RFC8707"/>
+      		is <bcp14>RECOMMENDED</bcp14> when using the features in this specification.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0122" source-fragment="section-7.5-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[5]/Q{}t[1]" heading="Publishing Metadata in a Standard Format" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Publishing information about the protected resource in a standard format
+	  makes it easier for both legitimate clients and attackers
+	  to use the protected resource.
+	  Whether a protected resource publishes its metadata in an ad hoc manner
+	  or in the standard format defined by this specification,
+	  the same defenses against attacks that might be mounted
+	  that use this information should be applied.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.5-1">
+	  Publishing information about the protected resource in a standard format
+	  makes it easier for both legitimate clients and attackers
+	  to use the protected resource.
+	  Whether a protected resource publishes its metadata in an ad hoc manner
+	  or in the standard format defined by this specification,
+	  the same defenses against attacks that might be mounted
+	  that use this information should be applied.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0123" source-fragment="section-7.6-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[6]/Q{}t[1]" heading="Authorization Servers" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  To support use cases in which the set of legitimate authorization servers
+	  to use with the protected resource is enumerable,
+	  this specification defines the <h:code>authorization_servers</h:code>
+	  metadata parameter, which enables explicitly listing them.
+	  Note that if the set of legitimate protected resources
+	  to use with an authorization server is also enumerable,
+	  lists in the protected resource metadata and authorization server metadata
+	  should be cross-checked against one another for consistency
+	  when these lists are used by the application profile.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.6-1">
+	  To support use cases in which the set of legitimate authorization servers
+	  to use with the protected resource is enumerable,
+	  this specification defines the <tt>authorization_servers</tt>
+	  metadata parameter, which enables explicitly listing them.
+	  Note that if the set of legitimate protected resources
+	  to use with an authorization server is also enumerable,
+	  lists in the protected resource metadata and authorization server metadata
+	  should be cross-checked against one another for consistency
+	  when these lists are used by the application profile.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0124" source-fragment="section-7.6-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[6]/Q{}t[2]" heading="Authorization Servers" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Secure determination of appropriate authorization servers
+	  to use with a protected resource for all use cases
+	  is out of scope for this specification.
+	  This specification assumes that the client has a means of determining
+	  appropriate authorization servers to use with a protected resource
+	  and that the client is using the correct metadata
+	  for each protected resource.
+	  Implementers need to be aware that if an inappropriate authorization server
+	  is used by the client, an attacker may be able to act as
+	  an adversary-in-the-middle proxy to a valid authorization server without
+	  it being detected by the authorization server or the client.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.6-2">
+	  Secure determination of appropriate authorization servers
+	  to use with a protected resource for all use cases
+	  is out of scope for this specification.
+	  This specification assumes that the client has a means of determining
+	  appropriate authorization servers to use with a protected resource
+	  and that the client is using the correct metadata
+	  for each protected resource.
+	  Implementers need to be aware that if an inappropriate authorization server
+	  is used by the client, an attacker may be able to act as
+	  an adversary-in-the-middle proxy to a valid authorization server without
+	  it being detected by the authorization server or the client.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0125" source-fragment="section-7.6-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[6]/Q{}t[3]" heading="Authorization Servers" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  The ways to determine the appropriate authorization servers to use
+	  with a protected resource are, in general, application dependent.
+          For instance, some protected resources are used with a
+          fixed authorization server or a set of authorization servers,
+          the locations of which may be known via out-of-band mechanisms.
+          Alternatively, as described in this specification, the locations
+          of the authorization servers could be published by the protected
+          resource as metadata values.
+	  In other cases, the set of authorization servers that can be used with
+	  a protected resource can be dynamically changed
+	  by administrative actions
+	  or by changes to the set of authorization servers adhering to a trust framework.
+	  Many other means of determining appropriate associations between
+	  protected resources and authorization servers are also possible.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.6-3">
+	  The ways to determine the appropriate authorization servers to use
+	  with a protected resource are, in general, application dependent.
+          For instance, some protected resources are used with a
+          fixed authorization server or a set of authorization servers,
+          the locations of which may be known via out-of-band mechanisms.
+          Alternatively, as described in this specification, the locations
+          of the authorization servers could be published by the protected
+          resource as metadata values.
+	  In other cases, the set of authorization servers that can be used with
+	  a protected resource can be dynamically changed
+	  by administrative actions
+	  or by changes to the set of authorization servers adhering to a trust framework.
+	  Many other means of determining appropriate associations between
+	  protected resources and authorization servers are also possible.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0126" source-fragment="section-7.7-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[7]/Q{}t[1]" heading="Server-Side Request Forgery (SSRF)" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+					The OAuth client is expected to fetch the authorization server metadata based on the value of the issuer in the resource server metadata. Since this specification enables clients to interoperate with RSs and ASes it has no prior knowledge of, this opens a risk for Server-Side Request Forgery (SSRF) attacks by malicious users or malicious resource servers. Clients SHOULD take appropriate precautions against SSRF attacks, such as blocking requests to internal IP address ranges. Further recommendations can be found in the Open Worldwide Application Security Project (OWASP) SSRF Prevention Cheat Sheet <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#OWASP.SSRF">[OWASP.SSRF]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.7-1">
+					The OAuth client is expected to fetch the authorization server metadata based on the value of the issuer in the resource server metadata. Since this specification enables clients to interoperate with RSs and ASes it has no prior knowledge of, this opens a risk for Server-Side Request Forgery (SSRF) attacks by malicious users or malicious resource servers. Clients <bcp14>SHOULD</bcp14> take appropriate precautions against SSRF attacks, such as blocking requests to internal IP address ranges. Further recommendations can be found in the Open Worldwide Application Security Project (OWASP) SSRF Prevention Cheat Sheet <xref target="OWASP.SSRF" format="default" sectionFormat="of" derivedContent="OWASP.SSRF"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0127" source-fragment="section-7.8-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[8]/Q{}t[1]" heading="Phishing" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      		This specification may be deployed in a scenario where the desired HTTP resource is identified by a user-selected URL. If this resource is malicious or compromised, it could mislead the user into revealing their account credentials or authorizing unwanted access to OAuth-controlled capabilities. This risk is reduced, but not eliminated, by following best practices for OAuth user interfaces, such as providing clear notice to the user, displaying the authorization server's domain name, supporting origin-bound phishing-resistant authenticators, supporting the use of password managers, and applying heuristic checks such as domain reputation.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.8-1">
+      		This specification may be deployed in a scenario where the desired HTTP resource is identified by a user-selected URL. If this resource is malicious or compromised, it could mislead the user into revealing their account credentials or authorizing unwanted access to OAuth-controlled capabilities. This risk is reduced, but not eliminated, by following best practices for OAuth user interfaces, such as providing clear notice to the user, displaying the authorization server's domain name, supporting origin-bound phishing-resistant authenticators, supporting the use of password managers, and applying heuristic checks such as domain reputation.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0128" source-fragment="section-7.9-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[9]/Q{}t[1]" heading="Differences Between Unsigned and Signed Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Unsigned metadata is integrity protected by the use of TLS at the site
+	  where it is hosted.
+	  This means that its security is dependent upon the Internet
+	  Public Key Infrastructure using X.509 (PKIX), as described in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC9525">[RFC9525]</h:a>.
+	  Signed metadata is additionally integrity protected by the JWS signature
+	  applied by the issuer, which is not dependent upon the Internet PKI.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.9-1">
+	  Unsigned metadata is integrity protected by the use of TLS at the site
+	  where it is hosted.
+	  This means that its security is dependent upon the Internet
+	  Public Key Infrastructure using X.509 (PKIX), as described in <xref target="RFC9525" format="default" sectionFormat="of" derivedContent="RFC9525"/>.
+	  Signed metadata is additionally integrity protected by the JWS signature
+	  applied by the issuer, which is not dependent upon the Internet PKI.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0129" source-fragment="section-7.9-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[9]/Q{}t[2]" heading="Differences Between Unsigned and Signed Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  When using unsigned metadata, the party issuing the metadata
+	  is the protected resource itself, which is represented by the
+	  <h:code>resource</h:code> value in the metadata,
+	  whereas when using signed metadata, the party issuing the metadata
+	  is represented by the <h:code>iss</h:code> (issuer) claim
+	  in the signed metadata.
+	  When using signed metadata, applications can make trust decisions
+	  based on the issuer that performed the signing --
+	  information that is not available when using unsigned metadata.
+	  How these trust decisions are made is out of scope for this specification.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.9-2">
+	  When using unsigned metadata, the party issuing the metadata
+	  is the protected resource itself, which is represented by the
+	  <tt>resource</tt> value in the metadata,
+	  whereas when using signed metadata, the party issuing the metadata
+	  is represented by the <tt>iss</tt> (issuer) claim
+	  in the signed metadata.
+	  When using signed metadata, applications can make trust decisions
+	  based on the issuer that performed the signing --
+	  information that is not available when using unsigned metadata.
+	  How these trust decisions are made is out of scope for this specification.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0130" source-fragment="section-7.10-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[10]/Q{}t[1]" heading="Metadata Caching" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Protected resource metadata is retrieved using an HTTP
+	  <h:code>GET</h:code> request,
+	  as specified in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfigurationRequest">[PRConfigurationRequest]</h:a>.
+	  Normal HTTP caching behaviors apply, meaning that the <h:code>GET</h:code> request may retrieve
+	  a cached copy of the content, rather than the latest copy.
+	  Implementations should utilize HTTP caching directives such as
+	  <h:code>Cache-Control</h:code>
+	  with <h:code>max-age</h:code>,
+	  as defined in <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC9111">[RFC9111]</h:a>,
+	  to enable caching of retrieved metadata for appropriate time periods.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-7.10-1">
+	  Protected resource metadata is retrieved using an HTTP
+	  <tt>GET</tt> request,
+	  as specified in <xref target="PRConfigurationRequest" format="default" sectionFormat="of" derivedContent="Section 3.1"/>.
+	  Normal HTTP caching behaviors apply, meaning that the <tt>GET</tt> request may retrieve
+	  a cached copy of the content, rather than the latest copy.
+	  Implementations should utilize HTTP caching directives such as
+	  <tt>Cache-Control</tt>
+	  with <tt>max-age</tt>,
+	  as defined in <xref target="RFC9111" format="default" sectionFormat="of" derivedContent="RFC9111"/>,
+	  to enable caching of retrieved metadata for appropriate time periods.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0131" source-fragment="section-8-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}t[1]" heading="IANA Considerations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Values are registered via Specification Required <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8126">[RFC8126]</h:a>.
+        Registration requests should be sent to &lt;oauth-ext-review@ietf.org&gt;
+	to initiate a two-week review period.
+	However, to allow for the allocation of values prior to publication
+	of the final version of a specification,
+	the designated experts may approve registration once they are satisfied
+	that the specification will be completed and published.
+	However, if the specification is not completed and published
+	in a timely manner, as determined by the designated experts,
+	the designated experts may request that IANA withdraw the registration.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8-1">
+	Values are registered via Specification Required <xref target="RFC8126" format="default" sectionFormat="of" derivedContent="RFC8126"/>.
+        Registration requests should be sent to &lt;oauth-ext-review@ietf.org&gt;
+	to initiate a two-week review period.
+	However, to allow for the allocation of values prior to publication
+	of the final version of a specification,
+	the designated experts may approve registration once they are satisfied
+	that the specification will be completed and published.
+	However, if the specification is not completed and published
+	in a timely manner, as determined by the designated experts,
+	the designated experts may request that IANA withdraw the registration.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0132" source-fragment="section-8-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}t[2]" heading="IANA Considerations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Registration requests sent to the mailing list for review should use
+	an appropriate subject
+	(e.g., "Request to register OAuth Protected Resource Metadata: example").
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8-2">
+	Registration requests sent to the mailing list for review should use
+	an appropriate subject
+	(e.g., "Request to register OAuth Protected Resource Metadata: example").
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0133" source-fragment="section-8-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}t[3]" heading="IANA Considerations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	Within the review period, the designated experts will either approve or
+	deny the registration request, communicating this decision to the review list and IANA.
+	Denials should include an explanation and, if applicable, suggestions as to how to make
+	the request successful.    If the designated experts are not responsive, the registration requesters should contact IANA to escalate the process. 
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8-3">
+	Within the review period, the designated experts will either approve or
+	deny the registration request, communicating this decision to the review list and IANA.
+	Denials should include an explanation and, if applicable, suggestions as to how to make
+	the request successful.    If the designated experts are not responsive, the registration requesters should contact IANA to escalate the process. 
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0134" source-fragment="section-8-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}t[4]" heading="IANA Considerations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        Designated experts should apply the following criteria when reviewing
+        proposed registrations: They must be unique -- that is, they should not 
+        duplicate existing functionality; they are likely generally applicable, 
+        as opposed to being used for a single application; and they are clear 
+        and fit the purpose of the registry.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8-4">
+        Designated experts should apply the following criteria when reviewing
+        proposed registrations: They must be unique -- that is, they should not 
+        duplicate existing functionality; they are likely generally applicable, 
+        as opposed to being used for a single application; and they are clear 
+        and fit the purpose of the registry.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0135" source-fragment="section-8-5" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}t[5]" heading="IANA Considerations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	IANA must only accept registry updates from the designated experts and should direct
+	all requests for registration to the review mailing list.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8-5">
+	IANA must only accept registry updates from the designated experts and should direct
+	all requests for registration to the review mailing list.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0136" source-fragment="section-8-6" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}t[6]" heading="IANA Considerations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+In order to enable broadly informed review of registration decisions, there should be multiple designated experts to represent the perspectives of different applications using this specification.  
+	In cases where registration may be perceived as a conflict of interest for a particular expert,
+	that expert should defer to the judgment of the other experts.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8-6">
+In order to enable broadly informed review of registration decisions, there should be multiple designated experts to represent the perspectives of different applications using this specification.  
+	In cases where registration may be perceived as a conflict of interest for a particular expert,
+	that expert should defer to the judgment of the other experts.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0137" source-fragment="section-8-7" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}t[7]" heading="IANA Considerations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	 The mailing list is used to enable
+	 public review of registration requests, which enables both designated experts
+	 and other interested parties to provide feedback on proposed registrations.
+         Designated experts may allocate values prior to publication of the 
+         final specification.  This allows authors to receive guidance from 
+         the designated experts early, so any identified issues can be fixed 
+         before the final specification is published.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8-7">
+	 The mailing list is used to enable
+	 public review of registration requests, which enables both designated experts
+	 and other interested parties to provide feedback on proposed registrations.
+         Designated experts may allocate values prior to publication of the 
+         final specification.  This allows authors to receive guidance from 
+         the designated experts early, so any identified issues can be fixed 
+         before the final specification is published.
+      </t></s:original></s:block><s:block xml:id="rfc9728-b0138" source-fragment="section-8.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}section[1]/Q{}t[1]" heading="OAuth Protected Resource Metadata Registry" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  This specification establishes the
+	  "OAuth Protected Resource Metadata" registry
+	  for OAuth 2.0 protected resource metadata names.
+	  The registry records the protected resource metadata parameter
+	  and a reference to the specification that defines it.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8.1-1">
+	  This specification establishes the
+	  "OAuth Protected Resource Metadata" registry
+	  for OAuth 2.0 protected resource metadata names.
+	  The registry records the protected resource metadata parameter
+	  and a reference to the specification that defines it.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0139" source-fragment="section-8.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}section[2]/Q{}t[1]" heading="OAuth Authorization Server Metadata Registry" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  IANA has registered the following authorization server metadata parameter
+	  in the
+	  "OAuth Authorization Server Metadata" registry established in
+"<h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>" <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#RFC8414">[RFC8414]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8.2-1">
+	  IANA has registered the following authorization server metadata parameter
+	  in the
+	  "OAuth Authorization Server Metadata" registry established in
+"<xref target="RFC8414" format="title" sectionFormat="of" derivedContent="OAuth 2.0 Authorization Server Metadata"/>" <xref target="RFC8414" format="default" sectionFormat="of" derivedContent="RFC8414"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0140" source-fragment="section-8.3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}section[3]/Q{}t[1]" heading="Well-Known URIs Registry" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  This specification registers the well-known URI defined in
+	  <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#PRConfig">[PRConfig]</h:a> in the 
+	  "Well-Known URIs" registry <h:a href="https://www.rfc-editor.org/rfc/rfc9728.xml#IANA.well-known">[IANA.well-known]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-8.3-1">
+	  This specification registers the well-known URI defined in
+	  <xref target="PRConfig" format="default" sectionFormat="of" derivedContent="Section 3"/> in the 
+	  "Well-Known URIs" registry <xref target="IANA.well-known" format="default" sectionFormat="of" derivedContent="IANA.well-known"/>.
+        </t></s:original></s:block><s:block xml:id="rfc9728-b0141" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}referencegroup[1]/Q{}reference[1]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document formally deprecates Transport Layer Security (TLS) versions 1.0 (RFC 2246) and 1.1 (RFC 4346). Accordingly, those documents have been moved to Historic status. These versions lack support for current and recommended cryptographic algorithms and mechanisms, and various government and industry profiles of applications using TLS now mandate avoiding these old TLS versions. TLS version 1.2 became the recommended version for IETF protocols in 2008 (subsequently being obsoleted by TLS version 1.3 in 2018), providing sufficient time to transition away from older versions. Removing support for older versions from implementations reduces the attack surface, reduces opportunity for misconfiguration, and streamlines library and product maintenance.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document formally deprecates Transport Layer Security (TLS) versions 1.0 (RFC 2246) and 1.1 (RFC 4346). Accordingly, those documents have been moved to Historic status. These versions lack support for current and recommended cryptographic algorithms and mechanisms, and various government and industry profiles of applications using TLS now mandate avoiding these old TLS versions. TLS version 1.2 became the recommended version for IETF protocols in 2008 (subsequently being obsoleted by TLS version 1.3 in 2018), providing sufficient time to transition away from older versions. Removing support for older versions from implementations reduces the attack surface, reduces opportunity for misconfiguration, and streamlines library and product maintenance.</t></s:original></s:block><s:block xml:id="rfc9728-b0142" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}referencegroup[1]/Q{}reference[1]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document also deprecates Datagram TLS (DTLS) version 1.0 (RFC 4347) but not DTLS version 1.2, and there is no DTLS version 1.1.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document also deprecates Datagram TLS (DTLS) version 1.0 (RFC 4347) but not DTLS version 1.2, and there is no DTLS version 1.1.</t></s:original></s:block><s:block xml:id="rfc9728-b0143" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}referencegroup[1]/Q{}reference[1]/Q{}front[1]/Q{}abstract[1]/Q{}t[3]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document updates many RFCs that normatively refer to TLS version 1.0 or TLS version 1.1, as described herein. This document also updates the best practices for TLS usage in RFC 7525; hence, it is part of BCP 195.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document updates many RFCs that normatively refer to TLS version 1.0 or TLS version 1.1, as described herein. This document also updates the best practices for TLS usage in RFC 7525; hence, it is part of BCP 195.</t></s:original></s:block><s:block xml:id="rfc9728-b0144" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}referencegroup[1]/Q{}reference[2]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS) are used to protect data exchanged over a wide range of application protocols and can also form the basis for secure transport protocols. Over the years, the industry has witnessed several serious attacks on TLS and DTLS, including attacks on the most commonly used cipher suites and their modes of operation. This document provides the latest recommendations for ensuring the security of deployed services that use TLS and DTLS. These recommendations are applicable to the majority of use cases.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS) are used to protect data exchanged over a wide range of application protocols and can also form the basis for secure transport protocols. Over the years, the industry has witnessed several serious attacks on TLS and DTLS, including attacks on the most commonly used cipher suites and their modes of operation. This document provides the latest recommendations for ensuring the security of deployed services that use TLS and DTLS. These recommendations are applicable to the majority of use cases.</t></s:original></s:block><s:block xml:id="rfc9728-b0145" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}referencegroup[1]/Q{}reference[2]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7525, an earlier version of the TLS recommendations, was published when the industry was transitioning to TLS 1.2. Years later, this transition is largely complete, and TLS 1.3 is widely available. This document updates the guidance given the new environment and obsoletes RFC 7525. In addition, this document updates RFCs 5288 and 6066 in view of recent attacks.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">RFC 7525, an earlier version of the TLS recommendations, was published when the industry was transitioning to TLS 1.2. Years later, this transition is largely complete, and TLS 1.3 is widely available. This document updates the guidance given the new environment and obsoletes RFC 7525. In addition, this document updates RFCs 5288 and 6066 in view of recent attacks.</t></s:original></s:block><s:block xml:id="rfc9728-b0146" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}referencegroup[2]/Q{}reference[1]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document describes a syntax, called a "language-range", for specifying items in a user's list of language preferences. It also describes different mechanisms for comparing and matching these to language tags. Two kinds of matching mechanisms, filtering and lookup, are defined. Filtering produces a (potentially empty) set of language tags, whereas lookup produces a single language tag. Possible applications include language negotiation or content selection. This document, in combination with RFC 4646, replaces RFC 3066, which replaced RFC 1766. This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document describes a syntax, called a "language-range", for specifying items in a user's list of language preferences. It also describes different mechanisms for comparing and matching these to language tags. Two kinds of matching mechanisms, filtering and lookup, are defined. Filtering produces a (potentially empty) set of language tags, whereas lookup produces a single language tag. Possible applications include language negotiation or content selection. This document, in combination with RFC 4646, replaces RFC 3066, which replaced RFC 1766. This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</t></s:original></s:block><s:block xml:id="rfc9728-b0147" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}referencegroup[2]/Q{}reference[2]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document describes the structure, content, construction, and semantics of language tags for use in cases where it is desirable to indicate the language used in an information object. It also describes how to register values for use in language tags and the creation of user-defined extensions for private interchange. This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document describes the structure, content, construction, and semantics of language tags for use in cases where it is desirable to indicate the language used in an information object. It also describes how to register values for use in language tags and the creation of user-defined extensions for private interchange. This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</t></s:original></s:block><s:block xml:id="rfc9728-b0148" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[2]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification registers cryptographic algorithms and identifiers to be used with the JSON Web Signature (JWS), JSON Web Encryption (JWE), and JSON Web Key (JWK) specifications. It defines several IANA registries for these identifiers.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This specification registers cryptographic algorithms and identifiers to be used with the JSON Web Signature (JWS), JSON Web Encryption (JWE), and JSON Web Key (JWK) specifications. It defines several IANA registries for these identifiers.</t></s:original></s:block><s:block xml:id="rfc9728-b0149" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[3]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">JSON Web Encryption (JWE) represents encrypted content using JSON-based data structures. Cryptographic algorithms and identifiers for use with this specification are described in the separate JSON Web Algorithms (JWA) specification and IANA registries defined by that specification. Related digital signature and Message Authentication Code (MAC) capabilities are described in the separate JSON Web Signature (JWS) specification.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">JSON Web Encryption (JWE) represents encrypted content using JSON-based data structures. Cryptographic algorithms and identifiers for use with this specification are described in the separate JSON Web Algorithms (JWA) specification and IANA registries defined by that specification. Related digital signature and Message Authentication Code (MAC) capabilities are described in the separate JSON Web Signature (JWS) specification.</t></s:original></s:block><s:block xml:id="rfc9728-b0150" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[4]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">A JSON Web Key (JWK) is a JavaScript Object Notation (JSON) data structure that represents a cryptographic key. This specification also defines a JWK Set JSON data structure that represents a set of JWKs. Cryptographic algorithms and identifiers for use with this specification are described in the separate JSON Web Algorithms (JWA) specification and IANA registries established by that specification.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">A JSON Web Key (JWK) is a JavaScript Object Notation (JSON) data structure that represents a cryptographic key. This specification also defines a JWK Set JSON data structure that represents a set of JWKs. Cryptographic algorithms and identifiers for use with this specification are described in the separate JSON Web Algorithms (JWA) specification and IANA registries established by that specification.</t></s:original></s:block><s:block xml:id="rfc9728-b0151" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[5]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">JSON Web Signature (JWS) represents content secured with digital signatures or Message Authentication Codes (MACs) using JSON-based data structures. Cryptographic algorithms and identifiers for use with this specification are described in the separate JSON Web Algorithms (JWA) specification and an IANA registry defined by that specification. Related encryption capabilities are described in the separate JSON Web Encryption (JWE) specification.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">JSON Web Signature (JWS) represents content secured with digital signatures or Message Authentication Codes (MACs) using JSON-based data structures. Cryptographic algorithms and identifiers for use with this specification are described in the separate JSON Web Algorithms (JWA) specification and an IANA registry defined by that specification. Related encryption capabilities are described in the separate JSON Web Encryption (JWE) specification.</t></s:original></s:block><s:block xml:id="rfc9728-b0152" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[6]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">JSON Web Token (JWT) is a compact, URL-safe means of representing claims to be transferred between two parties. The claims in a JWT are encoded as a JSON object that is used as the payload of a JSON Web Signature (JWS) structure or as the plaintext of a JSON Web Encryption (JWE) structure, enabling the claims to be digitally signed or integrity protected with a Message Authentication Code (MAC) and/or encrypted.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">JSON Web Token (JWT) is a compact, URL-safe means of representing claims to be transferred between two parties. The claims in a JWT are encoded as a JSON object that is used as the payload of a JSON Web Signature (JWS) structure or as the plaintext of a JSON Web Encryption (JWE) structure, enabling the claims to be digitally signed or integrity protected with a Message Authentication Code (MAC) and/or encrypted.</t></s:original></s:block><s:block xml:id="rfc9728-b0153" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[7]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">In many standards track documents several words are used to signify the requirements in the specification. These words are often capitalized. This document defines these words as they should be interpreted in IETF documents. This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">In many standards track documents several words are used to signify the requirements in the specification. These words are often capitalized. This document defines these words as they should be interpreted in IETF documents. This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</t></s:original></s:block><s:block xml:id="rfc9728-b0154" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[8]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The OAuth 2.0 authorization framework enables a third-party application to obtain limited access to an HTTP service, either on behalf of a resource owner by orchestrating an approval interaction between the resource owner and the HTTP service, or by allowing the third-party application to obtain access on its own behalf. This specification replaces and obsoletes the OAuth 1.0 protocol described in RFC 5849. [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">The OAuth 2.0 authorization framework enables a third-party application to obtain limited access to an HTTP service, either on behalf of a resource owner by orchestrating an approval interaction between the resource owner and the HTTP service, or by allowing the third-party application to obtain access on its own behalf. This specification replaces and obsoletes the OAuth 1.0 protocol described in RFC 5849. [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc9728-b0155" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[9]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification describes how to use bearer tokens in HTTP requests to access OAuth 2.0 protected resources. Any party in possession of a bearer token (a "bearer") can use it to get access to the associated resources (without demonstrating possession of a cryptographic key). To prevent misuse, bearer tokens need to be protected from disclosure in storage and in transport. [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This specification describes how to use bearer tokens in HTTP requests to access OAuth 2.0 protected resources. Any party in possession of a bearer token (a "bearer") can use it to get access to the associated resources (without demonstrating possession of a cryptographic key). To prevent misuse, bearer tokens need to be protected from disclosure in storage and in transport. [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc9728-b0156" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[10]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification defines mechanisms for dynamically registering OAuth 2.0 clients with authorization servers. Registration requests send a set of desired client metadata values to the authorization server. The resulting registration responses return a client identifier to use at the authorization server and the client metadata values registered for the client. The client can then use this registration information to communicate with the authorization server using the OAuth 2.0 protocol. This specification also defines a set of common client metadata fields and values for clients to use during registration.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This specification defines mechanisms for dynamically registering OAuth 2.0 clients with authorization servers. Registration requests send a set of desired client metadata values to the authorization server. The resulting registration responses return a client identifier to use at the authorization server and the client metadata values registered for the client. The client can then use this registration information to communicate with the authorization server using the OAuth 2.0 protocol. This specification also defines a set of common client metadata fields and values for clients to use during registration.</t></s:original></s:block><s:block xml:id="rfc9728-b0157" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[11]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Many protocols make use of points of extensibility that use constants to identify various protocol parameters. To ensure that the values in these fields do not have conflicting uses and to promote interoperability, their allocations are often coordinated by a central record keeper. For IETF protocols, that role is filled by the Internet Assigned Numbers Authority (IANA).</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">Many protocols make use of points of extensibility that use constants to identify various protocol parameters. To ensure that the values in these fields do not have conflicting uses and to promote interoperability, their allocations are often coordinated by a central record keeper. For IETF protocols, that role is filled by the Internet Assigned Numbers Authority (IANA).</t></s:original></s:block><s:block xml:id="rfc9728-b0158" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[11]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">To make assignments in a given registry prudently, guidance describing the conditions under which new values should be assigned, as well as when and how modifications to existing values can be made, is needed. This document defines a framework for the documentation of these guidelines by specification authors, in order to assure that the provided guidance for the IANA Considerations is clear and addresses the various issues that are likely in the operation of a registry.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">To make assignments in a given registry prudently, guidance describing the conditions under which new values should be assigned, as well as when and how modifications to existing values can be made, is needed. This document defines a framework for the documentation of these guidelines by specification authors, in order to assure that the provided guidance for the IANA Considerations is clear and addresses the various issues that are likely in the operation of a registry.</t></s:original></s:block><s:block xml:id="rfc9728-b0159" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[11]/Q{}front[1]/Q{}abstract[1]/Q{}t[3]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This is the third edition of this document; it obsoletes RFC 5226.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This is the third edition of this document; it obsoletes RFC 5226.</t></s:original></s:block><s:block xml:id="rfc9728-b0160" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[12]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 2119 specifies common key words that may be used in protocol specifications. This document aims to reduce the ambiguity by clarifying that only UPPERCASE usage of the key words have the defined special meanings.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">RFC 2119 specifies common key words that may be used in protocol specifications. This document aims to reduce the ambiguity by clarifying that only UPPERCASE usage of the key words have the defined special meanings.</t></s:original></s:block><s:block xml:id="rfc9728-b0161" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[13]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">JavaScript Object Notation (JSON) is a lightweight, text-based, language-independent data interchange format. It was derived from the ECMAScript Programming Language Standard. JSON defines a small set of formatting rules for the portable representation of structured data.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">JavaScript Object Notation (JSON) is a lightweight, text-based, language-independent data interchange format. It was derived from the ECMAScript Programming Language Standard. JSON defines a small set of formatting rules for the portable representation of structured data.</t></s:original></s:block><s:block xml:id="rfc9728-b0162" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[13]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document removes inconsistencies with other specifications of JSON, repairs specification errors, and offers experience-based interoperability guidance.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document removes inconsistencies with other specifications of JSON, repairs specification errors, and offers experience-based interoperability guidance.</t></s:original></s:block><s:block xml:id="rfc9728-b0163" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[14]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification defines a metadata format that an OAuth 2.0 client can use to obtain the information needed to interact with an OAuth 2.0 authorization server, including its endpoint locations and authorization server capabilities.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This specification defines a metadata format that an OAuth 2.0 client can use to obtain the information needed to interact with an OAuth 2.0 authorization server, including its endpoint locations and authorization server capabilities.</t></s:original></s:block><s:block xml:id="rfc9728-b0164" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[15]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This memo defines a path prefix for "well-known locations", "/.well-known/", in selected Uniform Resource Identifier (URI) schemes.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This memo defines a path prefix for "well-known locations", "/.well-known/", in selected Uniform Resource Identifier (URI) schemes.</t></s:original></s:block><s:block xml:id="rfc9728-b0165" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[15]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">In doing so, it obsoletes RFC 5785 and updates the URI schemes defined in RFC 7230 to reserve that space. It also updates RFC 7595 to track URI schemes that support well-known URIs in their registry.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">In doing so, it obsoletes RFC 5785 and updates the URI schemes defined in RFC 7230 to reserve that space. It also updates RFC 7595 to track URI schemes that support well-known URIs in their registry.</t></s:original></s:block><s:block xml:id="rfc9728-b0166" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[16]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document describes OAuth client authentication and certificate-bound access and refresh tokens using mutual Transport Layer Security (TLS) authentication with X.509 certificates. OAuth clients are provided a mechanism for authentication to the authorization server using mutual TLS, based on either self-signed certificates or public key infrastructure (PKI). OAuth authorization servers are provided a mechanism for binding access tokens to a client's mutual-TLS certificate, and OAuth protected resources are provided a method for ensuring that such an access token presented to it was issued to the client presenting the token.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document describes OAuth client authentication and certificate-bound access and refresh tokens using mutual Transport Layer Security (TLS) authentication with X.509 certificates. OAuth clients are provided a mechanism for authentication to the authorization server using mutual TLS, based on either self-signed certificates or public key infrastructure (PKI). OAuth authorization servers are provided a mechanism for binding access tokens to a client's mutual-TLS certificate, and OAuth protected resources are provided a method for ensuring that such an access token presented to it was issued to the client presenting the token.</t></s:original></s:block><s:block xml:id="rfc9728-b0167" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[17]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document specifies an extension to the OAuth 2.0 Authorization Framework defining request parameters that enable a client to explicitly signal to an authorization server about the identity of the protected resource(s) to which it is requesting access.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document specifies an extension to the OAuth 2.0 Authorization Framework defining request parameters that enable a client to explicitly signal to an authorization server about the identity of the protected resource(s) to which it is requesting access.</t></s:original></s:block><s:block xml:id="rfc9728-b0168" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[18]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The Hypertext Transfer Protocol (HTTP) is a stateless application-level protocol for distributed, collaborative, hypertext information systems. This document describes the overall architecture of HTTP, establishes common terminology, and defines aspects of the protocol that are shared by all versions. In this definition are core protocol elements, extensibility mechanisms, and the "http" and "https" Uniform Resource Identifier (URI) schemes.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">The Hypertext Transfer Protocol (HTTP) is a stateless application-level protocol for distributed, collaborative, hypertext information systems. This document describes the overall architecture of HTTP, establishes common terminology, and defines aspects of the protocol that are shared by all versions. In this definition are core protocol elements, extensibility mechanisms, and the "http" and "https" Uniform Resource Identifier (URI) schemes.</t></s:original></s:block><s:block xml:id="rfc9728-b0169" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[18]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document updates RFC 3864 and obsoletes RFCs 2818, 7231, 7232, 7233, 7235, 7538, 7615, 7694, and portions of 7230.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document updates RFC 3864 and obsoletes RFCs 2818, 7231, 7232, 7233, 7235, 7538, 7615, 7694, and portions of 7230.</t></s:original></s:block><s:block xml:id="rfc9728-b0170" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[19]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The Hypertext Transfer Protocol (HTTP) is a stateless application-level protocol for distributed, collaborative, hypertext information systems. This document defines HTTP caches and the associated header fields that control cache behavior or indicate cacheable response messages.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">The Hypertext Transfer Protocol (HTTP) is a stateless application-level protocol for distributed, collaborative, hypertext information systems. This document defines HTTP caches and the associated header fields that control cache behavior or indicate cacheable response messages.</t></s:original></s:block><s:block xml:id="rfc9728-b0171" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[19]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document obsoletes RFC 7234.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document obsoletes RFC 7234.</t></s:original></s:block><s:block xml:id="rfc9728-b0172" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[20]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document specifies a new parameter authorization_details that is used to carry fine-grained authorization data in OAuth messages.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document specifies a new parameter authorization_details that is used to carry fine-grained authorization data in OAuth messages.</t></s:original></s:block><s:block xml:id="rfc9728-b0173" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[21]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document describes a mechanism for sender-constraining OAuth 2.0 tokens via a proof-of-possession mechanism on the application level. This mechanism allows for the detection of replay attacks with access and refresh tokens.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document describes a mechanism for sender-constraining OAuth 2.0 tokens via a proof-of-possession mechanism on the application level. This mechanism allows for the detection of replay attacks with access and refresh tokens.</t></s:original></s:block><s:block xml:id="rfc9728-b0174" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[22]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Many application technologies enable secure communication between two entities by means of Transport Layer Security (TLS) with Internet Public Key Infrastructure using X.509 (PKIX) certificates. This document specifies procedures for representing and verifying the identity of application services in such interactions.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">Many application technologies enable secure communication between two entities by means of Transport Layer Security (TLS) with Internet Public Key Infrastructure using X.509 (PKIX) certificates. This document specifies procedures for representing and verifying the identity of application services in such interactions.</t></s:original></s:block><s:block xml:id="rfc9728-b0175" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[22]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document obsoletes RFC 6125.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document obsoletes RFC 6125.</t></s:original></s:block><s:block xml:id="rfc9728-b0176" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[6]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification defines the WebFinger protocol, which can be used to discover information about people or other entities on the Internet using standard HTTP methods. WebFinger discovers information for a URI that might not be usable as a locator otherwise, such as account or email URIs.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This specification defines the WebFinger protocol, which can be used to discover information about people or other entities on the Internet using standard HTTP methods. WebFinger discovers information for a URI that might not be usable as a locator otherwise, such as account or email URIs.</t></s:original></s:block><s:block xml:id="rfc9728-b0177" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[7]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document specifies a protocol for clients to efficiently query, fetch, and modify JSON-based data objects, with support for push notification of changes and fast resynchronisation and for out-of- band binary data upload/download.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document specifies a protocol for clients to efficiently query, fetch, and modify JSON-based data objects, with support for push notification of changes and fast resynchronisation and for out-of- band binary data upload/download.</t></s:original></s:block><s:block xml:id="rfc9728-b0178" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[8]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">It is not uncommon for resource servers to require different authentication strengths or recentness according to the characteristics of a request. This document introduces a mechanism that resource servers can use to signal to a client that the authentication event associated with the access token of the current request does not meet its authentication requirements and, further, how to meet them. This document also codifies a mechanism for a client to request that an authorization server achieve a specific authentication strength or recentness when processing an authorization request.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">It is not uncommon for resource servers to require different authentication strengths or recentness according to the characteristics of a request. This document introduces a mechanism that resource servers can use to signal to a client that the authentication event associated with the access token of the current request does not meet its authentication requirements and, further, how to meet them. This document also codifies a mechanism for a client to request that an authorization server achieve a specific authentication strength or recentness when processing an authorization request.</t></s:original></s:block><s:block xml:id="rfc9728-b0179" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[9]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document describes best current security practice for OAuth 2.0. It updates and extends the threat model and security advice given in RFCs 6749, 6750, and 6819 to incorporate practical experiences gathered since OAuth 2.0 was published and covers new threats relevant due to the broader application of OAuth 2.0. Further, it deprecates some modes of operation that are deemed less secure or even insecure.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0">This document describes best current security practice for OAuth 2.0. It updates and extends the threat model and security advice given in RFCs 6749, 6750, and 6819 to incorporate practical experiences gathered since OAuth 2.0 was published and covers new threats relevant due to the broader application of OAuth 2.0. Further, it deprecates some modes of operation that are deemed less secure or even insecure.</t></s:original></s:block><s:block xml:id="rfc9728-b0180" source-fragment="section-appendix.a-1" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}section[1]/Q{}t[1]" heading="Acknowledgements" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The authors of this specification would like to thank the attendees
+      of the IETF 115 OAuth and HTTP API Working Group meetings and the
+      attendees of subsequent OAuth Working Group meetings for their input on
+      this specification.  We would also like to thank , , , , , , ,
+      ,
+      , , , , ,
+      , , , , ,
+      , , , , and  for their
+      contributions to the specification.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" indent="0" pn="section-appendix.a-1">The authors of this specification would like to thank the attendees
+      of the IETF 115 OAuth and HTTP API Working Group meetings and the
+      attendees of subsequent OAuth Working Group meetings for their input on
+      this specification.  We would also like to thank <contact fullname="Amanda Baber"/>, <contact fullname="Mike Bishop"/>, <contact fullname="Ralph Bragg"/>, <contact fullname="Brian Campbell"/>, <contact fullname="Deb Cooley"/>, <contact fullname="Gabriel Corona"/>, <contact fullname="Roman Danyliw"/>,
+      <contact fullname="Vladimir Dzhuvinov"/>,
+      <contact fullname="George Fletcher"/>, <contact fullname="Arnt       Gulbrandsen"/>, <contact fullname="Pieter Kasselman"/>, <contact fullname="Murray Kucherawy"/>, <contact fullname="David Mandelberg"/>,
+      <contact fullname="Tony Nadalin"/>, <contact fullname="Francesca       Palombini"/>, <contact fullname="John Scudder"/>, <contact fullname="Rifaat Shekh-Yusef"/>, <contact fullname="Filip Skokan"/>,
+      <contact fullname="Orie Steele"/>, <contact fullname="Atul       Tulshibagwale"/>, <contact fullname="Éric Vyncke"/>, <contact fullname="Paul Wouters"/>, and <contact fullname="Bo Wu"/> for their
+      contributions to the specification.
+</t></s:original></s:block></s:spec>

@@ -1,0 +1,76 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="maintenance-cycle" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="created" expr="0" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <state id="active" initial="status">
+    <onentry>
+      <send event="maintenance.operation.expired" id="maintenanceOperationDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="maintenanceOperationDeadline" />
+    </onexit>
+    <transition event="maintenance.operation.expired" target="failure" />
+    <state id="status">
+      <onentry>
+        <send type="urn:corpo:crypto" event="key-status" id="key-status">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="key-status.ok" target="clock">
+        <assign location="created" expr="_event.data.created" />
+      </transition>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="maintain">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="maintain">
+      <onentry>
+        <send type="urn:corpo:crypto" event="key-maintain" id="key-maintain">
+          <!-- A retired key verifies what it signed for as long as that can be presented:
+               ten minutes of access tokens, or, with self-contained refresh tokens
+               (OAuth 2.1 4.3.2), the longest refresh token lifetime (90 days). -->
+          <content expr="({now:currentTime,rotate:currentTime-created&gt;=86400,retainSeconds:cfg &amp;&amp; cfg.features &amp;&amp; Array.isArray(cfg.features.optional) &amp;&amp; cfg.features.optional.indexOf('self-contained-refresh-tokens')&gt;=0?7776000:600})" />
+        </send>
+      </onentry>
+      <transition event="key-maintain.ok" target="collect" />
+    </state>
+    <state id="collect">
+      <onentry>
+        <send type="urn:corpo:store" event="collect-budget" id="collect-budget">
+          <content expr="({now:currentTime})" />
+        </send>
+      </onentry>
+      <transition event="collect-budget.ok" target="ready" />
+    </state>
+    <final id="ready">
+      <donedata>
+        <content expr="({ok:true})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

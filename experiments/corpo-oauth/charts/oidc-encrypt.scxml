@@ -1,0 +1,106 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- OIDC Core 10.2: encrypt a JWT (an ID token or a UserInfo response) to a
+     client, with the algorithms it registered and a key from its JWK Set, which
+     is read again for every JWE, so a rotated key is used at once (10.2.1). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="oidc-encrypt" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="client" expr="null" />
+    <data id="plaintext" expr="''" />
+    <data id="alg" expr="''" />
+    <data id="enc" expr="''" />
+    <data id="nested" expr="true" />
+    <data id="keys" expr="null" />
+    <data id="key" expr="null" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="keySource">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="keySource">
+      <!-- OIDC Core 10.2: with "dir" the content key is derived from the
+           client_secret; a secret shorter than the key is never used (16.19). -->
+      <transition cond="alg==='dir' &amp;&amp; offers(cfg,'client-secret-jose') &amp;&amp; secretKeyStrong(clientSecretKey(client),contentKeyOctets(enc || 'A128CBC-HS256'))" target="encryptDirect" />
+      <transition cond="alg==='dir'" target="unavailable" />
+      <transition cond="client.jwks &amp;&amp; Array.isArray(client.jwks.keys)" target="selectKey">
+        <assign location="keys" expr="client.jwks.keys" />
+      </transition>
+      <transition cond="typeof client.jwks_uri==='string'" target="fetchKeys" />
+      <transition target="unavailable" />
+    </state>
+    <state id="fetchKeys">
+      <onentry>
+        <send type="urn:corpo:http" event="http.document" id="http.document">
+          <content expr="({url:client.jwks_uri})" />
+        </send>
+      </onentry>
+      <transition event="http.documented" cond="_event.data.status===200 &amp;&amp; _event.data.body &amp;&amp; Array.isArray(_event.data.body.keys)" target="selectKey">
+        <assign location="keys" expr="_event.data.body.keys" />
+      </transition>
+      <transition event="http.documented" target="unavailable" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0692">oidc-core-b0692</h:a></h:p></h:aside>
+    </state>
+    <!-- "The public key to which the content was encrypted MUST be a public key
+         used for encryption published by the recipient in its JWK Set document.
+         If there are multiple keys ..., a kid value MUST be provided." -->
+    <state id="selectKey">
+      <onentry>
+        <assign location="key" expr="encryptionKey(keys,alg)" />
+      </onentry>
+      <transition cond="!!key" target="encrypt" />
+      <transition target="unavailable" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0684">oidc-core-b0684</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0686">oidc-core-b0686</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0687">oidc-core-b0687</h:a></h:p></h:aside>
+    </state>
+    <!-- OIDC Core 10: signed first, then encrypted: the plaintext is the JWS, a
+         Nested JWT (cty "JWT"). With ECDH-ES the processor makes an ephemeral
+         key for the epk Header Parameter. -->
+    <state id="encrypt">
+      <onentry>
+        <send type="urn:corpo:crypto" event="encrypt" id="encrypt">
+          <content expr="encryptionRequest(key,alg,enc,plaintext,nested)" />
+        </send>
+      </onentry>
+      <transition event="encrypt.ok" cond="_event.data.valid" target="encrypted">
+        <assign location="outcome" expr="({ok:true,jwe:_event.data.jwe})" />
+      </transition>
+      <transition event="encrypt.ok" target="unavailable" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0674">oidc-core-b0674</h:a></h:p></h:aside>
+    </state>
+    <state id="encryptDirect">
+      <onentry>
+        <send type="urn:corpo:crypto" event="encrypt" id="encrypt">
+          <content expr="dirEncryptionRequest(clientSecretKey(client),enc,plaintext,nested)" />
+        </send>
+      </onentry>
+      <transition event="encrypt.ok" cond="_event.data.valid" target="encrypted">
+        <assign location="outcome" expr="({ok:true,jwe:_event.data.jwe})" />
+      </transition>
+      <transition event="encrypt.ok" target="unavailable" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0688">oidc-core-b0688</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0831">oidc-core-b0831</h:a></h:p></h:aside>
+    </state>
+    <final id="encrypted" />
+    <final id="unavailable">
+      <onentry>
+        <assign location="outcome" expr="({ok:false,error:'server_error'})" />
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed" />
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

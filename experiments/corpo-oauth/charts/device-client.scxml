@@ -1,0 +1,140 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- A device client of the device authorization grant (RFC 8628): a television or
+     a console that cannot show a browser, simulated in the lab (lab/device-client.mjs).
+     It finds the authorization server's device_authorization_endpoint (RFC 8628 4),
+     asks for a device code, shows the user code and the verification URI, and polls
+     the token endpoint at the interval while the person decides on another device:
+     slower after slow_down (RFC 8628 3.5), stopping at access_denied, expired_token
+     or a token. Then it calls the protected resource with the access token.
+
+     cfg: {issuer, clientId, scope, resource}
+     Events: start {requestId} answers {userCode, verificationUri,
+     verificationUriComplete, interval}; status {requestId} answers where it is;
+     call {requestId} calls the resource once authorized. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="device-client" datamodel="ecmascript" initial="running">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="metadata" expr="null" />
+    <data id="device" expr="null" />
+    <data id="interval" expr="5" />
+    <data id="polls" expr="0" />
+    <data id="slowDowns" expr="0" />
+    <data id="tokens" expr="null" />
+    <data id="status" expr="'idle'" />
+    <data id="failure" expr="''" />
+  </datamodel>
+  <state id="running" initial="idle">
+  <!-- Where the device is, in any state: what its screen would show. -->
+  <transition event="status">
+    <send type="urn:corpo:http" event="http.response" id="statusAnswer">
+      <content expr="({requestId:_event.data.requestId,status:200,headers:{},body:Object.assign({status:status,interval:interval,polls:polls,slowDowns:slowDowns},tokens?{scope:tokens.scope}:{},failure?{reason:failure}:{})})" />
+    </send>
+  </transition>
+  <state id="idle">
+    <transition event="start" target="discover">
+      <assign location="requestId" expr="_event.data.requestId" />
+    </transition>
+  </state>
+  <state id="discover">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="metadata">
+        <content expr="({url:cfg.issuer+'/.well-known/oauth-authorization-server',method:'GET'})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; _event.data.body.issuer===cfg.issuer &amp;&amp; typeof _event.data.body.device_authorization_endpoint==='string' &amp;&amp; _event.data.body.device_authorization_endpoint.indexOf('https://')===0 &amp;&amp; typeof _event.data.body.token_endpoint==='string'" target="authorizeDevice">
+      <assign location="metadata" expr="_event.data.body" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The authorization server offers no device authorization endpoint'" />
+    </transition>
+  </state>
+  <state id="authorizeDevice">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="deviceAuthorization">
+        <content expr="({url:metadata.device_authorization_endpoint,method:'POST',form:{client_id:cfg.clientId,scope:cfg.scope}})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.device_code==='string' &amp;&amp; typeof _event.data.body.user_code==='string' &amp;&amp; typeof _event.data.body.verification_uri==='string'" target="waiting">
+      <assign location="device" expr="_event.data.body" />
+      <assign location="interval" expr="typeof _event.data.body.interval==='number' &amp;&amp; _event.data.body.interval&gt;0?_event.data.body.interval:5" />
+      <assign location="status" expr="'pending'" />
+      <!-- RFC 8628 3.3: the device shows the user code and where to enter it. -->
+      <send type="urn:corpo:http" event="http.response" id="shown">
+        <content expr="({requestId:requestId,status:200,headers:{},body:{userCode:_event.data.body.user_code,verificationUri:_event.data.body.verification_uri,verificationUriComplete:_event.data.body.verification_uri_complete,interval:_event.data.body.interval,expiresIn:_event.data.body.expires_in}})" />
+      </send>
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The device authorization request was refused: '+(_event.data &amp;&amp; _event.data.body &amp;&amp; _event.data.body.error || 'no answer')" />
+    </transition>
+  </state>
+  <!-- RFC 8628 3.5: "the client SHOULD wait at least the number of seconds
+       specified by the interval parameter of the device authorization response
+       ... between polling requests". -->
+  <state id="waiting">
+    <onentry>
+      <send event="poll.tick" id="pollTick" delayexpr="interval+'s'" />
+    </onentry>
+    <onexit>
+      <cancel sendid="pollTick" />
+    </onexit>
+    <transition event="poll.tick" target="polling" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a></h:p></h:aside>
+  </state>
+  <state id="polling">
+    <onentry>
+      <assign location="polls" expr="polls+1" />
+      <send type="urn:corpo:client" event="client.request" id="poll">
+        <content expr="({url:metadata.token_endpoint,method:'POST',form:{grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:device.device_code,client_id:cfg.clientId}})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.access_token==='string' &amp;&amp; typeof _event.data.body.token_type==='string' &amp;&amp; _event.data.body.token_type.toLowerCase()==='bearer'" target="authorized">
+      <assign location="tokens" expr="_event.data.body" />
+      <assign location="status" expr="'authorized'" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===400 &amp;&amp; _event.data.body.error==='authorization_pending'" target="waiting" />
+    <!-- "the interval MUST be increased by 5 seconds for this and all subsequent requests" -->
+    <transition event="client.response" cond="_event.data.status===400 &amp;&amp; _event.data.body.error==='slow_down'" target="waiting">
+      <assign location="interval" expr="interval+5" />
+      <assign location="slowDowns" expr="slowDowns+1" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===400 &amp;&amp; _event.data.body.error==='access_denied'" target="ended">
+      <assign location="status" expr="'denied'" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===400 &amp;&amp; _event.data.body.error==='expired_token'" target="ended">
+      <assign location="status" expr="'expired'" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The token endpoint answered '+(_event.data &amp;&amp; _event.data.body &amp;&amp; _event.data.body.error || 'nothing')" />
+    </transition>
+  </state>
+  <state id="authorized">
+    <transition event="call" target="calling">
+      <assign location="requestId" expr="_event.data.requestId" />
+    </transition>
+  </state>
+  <state id="calling">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="resource">
+        <content expr="({url:cfg.resource,method:'POST',bearer:tokens.access_token,json:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'whoami'}}})" />
+      </send>
+    </onentry>
+    <transition event="client.response" target="authorized">
+      <send type="urn:corpo:http" event="http.response" id="called">
+        <content expr="({requestId:requestId,status:_event.data.status,headers:{},body:_event.data.body})" />
+      </send>
+    </transition>
+    <transition event="error.communication" target="authorized" />
+  </state>
+  <state id="ended">
+  </state>
+  <state id="failed">
+    <onentry>
+      <assign location="status" expr="'failed'" />
+      <send type="urn:corpo:http" event="http.response" id="failed">
+        <content expr="({requestId:requestId,status:502,headers:{},body:{error:'device_flow_failed',reason:failure}})" />
+      </send>
+    </onentry>
+  </state>
+  </state>
+</scxml>

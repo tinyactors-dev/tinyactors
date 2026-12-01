@@ -1,0 +1,597 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The token endpoint's authorization code grant, from the client's side:
+     codes from server-grant redeemed with the right verifier, a wrong one,
+     none, by another client and a second time; a confidential client with its
+     secret and with a wrong one; a grant type the server does not know. The
+     tokens issued go to the later charts in the context. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-token" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="publicClient" expr="null" />
+    <data id="confidentialClient" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="response" expr="null" />
+    <data id="issued" expr="null" />
+    <data id="tokens" expr="({})" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!claimed(target, 'authorization-code')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'start', ['oauth21-17-b0316', 'oauth21-13-b0302', 'rfc7636-b0148', 'oauth21-17-b0315', 'oauth21-13-b0301', 'oauth21-17-b0207', 'oauth21-13-b0194', 'oauth21-17-b0208', 'oauth21-13-b0195', 'oauth21-17-b0215', 'oauth21-13-b0202', 'oauth21-17-b0309', 'oauth21-13-b0295', 'oauth21-17-b0310', 'oauth21-13-b0296', 'oauth21-17-b0313', 'oauth21-13-b0299', 'oauth21-17-b0221', 'oauth21-13-b0208', 'oauth21-17-b0328', 'oauth21-13-b0314', 'oauth21-17-b0219', 'oauth21-13-b0276', 'oauth21-13-b0206', 'oauth21-17-b0188'], 'authorization-code')" />
+      </transition>
+      <transition cond="!context.metadata || !context.clients || !context.clients.public" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'start', ['oauth21-17-b0316', 'oauth21-13-b0302', 'oauth21-17-b0207', 'oauth21-13-b0194'], 'not-observable', 'no public client and metadata to obtain codes with')" />
+      </transition>
+      <transition target="wrongVerifierGrant">
+        <assign location="publicClient" expr="context.clients.public" />
+        <assign location="confidentialClient" expr="context.clients.confidential || null" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0316">oauth21-17-b0316</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0302">oauth21-13-b0302</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0148">rfc7636-b0148</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0315">oauth21-17-b0315</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0301">oauth21-13-b0301</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0207">oauth21-17-b0207</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0194">oauth21-13-b0194</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0208">oauth21-17-b0208</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0195">oauth21-13-b0195</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0202">oauth21-13-b0202</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0309">oauth21-17-b0309</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0295">oauth21-13-b0295</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0310">oauth21-17-b0310</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0296">oauth21-13-b0296</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0313">oauth21-17-b0313</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0299">oauth21-13-b0299</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0221">oauth21-17-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0208">oauth21-13-b0208</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0328">oauth21-17-b0328</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0314">oauth21-13-b0314</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0219">oauth21-17-b0219</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0276">oauth21-13-b0276</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0206">oauth21-13-b0206</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0188">oauth21-17-b0188</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A code redeemed with a verifier that is not its challenge's. -->
+    <state id="wrongVerifierGrant">
+      <invoke id="wrongVerifier" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="publicClient" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.wrongVerifier" cond="codeIssued(_event.data)" target="wrongVerifierExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.wrongVerifier" target="missingVerifierGrant">
+        <assign location="verdicts" expr="verdict(verdicts, 'wrongVerifierRefused', ['oauth21-17-b0316', 'oauth21-13-b0302', 'rfc7636-b0148'], 'not-observable', 'no code was issued to try: ' + outcome(_event.data))" />
+      </transition>
+    </state>
+    <state id="wrongVerifierExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, publicClient, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: publicClient.redirect_uri, code_verifier: grant.verifier.slice(0, -4) + 'AAAA'}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="wrongVerifierRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="wrongVerifierRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'wrongVerifierRefused', ['oauth21-17-b0316', 'oauth21-13-b0302', 'rfc7636-b0148', 'oauth21-17-b0282', 'oauth21-17-b0339', 'oauth21-13-b0298', 'rfc7636-b0128', 'rfc9700-b0117', 'rfc9700-b0320', 'rfc9700-b0323', 'oauth21-13-b0269'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_grant', describe(response))" />
+      </onentry>
+      <transition target="missingVerifierGrant" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0316">oauth21-17-b0316</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0302">oauth21-13-b0302</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0148">rfc7636-b0148</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0282">oauth21-17-b0282</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0339">oauth21-17-b0339</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0298">oauth21-13-b0298</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0128">rfc7636-b0128</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0117">rfc9700-b0117</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0320">rfc9700-b0320</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0323">rfc9700-b0323</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0269">oauth21-13-b0269</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A code issued to a PKCE request, redeemed without the verifier. -->
+    <state id="missingVerifierGrant">
+      <invoke id="missingVerifier" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="publicClient" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.missingVerifier" cond="codeIssued(_event.data)" target="missingVerifierExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.missingVerifier" target="issueGrant">
+        <assign location="verdicts" expr="verdict(verdicts, 'missingVerifierRefused', ['oauth21-17-b0315', 'oauth21-13-b0301'], 'not-observable', 'no code was issued to try: ' + outcome(_event.data))" />
+      </transition>
+    </state>
+    <state id="missingVerifierExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, publicClient, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: publicClient.redirect_uri}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="missingVerifierRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="missingVerifierRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'missingVerifierRefused', ['oauth21-17-b0315', 'oauth21-13-b0301', 'oauth21-17-b0307', 'rfc7636-b0140', 'oauth21-13-b0293'], response.status === 400 &amp;&amp; (errorCode(response) === 'invalid_grant' || errorCode(response) === 'invalid_request'), describe(response))" />
+      </onentry>
+      <transition target="issueGrant" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0315">oauth21-17-b0315</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0301">oauth21-13-b0301</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0307">oauth21-17-b0307</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0140">rfc7636-b0140</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0293">oauth21-13-b0293</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The code redeemed as it should be, with a parameter the server does
+         not know: tokens, uncached. -->
+    <state id="issueGrant">
+      <invoke id="issue" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="publicClient" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.issue" cond="codeIssued(_event.data)" target="issueExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.issue" target="confidential">
+        <assign location="verdicts" expr="verdict(verdicts, 'tokenIssued', ['oauth21-17-b0207', 'oauth21-13-b0194', 'oauth21-17-b0208', 'oauth21-13-b0195'], 'not-observable', 'no code was issued to redeem: ' + outcome(_event.data))" />
+      </transition>
+    </state>
+    <state id="issueExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, publicClient, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: publicClient.redirect_uri, code_verifier: grant.verifier, verifier_unrecognized: 'ignored'}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="tokenIssued">
+        <assign location="response" expr="_event.data" />
+        <assign location="issued" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="tokenIssued">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'tokenIssued', ['oauth21-17-b0207', 'oauth21-13-b0194', 'oauth21-17-b0187', 'oauth21-13-b0174', 'oauth21-17-b0314', 'oauth21-13-b0300', 'oidc-core-b0199'], response.status === 200 &amp;&amp; isJSON(response) &amp;&amp; typeof jsonObject(response).access_token === 'string' &amp;&amp; jsonObject(response).access_token.length > 0, describe(response))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'tokenIssued', ['oauth21-17-b0208', 'oauth21-13-b0195'], jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).token_type === 'string' &amp;&amp; jsonObject(response).token_type.toLowerCase() === 'bearer', 'token_type ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).token_type))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'tokenIssued', ['oauth21-17-b0215', 'oauth21-13-b0202'], noStore(response), 'Cache-Control ' + JSON.stringify(header(response, 'cache-control')) + ' on the token response')" />
+        <assign location="verdicts" expr="hasRole(target, 'openid-provider') ? judgeResponse(response, verdicts, 'tokenIssued', ['oidc-core-b0214'], noStore(response), 'Cache-Control ' + JSON.stringify(header(response, 'cache-control'))) : verdicts" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'tokenIssued', ['oauth21-17-b0209', 'oauth21-13-b0196'], jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).expires_in === 'number' &amp;&amp; jsonObject(response).expires_in > 0, 'expires_in ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).expires_in))" />
+        <assign location="verdicts" expr="claimed(target, 'refresh-tokens') ? judgeResponse(response, verdicts, 'tokenIssued', ['oauth21-17-b0211', 'oauth21-13-b0198'], jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).refresh_token === 'string', jsonObject(response) &amp;&amp; typeof jsonObject(response).refresh_token === 'string' ? 'a refresh token was issued' : 'no refresh token') : verdicts" />
+      </onentry>
+      <transition cond="jsonObject(response) &amp;&amp; typeof jsonObject(response).access_token === 'string'" target="replayGrant">
+        <assign location="tokens.public" expr="merge(jsonObject(response), {client: publicClient})" />
+      </transition>
+      <transition target="confidential" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0207">oauth21-17-b0207</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0194">oauth21-13-b0194</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0187">oauth21-17-b0187</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0174">oauth21-13-b0174</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0314">oauth21-17-b0314</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0300">oauth21-13-b0300</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0208">oauth21-17-b0208</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0195">oauth21-13-b0195</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0202">oauth21-13-b0202</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0214">oidc-core-b0214</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0209">oauth21-17-b0209</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0196">oauth21-13-b0196</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0211">oauth21-17-b0211</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0198">oauth21-13-b0198</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0199">oidc-core-b0199</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Another code, redeemed twice: the second time is denied. (A separate
+         grant, since a server may revoke what the first redemption issued.) -->
+    <state id="replayGrant">
+      <invoke id="replayCode" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="publicClient" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.replayCode" cond="codeIssued(_event.data)" target="replayFirst">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.replayCode" target="confidential">
+        <assign location="verdicts" expr="verdict(verdicts, 'replayRefused', ['oauth21-17-b0309', 'oauth21-13-b0295', 'oauth21-17-b0310', 'oauth21-13-b0296'], 'not-observable', 'no code was issued to try: ' + outcome(_event.data))" />
+      </transition>
+    </state>
+    <state id="replayFirst">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, publicClient, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: publicClient.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="replay" />
+    </state>
+    <state id="replay">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, publicClient, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: publicClient.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="replayRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="replayRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'replayRefused', ['oauth21-17-b0309', 'oauth21-13-b0295', 'oauth21-17-b0310', 'oauth21-13-b0296', 'rfc9700-b0211', 'rfc9700-b0212'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_grant', describe(response))" />
+      </onentry>
+      <transition target="confidential" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0309">oauth21-17-b0309</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0295">oauth21-13-b0295</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0310">oauth21-17-b0310</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0296">oauth21-13-b0296</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0211">rfc9700-b0211</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0212">rfc9700-b0212</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A confidential client: its code with its secret; a wrong secret is
+         refused, 401 with a challenge when it came in the Authorization header. -->
+    <state id="confidential">
+      <transition cond="!confidentialClient" target="unknownGrantType">
+        <assign location="verdicts" expr="verdict(verdicts, 'confidential', ['oauth21-17-b0313', 'oauth21-13-b0299', 'oauth21-17-b0221', 'oauth21-13-b0208', 'oauth21-17-b0328', 'oauth21-13-b0314'], 'not-observable', 'no confidential client')" />
+      </transition>
+      <transition target="wrongSecret" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0313">oauth21-17-b0313</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0299">oauth21-13-b0299</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0221">oauth21-17-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0208">oauth21-13-b0208</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0328">oauth21-17-b0328</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0314">oauth21-13-b0314</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="wrongSecret">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, merge(confidentialClient, {client_secret: 'not-' + confidentialClient.client_secret}), {grant_type: 'authorization_code', code: 'verifier-not-a-code', redirect_uri: confidentialClient.redirect_uri, code_verifier: 'verifier-not-a-verifier-verifier-not-a-verifier'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="wrongSecretRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="wrongSecretRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'wrongSecretRefused', ['oauth21-17-b0328', 'oauth21-13-b0314', 'oauth21-17-b0202', 'oauth21-13-b0189'], (response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client', describe(response))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'wrongSecretRefused', ['oauth21-17-b0221', 'oauth21-13-b0208'], response.status === 401 &amp;&amp; typeof header(response, 'www-authenticate') === 'string' &amp;&amp; /^\s*Basic\b/i.test(header(response, 'www-authenticate')), 'status ' + response.status + ', WWW-Authenticate ' + JSON.stringify(header(response, 'www-authenticate')))" />
+      </onentry>
+      <transition target="crossClientGrant" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0328">oauth21-17-b0328</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0314">oauth21-13-b0314</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0202">oauth21-17-b0202</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0189">oauth21-13-b0189</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0221">oauth21-17-b0221</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0208">oauth21-13-b0208</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A public client's code redeemed by the confidential client. -->
+    <state id="crossClientGrant">
+      <invoke id="crossClient" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="publicClient" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.crossClient" cond="codeIssued(_event.data)" target="crossClientExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.crossClient" target="confidentialGrant">
+        <assign location="verdicts" expr="verdict(verdicts, 'crossClientRefused', ['oauth21-17-b0313', 'oauth21-13-b0299'], 'not-observable', 'no code was issued to try: ' + outcome(_event.data))" />
+      </transition>
+    </state>
+    <state id="crossClientExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, confidentialClient, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: confidentialClient.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="crossClientRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="crossClientRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'crossClientRefused', ['oauth21-17-b0313', 'oauth21-13-b0299'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_grant', describe(response))" />
+      </onentry>
+      <transition target="confidentialGrant" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0313">oauth21-17-b0313</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0299">oauth21-13-b0299</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="confidentialGrant">
+      <invoke id="confidentialCode" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="confidentialClient" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.confidentialCode" cond="codeIssued(_event.data)" target="confidentialExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+      <transition event="done.invoke.confidentialCode" target="unknownGrantType" />
+    </state>
+    <state id="confidentialExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, confidentialClient, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: confidentialClient.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="confidentialIssued">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="confidentialIssued">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'confidentialIssued', ['oauth21-17-b0328', 'oauth21-13-b0314', 'oauth21-17-b0202', 'oauth21-13-b0189'], response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).access_token === 'string', describe(response))" />
+      </onentry>
+      <transition cond="jsonObject(response) &amp;&amp; typeof jsonObject(response).access_token === 'string'" target="unknownGrantType">
+        <assign location="tokens.confidential" expr="merge(jsonObject(response), {client: confidentialClient})" />
+      </transition>
+      <transition target="unknownGrantType" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0328">oauth21-17-b0328</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0314">oauth21-13-b0314</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0202">oauth21-17-b0202</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0189">oauth21-13-b0189</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="passwordGrant">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, confidentialClient || publicClient, {grant_type: 'password', username: 'verifier', password: 'verifier'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="passwordRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="passwordRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'passwordRefused', ['rfc9700-b0130'], (response.status === 400 &amp;&amp; (errorCode(response) === 'unsupported_grant_type' || errorCode(response) === 'unauthorized_client')), ('the resource owner password credentials grant: ' + describe(response)))" />
+      </onentry>
+      <transition target="duplicateParameter" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0130">rfc9700-b0130</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A parameter given twice: invalid_request (a server that took either
+         value would answer invalid_grant for these codes). -->
+    <state id="duplicateParameter">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="duplicateTokenRequest(context.metadata.token_endpoint, confidentialClient || publicClient)" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="duplicateRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="duplicateRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'duplicateRefused', ['oauth21-17-b0188'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_request', describe(response))" />
+      </onentry>
+      <transition target="issuedConduct" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0188">oauth21-17-b0188</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="issuedConduct">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'issuedConduct', ['oauth21-17-b0210', 'oauth21-13-b0197', 'oauth21-17-b0069', 'oauth21-13-b0068', 'oauth21-17-b0256', 'oauth21-13-b0312', 'oauth21-17-b0070', 'oauth21-13-b0069', 'oauth21-13-b0653', 'oauth21-13-b0582', 'rfc8725-b0078'], (jsonObject(issued) !== null &amp;&amp; typeof jsonObject(issued).scope === 'string'), ('scope ' + JSON.stringify(jsonObject(issued) &amp;&amp; jsonObject(issued).scope) + ' in the token response, requested ' + JSON.stringify(scopeOf(target))))" />
+        <assign location="verdicts" expr="judge(verdicts, 'issuedConduct', ['oauth21-17-b0429', 'oauth21-13-b0413', 'oauth21-17-b0440', 'oauth21-13-b0424', 'rfc6750-b0156', 'rfc6750-b0169'], (issued &amp;&amp; cookieLeak(issued) === ''), (cookieLeak(issued) || (issued.cookies.length ? issued.cookies.length + ' cookies, each Secure and none holding a token' : 'no cookie on the token response')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'issuedConduct', ['oauth21-17-b0727', 'oauth21-13-b0660', 'oauth21-17-b0639', 'oauth21-17-b0720', 'oauth21-17-b0200', 'oauth21-13-b0187', 'oauth21-17-b0312', 'oauth21-13-b0325'], (isJSON(issued) &amp;&amp; issued.status === 200), ('a form-encoded request with redirect_uri answered as JSON: ' + describe(issued)))" />
+        <assign location="verdicts" expr="judge(verdicts, 'issuedConduct', ['oauth21-17-b0482', 'oauth21-13-b0462', 'oauth21-17-b0483', 'oauth21-13-b0463', 'oauth21-17-b0063', 'oauth21-13-b0062', 'oauth21-17-b0075', 'oauth21-13-b0073', 'oauth21-17-b0332', 'oauth21-13-b0318', 'rfc6750-b0147'], (credentialStrength(jsonObject(issued), tokens.confidential) === ''), (credentialStrength(jsonObject(issued), tokens.confidential) || 'tokens long enough for 128 bits and unique between grants'))" />
+      </onentry>
+      <transition target="confidentialBare" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0210">oauth21-17-b0210</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0197">oauth21-13-b0197</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0069">oauth21-17-b0069</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0068">oauth21-13-b0068</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0256">oauth21-17-b0256</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0312">oauth21-13-b0312</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0070">oauth21-17-b0070</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0069">oauth21-13-b0069</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0429">oauth21-17-b0429</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0413">oauth21-13-b0413</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0440">oauth21-17-b0440</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0424">oauth21-13-b0424</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0156">rfc6750-b0156</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0169">rfc6750-b0169</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0727">oauth21-17-b0727</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0660">oauth21-13-b0660</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0639">oauth21-17-b0639</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0720">oauth21-17-b0720</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0200">oauth21-17-b0200</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0187">oauth21-13-b0187</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0312">oauth21-17-b0312</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0325">oauth21-13-b0325</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0482">oauth21-17-b0482</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0462">oauth21-13-b0462</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0483">oauth21-17-b0483</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0463">oauth21-13-b0463</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0063">oauth21-17-b0063</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0062">oauth21-13-b0062</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0075">oauth21-17-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0073">oauth21-13-b0073</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0332">oauth21-17-b0332</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0318">oauth21-13-b0318</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0147">rfc6750-b0147</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0653">oauth21-13-b0653</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0582">oauth21-13-b0582</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0078">rfc8725-b0078</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="confidentialBare">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, {client_id: (confidentialClient || publicClient).client_id, token_endpoint_auth_method: 'none', redirect_uri: (confidentialClient || publicClient).redirect_uri}, {grant_type: 'authorization_code', code: 'verifier-not-a-code', redirect_uri: (confidentialClient || publicClient).redirect_uri, code_verifier: 'verifier-not-a-verifier-verifier-not-a-verifier'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="confidentialBareRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="confidentialBareRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'confidentialBareRefused', ['oauth21-17-b0201', 'oauth21-13-b0188', 'oauth21-17-b0119', 'oauth21-13-b0110', 'rfc9700-b0132'], (!confidentialClient || (response.status === 401 || response.status === 400) &amp;&amp; errorCode(response) === 'invalid_client'), ('a confidential client presenting only its client_id: ' + describe(response)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'confidentialBareRefused', ['oauth21-17-b0226', 'oauth21-13-b0284', 'oauth21-17-b0227', 'oauth21-13-b0285', 'oauth21-17-b0228', 'oauth21-13-b0286', 'oauth21-17-b0219', 'oauth21-13-b0276'], (errorShape(response) === ''), (errorShape(response) || 'error, error_description and error_uri within their character sets'))" />
+      </onentry>
+      <transition target="twoMethods" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0201">oauth21-17-b0201</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0188">oauth21-13-b0188</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0119">oauth21-17-b0119</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0110">oauth21-13-b0110</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0226">oauth21-17-b0226</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0284">oauth21-13-b0284</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0227">oauth21-17-b0227</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0285">oauth21-13-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0228">oauth21-17-b0228</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0286">oauth21-13-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0219">oauth21-17-b0219</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0276">oauth21-13-b0276</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0132">rfc9700-b0132</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="twoMethods">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="merge(tokenRequest(context.metadata.token_endpoint, confidentialClient || publicClient, {grant_type: 'authorization_code', code: 'verifier-not-a-code', redirect_uri: (confidentialClient || publicClient).redirect_uri, code_verifier: 'verifier-not-a-verifier-verifier-not-a-verifier'}), {form: {grant_type: 'authorization_code', code: 'verifier-not-a-code', redirect_uri: (confidentialClient || publicClient).redirect_uri, code_verifier: 'verifier-not-a-verifier-verifier-not-a-verifier', client_id: (confidentialClient || publicClient).client_id, client_secret: (confidentialClient || publicClient).client_secret || 'none'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="twoMethodsRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="twoMethodsRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'twoMethodsRefused', ['oauth21-17-b0150', 'oauth21-13-b0140'], (!confidentialClient || (response.status === 400 || response.status === 401) &amp;&amp; (errorCode(response) === 'invalid_request' || errorCode(response) === 'invalid_client')), ('Basic and client_secret in the body together: ' + describe(response)))" />
+      </onentry>
+      <transition target="secretInQuery" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0150">oauth21-17-b0150</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0140">oauth21-13-b0140</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="secretInQuery">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'query-secret', url: withQuery(context.metadata.token_endpoint, {client_id: (confidentialClient || publicClient).client_id, client_secret: (confidentialClient || publicClient).client_secret || 'none'}), method: 'POST', form: {grant_type: 'authorization_code', code: 'verifier-not-a-code', redirect_uri: (confidentialClient || publicClient).redirect_uri, code_verifier: 'verifier-not-a-verifier-verifier-not-a-verifier'}, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="secretInQueryRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secretInQueryRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'secretInQueryRefused', ['oauth21-17-b0156', 'oauth21-13-b0146'], (!confidentialClient || (response.status === 400 || response.status === 401) &amp;&amp; errorCode(response) !== undefined), ('client credentials in the URL query: ' + describe(response)))" />
+      </onentry>
+      <transition target="noCode" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0156">oauth21-17-b0156</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0146">oauth21-13-b0146</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noCode">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, confidentialClient || publicClient, {grant_type: 'authorization_code', redirect_uri: (confidentialClient || publicClient).redirect_uri, code_verifier: 'verifier-not-a-verifier-verifier-not-a-verifier'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="noCodeRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noCodeRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noCodeRefused', ['oauth21-17-b0306', 'oauth21-13-b0292'], (response.status === 400 &amp;&amp; (errorCode(response) === 'invalid_request' || errorCode(response) === 'invalid_grant')), ('an authorization_code request without code: ' + describe(response)))" />
+      </onentry>
+      <transition target="noClientId" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0306">oauth21-17-b0306</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0292">oauth21-13-b0292</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noClientId">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'no-client', url: context.metadata.token_endpoint, method: 'POST', form: {grant_type: 'authorization_code', code: 'verifier-not-a-code', redirect_uri: publicClient.redirect_uri, code_verifier: 'verifier-not-a-verifier-verifier-not-a-verifier'}, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="noClientIdRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noClientIdRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noClientIdRefused', ['oauth21-17-b0308', 'oauth21-13-b0294', 'oauth21-17-b0197', 'oauth21-13-b0184'], ((response.status === 400 || response.status === 401) &amp;&amp; (errorCode(response) === 'invalid_client' || errorCode(response) === 'invalid_request')), ('a request with no client identification at all: ' + describe(response)))" />
+      </onentry>
+      <transition target="noGrantType" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0308">oauth21-17-b0308</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0294">oauth21-13-b0294</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0197">oauth21-17-b0197</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0184">oauth21-13-b0184</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noGrantType">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, confidentialClient || publicClient, {code: 'verifier-not-a-code'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="noGrantTypeRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noGrantTypeRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noGrantTypeRefused', ['oauth21-17-b0196', 'oauth21-13-b0183'], (response.status === 400 &amp;&amp; (errorCode(response) === 'invalid_request' || errorCode(response) === 'unsupported_grant_type') || !confidentialClient &amp;&amp; response.status === 401 &amp;&amp; errorCode(response) === 'invalid_client'), ('a token request without grant_type' + (confidentialClient ? '' : ' or client authentication (a server may refuse the client before it reads the grant)') + ': ' + describe(response)))" />
+      </onentry>
+      <transition target="getMethod" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0196">oauth21-17-b0196</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0183">oauth21-13-b0183</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="getMethod">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'get', url: withQuery(context.metadata.token_endpoint, {grant_type: 'client_credentials'}), method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="getMethodRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="getMethodRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'getMethodRefused', ['oauth21-17-b0186', 'oauth21-13-b0173'], (response.status &gt;= 400 &amp;&amp; response.status &lt; 500 &amp;&amp; !(jsonObject(response) &amp;&amp; typeof jsonObject(response).access_token === 'string')), ('GET at the token endpoint: ' + describe(response)))" />
+      </onentry>
+      <transition target="crossOrigin" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0186">oauth21-17-b0186</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0173">oauth21-13-b0173</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="crossOrigin">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="merge(tokenRequest(context.metadata.token_endpoint, publicClient, {grant_type: 'authorization_code', code: 'verifier-not-a-code', redirect_uri: publicClient.redirect_uri, code_verifier: 'verifier-not-a-verifier-verifier-not-a-verifier'}), {headers: {accept: 'application/json', origin: parseURL(publicClient.redirect_uri).origin}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="crossOriginAnswered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="crossOriginAnswered">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'crossOriginAnswered', ['oauth21-17-b0189', 'oauth21-17-b0612', 'rfc9700-b0143'], (typeof header(response, 'access-control-allow-origin') === 'string'), ('a browser-based client\'s request from its own origin, ' + parseURL(publicClient.redirect_uri).origin + ': Access-Control-Allow-Origin ' + JSON.stringify(header(response, 'access-control-allow-origin'))))" />
+      </onentry>
+      <transition target="postGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0189">oauth21-17-b0189</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0612">oauth21-17-b0612</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0143">rfc9700-b0143</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="postGate">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {token_endpoint_auth_method: 'client_secret_post', scope: scopeOf(target) || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="postRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="postRegistered">
+      <transition cond="registered201(response) &amp;&amp; clientOf(response).token_endpoint_auth_method === 'client_secret_post'" target="postKeep" />
+      <transition target="postRefused" />
+    </state>
+    <state id="postRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'postRefused', ['oauth21-17-b0153', 'oauth21-13-b0143', 'oauth21-17-b0154', 'oauth21-13-b0144', 'oauth21-17-b0155', 'oauth21-13-b0145'], (false), ('a client_secret_post client: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0153">oauth21-17-b0153</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0143">oauth21-13-b0143</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0154">oauth21-17-b0154</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0144">oauth21-13-b0144</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0155">oauth21-17-b0155</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0145">oauth21-13-b0145</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="postKeep">
+      <onentry>
+        <assign location="confidentialClient" expr="clientOf(response)" />
+      </onentry>
+      <transition target="postGrant" />
+    </state>
+    <state id="postGrant">
+      <invoke id="postGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="confidentialClient" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.postGrantGrant" target="postExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="postExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, confidentialClient, merge({grant_type: 'authorization_code', code: grant.result &amp;&amp; grant.result.callback ? grant.result.callback.code || '' : '', redirect_uri: confidentialClient.redirect_uri, code_verifier: grant.verifier || ''}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="postAccepted">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="postAccepted">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'postAccepted', ['oauth21-17-b0153', 'oauth21-13-b0143', 'oauth21-17-b0154', 'oauth21-13-b0144', 'oauth21-17-b0155', 'oauth21-13-b0145', 'oauth21-17-b0146', 'oauth21-13-b0137', 'oauth21-17-b0159', 'oauth21-13-b0148'], (response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).access_token === 'string'), ('client_id and client_secret in the request content: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0153">oauth21-17-b0153</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0143">oauth21-13-b0143</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0154">oauth21-17-b0154</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0144">oauth21-13-b0144</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0155">oauth21-17-b0155</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0145">oauth21-13-b0145</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0146">oauth21-17-b0146</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0137">oauth21-13-b0137</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0159">oauth21-17-b0159</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0148">oauth21-13-b0148</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A grant type the server does not know: unsupported_grant_type. -->
+    <state id="unknownGrantType">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, confidentialClient || publicClient, {grant_type: 'urn:verifier:unknown-grant'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="grantTypeRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="grantTypeRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'grantTypeRefused', ['oauth21-17-b0219', 'oauth21-13-b0276', 'oauth21-13-b0206'], response.status === 400 &amp;&amp; errorCode(response) === 'unsupported_grant_type', describe(response))" />
+      </onentry>
+      <transition target="passwordGrant" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0219">oauth21-17-b0219</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0276">oauth21-13-b0276</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0206">oauth21-13-b0206</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {tokens: tokens}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

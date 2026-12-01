@@ -1,0 +1,108 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="registration-oidc-redirect-kind">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0043">Web implicit and native redirect restrictions</h:a>
+    </h:section>
+    <t:check name="OIDC web implicit rejects HTTP redirects and HTTPS localhost" />
+    <t:check name="OIDC web implicit accepts an HTTPS web redirect" />
+    <t:check name="OIDC native registration rejects web HTTPS redirects" />
+    <t:check name="OIDC native registration accepts custom schemes and HTTP loopback" />
+    <t:check name="OAuth21 preserves native HTTPS redirects" />
+    <t:check name="OAuth21 preserves native IP loopback port variation" />
+  </t:scenario>
+  <t:scenario xml:id="registration-default-max-age-consistency">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0065">Registered authentication age defaults and overrides</h:a>
+    </h:section>
+    <t:check name="Registration rejects default maximum ages authorization cannot accept" />
+    <t:check name="Accepted default maximum ages request and verify the essential provider claim" />
+    <t:check name="Explicit max_age overrides the registered default" />
+    <t:check name="Registered default_max_age rejects stale provider proof instead of inventing reauthentication" />
+    <t:check name="An explicit larger max_age permits session reuse despite the shorter default" />
+    <t:check name="Registered age defaults fail with login_required when provider time is unavailable" />
+    <t:check name="Unverified ordinary sessions use a local lifetime without inventing provider time" />
+    <t:check name="Ordinary session reuse succeeds without provider authentication time" />
+  </t:scenario>
+  <t:scenario xml:id="registration-public-jwks-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0051">Embedded public keys and exclusive key sources</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0144">Public JWK Set metadata</h:a>
+    </h:section>
+    <t:check name="Registration validates the JWK Set object and keys array shape on both profiles" />
+    <t:check name="Registration rejects every private RSA member and symmetric keys" />
+    <t:check name="Registration requires canonical positive public RSA integers" />
+    <t:check name="Registration rejects ambiguous or inconsistent JWK operation metadata" />
+    <t:check name="Registration rejects simultaneous embedded and referenced key sets" />
+    <t:check name="Registration accepts and returns public RSA verification metadata" />
+  </t:scenario>
+  <t:scenario xml:id="registration-rfc7591-redirects">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0104">rfc7591-b0104</h:a>
+    </h:section>
+    <t:check name="Both issuer profiles require registered fragment-free redirect URI arrays" />
+  </t:scenario>
+  <t:scenario xml:id="registration-rfc7591-defaults">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0122">rfc7591-b0122</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0130">rfc7591-b0130</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0134">rfc7591-b0134</h:a>
+    </h:section>
+    <t:check name="Both issuer profiles default to authorization_code and code" />
+    <t:check name="Both issuer profiles register default and explicitly narrowed scopes" />
+  </t:scenario>
+  <t:scenario xml:id="registration-rfc7591-metadata">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0135">rfc7591-b0135</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0151">rfc7591-b0151</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0245">rfc7591-b0245</h:a>
+    </h:section>
+    <t:check name="Both issuer profiles preserve contacts and recognized metadata while ignoring unknown fields" />
+    <t:check name="Registration returns all stored public metadata and ignores client-chosen credentials" />
+  </t:scenario>
+  <t:scenario xml:id="registration-rfc7591-credentials">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0193">rfc7591-b0193</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0236">rfc7591-b0236</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0241">rfc7591-b0241</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0242">rfc7591-b0242</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0243">rfc7591-b0243</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0244">rfc7591-b0244</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0383">rfc7591-b0383</h:a>
+    </h:section>
+    <t:check name="Confidential registrations issue distinct identifiers and secrets with issuance and expiry fields" />
+    <t:check name="A forced duplicate confidential secret fails atomically while public registrations remain independent" />
+  </t:scenario>
+  <t:scenario xml:id="registration-rfc7591-errors">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0158">rfc7591-b0158</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0264">rfc7591-b0264</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0269">rfc7591-b0269</h:a>
+    </h:section>
+    <t:check name="Invalid and inconsistent metadata returns a required ASCII invalid_client_metadata error" />
+  </t:scenario>
+  <t:scenario xml:id="registration-scope-grammar">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0134">Registration scope metadata syntax</h:a>
+      <h:a rel="source" href="https://www.rfc-editor.org/rfc/rfc6749.html#section-3.3">Scope token and single-space list grammar</h:a>
+    </h:section>
+    <t:check name="Both issuer profiles reject empty and malformed metadata scope grammar" />
+    <t:check name="Both issuer profiles preserve valid scope ordering and repeated tokens" />
+  </t:scenario>
+  <t:scenario xml:id="registration-unicode-no-normalization">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0130">No Unicode normalization during registration string comparisons</h:a>
+      <h:p>Normalization-sensitive member aliases cannot satisfy required redirect metadata or select public authentication. Fullwidth authentication values remain unsupported. NFC/NFD display names are preserved separately. Both profiles exercise the shared registration implementation; the OpenID obligation applies to Dynamic.</h:p>
+    </h:section>
+    <t:check name="Confusable metadata keys cannot satisfy redirect requirements or weaken default client authentication" />
+    <t:check name="Unicode compatibility equivalents of authentication values remain unsupported" />
+    <t:check name="Canonically equivalent Unicode client names remain distinct and unchanged in stored metadata" />
+  </t:scenario>
+  <t:scenario xml:id="registration-error-description-ascii">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0265">Optional debugging descriptions use human-readable ASCII</h:a>
+      <h:p>Existing invalid metadata vectors include Unicode scope input, wrong JSON types, unsupported authentication and inconsistent grants. Emitted descriptions must remain typed, nonempty ASCII; absence remains permitted.</h:p>
+    </h:section>
+    <t:check name="Registration validation error descriptions are optional nonempty human-readable ASCII" />
+  </t:scenario>
+</t:feature-suite>

@@ -1,0 +1,625 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- An OpenID relying party: a web application that signs a person in at an
+     OpenID Provider with any response type (the Hybrid Flow included), at a
+     Self-Issued OpenID Provider (OIDC Core 7), or from a login a third party
+     initiates (OIDC Core 4); it validates what comes back and reads UserInfo,
+     resolving Aggregated and Distributed Claims (5.6.2). One actor per browser
+     session; the browser sees pages, never a token.
+
+     cfg: {origin, issuer, authorization, token, userinfo, clientId, redirectUri,
+           responseType, scope, claims|null, acrValues|null, acceptableAcr|null,
+           decryptKeyRef|null, expectEncrypted, knownIssuers,
+           selfIssued: {authorization, registration}}
+     Events from the site: login, siop, initiate {params}, callback {params};
+     each carries the requestId its page is answered with. The callback's params
+     carry _delivery ("fragment" or "query"): the callback page's script reads
+     the fragment and posts it. Requests go out through urn:corpo:client. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="oidc-rp" datamodel="ecmascript" initial="idle">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="mode" expr="'op'" />
+    <data id="state" expr="''" />
+    <data id="nonce" expr="''" />
+    <data id="verifier" expr="''" />
+    <data id="challenge" expr="''" />
+    <data id="loginHint" expr="null" />
+    <data id="target" expr="null" />
+    <data id="params" expr="null" />
+    <data id="front" expr="null" />
+    <data id="tokens" expr="null" />
+    <data id="identity" expr="null" />
+    <data id="info" expr="null" />
+    <data id="claims" expr="null" />
+    <data id="sources" expr="[]" />
+    <data id="source" expr="null" />
+    <data id="sourceJWT" expr="''" />
+    <data id="sourceDecoded" expr="null" />
+    <data id="siop" expr="null" />
+    <data id="failure" expr="''" />
+    <data id="lastIdToken" expr="''" />
+    <data id="hintToken" expr="null" />
+    <data id="hintMode" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+
+  <state id="idle">
+    <transition event="login" cond="_event.data.hint &amp;&amp; lastIdToken" target="hintStep">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintMode" expr="_event.data.hint" />
+    </transition>
+    <transition event="login" target="begin">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <transition event="siop" target="begin">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'siop'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <transition event="initiate" target="thirdParty">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="params" expr="_event.data.params" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <!-- A callback no authorization request of this session is waiting for. -->
+    <transition event="callback">
+      <send type="urn:corpo:http" event="http.response" id="unexpected">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'unknown_state'}})" />
+      </send>
+    </transition>
+  </state>
+
+  <!-- OIDC Core 4: a login initiated by a third party names the issuer to sign in
+       at (an https URL; this relying party signs in only at the issuers it
+       knows), may hint at the End-User, and may name where to go after it. Other
+       parameters are ignored. -->
+  <state id="thirdParty">
+    <transition cond="!httpsIssuer(params.iss) || cfg.knownIssuers.indexOf(params.iss)&lt;0" target="refused">
+      <assign location="failure" expr="'Login can only be initiated for an issuer this site knows, by its https URL'" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0376">oidc-core-b0376</h:a></h:p></h:aside>
+    </transition>
+    <!-- "RPs MUST verify the value of the target_link_uri to prevent being used as
+         an open redirector to external sites." -->
+    <transition cond="params.target_link_uri!==undefined &amp;&amp; !targetLinkAllowed(params.target_link_uri,cfg.origin)" target="refused">
+      <assign location="failure" expr="'The target_link_uri is not a page of this site'" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0378">oidc-core-b0378</h:a></h:p></h:aside>
+    </transition>
+    <transition target="begin">
+      <assign location="loginHint" expr="typeof params.login_hint==='string'?params.login_hint:null" />
+      <assign location="target" expr="params.target_link_uri===undefined?null:params.target_link_uri" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0377">oidc-core-b0377</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0381">oidc-core-b0381</h:a></h:p></h:aside>
+    </transition>
+  </state>
+
+  <!-- OIDC Core 3.1.2.1: an id_token_hint from an encrypted ID token is the signed
+       ID token inside it, or that ID token encrypted again to the provider's
+       published key so the provider can decrypt it. -->
+  <state id="hintStep">
+    <transition cond="hintMode==='encrypted'" target="hintKeys" />
+    <transition target="begin">
+      <assign location="hintToken" expr="lastIdToken" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0137">oidc-core-b0137</h:a></h:p></h:aside>
+  </state>
+  <state id="hintKeys">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="hintKeys">
+        <content expr="({url:cfg.jwks,method:'GET'})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; encryptionKey(_event.data.body.keys,'RSA-OAEP-256')" target="hintEncrypt">
+      <assign location="hintToken" expr="encryptionKey(_event.data.body.keys,'RSA-OAEP-256')" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The provider publishes no key to encrypt to'" />
+    </transition>
+  </state>
+  <state id="hintEncrypt">
+    <onentry>
+      <send type="urn:corpo:crypto" event="encrypt" id="encrypt">
+        <content expr="encryptionRequest(hintToken,'RSA-OAEP-256','A128CBC-HS256',lastIdToken,true)" />
+      </send>
+    </onentry>
+    <transition event="encrypt.ok" cond="_event.data.valid" target="begin">
+      <assign location="hintToken" expr="_event.data.jwe" />
+    </transition>
+    <transition event="encrypt.ok" target="failed">
+      <assign location="failure" expr="'The hint could not be encrypted'" />
+    </transition>
+  </state>
+  <state id="begin">
+    <onentry>
+      <send type="urn:corpo:crypto" event="random" id="random">
+        <content expr="({count:3})" />
+      </send>
+    </onentry>
+    <transition event="random.ok" target="challengeHash">
+      <assign location="state" expr="_event.data.values[0]" />
+      <assign location="nonce" expr="_event.data.values[1]" />
+      <assign location="verifier" expr="_event.data.values[2]" />
+    </transition>
+  </state>
+  <state id="challengeHash">
+    <onentry>
+      <send type="urn:corpo:crypto" event="hash" id="hash">
+        <content expr="({value:verifier})" />
+      </send>
+    </onentry>
+    <transition event="hash.ok" cond="mode==='siop'" target="awaitingCallback">
+      <assign location="challenge" expr="_event.data.digest" />
+      <!-- OIDC Core 7.3: response_type id_token, the redirect_uri as client_id, the
+           client's metadata in registration (7.2.1). -->
+      <send type="urn:corpo:http" event="http.response" id="redirect">
+        <content expr="({requestId:requestId,status:302,headers:{Location:cfg.selfIssued.authorization+'?'+['response_type=id_token','client_id='+encodeURIComponent(cfg.redirectUri),'scope='+encodeURIComponent('openid profile'),'state='+encodeURIComponent(state),'nonce='+encodeURIComponent(nonce),'registration='+encodeURIComponent(JSON.stringify(cfg.selfIssued.registration))].concat(cfg.claims?['claims='+encodeURIComponent(cfg.claims)]:[]).join('&amp;'),'X-Frame-Options':'DENY','Content-Security-Policy':&quot;frame-ancestors 'none'&quot;},body:''})" />
+      </send>
+    </transition>
+    <transition event="hash.ok" target="awaitingCallback">
+      <assign location="challenge" expr="_event.data.digest" />
+      <send type="urn:corpo:http" event="http.response" id="redirect">
+        <content expr="({requestId:requestId,status:302,headers:{Location:cfg.authorization+'?'+['response_type='+encodeURIComponent(cfg.responseType),'client_id='+encodeURIComponent(cfg.clientId),'redirect_uri='+encodeURIComponent(cfg.redirectUri),'scope='+encodeURIComponent(cfg.scope),'state='+encodeURIComponent(state),'nonce='+encodeURIComponent(nonce)].concat(has(cfg.responseType,'code')?['code_challenge='+encodeURIComponent(challenge),'code_challenge_method=S256']:[],cfg.claims?['claims='+encodeURIComponent(cfg.claims)]:[],cfg.acrValues?['acr_values='+encodeURIComponent(cfg.acrValues)]:[],loginHint?['login_hint='+encodeURIComponent(loginHint)]:[],hintToken?['id_token_hint='+encodeURIComponent(hintToken)]:[]).join('&amp;'),'X-Frame-Options':'DENY','Content-Security-Policy':&quot;frame-ancestors 'none'&quot;},body:''})" />
+      </send>
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0382">oidc-core-b0382</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OIDC Core 3.3.2.8: "When using the Hybrid Flow, the Client MUST validate
+       the response as follows". The state binds it to this session (RFC 6749
+       10.12); the iss parameter names the issuer (RFC 9207). -->
+  <state id="awaitingCallback">
+    <onentry><send event="deadline" id="callbackDeadline" delay="600s" /></onentry>
+    <onexit><cancel sendid="callbackDeadline" /></onexit>
+    <transition event="deadline" target="idle" />
+    <transition event="callback" cond="_event.data.params.state!==state" target="awaitingCallback">
+      <send type="urn:corpo:http" event="http.response" id="foreign">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'unknown_state'}})" />
+      </send>
+    </transition>
+    <transition event="callback" cond="mode==='siop'" target="siopDecode">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="params" expr="_event.data.params" />
+    </transition>
+    <transition event="callback" target="validateResponse">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="params" expr="_event.data.params" />
+    </transition>
+  </state>
+  <state id="validateResponse">
+    <transition cond="params.error!==undefined" target="failed">
+      <assign location="failure" expr="'The provider answered '+params.error" />
+    </transition>
+    <transition cond="params.iss!==cfg.issuer" target="failed">
+      <assign location="failure" expr="'The response names another issuer'" />
+    </transition>
+    <!-- OAuth 2.0 Multiple Response Type Encoding 5; RFC 6749 4.2.2: what the
+         response type returns, in the fragment. -->
+    <transition cond="authorizationResponseProblem(params,cfg.responseType)" target="failed">
+      <assign location="failure" expr="'The response does not conform: '+authorizationResponseProblem(params,cfg.responseType)" />
+    </transition>
+    <transition cond="has(cfg.responseType,'id_token')" target="frontToken" />
+    <transition target="exchange" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0339">oidc-core-b0339</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0340">oidc-core-b0340</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0341">oidc-core-b0341</h:a></h:p></h:aside>
+  </state>
+  <!-- OIDC Core 3.3.2.12: the front channel's ID token is validated as the
+       Implicit Flow's (3.2.2.11), the nonce included. -->
+  <state id="frontToken">
+    <invoke id="frontToken" src="oidc-rp-id-token.scxml">
+      <param name="cfg" expr="cfg" />
+      <param name="jwt" expr="params.id_token" />
+      <param name="expect" expr="({issuer:cfg.issuer,clientId:cfg.clientId,nonce:nonce,acceptableAcr:cfg.acceptableAcr})" />
+    </invoke>
+    <transition event="done.invoke.frontToken" cond="_event.data.ok" target="accessHash">
+      <assign location="front" expr="_event.data.claims" />
+      <assign location="lastIdToken" expr="_event.data.jws" />
+    </transition>
+    <transition event="done.invoke.frontToken" target="failed">
+      <assign location="failure" expr="'The ID token is not valid: '+_event.data.reason" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0342">oidc-core-b0342</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0361">oidc-core-b0361</h:a></h:p></h:aside>
+  </state>
+  <!-- OIDC Core 3.3.2.9 (3.2.2.9): with an access token, the ID token's at_hash
+       is the left half of its SHA-256 digest. -->
+  <state id="accessHash">
+    <transition cond="!has(cfg.responseType,'token')" target="codeHash" />
+    <transition cond="typeof front.at_hash!=='string'" target="failed">
+      <assign location="failure" expr="'The ID token has no at_hash'" />
+    </transition>
+    <transition target="accessHashCompute" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0343">oidc-core-b0343</h:a></h:p></h:aside>
+  </state>
+  <state id="accessHashCompute">
+    <onentry>
+      <send type="urn:corpo:crypto" event="oidc-hash" id="oidc-hash">
+        <content expr="({value:params.access_token})" />
+      </send>
+    </onentry>
+    <transition event="oidc-hash.ok" cond="_event.data.digest===front.at_hash" target="codeHash" />
+    <transition event="oidc-hash.ok" target="failed">
+      <assign location="failure" expr="'The access token does not match at_hash'" />
+    </transition>
+  </state>
+  <!-- OIDC Core 3.3.2.10: "Hash the octets of the ASCII representation of the
+       code ... Take the left-most half ... The value of c_hash in the ID Token
+       MUST match the value produced in the previous step". -->
+  <state id="codeHash">
+    <transition cond="!has(cfg.responseType,'code')" target="userinfoStep" />
+    <transition cond="typeof front.c_hash!=='string'" target="failed">
+      <assign location="failure" expr="'The ID token has no c_hash'" />
+    </transition>
+    <transition target="codeHashCompute" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0344">oidc-core-b0344</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0347">oidc-core-b0347</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0351">oidc-core-b0351</h:a></h:p></h:aside>
+  </state>
+  <state id="codeHashCompute">
+    <onentry>
+      <send type="urn:corpo:crypto" event="oidc-hash" id="oidc-hash">
+        <content expr="({value:params.code})" />
+      </send>
+    </onentry>
+    <transition event="oidc-hash.ok" cond="_event.data.digest===front.c_hash" target="exchange" />
+    <transition event="oidc-hash.ok" target="failed">
+      <assign location="failure" expr="'The code does not match c_hash'" />
+    </transition>
+  </state>
+
+  <!-- The code at the Token Endpoint, with the PKCE verifier. -->
+  <state id="exchange">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="token">
+        <content expr="({url:cfg.token,method:'POST',form:{grant_type:'authorization_code',code:params.code,redirect_uri:cfg.redirectUri,client_id:cfg.clientId,code_verifier:verifier}})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.id_token==='string'" target="tokenIdentity">
+      <assign location="tokens" expr="_event.data.body" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The Token Endpoint refused the code'" />
+    </transition>
+  </state>
+  <!-- OIDC Core 3.3.3.7: the Token Endpoint's ID token is validated as the
+       Authorization Code Flow's (3.1.3.7). -->
+  <state id="tokenIdentity">
+    <invoke id="tokenIdentity" src="oidc-rp-id-token.scxml">
+      <param name="cfg" expr="cfg" />
+      <param name="jwt" expr="tokens.id_token" />
+      <param name="expect" expr="({issuer:cfg.issuer,clientId:cfg.clientId,nonce:nonce,acceptableAcr:cfg.acceptableAcr})" />
+    </invoke>
+    <!-- OIDC Core 3.3.3.6: "the iss and sub Claim Values MUST be identical in both ID Tokens". -->
+    <transition event="done.invoke.tokenIdentity" cond="_event.data.ok &amp;&amp; front &amp;&amp; (_event.data.claims.iss!==front.iss || _event.data.claims.sub!==front.sub)" target="failed">
+      <assign location="failure" expr="'The two ID tokens name different End-Users'" />
+    </transition>
+    <transition event="done.invoke.tokenIdentity" cond="_event.data.ok" target="tokenCodeHash">
+      <assign location="identity" expr="_event.data.claims" />
+      <assign location="lastIdToken" expr="_event.data.jws" />
+    </transition>
+    <transition event="done.invoke.tokenIdentity" target="failed">
+      <assign location="failure" expr="'The ID token is not valid: '+_event.data.reason" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0370">oidc-core-b0370</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0369">oidc-core-b0369</h:a></h:p></h:aside>
+  </state>
+  <!-- OIDC Core 3.1.3.8: "if the ID Token contains an at_hash Claim, the Client
+       MAY use it to validate the Access Token": this client does. -->
+  <!-- OIDC Core 16.11: a c_hash in the Token Endpoint's ID token names the code
+       this client sent: a response for another request is refused. -->
+  <state id="tokenCodeHash">
+    <transition cond="typeof identity.c_hash!=='string'" target="tokenAccessHash" />
+    <transition target="tokenCodeHashCompute" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0816">oidc-core-b0816</h:a></h:p></h:aside>
+  </state>
+  <state id="tokenCodeHashCompute">
+    <onentry>
+      <send type="urn:corpo:crypto" event="oidc-hash" id="oidc-hash">
+        <content expr="({value:params.code})" />
+      </send>
+    </onentry>
+    <transition event="oidc-hash.ok" cond="_event.data.digest===identity.c_hash" target="tokenAccessHash" />
+    <transition event="oidc-hash.ok" target="failed">
+      <assign location="failure" expr="'The Token Endpoint answered for another code'" />
+    </transition>
+  </state>
+  <state id="tokenAccessHash">
+    <transition cond="typeof identity.at_hash!=='string'" target="userinfoStep" />
+    <transition target="tokenAccessHashCompute" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0244">oidc-core-b0244</h:a></h:p></h:aside>
+  </state>
+  <state id="tokenAccessHashCompute">
+    <onentry>
+      <send type="urn:corpo:crypto" event="oidc-hash" id="oidc-hash">
+        <content expr="({value:tokens.access_token})" />
+      </send>
+    </onentry>
+    <transition event="oidc-hash.ok" cond="_event.data.digest===identity.at_hash" target="userinfoStep" />
+    <transition event="oidc-hash.ok" target="failed">
+      <assign location="failure" expr="'The access token does not match the ID token\'s at_hash'" />
+    </transition>
+  </state>
+
+  <state id="userinfoStep">
+    <transition cond="!identity" target="userinfoStep">
+      <assign location="identity" expr="front" />
+    </transition>
+    <transition cond="typeof cfg.userinfo==='string' &amp;&amp; (tokens &amp;&amp; tokens.access_token || params.access_token)" target="userinfo" />
+    <transition target="signedIn">
+      <assign location="claims" expr="identity" />
+    </transition>
+  </state>
+  <state id="userinfo">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="userinfo">
+        <content expr="({url:cfg.userinfo,method:'GET',bearer:tokens &amp;&amp; tokens.access_token || params.access_token})" />
+      </send>
+    </onentry>
+    <!-- OIDC Core 5.3.4: a signed UserInfo response (application/jwt) is
+         validated before it is used. -->
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.text==='string' &amp;&amp; _event.data.text.split('.').length===3" target="userinfoSigned">
+      <assign location="sourceJWT" expr="_event.data.text" />
+    </transition>
+    <!-- OIDC Core 5.3.2: the sub of UserInfo is the ID token's, or the response is not used. -->
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; _event.data.body.sub===identity.sub" target="claimSources">
+      <assign location="info" expr="_event.data.body" />
+      <assign location="claims" expr="withoutClaimSources(_event.data.body)" />
+      <assign location="sources" expr="claimSourceList(_event.data.body)" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'UserInfo did not answer for this End-User'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0409">oidc-core-b0409</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0410">oidc-core-b0410</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0416">oidc-core-b0416</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0423">oidc-core-b0423</h:a></h:p></h:aside>
+  </state>
+  <!-- OIDC Core 5.3.4: a signed response's signature is validated with the
+       provider's keys (JWS, the alg of its header); it is the provider's, for
+       this client, and about the ID token's End-User; else it is not used. -->
+  <state id="userinfoSigned">
+    <onentry>
+      <send type="urn:corpo:crypto" event="verify" id="userinfoVerify">
+        <content expr="({keyRef:'google',jwt:sourceJWT,algorithm:'RS256'})" />
+      </send>
+    </onentry>
+    <transition event="verify.ok" cond="_event.data.valid &amp;&amp; _event.data.claims.iss===cfg.issuer &amp;&amp; (_event.data.claims.aud===cfg.clientId || Array.isArray(_event.data.claims.aud) &amp;&amp; _event.data.claims.aud.indexOf(cfg.clientId)&gt;=0) &amp;&amp; _event.data.claims.sub===identity.sub" target="claimSources">
+      <assign location="info" expr="_event.data.claims" />
+      <assign location="claims" expr="withoutClaimSources(_event.data.claims)" />
+      <assign location="sources" expr="claimSourceList(_event.data.claims)" />
+    </transition>
+    <transition event="verify.ok error.communication" target="failed">
+      <assign location="failure" expr="'The signed UserInfo response is not valid for this End-User'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0423">oidc-core-b0423</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0427">oidc-core-b0427</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OIDC Core 5.6.2: each source in turn. A distributed source is read from its
+       endpoint with its access token; an aggregated one carries its JWT. Either
+       JWT is verified with the keys of the Claims Provider its iss names. -->
+  <state id="claimSources">
+    <transition cond="!sources.length" target="signedIn" />
+    <transition cond="typeof sources[0].JWT==='string'" target="sourceDecode">
+      <assign location="source" expr="sources[0]" />
+      <assign location="sources" expr="sources.slice(1)" />
+      <assign location="sourceJWT" expr="source.JWT" />
+    </transition>
+    <transition target="sourceFetch">
+      <assign location="source" expr="sources[0]" />
+      <assign location="sources" expr="sources.slice(1)" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0495">oidc-core-b0495</h:a></h:p></h:aside>
+  </state>
+  <state id="sourceFetch">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="source">
+        <content expr="Object.assign({url:source.endpoint,method:'GET'},typeof source.access_token==='string'?{bearer:source.access_token}:{})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.text==='string'" target="sourceDecode">
+      <assign location="sourceJWT" expr="_event.data.text" />
+    </transition>
+    <!-- A source that returns nothing leaves its Claims not returned: no error. -->
+    <transition event="client.response error.communication" target="claimSources" />
+  </state>
+  <state id="sourceDecode">
+    <onentry>
+      <send type="urn:corpo:crypto" event="jwt-decode" id="jwt-decode">
+        <content expr="({jwt:sourceJWT})" />
+      </send>
+    </onentry>
+    <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; httpsIssuer(_event.data.claims.iss)" target="sourceKeys">
+      <assign location="sourceDecoded" expr="_event.data" />
+    </transition>
+    <transition event="jwt-decode.ok" target="claimSources" />
+  </state>
+  <state id="sourceKeys">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="sourceKeys">
+        <content expr="({url:sourceDecoded.claims.iss+'/jwks',method:'GET'})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; requestObjectKey(_event.data.body.keys,sourceDecoded.header)" target="sourceSignature">
+      <assign location="source" expr="Object.assign({},source,{jwk:requestObjectKey(_event.data.body.keys,sourceDecoded.header)})" />
+    </transition>
+    <transition event="client.response error.communication" target="claimSources" />
+  </state>
+  <state id="sourceSignature">
+    <onentry>
+      <send type="urn:corpo:crypto" event="request-signature" id="request-signature">
+        <content expr="({jwt:sourceJWT,jwk:source.jwk})" />
+      </send>
+    </onentry>
+    <transition event="request-signature.ok" cond="_event.data.valid" target="claimSources">
+      <assign location="claims" expr="Object.assign({},claims,sourceClaimValues(sourceDecoded.claims,source.names))" />
+    </transition>
+    <transition event="request-signature.ok" target="claimSources" />
+  </state>
+
+  <!-- OIDC Core 7.5: the Self-Issued ID Token's validation. -->
+  <state id="siopDecode">
+    <onentry>
+      <send type="urn:corpo:crypto" event="jwt-decode" id="jwt-decode">
+        <content expr="({jwt:typeof params.id_token==='string'?params.id_token:''})" />
+      </send>
+    </onentry>
+    <transition event="jwt-decode.ok" cond="!_event.data.valid || params.error!==undefined" target="failed">
+      <assign location="failure" expr="'No Self-Issued ID token'" />
+    </transition>
+    <!-- "If iss contains a different value, the ID Token is not Self-Issued, and
+         instead it MUST be validated according to Section 3.1.3.7". -->
+    <transition event="jwt-decode.ok" cond="_event.data.claims.iss!=='https://self-issued.me'" target="frontToken">
+      <assign location="cfg" expr="Object.assign({},cfg,{responseType:'id_token'})" />
+    </transition>
+    <transition event="jwt-decode.ok" target="siopChecks">
+      <assign location="siop" expr="_event.data" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0613">oidc-core-b0613</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0615">oidc-core-b0615</h:a></h:p></h:aside>
+  </state>
+  <state id="siopChecks">
+    <!-- "The Client MUST validate that the aud (audience) Claim contains the value
+         of the redirect_uri that the Client sent in the Authentication Request". -->
+    <transition cond="(Array.isArray(siop.claims.aud)?siop.claims.aud:[siop.claims.aud]).indexOf(cfg.redirectUri)&lt;0" target="failed">
+      <assign location="failure" expr="'The Self-Issued ID token is for another client'" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0616">oidc-core-b0616</h:a></h:p></h:aside>
+    </transition>
+    <!-- "The alg value SHOULD be the default of RS256." -->
+    <transition cond="siop.header.alg!=='RS256' || !bareJWK(siop.claims.sub_jwk)" target="failed">
+      <assign location="failure" expr="'The Self-Issued ID token is not signed by a bare RS256 key'" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0618">oidc-core-b0618</h:a></h:p></h:aside>
+    </transition>
+    <transition target="siopThumbprint" />
+  </state>
+  <!-- "The Client MUST validate that the sub Claim value is the base64url-encoded
+       representation of the thumbprint of the key in the sub_jwk Claim". -->
+  <state id="siopThumbprint">
+    <onentry>
+      <send type="urn:corpo:crypto" event="hash" id="hash">
+        <content expr="({value:thumbprintInput(siop.claims.sub_jwk)})" />
+      </send>
+    </onentry>
+    <transition event="hash.ok" cond="_event.data.digest===siop.claims.sub" target="siopSignature" />
+    <transition event="hash.ok" target="failed">
+      <assign location="failure" expr="'The Self-Issued subject is not its key\'s thumbprint'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0619">oidc-core-b0619</h:a></h:p></h:aside>
+  </state>
+  <!-- "The Client MUST validate the signature of the ID Token ... using the key in
+       the sub_jwk Claim". -->
+  <state id="siopSignature">
+    <onentry>
+      <send type="urn:corpo:crypto" event="request-signature" id="request-signature">
+        <content expr="({jwt:params.id_token,jwk:siop.claims.sub_jwk})" />
+      </send>
+    </onentry>
+    <transition event="request-signature.ok" cond="_event.data.valid" target="siopTime" />
+    <transition event="request-signature.ok" target="failed">
+      <assign location="failure" expr="'The Self-Issued ID token\'s signature does not verify'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0617">oidc-core-b0617</h:a></h:p></h:aside>
+  </state>
+  <state id="siopTime">
+    <onentry>
+      <send type="urn:corpo:clock" event="now" id="now">
+        <content expr="({})" />
+      </send>
+    </onentry>
+    <!-- "The current time MUST be before the time represented by the exp Claim". -->
+    <transition event="now.ok" cond="typeof siop.claims.exp!=='number' || siop.claims.exp&lt;=_event.data.seconds" target="failed">
+      <assign location="failure" expr="'The Self-Issued ID token has expired'" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0620">oidc-core-b0620</h:a></h:p></h:aside>
+    </transition>
+    <!-- "A nonce Claim MUST be present and its value checked to verify that it is
+         the same value as the one that was sent". -->
+    <transition event="now.ok" cond="siop.claims.nonce!==nonce" target="failed">
+      <assign location="failure" expr="'The Self-Issued ID token has another nonce'" />
+    </transition>
+    <transition event="now.ok" target="siopReplay" />
+  </state>
+  <!-- "The Client SHOULD check the nonce value for replay attacks": each nonce is
+       accepted once. -->
+  <state id="siopReplay">
+    <onentry>
+      <send type="urn:corpo:store" event="insert" id="insert">
+        <content expr="({namespace:'self-issued-nonces',key:siop.claims.nonce,value:{sub:siop.claims.sub}})" />
+      </send>
+    </onentry>
+    <transition event="insert.ok" cond="_event.data.inserted" target="signedIn">
+      <assign location="claims" expr="siop.claims" />
+    </transition>
+    <transition event="insert.ok" target="failed">
+      <assign location="failure" expr="'A replayed Self-Issued ID token'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0622">oidc-core-b0622</h:a></h:p></h:aside>
+  </state>
+
+  <state id="signedIn">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="signedIn">
+        <content expr="target?({requestId:requestId,status:302,headers:{Location:target,'X-Frame-Options':'DENY','Content-Security-Policy':&quot;frame-ancestors 'none'&quot;},body:''}):({requestId:requestId,status:200,headers:{'X-Frame-Options':'DENY','Content-Security-Policy':&quot;frame-ancestors 'none'&quot;},body:{view:'signed-in',mode:mode,sub:claims.sub,claims:claims}})" />
+      </send>
+    </onentry>
+    <transition event="login" cond="_event.data.hint &amp;&amp; lastIdToken" target="hintStep">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintMode" expr="_event.data.hint" />
+    </transition>
+    <transition event="login" target="begin">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <transition event="siop" target="begin">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'siop'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <transition event="initiate" target="thirdParty">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="params" expr="_event.data.params" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <!-- A callback no authorization request of this session is waiting for. -->
+    <transition event="callback">
+      <send type="urn:corpo:http" event="http.response" id="unexpected">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'unknown_state'}})" />
+      </send>
+    </transition>
+  </state>
+  <state id="refused">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="refused">
+        <content expr="({requestId:requestId,status:400,headers:{'X-Frame-Options':'DENY','Content-Security-Policy':&quot;frame-ancestors 'none'&quot;},body:{view:'refused',error:failure}})" />
+      </send>
+    </onentry>
+    <transition target="idle" />
+  </state>
+  <state id="failed">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="failed">
+        <content expr="({requestId:requestId,status:401,headers:{'X-Frame-Options':'DENY','Content-Security-Policy':&quot;frame-ancestors 'none'&quot;},body:{view:'failed',error:failure}})" />
+      </send>
+    </onentry>
+    <transition event="login" cond="_event.data.hint &amp;&amp; lastIdToken" target="hintStep">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintMode" expr="_event.data.hint" />
+    </transition>
+    <transition event="login" target="begin">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <transition event="siop" target="begin">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="mode" expr="'siop'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <transition event="initiate" target="thirdParty">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="params" expr="_event.data.params" />
+      <assign location="mode" expr="'op'" />
+      <assign location="hintToken" expr="null" />
+    </transition>
+    <!-- A callback no authorization request of this session is waiting for. -->
+    <transition event="callback">
+      <send type="urn:corpo:http" event="http.response" id="unexpected">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'unknown_state'}})" />
+      </send>
+    </transition>
+  </state>
+</scxml>

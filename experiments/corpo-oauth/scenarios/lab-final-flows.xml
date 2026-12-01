@@ -1,0 +1,80 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="lab-device-grant">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a>
+    </h:section>
+    <t:check name="The television registers at the provider as a public client of the device grant" />
+    <t:check name="It finds the device authorization endpoint in the metadata and asks it for a code" />
+    <t:check name="The television shows a user code and the verification URI" />
+    <t:check name="While nobody has approved, it polls at the interval and keeps waiting" />
+    <t:check name="The verification page asks for the code" />
+    <t:check name="After she signs in, the page names the television and shows the code to compare" />
+    <t:check name="She approves on her phone" />
+    <t:check name="The television's next poll gets the access token" />
+    <t:check name="The television calls the protected resource with it" />
+    <t:check name="No browser ran on the television: the person used another device" />
+  </t:scenario>
+  <t:scenario xml:id="lab-device-slow-down">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a>
+    </h:section>
+    <t:check name="After slow_down the television polls 5 seconds slower" />
+    <t:check name="At the longer interval: no poll 5 seconds later, one 10 seconds later" />
+    <t:check name="When the person denies, the television stops polling with access denied" />
+  </t:scenario>
+  <t:scenario xml:id="lab-device-expired">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a>
+    </h:section>
+    <t:check name="Nobody approves: when the device code expires the television stops with expired_token" />
+  </t:scenario>
+  <t:scenario xml:id="lab-device-strict">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a>
+    </h:section>
+    <t:check name="A provider whose profile does not offer the grant refuses the registration and has no device endpoint: the television reports it cannot connect" />
+  </t:scenario>
+  <t:scenario xml:id="lab-spa-worker">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0615">oauth21-17-b0615</h:a>
+    </h:section>
+    <t:check name="The person signs in to the single-page application; the worker intercepts the redirect and exchanges the code" />
+    <t:check name="The worker keeps the tokens in its own memory, and in no storage shared with the window" />
+    <t:check name="The window asks the worker to call the API; the worker attaches the token and the window gets the answer" />
+    <t:check name="A script injected into the window reads every storage the window can, its heap and its messages: no token, no code, no verifier" />
+    <t:check name="The worker's memory is out of the window's reach: the browser refuses it" />
+    <t:check name="Asking the worker for the token by message gets nothing" />
+    <t:check name="The tokens were never persisted: after the browser restarts the application must sign in again" />
+  </t:scenario>
+  <t:scenario xml:id="lab-spa-worker-mutant">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0615">oauth21-17-b0615</h:a>
+    </h:section>
+    <t:check name="A mutant worker that keeps the tokens in IndexedDB fails the check: the injected script reads them" />
+  </t:scenario>
+  <t:scenario xml:id="lab-mcp-websocket">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0021">mcp-auth-b0021</h:a>
+    </h:section>
+    <t:check name="The agent finds the server's resource in its metadata, gets a token for that resource, and calls the tool over wss" />
+    <t:check name="The token travels in the opening handshake's Authorization header, never in the URL" />
+    <t:check name="Further calls use the open connection" />
+    <t:check name="A connection outlives no token: after the token expired the server closes it (1008), and the agent authorizes again and reconnects" />
+    <t:check name="An oversized message closes the connection (1009)" />
+  </t:scenario>
+  <t:scenario xml:id="lab-mcp-websocket-refusals">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0021">mcp-auth-b0021</h:a>
+    </h:section>
+    <t:check name="A handshake from a browser page of another origin is refused (Origin checked), even with a valid token" />
+    <t:check name="An unencrypted ws: URL is never opened: no token request and no handshake" />
+    <t:check name="A token in the URL is refused" />
+    <t:check name="A token for another resource is refused at the handshake (audience checked)" />
+    <t:check name="A server whose certificate does not verify is not connected to" />
+  </t:scenario>
+</t:feature-suite>

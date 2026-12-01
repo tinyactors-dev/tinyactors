@@ -1,0 +1,194 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="introspect" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="token" expr="null" />
+    <data id="family" expr="''" />
+    <data id="familyRecord" expr="null" />
+    <data id="version" expr="0" />
+    <data id="claims" expr="null" />
+    <data id="refreshToken" expr="false" />
+    <data id="outcome" expr="null" />
+    <data id="jws" expr="''" />
+    <data id="account" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="authenticate">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="authenticate">
+      <invoke id="authenticate" src="client-auth.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.authenticate" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.authenticate" cond="_event.data.ok &amp;&amp; _event.data.client.token_endpoint_auth_method!=='none'" target="validate">
+        <assign location="client" expr="_event.data.client" />
+      </transition>
+      <transition event="done.invoke.authenticate" target="invalidClient" />
+    </state>
+    <state id="validate">
+      <transition cond="typeof req.token==='string' &amp;&amp; req.token.length&gt;0" target="callerPermission" />
+      <transition target="invalidRequest" />
+    </state>
+    <state id="callerPermission">
+      <transition cond="Array.isArray(cfg.introspectionClientIds) &amp;&amp; cfg.introspectionClientIds.indexOf(client.client_id)&gt;=0" target="tokenFormat" />
+      <transition target="inactive" />
+    </state>
+    <!-- An encrypted access token (RFC 9068 4, access-token-encryption) is decrypted
+         with the resource's registered key before its signature is checked. -->
+    <state id="tokenFormat">
+      <transition cond="compactJWE(req.token) &amp;&amp; accessTokenEncryption(cfg)" target="decryptToken" />
+      <transition target="verify">
+        <assign location="jws" expr="req.token" />
+      </transition>
+    </state>
+    <state id="decryptToken">
+      <onentry>
+        <send type="urn:corpo:crypto" event="decrypt" id="decryptToken">
+          <content expr="({keyRef:'corpo',jwe:req.token})" />
+        </send>
+      </onentry>
+      <transition event="decrypt.ok" cond="negotiatedDecryption(_event.data,cfg)" target="verify">
+        <assign location="jws" expr="_event.data.plaintext" />
+      </transition>
+      <transition event="decrypt.ok" target="hash" />
+    </state>
+    <state id="verify">
+      <onentry>
+        <send type="urn:corpo:crypto" event="verify" id="verify">
+          <content expr="({keyRef:'corpo',jwt:jws,algorithm:accessTokenAlgorithm(cfg)})" />
+        </send>
+      </onentry>
+      <transition event="verify.ok" cond="accessClaimsShape(_event.data,cfg)" target="family">
+        <assign location="family" expr="_event.data.claims.sid || _event.data.claims.jti" />
+        <assign location="claims" expr="_event.data.claims" />
+      </transition>
+      <transition event="verify.ok" target="hash" />
+    </state>
+    <state id="hash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:req.token})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="refresh">
+        <assign location="token" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="refresh">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'refresh',key:token})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; !_event.data.value.consumed &amp;&amp; typeof _event.data.value.expires==='number' &amp;&amp; isFinite(_event.data.value.expires) &amp;&amp; typeof _event.data.value.client_id==='string' &amp;&amp; _event.data.value.client_id.length&gt;0 &amp;&amp; _event.data.value.resource===cfg.resource" target="family">
+        <assign location="refreshToken" expr="true" />
+        <assign location="family" expr="_event.data.value.family" />
+        <assign location="claims" expr="Object.assign({},_event.data.value,{exp:_event.data.value.expires,sub:_event.data.value.subject,iss:cfg.issuer,aud:_event.data.value.resource})" />
+      </transition>
+      <transition event="get.ok" target="inactive" />
+    </state>
+    <state id="family">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'families',key:family})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; !_event.data.value.revoked &amp;&amp; _event.data.value.client_id===claims.client_id" target="admissionTime">
+        <assign location="familyRecord" expr="_event.data.value" />
+        <assign location="version" expr="_event.data.version" />
+      </transition>
+      <transition event="get.ok" target="inactive" />
+    </state>
+    <state id="admissionTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="refreshToken ? claims.exp&gt;_event.data.seconds : accessClaimsTime(claims,_event.data.seconds)" target="context" />
+      <transition event="now.ok" target="inactive" />
+    </state>
+    <!-- RFC 7662 2.1: "other OPTIONAL parameters to provide further context": the
+         resource the caller protects. A token not issued for it is not active
+         there. -->
+    <state id="context">
+      <transition cond="offers(cfg,'introspection-context') &amp;&amp; req.resource!==undefined &amp;&amp; (typeof req.resource!=='string' || !(claims.aud===req.resource || Array.isArray(claims.aud) &amp;&amp; claims.aud.indexOf(req.resource)&gt;=0))" target="inactive" />
+      <transition cond="offers(cfg,'introspection-optional-members')" target="account" />
+      <transition target="introspected" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#rfc7662-b0048">rfc7662-b0048</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- RFC 7662 2.2, username: the resource owner's SCIM userName, which the
+         application keeps beside the account's other attributes. -->
+    <state id="account">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="account">
+          <content expr="({namespace:'account-attributes',key:claims.sub})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" target="introspected">
+        <assign location="account" expr="_event.data.found?_event.data.value:null" />
+      </transition>
+    </state>
+    <final id="introspected">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:introspectionResponse(cfg,client,claims,familyRecord,account,refreshToken)}))" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#rfc7662-b0073">rfc7662-b0073</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0076">rfc7662-b0076</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0077">rfc7662-b0077</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0084">rfc7662-b0084</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0085">rfc7662-b0085</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0086">rfc7662-b0086</h:a></h:p>
+      </h:aside>
+    </final>
+    <final id="inactive">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({active:false})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidRequest">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:400,headers:{},body:({error:'invalid_request'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidClient">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(scheme){return {requestId:req.requestId,status:401,headers:Object.assign({'Cache-Control':'no-store'},{'WWW-Authenticate':(scheme || 'Basic')+' realm=&quot;corpo&quot;'}),body:{error:'invalid_client'}};})(req.authMethod==='client_secret_basic'?'Basic':req.authMethod==='unsupported' &amp;&amp; typeof req.authScheme==='string' &amp;&amp; /^[!#$%&amp;'*+.^_`|~0-9A-Za-z-]+$/.test(req.authScheme)?req.authScheme:null)" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:503,headers:{},body:({error:'temporarily_unavailable'})}))" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

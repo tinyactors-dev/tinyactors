@@ -1,0 +1,88 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The server verifier (verify/) against the complete profile: every optional
+     feature chart passes on this project's deployment, and a mutant per feature
+     fails the claims it breaks. verify-server-complete-test.mjs. -->
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="verify-server-complete">
+    <h:section>
+      <h:p>server.mjs in its complete profile behind a TLS frontend, verified as a black box through its bindings, a trusted software publisher signing the verifier's statements.</h:p>
+    </h:section>
+    <t:check name="The verifier passes every claim it judges on the corpo complete deployment, with no contract violation" />
+    <t:check name="Every optional feature chart judges the complete deployment, none of them by its not-claimed path" />
+    <t:check name="The complete run judges at least 800 claims and lists the claims of its roles it did not check" />
+    <t:check name="The complete run writes its evidence and summary with no token or secret in them" />
+  </t:scenario>
+  <t:scenario xml:id="verify-server-feature-mutants">
+    <h:section>
+      <h:p>A mutant per optional feature, each a small change at the TLS frontend of the complete deployment, run with the charts of its feature: each fails exactly the claims it breaks.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0306">oauth21-13-b0306</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0320">oauth21-17-b0320</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0149">oidc-core-b0149</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0297">oidc-core-b0297</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0322">oidc-core-b0322</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0337">oidc-core-b0337</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0418">oidc-core-b0418</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0419">oidc-core-b0419</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0445">oidc-core-b0445</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0447">oidc-core-b0447</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0453">oidc-core-b0453</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0460">oidc-core-b0460</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0463">oidc-core-b0463</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0464">oidc-core-b0464</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0465">oidc-core-b0465</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0568">oidc-core-b0568</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0569">oidc-core-b0569</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0630">oidc-core-b0630</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0632">oidc-core-b0632</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0636">oidc-core-b0636</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0654">oidc-core-b0654</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0664">oidc-core-b0664</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0745">oidc-core-b0745</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0033">oidc-discovery-b0033</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0034">oidc-discovery-b0034</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0052">oidc-registration-b0052</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0053">oidc-registration-b0053</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0057">oidc-registration-b0057</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0060">oidc-registration-b0060</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0113">oidc-registration-b0113</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0124">oidc-registration-b0124</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0186">oidc-registration-b0186</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0204">oidc-registration-b0204</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0085">rfc7009-b0085</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0152">rfc7591-b0152</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0172">rfc7591-b0172</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0223">rfc7591-b0223</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0224">rfc7591-b0224</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0251">rfc7591-b0251</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0376">rfc7591-b0376</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0074">rfc7662-b0074</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0076">rfc7662-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0077">rfc7662-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0081">rfc7662-b0081</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0082">rfc7662-b0082</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0084">rfc7662-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0085">rfc8414-b0085</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0086">rfc8414-b0086</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0087">rfc8414-b0087</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0142">rfc9700-b0142</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0420">rfc9700-b0420</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0421">rfc9700-b0421</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0065">rfc9728-b0065</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0066">rfc9728-b0066</h:a>
+    </h:section>
+    <t:check name="Feature mutant client-credentials-refresh (a token endpoint that also issues a refresh token for the client credentials grant) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant hybrid-nonce-optional (an authorization endpoint that answers a hybrid request without a nonce (the frontend supplies one)) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant claims-ignored (an authorization endpoint that drops the claims request parameter) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant pairwise-public (a registration endpoint that registers every client for public subject identifiers) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant request-object-unverified (an authorization endpoint that reads a signed request object's parameters without checking its signature) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant configuration-open (a client configuration endpoint that answers a read without the registration access token) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant software-statement-ignored (a registration endpoint that drops software statements) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant signed-metadata-tampered (signed metadata whose signature does not verify) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant webfinger-cleartext (a WebFinger answer that links the issuer by an http URL) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant assertion-replay (a token endpoint that accepts a client assertion again (it answers the replay with the first response)) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant jsonp-any-callback (a revocation endpoint that wraps its answer in any callback it is given) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant web-message-any-origin (a web_message response posted to any origin) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant introspection-bare (an introspection endpoint that answers active without the optional members it claims) fails the claims it breaks and no other" />
+    <t:check name="Feature mutant userinfo-unsigned (a UserInfo endpoint that answers a client registered for signed responses with plain JSON) fails the claims it breaks and no other" />
+  </t:scenario>
+</t:feature-suite>

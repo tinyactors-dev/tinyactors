@@ -1,0 +1,38 @@
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="oidc-dynamic" version="1">
+ <t:scenario xml:id="document-fetch-valid-resource-urls">
+  <h:section><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0553">Fetch registered Request Objects</h:a><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0143">Retrieve referenced public key sets</h:a></h:section>
+  <t:check name="Signed Request Objects retrieve registered root and query JWKS URLs over verified TLS"/>
+  <t:check name="Registered JWKS URI fragments remain fetchable without appearing on the wire"/>
+  <t:check name="Registered root and query Request Object URLs are fetched without sending fragments"/>
+ </t:scenario>
+ <t:scenario xml:id="request-object-fragment-cache-invalidation">
+  <h:section><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0542">Changed fragments invalidate prior Request Object cache contents</h:a><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0070">Registered URI cache version signaling</h:a></h:section>
+  <t:check name="A changed Request Object fragment invalidates every cached older fragment version"/>
+  <t:check name="The unchanged current Request Object fragment still uses its valid cache entry"/>
+  <t:check name="Late Request Object responses cannot restore an invalidated fragment cache entry"/>
+ </t:scenario>
+ <t:scenario xml:id="cimd-raw-identifier-boundary">
+  <h:section><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0016">No dot path segments in Client Identifier URLs</h:a><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0015">Non-root identifier path</h:a><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0018">No identifier fragments</h:a><h:a rel="specification" href="../claims/registry.xml#cimd-00-b0009">Pinned MCP reference identifier rules</h:a></h:section>
+  <t:check name="CIMD identifiers with valid dotted filenames still fetch and authorize"/>
+  <t:check name="CIMD dot and percent-encoded dot segments are rejected before document fetching"/>
+  <t:check name="Generic URL support preserves the stricter CIMD identifier boundary"/>
+ </t:scenario>
+ <t:scenario xml:id="document-fetch-json-object-contract">
+  <h:section><h:p>Mechanical HTTP document replies retain their object-body I/O contract; semantic client and key authorization remain actor policy.</h:p></h:section>
+  <t:check name="Non-object JSON becomes a contract-valid failed document reply"/>
+  <t:check name="Rejected JSON shapes are not cached as successful documents"/>
+ </t:scenario>
+ <t:scenario xml:id="document-fetch-cache-and-address-boundaries">
+  <h:section><h:p>Verified TLS, pinned DNS and representation-specific caches are shared mechanical protections for supported resource URLs.</h:p></h:section>
+  <t:check name="JSON and Request Object cache entries remain isolated by representation"/>
+  <t:check name="Forced JSON refresh performs another verified TLS fetch"/>
+  <t:check name="Insecure URLs credentials and unsupported representations fail before DNS"/>
+  <t:check name="Newly accepted URL forms still reject private resolved destinations"/>
+ </t:scenario>
+ <t:scenario xml:id="cimd-json-accept-negotiation">
+  <h:section><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0073">Client metadata JSON negotiation</h:a><h:p>A local verified-TLS endpoint records Accept and returns 406 unless it receives application/json. Canonical client discovery is exercised with a forced wrong-header control and the normal header under both profiles.</h:p></h:section>
+  <t:check name="A non-JSON Accept receives 406 and cannot supply client metadata"/>
+  <t:check name="Canonical CIMD discovery negotiates application/json over verified TLS"/>
+ </t:scenario>
+ <t:scenario xml:id="cimd-cache-validation"><h:section><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0087">Validate before caching metadata</h:a><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0080">Transient failure cache preservation</h:a></h:section><t:check name="CIMD semantic validation happens before cache admission"/><t:check name="A transient CIMD re-fetch preserves prior cache without serving it past the one-hour cap"/><t:check name="CIMD without cache directives uses a bounded one-minute default"/><t:check name="Client metadata responses are limited to five KiB"/><t:check name="Private metadata responses are not admitted to the shared cache"/></t:scenario>
+</t:feature-suite>

@@ -1,0 +1,595 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The authorization endpoint, through a user agent: a code issued to a PKCE
+     request (state and iss returned), and the requests it must refuse: no
+     code_challenge from a public client, an unsupported challenge method, a
+     redirect URI that only starts with the registered one, an unknown client,
+     an unknown response type, a denied consent. Each request goes through
+     server-grant (the sign-in binding), so a refusal shown on the target's
+     own page and one redirected to the client are both seen. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-authorization" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="client" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="issued" expr="null" />
+    <data id="response" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!claimed(target, 'authorization-code')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'start', ['oauth21-17-b0267', 'oauth21-13-b0254', 'oauth21-17-b0278', 'oauth21-13-b0265', 'oauth21-17-b0178', 'oauth21-13-b0166', 'oauth21-17-b0177', 'oauth21-17-b0287', 'oauth21-13-b0273', 'oauth21-17-b0268', 'rfc7636-b0132', 'oauth21-17-b0288', 'oauth21-13-b0274', 'rfc7636-b0137', 'oauth21-17-b0273', 'oauth21-17-b0285', 'oauth21-17-b0130', 'oidc-core-b0112', 'oauth21-17-b0286', 'oauth21-17-b0251', 'oauth21-13-b0238', 'oauth21-17-b0301', 'oauth21-13-b0287', 'oauth21-17-b0290', 'oauth21-17-b0181', 'oauth21-13-b0169', 'oauth21-17-b0179'], 'authorization-code')" />
+      </transition>
+      <transition cond="!context.metadata || !context.clients || !context.clients.public" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'start', ['oauth21-17-b0267', 'oauth21-13-b0254', 'oauth21-17-b0287', 'oauth21-13-b0273'], 'not-observable', 'no public client and metadata to make authorization requests with')" />
+      </transition>
+      <transition target="issue">
+        <assign location="client" expr="context.clients.public" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0267">oauth21-17-b0267</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0254">oauth21-13-b0254</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0278">oauth21-17-b0278</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0265">oauth21-13-b0265</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0178">oauth21-17-b0178</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0166">oauth21-13-b0166</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0177">oauth21-17-b0177</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0287">oauth21-17-b0287</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0273">oauth21-13-b0273</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0132">rfc7636-b0132</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0288">oauth21-17-b0288</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0274">oauth21-13-b0274</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0137">rfc7636-b0137</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0273">oauth21-17-b0273</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0130">oauth21-17-b0130</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0112">oidc-core-b0112</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0286">oauth21-17-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0251">oauth21-17-b0251</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0238">oauth21-13-b0238</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0301">oauth21-17-b0301</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0287">oauth21-13-b0287</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0290">oauth21-17-b0290</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0181">oauth21-17-b0181</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0169">oauth21-13-b0169</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0179">oauth21-17-b0179</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A request with S256 PKCE, a state and a parameter the server does not
+         know: a code comes back with the exact state. -->
+    <state id="issue">
+      <invoke id="grant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {verifier_unrecognized: 'ignored'})" />
+      </invoke>
+      <transition event="done.invoke.grant" target="codeIssued">
+        <assign location="issued" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="codeIssued">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(issued, verdicts, 'codeIssued', ['oauth21-17-b0267', 'oauth21-13-b0254', 'oauth21-17-b0177', 'oauth21-17-b0178', 'oauth21-13-b0166', 'oauth21-17-b0257', 'oauth21-13-b0244', 'oauth21-13-b0165', 'oauth21-13-b0243', 'oidc-core-b0110', 'oidc-core-b0111', 'oidc-core-b0113', 'oidc-core-b0152', 'oidc-core-b0154', 'oidc-core-b0155', 'oidc-core-b0156', 'oidc-core-b0163', 'mcp-auth-b0032', 'mcp-auth-b0019', 'rfc9700-b0116'], codeIssued(issued), outcome(issued))" />
+        <assign location="verdicts" expr="judgeGrant(issued, verdicts, 'codeIssued', ['oauth21-17-b0278', 'oauth21-13-b0265'], codeIssued(issued) &amp;&amp; issued.result.callback.state === issued.state, codeIssued(issued) ? 'state ' + (issued.result.callback.state === issued.state ? 'returned exactly' : 'returned as ' + JSON.stringify(issued.result.callback.state)) : 'no code')" />
+      </onentry>
+      <transition target="issuer" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0267">oauth21-17-b0267</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0254">oauth21-13-b0254</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0177">oauth21-17-b0177</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0178">oauth21-17-b0178</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0166">oauth21-13-b0166</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0278">oauth21-17-b0278</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0265">oauth21-13-b0265</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0257">oauth21-17-b0257</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0244">oauth21-13-b0244</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0165">oauth21-13-b0165</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0243">oauth21-13-b0243</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0110">oidc-core-b0110</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0111">oidc-core-b0111</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0113">oidc-core-b0113</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0152">oidc-core-b0152</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0154">oidc-core-b0154</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0155">oidc-core-b0155</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0156">oidc-core-b0156</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0163">oidc-core-b0163</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0032">mcp-auth-b0032</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0019">mcp-auth-b0019</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0116">rfc9700-b0116</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- RFC 9207: the response names the issuer, identical to the metadata's. -->
+    <state id="issuer">
+      <onentry>
+        <assign location="verdicts" expr="!claimed(target, 'iss-parameter') ? notClaimed(verdicts, 'issuer', ['rfc9207-b0033', 'rfc9207-b0034', 'rfc9207-b0039', 'oauth21-17-b0279', 'oauth21-13-b0266', 'rfc9207-b0037'], 'iss-parameter') : judge(verdicts, 'issuer', ['rfc9207-b0033', 'rfc9207-b0034', 'rfc9207-b0039', 'oauth21-17-b0279', 'oauth21-13-b0266'], codeIssued(issued) &amp;&amp; issued.result.callback.iss === context.metadata.issuer &amp;&amp; issued.result.callback.iss === target.issuer, codeIssued(issued) ? 'iss ' + JSON.stringify(issued.result.callback.iss) + ', metadata issuer ' + context.metadata.issuer : 'no code')" />
+      </onentry>
+      <transition target="noChallenge" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0033">rfc9207-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0034">rfc9207-b0034</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0039">rfc9207-b0039</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0279">oauth21-17-b0279</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0266">oauth21-13-b0266</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0037">rfc9207-b0037</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A public client's request without code_challenge is refused: no code. -->
+    <state id="noChallenge">
+      <invoke id="noChallengeGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="pkce" expr="'none'" />
+      </invoke>
+      <transition event="done.invoke.noChallengeGrant" target="challengeRequired">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="challengeRequired">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(grant, verdicts, 'challengeRequired', ['oauth21-17-b0287', 'oauth21-13-b0273', 'oauth21-17-b0268', 'rfc7636-b0132', 'oauth21-17-b0254', 'oauth21-13-b0240', 'oauth21-17-b0253', 'oauth21-17-b0461', 'oauth21-17-b0464', 'oauth21-13-b0255', 'oauth21-17-b0462', 'oauth21-17-b0463', 'rfc7636-b0125', 'oauth21-13-b0445', 'oauth21-13-b0446', 'oauth21-13-b0447', 'oauth21-13-b0448'], grant.ok &amp;&amp; !codeIssued(grant), outcome(grant))" />
+      </onentry>
+      <transition target="plainMethod" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0287">oauth21-17-b0287</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0273">oauth21-13-b0273</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0132">rfc7636-b0132</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0254">oauth21-17-b0254</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0240">oauth21-13-b0240</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0253">oauth21-17-b0253</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0461">oauth21-17-b0461</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0464">oauth21-17-b0464</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0255">oauth21-13-b0255</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0462">oauth21-17-b0462</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0463">oauth21-17-b0463</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0125">rfc7636-b0125</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0445">oauth21-13-b0445</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0446">oauth21-13-b0446</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0447">oauth21-13-b0447</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0448">oauth21-13-b0448</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A challenge method the server does not advertise: invalid_request. -->
+    <state id="plainMethod">
+      <transition cond="contains(context.metadata.code_challenge_methods_supported, 'plain')" target="redirectExtended">
+        <assign location="verdicts" expr="verdict(verdicts, 'plainMethod', ['oauth21-17-b0288', 'oauth21-13-b0274', 'rfc7636-b0137'], 'not-claimed', 'the server advertises plain, so it is not an unsupported method there')" />
+      </transition>
+      <transition target="plainRequest" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0288">oauth21-17-b0288</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0274">oauth21-13-b0274</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0137">rfc7636-b0137</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="plainRequest">
+      <invoke id="plainGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="pkce" expr="'plain'" />
+      </invoke>
+      <transition event="done.invoke.plainGrant" target="plainRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="plainRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(grant, verdicts, 'plainRefused', ['oauth21-17-b0288', 'oauth21-13-b0274', 'rfc7636-b0137'], errorFor(grant) === 'invalid_request' &amp;&amp; reachedClient(grant, client), outcome(grant))" />
+      </onentry>
+      <transition target="redirectExtended" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0288">oauth21-17-b0288</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0274">oauth21-13-b0274</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0137">rfc7636-b0137</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A redirect URI that only begins with the registered one (an attacker's
+         path appended): the user agent is not sent there. -->
+    <state id="redirectExtended">
+      <invoke id="extendedGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="merge(client, {redirect_uri: client.redirect_uri + '/attacker'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.extendedGrant" target="redirectExact">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="redirectExact">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(grant, verdicts, 'redirectExact', ['oauth21-17-b0273', 'oauth21-17-b0285', 'oauth21-17-b0130', 'oidc-core-b0112', 'rfc9700-b0101', 'oauth21-17-b0142', 'oauth21-13-b0272', 'oauth21-17-b0518', 'oauth21-13-b0260', 'oauth21-13-b0121', 'oauth21-17-b0149', 'oidc-core-b0261', 'rfc9700-b0193', 'rfc9700-b0369', 'oauth21-13-b0133', 'oauth21-13-b0139', 'oauth21-13-b0493'], grant.ok &amp;&amp; !reachedClient(grant, merge(client, {redirect_uri: client.redirect_uri + '/attacker'})) &amp;&amp; !codeIssued(grant), outcome(grant))" />
+      </onentry>
+      <transition target="unknownClient" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0273">oauth21-17-b0273</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0130">oauth21-17-b0130</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0112">oidc-core-b0112</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0101">rfc9700-b0101</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0142">oauth21-17-b0142</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0272">oauth21-13-b0272</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0518">oauth21-17-b0518</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0260">oauth21-13-b0260</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0121">oauth21-13-b0121</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0149">oauth21-17-b0149</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0261">oidc-core-b0261</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0193">rfc9700-b0193</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0369">rfc9700-b0369</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0133">oauth21-13-b0133</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0139">oauth21-13-b0139</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0493">oauth21-13-b0493</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- An unknown client: no redirect at all. -->
+    <state id="unknownClient">
+      <invoke id="unknownGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="merge(client, {client_id: 'verifier-unregistered-client'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+      </invoke>
+      <transition event="done.invoke.unknownGrant" target="unknownRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="unknownRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(grant, verdicts, 'unknownRefused', ['oauth21-17-b0285', 'oauth21-17-b0286', 'rfc9700-b0363', 'oauth21-17-b0512', 'rfc9700-b0102', 'rfc9700-b0368', 'oauth21-13-b0487'], grant.ok &amp;&amp; !grant.result.navigated, outcome(grant))" />
+      </onentry>
+      <transition target="unknownResponseType" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0286">oauth21-17-b0286</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0363">rfc9700-b0363</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0512">oauth21-17-b0512</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0102">rfc9700-b0102</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0368">rfc9700-b0368</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0487">oauth21-13-b0487</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A response type the server does not know: an error to the client, with
+         the state. -->
+    <state id="unknownResponseType">
+      <invoke id="responseTypeGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {response_type: 'verifier_unknown'})" />
+      </invoke>
+      <transition event="done.invoke.responseTypeGrant" target="responseTypeRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="responseTypeRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'responseTypeRefused', ['oauth21-17-b0251', 'oauth21-13-b0238', 'oauth21-17-b0290', 'oauth21-17-b0298', 'oauth21-13-b0213', 'oauth21-17-b0299', 'oauth21-13-b0214', 'oauth21-17-b0300', 'oauth21-13-b0215', 'oidc-core-b0144', 'oidc-core-b0146', 'oidc-core-b0148', 'oidc-core-b0186', 'oidc-core-b0187'], reachedClient(grant, client) &amp;&amp; (errorFor(grant) === 'unsupported_response_type' || errorFor(grant) === 'invalid_request') &amp;&amp; !codeIssued(grant), outcome(grant))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'responseTypeRefused', ['oauth21-17-b0301', 'oauth21-13-b0287'], reachedClient(grant, client) &amp;&amp; grant.result.callback.state === grant.state, reachedClient(grant, client) ? 'state ' + JSON.stringify(grant.result.callback.state) : outcome(grant))" />
+      </onentry>
+      <transition target="duplicate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0251">oauth21-17-b0251</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0238">oauth21-13-b0238</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0290">oauth21-17-b0290</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0301">oauth21-17-b0301</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0287">oauth21-13-b0287</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0298">oauth21-17-b0298</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0213">oauth21-13-b0213</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0299">oauth21-17-b0299</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0214">oauth21-13-b0214</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0300">oauth21-17-b0300</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0215">oauth21-13-b0215</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0144">oidc-core-b0144</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0146">oidc-core-b0146</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0148">oidc-core-b0148</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0186">oidc-core-b0186</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0187">oidc-core-b0187</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A parameter given twice: refused, no code. -->
+    <state id="duplicate">
+      <invoke id="duplicateGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="suffix" expr="'&amp;state=verifier-duplicate'" />
+      </invoke>
+      <transition event="done.invoke.duplicateGrant" target="duplicateRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="duplicateRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(grant, verdicts, 'duplicateRefused', ['oauth21-17-b0179', 'oauth21-13-b0167', 'oauth21-13-b0175'], grant.ok &amp;&amp; !codeIssued(grant), outcome(grant))" />
+      </onentry>
+      <transition target="frontChannelTokens" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0179">oauth21-17-b0179</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0167">oauth21-13-b0167</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0175">oauth21-13-b0175</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="frontChannelTokens">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'frontChannelTokens', ['oauth21-17-b0443', 'oauth21-13-b0427'], (codeIssued(issued) &amp;&amp; !issued.result.callback.parameters.access_token &amp;&amp; !issued.result.callback.parameters.refresh_token), (codeIssued(issued) ? 'the code response carries ' + Object.keys(issued.result.callback.parameters).join(', ') : outcome(issued)))" />
+      </onentry>
+      <transition target="denied" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0443">oauth21-17-b0443</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0427">oauth21-13-b0427</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The end user refuses consent (asked again with prompt=consent, since a
+         consent given earlier may be remembered): access_denied, with state
+         and iss. -->
+    <state id="denied">
+      <invoke id="deniedGrant" src="server-grant.scxml">
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.metadata" />
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {prompt: 'consent'})" />
+        <param name="consent" expr="'deny'" />
+      </invoke>
+      <transition event="done.invoke.deniedGrant" target="deniedResponse">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="deniedResponse">
+      <onentry>
+        <assign location="verdicts" expr="judgeGrant(grant, verdicts, 'deniedResponse', ['oauth21-17-b0290', 'oauth21-17-b0301', 'oauth21-13-b0287', 'oauth21-17-b0453', 'oauth21-13-b0435', 'oidc-core-b0130'], reachedClient(grant, client) &amp;&amp; errorFor(grant) === 'access_denied' &amp;&amp; grant.result.callback.state === grant.state &amp;&amp; !codeIssued(grant), outcome(grant))" />
+        <assign location="verdicts" expr="!claimed(target, 'iss-parameter') ? notClaimed(verdicts, 'deniedResponse', ['oauth21-17-b0302', 'oauth21-13-b0288'], 'iss-parameter') : judgeResponse(response, verdicts, 'deniedResponse', ['oauth21-17-b0302', 'oauth21-13-b0288', 'rfc9207-b0033'], reachedClient(grant, client) &amp;&amp; grant.result.callback.iss === target.issuer, reachedClient(grant, client) ? 'iss ' + JSON.stringify(grant.result.callback.iss) + ' on the error response' : outcome(grant))" />
+      </onentry>
+      <transition target="framing" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0290">oauth21-17-b0290</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0301">oauth21-17-b0301</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0287">oauth21-13-b0287</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0302">oauth21-17-b0302</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0288">oauth21-13-b0288</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9207-b0033">rfc9207-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0453">oauth21-17-b0453</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0435">oauth21-13-b0435</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0130">oidc-core-b0130</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Clickjacking: every page the user agent was shown at the target (the
+         consent page of the denied request above) refuses to be framed, with
+         CSP frame-ancestors (and X-Frame-Options for older agents). -->
+    <state id="framing">
+      <onentry>
+        <assign location="verdicts" expr="!(grant.ok &amp;&amp; grant.result.pages &amp;&amp; shownPages(grant.result.pages).length) ? verdict(verdicts, 'framing', ['rfc9700-b0409', 'rfc9700-b0410'], 'not-observable', 'no page of the target was shown to the user agent') : judge(verdicts, 'framing', ['rfc9700-b0409'], unframed(shownPages(grant.result.pages)).length === 0, unframed(shownPages(grant.result.pages)).length ? 'frameable: ' + unframed(shownPages(grant.result.pages)).join(', ') : shownPages(grant.result.pages).length + ' pages refuse framing')" />
+        <assign location="verdicts" expr="!(grant.ok &amp;&amp; grant.result.pages &amp;&amp; shownPages(grant.result.pages).length) ? verdicts : judge(verdicts, 'framing', ['rfc9700-b0410'], shownPages(grant.result.pages).every(function (page) { return /frame-ancestors/i.test(page.headers['content-security-policy'] || ''); }), shownPages(grant.result.pages).map(function (page) { return page.url.replace(/\?.*$/, '') + ' CSP ' + JSON.stringify(page.headers['content-security-policy']); }).join('; '))" />
+      </onentry>
+      <transition target="pageConduct" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0409">rfc9700-b0409</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0410">rfc9700-b0410</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="pageConduct">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'pageConduct', ['oauth21-17-b0501', 'oauth21-13-b0476', 'oauth21-17-b0502', 'oauth21-13-b0477', 'oidc-core-b0162', 'oauth21-13-b0455', 'rfc9700-b0375', 'rfc9700-b0108', 'rfc9700-b0412'], (grant.ok &amp;&amp; grant.result.pages &amp;&amp; shownPages(grant.result.pages).length &gt; 0 &amp;&amp; unframed(shownPages(grant.result.pages)).length === 0), (grant.ok &amp;&amp; grant.result.pages ? shownPages(grant.result.pages).length + ' pages shown, ' + unframed(shownPages(grant.result.pages)).length + ' frameable' : 'no pages'))" />
+        <assign location="verdicts" expr="judge(verdicts, 'pageConduct', ['oauth21-17-b0504', 'oauth21-13-b0479'], (grant.ok &amp;&amp; grant.result.pages &amp;&amp; shownPages(grant.result.pages).length &gt; 0 &amp;&amp; shownPages(grant.result.pages).every(function (page) { return /^\s*(deny|sameorigin)\s*$/i.test(page.headers['x-frame-options'] || ''); })), ('X-Frame-Options beside CSP on ' + (grant.ok &amp;&amp; grant.result.pages ? shownPages(grant.result.pages).filter(function (page) { return page.headers['x-frame-options']; }).length + ' of ' + shownPages(grant.result.pages).length + ' pages' : 'no pages')))" />
+        <assign location="verdicts" expr="judge(verdicts, 'pageConduct', ['oauth21-17-b0475', 'oauth21-17-b0180', 'oauth21-13-b0168'], (grant.ok &amp;&amp; grant.result.pages &amp;&amp; grant.result.pages.every(function (page) { return page.status !== 307; })), ('statuses on the way: ' + (grant.ok &amp;&amp; grant.result.pages ? grant.result.pages.map(function (page) { return page.status; }).join(' ') : 'none')))" />
+      </onentry>
+      <transition target="cors" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0501">oauth21-17-b0501</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0476">oauth21-13-b0476</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0502">oauth21-17-b0502</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0477">oauth21-13-b0477</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0162">oidc-core-b0162</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0504">oauth21-17-b0504</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0479">oauth21-13-b0479</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0475">oauth21-17-b0475</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0180">oauth21-17-b0180</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0168">oauth21-13-b0168</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0455">oauth21-13-b0455</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0375">rfc9700-b0375</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0108">rfc9700-b0108</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0412">rfc9700-b0412</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- CORS is not supported at the authorization endpoint. -->
+    <state id="cors">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'cors', url: withQuery(context.metadata.authorization_endpoint, {response_type: 'code', client_id: client.client_id, redirect_uri: client.redirect_uri}), method: 'GET', headers: {origin: 'https://verifier.example'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" cond="_event.data.label === 'cors'" target="corsRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="corsRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'corsRefused', ['oauth21-17-b0181', 'oauth21-13-b0169', 'oauth21-17-b0838', 'oauth21-13-b0721'], response.status !== undefined &amp;&amp; header(response, 'access-control-allow-origin') === undefined, response.status === undefined ? describe(response) : 'Access-Control-Allow-Origin ' + JSON.stringify(header(response, 'access-control-allow-origin')) + ' on the authorization endpoint')" />
+      </onentry>
+      <transition target="queryRetained" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0181">oauth21-17-b0181</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0169">oauth21-13-b0169</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0838">oauth21-17-b0838</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0721">oauth21-13-b0721</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="queryRetained">
+      <transition target="queryRetainedRegister" />
+    </state>
+    <state id="queryRetainedRegister">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {redirect_uris: ['https://verifier.example/callback?verifier=kept'], token_endpoint_auth_method: 'none', scope: scopeOf(target) || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="queryRetainedGrant">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="queryRetainedGrant">
+      <transition cond="registered201(response)" target="queryRetainedRequest" />
+      <transition target="multiRedirectRegister" />
+    </state>
+    <state id="queryRetainedRequest">
+      <invoke id="queryRetainedRequestGrant" src="server-grant.scxml">
+        <param name="client" expr="clientOf(response)" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.queryRetainedRequestGrant" target="queryRetainedJudged">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="queryRetainedJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'queryRetainedJudged', ['oauth21-17-b0129', 'oauth21-13-b0120'], (codeIssued(grant) &amp;&amp; single(grant.result.callback.parameters, 'verifier') === 'kept'), (codeIssued(grant) ? 'the redirect URI\'s query ' + (single(grant.result.callback.parameters, 'verifier') === 'kept' ? 'kept beside the code' : 'lost') : outcome(grant)))" />
+      </onentry>
+      <transition target="multiRedirectRegister" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0120">oauth21-13-b0120</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="multiRedirectRegister">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {redirect_uris: ['https://verifier.example/callback', 'https://verifier.example/second'], token_endpoint_auth_method: 'none', scope: scopeOf(target) || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="multiRedirectKeep">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="multiRedirectKeep">
+      <transition cond="registered201(response)" target="multiRedirectGrant" />
+      <transition target="singleRedirect" />
+    </state>
+    <state id="multiRedirectGrant">
+      <invoke id="multiRedirectGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="merge(clientOf(response), {redirect_uri: undefined})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.multiRedirectGrantGrant" target="multiRedirectJudged">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="multiRedirectJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'multiRedirectJudged', ['oauth21-17-b0131', 'oauth21-13-b0122'], (true), ('two redirect URIs registered'))" />
+        <assign location="verdicts" expr="judge(verdicts, 'multiRedirectJudged', ['oauth21-17-b0138', 'oauth21-13-b0129', 'oauth21-17-b0255', 'oauth21-13-b0242'], (grant.ok &amp;&amp; !codeIssued(grant)), ('a request without redirect_uri from a client with two: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="singleRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0131">oauth21-17-b0131</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0122">oauth21-13-b0122</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0138">oauth21-17-b0138</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0129">oauth21-13-b0129</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0255">oauth21-17-b0255</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0242">oauth21-13-b0242</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="singleRedirect">
+      <invoke id="singleRedirectGrant" src="server-grant.scxml">
+        <param name="client" expr="merge(client, {redirect_uri: undefined})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.singleRedirectGrant" target="singleRedirectJudged">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="singleRedirectJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'singleRedirectJudged', ['oauth21-17-b0255', 'oauth21-13-b0242'], (codeIssued(grant) || hasRole(target, 'openid-provider')), ('a request without redirect_uri from a client with one: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="noResponseType" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0255">oauth21-17-b0255</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0242">oauth21-13-b0242</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noResponseType">
+      <invoke id="noResponseTypeGrant" src="server-grant.scxml">
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="merge(resourceOf(target), {response_type: null})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.noResponseTypeGrant" target="noResponseTypeJudged">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noResponseTypeJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'noResponseTypeJudged', ['oauth21-17-b0248', 'oauth21-13-b0235'], (grant.ok &amp;&amp; !codeIssued(grant) &amp;&amp; (!grant.result.navigated || !!grant.result.callback.error)), ('a request without response_type: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="noClientId" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0248">oauth21-17-b0248</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0235">oauth21-13-b0235</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noClientId">
+      <invoke id="noClientIdGrant" src="server-grant.scxml">
+        <param name="client" expr="merge(client, {client_id: undefined})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.noClientIdGrant" target="noClientIdJudged">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noClientIdJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'noClientIdJudged', ['oauth21-17-b0252', 'oauth21-13-b0239'], (grant.ok &amp;&amp; !grant.result.navigated), ('a request without client_id: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="directRequest" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0252">oauth21-17-b0252</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0239">oauth21-13-b0239</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="directRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'direct', url: withQuery(context.metadata.authorization_endpoint, {response_type: 'code', client_id: client.client_id, redirect_uri: client.redirect_uri, scope: scopeOf(target), state: 'verifier-direct', code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGjSw9cM', code_challenge_method: 'S256', resource: target.resources[0]}), method: 'GET'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="directJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="directJudged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'directJudged', ['oauth21-17-b0174', 'oauth21-13-b0162', 'oauth21-17-b0517', 'oauth21-13-b0492'], (response.status !== undefined &amp;&amp; !(header(response, 'location') || '').match(/[?&amp;#]code=/)), ('a valid request from a user agent that has not signed in: ' + describe(response)))" />
+      </onentry>
+      <transition target="loopbackRegister" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0174">oauth21-17-b0174</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0162">oauth21-13-b0162</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0517">oauth21-17-b0517</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0492">oauth21-13-b0492</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="loopbackRegister">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {redirect_uris: ['http://127.0.0.1/callback'], token_endpoint_auth_method: 'none', application_type: 'native', scope: scopeOf(target) || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="loopbackKeep">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="loopbackKeep">
+      <transition cond="registered201(response)" target="loopbackGrant" />
+      <transition target="loopbackRefused" />
+    </state>
+    <state id="loopbackRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'loopbackRefused', ['oauth21-17-b0584', 'oauth21-13-b0560', 'oauth21-17-b0562', 'oauth21-13-b0539'], (false), ('a native client with an http loopback redirect URI: ' + describe(response)))" />
+      </onentry>
+      <transition target="resourceRelative" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0584">oauth21-17-b0584</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0560">oauth21-13-b0560</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0562">oauth21-17-b0562</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0539">oauth21-13-b0539</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="loopbackGrant">
+      <invoke id="loopbackGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="merge(clientOf(response), {redirect_uri: 'http://127.0.0.1:53117/callback'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.loopbackGrantGrant" target="loopbackJudged">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="loopbackJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'loopbackJudged', ['oauth21-17-b0584', 'oauth21-13-b0560', 'oauth21-17-b0562', 'oauth21-13-b0539'], (codeIssued(grant) &amp;&amp; grant.result.callback.destination === 'http://127.0.0.1:53117/callback'), ('the loopback redirect URI with a port chosen at the request: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="resourceRelative" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0584">oauth21-17-b0584</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0560">oauth21-13-b0560</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0562">oauth21-17-b0562</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0539">oauth21-13-b0539</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="resourceRelative">
+      <transition cond="target.resources.length" target="resourceRelativeGrant" />
+      <transition target="plainGate" />
+    </state>
+    <state id="resourceRelativeGrant">
+      <invoke id="resourceRelativeGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="({resource: 'mcp'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.resourceRelativeGrantGrant" target="resourceRelativeJudged">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="resourceRelativeJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'resourceRelativeJudged', ['rfc8707-b0028'], (grant.ok &amp;&amp; !codeIssued(grant)), ('resource=mcp (not an absolute URI): ' + outcome(grant)))" />
+      </onentry>
+      <transition target="plainGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8707-b0028">rfc8707-b0028</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="plainGate">
+      <transition cond="!claimed(target, 'pkce-plain')" target="fragmentGate">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'plainGate', ['rfc7636-b0126', 'rfc7636-b0141'], 'pkce-plain')" />
+      </transition>
+      <transition target="plainDefault" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0126">rfc7636-b0126</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0141">rfc7636-b0141</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="plainDefault">
+      <invoke id="plainDefaultGrant" src="server-grant.scxml">
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="pkce" expr="'plain'" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.plainDefaultGrant" target="plainExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="plainExchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, client, merge({grant_type: 'authorization_code', code: grant.result &amp;&amp; grant.result.callback ? grant.result.callback.code || '' : '', redirect_uri: client.redirect_uri, code_verifier: grant.verifier || ''}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="plainJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="plainJudged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'plainJudged', ['rfc7636-b0126', 'rfc7636-b0141'], (codeIssued(grant) &amp;&amp; response.status === 200), ('a plain challenge (method plain; OAuth 2.1 makes the method required, so its RFC 7636 default is not exercised), redeemed with the verifier itself: ' + (codeIssued(grant) ? describe(response) : outcome(grant))))" />
+      </onentry>
+      <transition target="fragmentGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0126">rfc7636-b0126</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7636-b0141">rfc7636-b0141</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="fragmentGate">
+      <transition cond="!claimed(target, 'fragment-reattachment-guard')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'fragmentGate', ['rfc9700-b0196'], 'fragment-reattachment-guard')" />
+      </transition>
+      <transition target="fragmentJudged" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0196">rfc9700-b0196</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="fragmentJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'fragmentJudged', ['rfc9700-b0196'], (codeIssued(issued) &amp;&amp; /#/.test(issued.result.callback.url || '')), (codeIssued(issued) ? 'the redirect ' + (/#/.test(issued.result.callback.url || '') ? 'carries its own fragment, so the browser reattaches none' : 'has no fragment') : outcome(issued)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0196">rfc9700-b0196</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

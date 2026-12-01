@@ -1,0 +1,103 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="oidc-pairwise-subjects">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0630">oidc-core-b0630</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0635">oidc-core-b0635</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0636">oidc-core-b0636</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0637">oidc-core-b0637</h:a>
+    </h:section>
+    <t:check name="A pairwise client gets a subject of its own, not the End-User's local identifier" />
+    <t:check name="Distinct Sector Identifiers give distinct subjects" />
+    <t:check name="The pairwise algorithm is deterministic: the same sector gives the same subject every time" />
+    <t:check name="The subject is keyed with the provider's secret salt, kept in its store, so no one else can reverse it" />
+    <t:check name="UserInfo returns the pairwise subject, the same as the ID token's" />
+    <t:check name="The implicit ID token of a pairwise client has its pairwise subject" />
+    <t:check name="An id_token_hint with the pairwise subject is the same End-User" />
+    <t:check name="An issuer that does not offer pairwise subjects gives every client the public subject" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-pairwise-sector">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0631">oidc-core-b0631</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0632">oidc-core-b0632</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0633">oidc-core-b0633</h:a>
+    </h:section>
+    <t:check name="With a sector_identifier_uri, its host is the Sector Identifier: clients of one sector share a subject" />
+    <t:check name="A pairwise client with several redirect hosts and no sector_identifier_uri gets no subject" />
+    <t:check name="A sector_identifier_uri must use the https scheme" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-id-token-encryption">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0674">oidc-core-b0674</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0684">oidc-core-b0684</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0686">oidc-core-b0686</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0687">oidc-core-b0687</h:a>
+    </h:section>
+    <t:check name="A client that registered ID token encryption gets a JWE from the Token Endpoint" />
+    <t:check name="The ID token is signed first, then encrypted: a Nested JWT whose plaintext is the provider's JWS" />
+    <t:check name="The key is a public encryption key the client published, named by kid among several" />
+    <t:check name="Only the holder of the client's private key can decrypt it" />
+    <t:check name="The front channel's ID token is encrypted too" />
+    <t:check name="ECDH-ES: an ephemeral key in epk, agreed with the client's published key" />
+    <t:check name="With several usable keys and none named by kid, no ID token is encrypted" />
+    <t:check name="A signing key is never used to encrypt" />
+    <t:check name="An algorithm the client registered that the provider cannot use encrypts nothing" />
+    <t:check name="An issuer that does not offer ID token encryption signs only" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-encryption-key-rotation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0692">oidc-core-b0692</h:a>
+    </h:section>
+    <t:check name="A client rotates its key at its jwks_uri: the next JWE uses the new key" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-userinfo-jwt">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0418">oidc-core-b0418</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0419">oidc-core-b0419</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0674">oidc-core-b0674</h:a>
+    </h:section>
+    <t:check name="A signed UserInfo response is a JWT of content type application/jwt" />
+    <t:check name="A signed UserInfo response has the OP as iss and the client as aud" />
+    <t:check name="UserInfo may be encrypted without being signed: the plaintext is the Claims" />
+    <t:check name="Signed and encrypted UserInfo is signed then encrypted, a Nested JWT" />
+    <t:check name="An issuer that does not offer signed or encrypted UserInfo returns JSON" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-request-object-encryption">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0528">oidc-core-b0528</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0566">oidc-core-b0566</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0567">oidc-core-b0567</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0686">oidc-core-b0686</h:a>
+    </h:section>
+    <t:check name="The provider publishes its Request Object decryption key in its JWK Set, for encryption" />
+    <t:check name="An encrypted Request Object is decrypted with the provider's key and used" />
+    <t:check name="The decrypted Request Object's parameters take effect" />
+    <t:check name="A Request Object that does not decrypt is refused with an error" />
+    <t:check name="A tampered encrypted Request Object is refused" />
+    <t:check name="An issuer that does not offer encrypted Request Objects refuses one" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-client-secret-jose">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0680">oidc-core-b0680</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0688">oidc-core-b0688</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0831">oidc-core-b0831</h:a>
+    </h:section>
+    <t:check name="An ID token for a client that registered HS256 is MAC-signed: alg is a MAC algorithm" />
+    <t:check name="The MAC key is the octets of the UTF-8 representation of the client_secret" />
+    <t:check name="The Token Endpoint MAC-signs that client's ID token the same way" />
+    <t:check name="A registered client_secret holds at least the 32 octets an HS256 key needs" />
+    <t:check name="A client_secret shorter than the key the algorithm needs is never used as a JOSE key" />
+    <t:check name="dir: the content key is the left-most bits of the SHA-256 hash of the client_secret" />
+    <t:check name="A 512-bit content key is derived with SHA-512" />
+    <t:check name="A secret shorter than a 512-bit content key is not used for one" />
+    <t:check name="An issuer that does not offer JOSE keyed by the client_secret signs with its own key" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-self-issued-device-key">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0604">oidc-core-b0604</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0610">oidc-core-b0610</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0617">oidc-core-b0617</h:a>
+    </h:section>
+    <t:check name="A Self-Issued ID token is signed with the device key its sub_jwk carries, and sub is that key's thumbprint" />
+  </t:scenario>
+</t:feature-suite>

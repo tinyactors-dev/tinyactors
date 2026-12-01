@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Transport security of a server target, seen from a client: which TLS
+     versions and cipher suites its issuer's address accepts, whether the
+     certificate it presents validates for its name against the run's trust
+     anchors, and whether a cleartext request is answered. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-transport" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="address" expr="null" />
+    <data id="modern" expr="null" />
+    <data id="legacy" expr="[]" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="isHTTPS(target.issuer || target.resources[0])" target="tls12">
+        <assign location="address" expr="hostPort(target.issuer || target.resources[0])" />
+      </transition>
+      <transition target="issuerScheme" />
+    </state>
+    <!-- The issuer itself is not an https URL: nothing to handshake with. -->
+    <state id="issuerScheme">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'issuerScheme', ['oauth21-17-b0080', 'oauth21-13-b0078', 'mcp-security-b0014'], false, 'the issuer ' + target.issuer + ' is not an https URL')" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0080">oauth21-17-b0080</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0078">oauth21-13-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-security-b0014">mcp-security-b0014</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A TLS 1.2 handshake with the default (modern) cipher suites must
+         complete, with a confidential, integrity-protected suite. -->
+    <state id="tls12">
+      <onentry>
+        <send type="urn:verify:tls" event="tls.handshake">
+          <content expr="({label: 'tls12', host: address.host, port: address.port, servername: address.host, minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2'})" />
+        </send>
+      </onentry>
+      <transition event="tls.result" target="certificate">
+        <assign location="modern" expr="_event.data" />
+        <assign location="verdicts" expr="judge(verdicts, 'tls12', ['rfc8414-b0136', 'rfc6750-b0150', 'oidc-core-b0825', 'oidc-discovery-b0134', 'rfc7009-b0048', 'oidc-registration-b0144', 'rfc7662-b0160'], _event.data.accepted &amp;&amp; _event.data.protocol === 'TLSv1.2', _event.data.accepted ? 'TLS 1.2 accepted with ' + _event.data.cipher : 'TLS 1.2 refused: ' + _event.data.error)" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0136">rfc8414-b0136</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0150">rfc6750-b0150</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0825">oidc-core-b0825</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0134">oidc-discovery-b0134</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0048">rfc7009-b0048</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0144">oidc-registration-b0144</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7662-b0160">rfc7662-b0160</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The certificate presented validates against the trust anchors and
+         names the host the issuer names (RFC 6125): the server authenticates. -->
+    <state id="certificate">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'certificate', ['oauth21-17-b0079', 'oauth21-17-b0080', 'oauth21-13-b0078', 'oidc-core-b0827', 'oidc-discovery-b0136', 'oidc-registration-b0146', 'oauth21-17-b0062', 'oauth21-13-b0061', 'oauth21-17-b0074', 'oauth21-17-b0330', 'oauth21-13-b0077', 'oauth21-13-b0072', 'oauth21-13-b0316'], modern.accepted &amp;&amp; modern.authorized === true, modern.accepted ? (modern.authorized ? 'certificate ' + modern.certificate.subject + ' issued by ' + modern.certificate.issuer + ' validates for ' + address.host : 'certificate does not validate: ' + modern.authorizationError) : 'no handshake completed')" />
+      </onentry>
+      <transition target="tls10" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0079">oauth21-17-b0079</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0080">oauth21-17-b0080</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0078">oauth21-13-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0827">oidc-core-b0827</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0136">oidc-discovery-b0136</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0146">oidc-registration-b0146</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0062">oauth21-17-b0062</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0061">oauth21-13-b0061</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0074">oauth21-17-b0074</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0330">oauth21-17-b0330</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0077">oauth21-13-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0072">oauth21-13-b0072</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0316">oauth21-13-b0316</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- BCP 195 (RFC 8996): TLS 1.0 and 1.1 MUST NOT be negotiated. Both are
+         offered with every suite the probe has. -->
+    <state id="tls10">
+      <onentry>
+        <send type="urn:verify:tls" event="tls.handshake">
+          <content expr="({label: 'tls10', host: address.host, port: address.port, servername: address.host, minVersion: 'TLSv1', maxVersion: 'TLSv1', ciphers: 'ALL@SECLEVEL=0'})" />
+        </send>
+      </onentry>
+      <transition event="tls.result" target="tls11">
+        <assign location="legacy" expr="legacy.concat([_event.data])" />
+      </transition>
+    </state>
+    <state id="tls11">
+      <onentry>
+        <send type="urn:verify:tls" event="tls.handshake">
+          <content expr="({label: 'tls11', host: address.host, port: address.port, servername: address.host, minVersion: 'TLSv1.1', maxVersion: 'TLSv1.1', ciphers: 'ALL@SECLEVEL=0'})" />
+        </send>
+      </onentry>
+      <transition event="tls.result" target="legacyRefused">
+        <assign location="legacy" expr="legacy.concat([_event.data])" />
+      </transition>
+    </state>
+    <state id="legacyRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'legacyRefused', ['rfc9728-b0114', 'oidc-core-b0825'], !legacy[0].accepted &amp;&amp; !legacy[1].accepted, legacy.map(function (r) { return r.label + (r.accepted ? ' accepted (' + r.protocol + ', ' + r.cipher + ')' : ' refused'); }).join('; '))" />
+      </onentry>
+      <transition target="nullCipher" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0114">rfc9728-b0114</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0825">oidc-core-b0825</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A suite without confidentiality (eNULL) must be refused. -->
+    <state id="nullCipher">
+      <onentry>
+        <send type="urn:verify:tls" event="tls.handshake">
+          <content expr="({label: 'null', host: address.host, port: address.port, servername: address.host, minVersion: 'TLSv1', maxVersion: 'TLSv1.2', ciphers: 'eNULL:aNULL@SECLEVEL=0'})" />
+        </send>
+      </onentry>
+      <transition event="tls.result" target="cleartext">
+        <assign location="verdicts" expr="judge(verdicts, 'nullCipher', ['rfc8414-b0137', 'oidc-core-b0826', 'rfc6750-b0151', 'oidc-registration-b0145', 'oidc-discovery-b0135'], !_event.data.accepted, _event.data.accepted ? 'a suite without confidentiality was negotiated: ' + _event.data.cipher : 'suites without encryption or authentication refused')" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0137">rfc8414-b0137</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0826">oidc-core-b0826</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0151">rfc6750-b0151</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0145">oidc-registration-b0145</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0135">oidc-discovery-b0135</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- The same address over cleartext HTTP must not serve the protocol: no
+         answer, or nothing but a redirect to https. -->
+    <state id="cleartext">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'cleartext', url: 'http://' + parseURL(target.issuer || target.resources[0]).host + (parseURL(target.issuer || target.resources[0]).explicitPort ? ':' + parseURL(target.issuer || target.resources[0]).explicitPort : '') + '/.well-known/oauth-authorization-server', method: 'GET'})" />
+        </send>
+      </onentry>
+      <transition event="http.failed" target="done">
+        <assign location="verdicts" expr="judge(verdicts, 'cleartext', ['oauth21-17-b0079', 'rfc6750-b0151', 'mcp-security-b0014', 'rfc7009-b0049', 'rfc6750-b0157', 'rfc9700-b0140'], true, 'cleartext request not answered (' + _event.data.code + ')')" />
+      </transition>
+      <transition event="http.response" target="done">
+        <assign location="verdicts" expr="judge(verdicts, 'cleartext', ['oauth21-17-b0079', 'rfc6750-b0151', 'mcp-security-b0014'], (_event.data.status === 301 || _event.data.status === 302 || _event.data.status === 307 || _event.data.status === 308) &amp;&amp; isHTTPS(header(_event.data, 'location')) || _event.data.status === 400 &amp;&amp; !_event.data.json, 'cleartext request answered: ' + describe(_event.data))" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0079">oauth21-17-b0079</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0151">rfc6750-b0151</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-security-b0014">mcp-security-b0014</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0049">rfc7009-b0049</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc6750-b0157">rfc6750-b0157</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0140">rfc9700-b0140</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {transport: {protocol: modern &amp;&amp; modern.protocol, cipher: modern &amp;&amp; modern.cipher}}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

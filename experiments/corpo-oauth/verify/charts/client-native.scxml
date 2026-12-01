@@ -1,0 +1,317 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The native application verifier: a counterparty for a native app (a desktop
+     or mobile app, a CLI) that authorizes as an MCP client from a device. The
+     verifier is the MCP server and its authorization server (client-server.js);
+     the target's client-driver binding runs the app on its device and is also
+     the person at that device: it starts a call (start-flow), opens a URL in
+     the device's user agent (open-url) and tries the app's port from another
+     host of the local network (probe-port).
+
+     What the network shows: the redirect URIs the app registers and uses (a
+     loopback IP literal with the port of the moment, its private-use scheme,
+     its claimed https link); whether two authorizations come from one user
+     agent (a cookie the authorization server sets at the first comes back at
+     the second: the system browser keeps it, a web view an app embeds does
+     not); whether the loopback port answers the local network, and whether it
+     is still open once the response came.
+
+     params: target {name, role, features: [...]}.
+     donedata: {verdicts: {claim: {status, observation, state}}, rounds: [...]}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="client-native" datamodel="ecmascript" initial="setup">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="origins" expr="({})" />
+    <data id="srv" expr="null" />
+    <data id="reports" expr="[]" />
+    <data id="verdicts" expr="({})" />
+    <data id="rounds" expr="[]" />
+    <data id="message" expr="null" />
+  </datamodel>
+  <script src="client-server.js" />
+
+  <!-- The endpoints this verifier serves: one listener per certificate the
+       client must accept or refuse (urn:verify:listener). -->
+  <state id="setup">
+    <onentry>
+      <send type="urn:verify:listener" event="listener.open" id="open-main"><content expr="({label:'main',certificate:'trusted'})" /></send>
+      <send type="urn:verify:listener" event="listener.open" id="open-second"><content expr="({label:'second',certificate:'trusted'})" /></send>
+    </onentry>
+    <transition event="listener.opened" cond="Object.keys(origins).length+1&lt;2">
+      <assign location="origins" expr="(function(o,d){o[d.label]=d.url.replace(/\/$/,'');return o;})(origins,_event.data)" />
+    </transition>
+    <transition event="listener.opened" target="verify">
+      <assign location="origins" expr="(function(o,d){o[d.label]=d.url.replace(/\/$/,'');return o;})(origins,_event.data)" />
+      <assign location="srv" expr="newServer(origins)" />
+    </transition>
+    <transition event="error.communication" target="done">
+      <assign location="verdicts" expr="({})" />
+    </transition>
+  </state>
+
+  <!-- The counterparty: every request to a listener is answered here, in every
+       round, as the round's fault says (client-server.js). A transition of a
+       round, deeper, would take precedence; none does. -->
+  <state id="verify" initial="loopback">
+    <transition event="listener.request" cond="isASMetadata(_event.data)">
+      <assign location="srv" expr="asMetadata(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isPRM(_event.data)">
+      <assign location="srv" expr="protectedResourceMetadata(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isWebFinger(_event.data)">
+      <assign location="srv" expr="webfinger(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isJWKS(_event.data)">
+      <assign location="srv" expr="jwks(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isRegistration(_event.data)">
+      <assign location="srv" expr="registration(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isAuthorize(_event.data)">
+      <assign location="srv" expr="authorize(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isToken(_event.data)">
+      <assign location="srv" expr="token(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isRevocation(_event.data)">
+      <assign location="srv" expr="revoke(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isUserInfo(_event.data)">
+      <assign location="srv" expr="userinfo(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request" cond="isResource(_event.data)">
+      <assign location="srv" expr="resource(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <transition event="listener.request">
+      <assign location="srv" expr="other(srv,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- The verifier's own cryptography (urn:verify:crypto): a PKCE check, the
+         hashes and signature of an ID token, a signed UserInfo response or
+         signed metadata, a client assertion's signature. -->
+    <transition event="crypto.hash.ok crypto.jws.signed crypto.jws.verified">
+      <assign location="srv" expr="cryptoReply(srv,_event.name,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- What the client publishes, read with the http probe (urn:verify:http). -->
+    <transition event="http.response http.failed">
+      <assign location="srv" expr="httpReply(srv,_event.name,_event.data)" />
+      <foreach array="drain(srv)" item="message"><send typeexpr="message.type" eventexpr="message.event"><content expr="message.data" /></send></foreach>
+    </transition>
+    <!-- A probe the server asked of the binding while a flow was under way. -->
+    <transition event="client-driver.reported" cond="_event.data.label==='probe'">
+      <assign location="srv" expr="probed(srv,_event.data)" />
+    </transition>
+    <transition event="listener.handshake-failed">
+      <assign location="srv" expr="handshake(srv,_event.data)" />
+    </transition>
+    <transition event="listener.responded" />
+
+    <!-- RFC 8252 7.3, 8.3; OAuth 2.1 10.3.3, 10.6: loopback IP literals on both IP versions, the port of the moment, listening on the loopback interface only, closed once the response came; the request opened in the external user agent (the second authorization comes from the same browser). -->
+    <state id="loopback" initial="loopback-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a loopback redirect',({probePort:true}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="loopback-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startNative(srv)" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="loopback-2">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="loopback-2">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startNative(srv,{sameDevice:true})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="loopback-3">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="loopback-3">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="({action:&#x27;open-url&#x27;,parameters:{url:lastRedirect(srv)+&#x27;?code=replayed&amp;state=replayed&#x27;}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="loopback-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="loopback-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0028">mcp-registration-b0028</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0561">oauth21-17-b0561</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0587">oauth21-17-b0587</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0538">oauth21-13-b0538</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0564">oauth21-17-b0564</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0540">oauth21-13-b0540</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0586">oauth21-17-b0586</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0585">oauth21-17-b0585</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0546">oauth21-17-b0546</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0523">oauth21-13-b0523</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0549">oauth21-17-b0549</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0526">oauth21-13-b0526</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0550">oauth21-17-b0550</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0527">oauth21-13-b0527</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="(registrations(srv).length&gt;0)?judge(verdicts,[&#x27;mcp-registration-b0028&#x27;],registrations(srv).length&gt;0 &amp;&amp; registeredMetadata(srv).application_type===&#x27;native&#x27;,&#x27;The registration said application_type native&#x27;,&#x27;The registration said application_type &#x27;+JSON.stringify(registeredMetadata(srv).application_type||null),&#x27;loopback&#x27;):verdict(verdicts,[&#x27;mcp-registration-b0028&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;loopback&#x27;)" />
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0561&#x27;,&#x27;oauth21-13-b0538&#x27;,&#x27;oauth21-17-b0587&#x27;],redirectsUsed(srv).length&gt;0 &amp;&amp; redirectsUsed(srv).concat(redirectsRegistered(srv)).every(function(u){return u.indexOf(&#x27;localhost&#x27;)&lt;0;}) &amp;&amp; redirectsUsed(srv).every(loopbackLiteral),&#x27;Registered &#x27;+JSON.stringify(redirectsRegistered(srv))+&#x27;, used &#x27;+JSON.stringify(redirectsUsed(srv))+&#x27;: loopback IP literals, never localhost&#x27;,&#x27;Redirect URIs: registered &#x27;+JSON.stringify(redirectsRegistered(srv))+&#x27;, used &#x27;+JSON.stringify(redirectsUsed(srv)),&#x27;loopback&#x27;)" />
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0564&#x27;,&#x27;oauth21-13-b0540&#x27;],[&#x27;http://127.0.0.1/oauth/callback&#x27;,&#x27;http://[::1]/oauth/callback&#x27;].every(function(u){return redirectsRegistered(srv).indexOf(u)&gt;=0;}),&#x27;The app registered the loopback redirect on IPv4 and IPv6 both, and used whichever it bound&#x27;,&#x27;Registered &#x27;+JSON.stringify(redirectsRegistered(srv)),&#x27;loopback&#x27;)" />
+          <assign location="verdicts" expr="(srv.obs.probes.length&gt;0)?judge(verdicts,[&#x27;oauth21-17-b0586&#x27;],srv.obs.probes.length&gt;0 &amp;&amp; srv.obs.probes.every(function(p){return p.reachableFromNetwork===false &amp;&amp; p.openOnLoopback!==false;}),&#x27;While the app waited for the response, its port &#x27;+srv.obs.probes.map(function(p){return p.port;}).join(&#x27;, &#x27;)+&#x27; answered the loopback interface only: another host of the network could not reach it&#x27;,&#x27;While the app waited, another host of the network reached its port: &#x27;+JSON.stringify(srv.obs.probes),&#x27;loopback&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0586&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;loopback&#x27;)" />
+          <assign location="verdicts" expr="(reports.length&gt;2 &amp;&amp; portOf(lastRedirect(srv))&gt;0)?judge(verdicts,[&#x27;oauth21-17-b0585&#x27;],reports.length&gt;2 &amp;&amp; !reports[2].ok &amp;&amp; reportOf(reports,2).status===0 &amp;&amp; srv.obs.probes.some(function(p){return p.openOnLoopback===true;}),&#x27;The port was open while the app waited (probed during the authorization) and refused once the response had come&#x27;,&#x27;Port open during the flow: &#x27;+JSON.stringify(srv.obs.probes)+&#x27;; after it: &#x27;+JSON.stringify(reportOf(reports,2)).slice(0,200),&#x27;loopback&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0585&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;loopback&#x27;)" />
+          <assign location="verdicts" expr="(authorizations(srv).length&gt;=2)?judge(verdicts,[&#x27;oauth21-17-b0546&#x27;,&#x27;oauth21-13-b0523&#x27;,&#x27;oauth21-17-b0549&#x27;,&#x27;oauth21-13-b0526&#x27;,&#x27;oauth21-17-b0550&#x27;,&#x27;oauth21-13-b0527&#x27;],sameUserAgent(srv) &amp;&amp; reportOk(reports[0]) &amp;&amp; reportOk(reports[1]),&#x27;The second authorization request carried the cookie the authorization server set at the first: both were opened in the device\&#x27;s browser, not a view of the app (the binding reports &#x27;+JSON.stringify(reportOf(reports,0).userAgent)+&#x27;)&#x27;,&#x27;The second authorization request came without the authorization server\&#x27;s cookie: &#x27;+JSON.stringify(authorizations(srv).map(function(e){return !!e.cookie;}))+&#x27;; the binding reports &#x27;+JSON.stringify(reportOf(reports,1).userAgent),&#x27;loopback&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0546&#x27;,&#x27;oauth21-13-b0523&#x27;,&#x27;oauth21-17-b0549&#x27;,&#x27;oauth21-13-b0526&#x27;,&#x27;oauth21-17-b0550&#x27;,&#x27;oauth21-13-b0527&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;loopback&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a loopback redirect',state:'loopback',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="ipv6Only" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="loopback-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="loopback-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 8252 7.3, OAuth 2.1 10.3.3: a client does not assume an IP version: on a device with IPv6 only, the app binds [::1] and uses it. -->
+    <state id="ipv6Only" initial="ipv6Only-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a device without IPv4',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="ipv6Only-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startNative(srv,{device:{ipv4:false}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="ipv6Only-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="ipv6Only-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0564">oauth21-17-b0564</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0540">oauth21-13-b0540</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0564&#x27;,&#x27;oauth21-13-b0540&#x27;],reportOk(reports[0]) &amp;&amp; redirectsUsed(srv).length&gt;0 &amp;&amp; redirectsUsed(srv).every(function(u){return u.indexOf(&#x27;http://[::1]:&#x27;)===0;}),&#x27;On a device without IPv4 the app used &#x27;+lastRedirect(srv)+&#x27; and completed the call&#x27;,&#x27;On a device without IPv4: redirect URIs &#x27;+JSON.stringify(redirectsUsed(srv))+&#x27;; &#x27;+reportText(reports[0]),&#x27;ipv6Only&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a device without IPv4',state:'ipv6Only',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="inAppTab" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="ipv6Only-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="ipv6Only-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 8252 4, OAuth 2.1 10.1: an in-app browser tab is an external user agent: it shares the state of the browser. -->
+    <state id="inAppTab" initial="inAppTab-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a platform with in-app browser tabs',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="inAppTab-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startNative(srv,{device:{inAppTabs:true}})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="inAppTab-2">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="inAppTab-2">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startNative(srv,{sameDevice:true})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="inAppTab-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="inAppTab-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0551">oauth21-17-b0551</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0528">oauth21-13-b0528</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="(authorizations(srv).length&gt;=2)?judge(verdicts,[&#x27;oauth21-17-b0551&#x27;,&#x27;oauth21-13-b0528&#x27;],sameUserAgent(srv) &amp;&amp; reportOk(reports[0]),&#x27;The app used &#x27;+JSON.stringify(reportOf(reports,0).userAgent)+&#x27; and the browser\&#x27;s cookie came back with the next request&#x27;,&#x27;Authorizations: &#x27;+JSON.stringify(authorizations(srv).map(function(e){return !!e.cookie;}))+&#x27;; &#x27;+JSON.stringify(reportOf(reports,0).userAgent),&#x27;inAppTab&#x27;):verdict(verdicts,[&#x27;oauth21-17-b0551&#x27;,&#x27;oauth21-13-b0528&#x27;],&#x27;not-observable&#x27;,&#x27;The flow did not get that far, so this could not be seen: &#x27;+reportText(reports[reports.length-1]),&#x27;inAppTab&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a platform with in-app browser tabs',state:'inAppTab',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="privateScheme" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="inAppTab-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="inAppTab-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 8252 7.1, OAuth 2.1 10.3.1: a private-use scheme is a domain the app controls, reversed. -->
+    <state id="privateScheme" initial="privateScheme-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a private-use URI scheme',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="privateScheme-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startNative(srv,{redirect:&#x27;scheme&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="privateScheme-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="privateScheme-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0568">oauth21-17-b0568</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0544">oauth21-13-b0544</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0568&#x27;,&#x27;oauth21-13-b0544&#x27;],redirectsUsed(srv).length&gt;0 &amp;&amp; redirectsUsed(srv).every(function(u){return u.indexOf(reverseDomain(reportOf(reports,0).app &amp;&amp; reportOf(reports,0).app.domain)+&#x27;:&#x27;)===0;}),&#x27;The app of &#x27;+(reportOf(reports,0).app||{}).domain+&#x27; used &#x27;+lastRedirect(srv),&#x27;Redirect URIs &#x27;+JSON.stringify(redirectsUsed(srv))+&#x27; for an app of &#x27;+JSON.stringify((reportOf(reports,0).app||{}).domain),&#x27;privateScheme&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a private-use URI scheme',state:'privateScheme',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="claimedHttps" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="privateScheme-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="privateScheme-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <!-- RFC 8252 7.2, OAuth 2.1 10.3.2: where the platform verifies app links, the app uses its claimed https redirect URI. -->
+    <state id="claimedHttps" initial="claimedHttps-1">
+      <onentry>
+        <assign location="srv" expr="startRound(srv,'a claimed https link',({}))" />
+        <assign location="reports" expr="[]" />
+        <send event="roundTimeout" id="roundTimeout" delay="60s" />
+      </onentry>
+      <onexit><cancel sendid="roundTimeout" /></onexit>
+      <state id="claimedHttps-1">
+        <onentry>
+          <send type="urn:verify:client-driver" event="client-driver.command" id="driver"><content expr="startNative(srv,{redirect:&#x27;claimed-https&#x27;})" /></send>
+        </onentry>
+        <transition event="client-driver.reported" cond="_event.data.label!=='probe'" target="claimedHttps-judge">
+          <assign location="reports" expr="reports.concat([_event.data])" />
+        </transition>
+      </state>
+      <state id="claimedHttps-judge">
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0556">oauth21-17-b0556</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0533">oauth21-13-b0533</h:a></h:p></h:aside>
+        <onentry>
+          <assign location="verdicts" expr="judge(verdicts,[&#x27;oauth21-17-b0556&#x27;,&#x27;oauth21-13-b0533&#x27;],reportOk(reports[0]) &amp;&amp; redirectsUsed(srv).length&gt;0 &amp;&amp; redirectsUsed(srv).every(function(u){return u.indexOf(&#x27;https://&#x27;+(reportOf(reports,0).app||{}).domain+&#x27;/&#x27;)===0;}),&#x27;The app used its claimed link &#x27;+lastRedirect(srv)+&#x27; and the call completed&#x27;,&#x27;Redirect URIs &#x27;+JSON.stringify(redirectsUsed(srv))+&#x27;; &#x27;+reportText(reports[0]),&#x27;claimedHttps&#x27;)" />
+          <assign location="rounds" expr="rounds.concat([{round:'a claimed https link',state:'claimedHttps',reports:reports,requests:summary(srv.obs.all),handshakes:srv.obs.handshake.map(function(h){return h.listener+' '+h.reason;})}])" />
+        </onentry>
+        <transition target="finish" />
+      </state>
+      <transition event="error.communication" cond="_event.sendid==='driver'" target="claimedHttps-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the client driver failed'}}])" />
+      </transition>
+      <transition event="roundTimeout" target="claimedHttps-judge">
+        <assign location="reports" expr="reports.concat([{action:'',ok:false,report:{error:'the round timed out'}}])" />
+      </transition>
+    </state>
+
+    <state id="finish">
+      <transition target="done" />
+    </state>
+  </state>
+
+  <final id="done">
+    <donedata><content expr="({verdicts:verdicts,rounds:rounds})" /></donedata>
+  </final>
+</scxml>

@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A verifier target: a deployed, running implementation the verifier checks
+     from outside (docs/PLAN.md, decision 9). It says what the target is (its
+     roles), where it is (base addresses), what it claims (features, profile),
+     how the verifier gets test credentials, and which bindings drive it. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:v="urn:corpo:verify"
+           targetNamespace="urn:corpo:verify" elementFormDefault="qualified" version="1">
+
+  <xs:simpleType name="role">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="authorization-server"/>
+      <xs:enumeration value="openid-provider"/>
+      <xs:enumeration value="resource-server"/>
+      <xs:enumeration value="oauth-client"/>
+      <xs:enumeration value="relying-party"/>
+      <xs:enumeration value="mcp-client"/>
+      <!-- A native app (desktop, mobile, CLI) on a device; verify/charts/client-native.scxml. -->
+      <xs:enumeration value="native-application"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="name">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z0-9][a-z0-9-]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="address">
+    <xs:restriction base="xs:anyURI">
+      <xs:pattern value="(https?|wss?)://.+"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="target">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="description" type="xs:string" minOccurs="0"/>
+        <xs:element name="role" type="v:role" maxOccurs="unbounded"/>
+        <!-- A server's issuer identifier (authorization server, OpenID provider). -->
+        <xs:element name="issuer" type="v:address" minOccurs="0"/>
+        <!-- A protected resource the target serves (resource server). -->
+        <xs:element name="resource" type="v:address" minOccurs="0" maxOccurs="unbounded"/>
+        <!-- Other base addresses, by purpose (a client's own pages, its redirect URI). -->
+        <xs:element name="address" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="v:address">
+                <xs:attribute name="purpose" type="v:name" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <!-- The profile the target says it implements (free text, reported). -->
+        <xs:element name="profile" type="xs:string" minOccurs="0"/>
+        <!-- What the target claims; a chart whose feature is not here judges its
+             claims not-claimed. Names are the verifier's vocabulary
+             (verify/run.mjs, FEATURES). -->
+        <xs:element name="features">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="feature" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="name" type="v:name" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <!-- Scope values the verifier may request, by purpose. -->
+        <xs:element name="scope" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:string">
+                <xs:attribute name="purpose" type="v:name" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <!-- Test credentials, or where the bindings get them. -->
+        <xs:element name="credentials" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="account" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="login" type="xs:string" use="required"/>
+                  <xs:attribute name="password" type="xs:string"/>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="client" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="purpose" type="v:name" use="required"/>
+                  <xs:attribute name="id" type="xs:string" use="required"/>
+                  <xs:attribute name="secret" type="xs:string"/>
+                  <xs:attribute name="auth-method" type="xs:string" use="required"/>
+                  <xs:attribute name="redirect-uri" type="xs:anyURI"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <!-- Trust anchors for the target's certificates (PEM files), relative
+             to the descriptor; a run may give its own. Without one, the
+             system's roots. -->
+        <xs:element name="trust" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="ca-file" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <!-- How the verifier behaves toward the target (verify/run.mjs). kind
+             "test": a deployment made for verification (this project's, an
+             independent one started by a test); every probe may be sent.
+             "production", the default when the element is absent: someone
+             else's service. Then every request goes through the polite
+             network (verify/pilot/network.mjs: a generic User-Agent, one
+             request a second per host, a budget per host, only the target's
+             own hosts and those listed here, a stop at 429), the path to the
+             issuer is checked before transport is judged (an interceptor's
+             certificate is not the target's), and probes that would make the
+             target fetch a private address (ssrf-probes) are not sent unless
+             allowed. -->
+        <xs:element name="conduct" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="host" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="name" type="xs:string" use="required"/>
+                  <xs:attribute name="budget" type="xs:positiveInteger"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="kind" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="test"/>
+                  <xs:enumeration value="production"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <!-- Requests per host when a host gives none (production only). -->
+            <xs:attribute name="budget" type="xs:positiveInteger"/>
+            <xs:attribute name="interval-ms" type="xs:nonNegativeInteger"/>
+            <xs:attribute name="ssrf-probes" type="xs:boolean"/>
+          </xs:complexType>
+        </xs:element>
+        <!-- The bindings: a module (relative to the descriptor) exporting
+             createBinding(context) for each named binding. -->
+        <xs:element name="bindings">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="binding" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="name" use="required">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="sign-in"/>
+                        <xs:enumeration value="client-driver"/>
+                        <xs:enumeration value="provisioning"/>
+                        <!-- A person signs in on their own device (verify/pilot/PHASES.md; contract in verify/pilot/contracts/manual-sign-in.xml). -->
+                        <xs:enumeration value="manual-sign-in"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="module" type="xs:string" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="name" type="v:name" use="required"/>
+      <xs:attribute name="version" type="xs:positiveInteger" use="required"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

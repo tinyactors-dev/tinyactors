@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="shared" version="1">
+  <t:scenario xml:id="owner-grant-management">
+    <h:section><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0492">Owner control of approved access</h:a><h:p>Owner sessions and independent CSRF bind inventory and revocation. A different subject's grant is never displayed or mutable. Revocation invalidates existing access and clears automatic consent; logout invalidates the browser session. Store pagination preserves owner isolation.</h:p></h:section>
+    <t:check name="Owner isolation CSRF revocation logout and bounded pagination"/>
+  </t:scenario>
+</t:feature-suite>

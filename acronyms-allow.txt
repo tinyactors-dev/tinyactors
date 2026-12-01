@@ -120,3 +120,80 @@ resourceUri            tinyactors-support/**/*                          # MCP Ap
 AjvJsonSchemaValidator tinyactors-support/test/**/*                     # @modelcontextprotocol/server validator class
 # The Gemini API's generationConfig field, asked for JSON by the copy read.
 responseMimeType       website/tools/copy-read.mjs                      # the Gemini API's field
+
+# experiments/corpo-oauth, kept as it ran (the maintainer, 2026-12-01): its names, many
+# mirroring OAuth/OIDC fields (client_id, redirect_uri, id_token) and its message contracts
+# (requestId), stay as they are inside experiments/; code that leaves the experiment is renamed.
+HttpOnly                                                           experiments/**/*  # corpo-oauth experiment
+NDUAUpTjPHQmZRpigbzPmBiwZYmBXXM0hSdKJ5P                            experiments/**/*  # corpo-oauth experiment
+UAdRFj                                                             experiments/**/*  # corpo-oauth experiment
+__sendId                                                           experiments/**/*  # corpo-oauth experiment
+allowJs                                                            experiments/**/*  # corpo-oauth experiment
+appId                                                              experiments/**/*  # corpo-oauth experiment
+byUri                                                              experiments/**/*  # corpo-oauth experiment
+cacheUri                                                           experiments/**/*  # corpo-oauth experiment
+callbackRequestId                                                  experiments/**/*  # corpo-oauth experiment
+callbackUri                                                        experiments/**/*  # corpo-oauth experiment
+checkJs                                                            experiments/**/*  # corpo-oauth experiment
+claimedHttps                                                       experiments/**/*  # corpo-oauth experiment
+clientId                                                           experiments/**/*  # corpo-oauth experiment
+clientIdURLProblems                                                experiments/**/*  # corpo-oauth experiment
+clientMetadataUrl                                                  experiments/**/*  # corpo-oauth experiment
+clientUri                                                          experiments/**/*  # corpo-oauth experiment
+consumeCodeId                                                      experiments/**/*  # corpo-oauth experiment
+continueUri                                                        experiments/**/*  # corpo-oauth experiment
+defaultId                                                          experiments/**/*  # corpo-oauth experiment
+discoveryUrl                                                       experiments/**/*  # corpo-oauth experiment
+discoveryUrls                                                      experiments/**/*  # corpo-oauth experiment
+dotClientId                                                        experiments/**/*  # corpo-oauth experiment
+fetchedId                                                          experiments/**/*  # corpo-oauth experiment
+findById                                                           experiments/**/*  # corpo-oauth experiment
+fragmentClientId                                                   experiments/**/*  # corpo-oauth experiment
+fragmentUris                                                       experiments/**/*  # corpo-oauth experiment
+fromUri                                                            experiments/**/*  # corpo-oauth experiment
+frontIdTokenClaims                                                 experiments/**/*  # corpo-oauth experiment
+getElementById                                                     experiments/**/*  # corpo-oauth experiment
+getValidatedIdTokenClaims                                          experiments/**/*  # corpo-oauth experiment
+googleClientId                                                     experiments/**/*  # corpo-oauth experiment
+googleId                                                           experiments/**/*  # corpo-oauth experiment
+httpClientId                                                       experiments/**/*  # corpo-oauth experiment
+introspectionClientIds                                             experiments/**/*  # corpo-oauth experiment
+issuerClientId                                                     experiments/**/*  # corpo-oauth experiment
+jwksUri                                                            experiments/**/*  # corpo-oauth experiment
+keyId                                                              experiments/**/*  # corpo-oauth experiment
+keyIds                                                             experiments/**/*  # corpo-oauth experiment
+largeId                                                            experiments/**/*  # corpo-oauth experiment
+lastIdToken                                                        experiments/**/*  # corpo-oauth experiment
+logoUri                                                            experiments/**/*  # corpo-oauth experiment
+macIdToken                                                         experiments/**/*  # corpo-oauth experiment
+metadataUrl                                                        experiments/**/*  # corpo-oauth experiment
+n3nUIi3W5zaJZYJqHCezlA3RcDW1EMIAwoLx0iV4KXiJhWU4acGcOrqXfvyMIXw2I  experiments/**/*  # corpo-oauth experiment
+nativeId                                                           experiments/**/*  # corpo-oauth experiment
+nb1SFMvfcsEuKxqog4TFEEbRSDB9lWLtO1M0a2SESKWU4HyF8EMrWvjkVvmVOsLTJ  experiments/**/*  # corpo-oauth experiment
+noSubjectId                                                        experiments/**/*  # corpo-oauth experiment
+npQByOPM4i5AncZeTN9mUUAgmuizyfA0KQfzASGlj3DliHiee5Z5oM8JaDKAIoFPU  experiments/**/*  # corpo-oauth experiment
+objectUri                                                          experiments/**/*  # corpo-oauth experiment
+policyUri                                                          experiments/**/*  # corpo-oauth experiment
+privateId                                                          experiments/**/*  # corpo-oauth experiment
+prmUrl                                                             experiments/**/*  # corpo-oauth experiment
+raceIds                                                            experiments/**/*  # corpo-oauth experiment
+redirectUri                                                        experiments/**/*  # corpo-oauth experiment
+redirectUris                                                       experiments/**/*  # corpo-oauth experiment
+requestId                                                          experiments/**/*  # corpo-oauth experiment
+requestObjectUri                                                   experiments/**/*  # corpo-oauth experiment
+requireIdToken                                                     experiments/**/*  # corpo-oauth experiment
+resourceMetadataUrl                                                experiments/**/*  # corpo-oauth experiment
+rpcId                                                              experiments/**/*  # corpo-oauth experiment
+runId                                                              experiments/**/*  # corpo-oauth experiment
+selectedId                                                         experiments/**/*  # corpo-oauth experiment
+sharedScenarioIds                                                  experiments/**/*  # corpo-oauth experiment
+signedRedirectUri                                                  experiments/**/*  # corpo-oauth experiment
+signedUri                                                          experiments/**/*  # corpo-oauth experiment
+stateIds                                                           experiments/**/*  # corpo-oauth experiment
+termsUri                                                           experiments/**/*  # corpo-oauth experiment
+tosUri                                                             experiments/**/*  # corpo-oauth experiment
+trustedClientIds                                                   experiments/**/*  # corpo-oauth experiment
+variantId                                                          experiments/**/*  # corpo-oauth experiment
+verificationUri                                                    experiments/**/*  # corpo-oauth experiment
+verificationUriComplete                                            experiments/**/*  # corpo-oauth experiment
+wVHclKh6GcALX8l                                                    experiments/**/*  # corpo-oauth experiment

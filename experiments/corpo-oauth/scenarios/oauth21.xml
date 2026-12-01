@@ -1,0 +1,568 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" version="1" profile="oauth21">
+  <t:scenario xml:id="pkce-support" fixture="authorized-public">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0267">PKCE parameter support</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="pkce-support--issue" operation="token" name="issue">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.token_type" equals="Bearer" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="token-redirect-omitted" fixture="authorized-public">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0639">OAuth 2.1 token request and OAuth 2.0 compatibility</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="token-redirect-omitted--issue" operation="token" name="issue">
+      <t:param name="redirect_uri" omit="true" />
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="token-redirect-mismatch" fixture="authorized-public">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0639">Validate a supplied redirect URI</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="token-redirect-mismatch--invalid" operation="token" name="invalid">
+      <t:param name="redirect_uri" value="https://attacker.example/cb" />
+      <t:assert path="status" equals="400" type="number" />
+    </t:step>
+    <t:step xml:id="token-redirect-mismatch--valid" operation="token" name="valid">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="invalid-pkce-replay-does-not-revoke" fixture="authorized-public">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0474">Invalid replay cannot revoke legitimate tokens</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="invalid-pkce-replay-does-not-revoke--issue" operation="token" name="issue">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+    <t:step xml:id="invalid-pkce-replay-does-not-revoke--attack" operation="token" name="attack">
+      <t:param name="code_verifier" value="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" />
+      <t:assert path="status" equals="400" type="number" />
+    </t:step>
+    <t:step xml:id="invalid-pkce-replay-does-not-revoke--still-valid" operation="resource" name="still-valid">
+      <t:param name="bearer" ref="responses.issue.body.access_token" />
+      <t:assert path="status" equals="200" type="number" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="invalid-redirect-replay-does-not-revoke" fixture="authorized-public">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0474">All replay bindings must be valid</h:a>
+    </h:section>
+    <t:step xml:id="invalid-redirect-replay-does-not-revoke--issue" operation="token" name="issue">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+    <t:step xml:id="invalid-redirect-replay-does-not-revoke--attack" operation="token" name="attack">
+      <t:param name="redirect_uri" value="https://attacker.example/cb" />
+      <t:assert path="status" equals="400" type="number" />
+    </t:step>
+    <t:step xml:id="invalid-redirect-replay-does-not-revoke--still-valid" operation="resource" name="still-valid">
+      <t:param name="bearer" ref="responses.issue.body.access_token" />
+      <t:assert path="status" equals="200" type="number" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="invalid-resource-replay-does-not-revoke" fixture="authorized-public">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0474">Invalid target does not revoke</h:a>
+    </h:section>
+    <t:step xml:id="invalid-resource-replay-does-not-revoke--issue" operation="token" name="issue">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+    <t:step xml:id="invalid-resource-replay-does-not-revoke--attack" operation="token" name="attack">
+      <t:param name="resource" value="https://attacker.example/mcp" />
+      <t:assert path="status" equals="400" type="number" />
+    </t:step>
+    <t:step xml:id="invalid-resource-replay-does-not-revoke--still-valid" operation="resource" name="still-valid">
+      <t:param name="bearer" ref="responses.issue.body.access_token" />
+      <t:assert path="status" equals="200" type="number" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="valid-replay-revokes-family" fixture="authorized-public">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0474">A valid replay is distinguished from an invalid replay</h:a>
+    </h:section>
+    <t:step xml:id="valid-replay-revokes-family--issue" operation="token" name="issue">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+    <t:step xml:id="valid-replay-revokes-family--replay" operation="token" name="replay">
+      <t:assert path="status" equals="400" type="number" />
+    </t:step>
+    <t:step xml:id="valid-replay-revokes-family--revoked" operation="resource" name="revoked">
+      <t:param name="bearer" ref="responses.issue.body.access_token" />
+      <t:assert path="status" equals="401" type="number" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="unknown-token-parameter-ignored" fixture="authorized-public">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0187">Unknown token parameters are ignored</h:a>
+    </h:section>
+    <t:step xml:id="unknown-token-parameter-ignored--issue" operation="token" name="issue">
+      <t:param name="unknown_extension_123" value="ignored" />
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="token-response-required-fields" fixture="authorized-public">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0207">Access token is returned</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0208">Token type is returned</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0210">Granted scope is returned</h:a>
+    </h:section>
+    <t:step xml:id="token-response-required-fields--issue" operation="token" name="issue">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.access_token" type="present" />
+      <t:assert path="body.token_type" equals="Bearer" />
+      <t:assert path="body.scope" equals="mcp:read" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="invalid-client-auth-replay-does-not-revoke" fixture="authorized-confidential">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0474">Client authentication precedes replay revocation</h:a>
+    </h:section>
+    <t:step xml:id="invalid-client-auth-replay-does-not-revoke--issue" operation="token" name="issue">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+    <t:step xml:id="invalid-client-auth-replay-does-not-revoke--attack" operation="token" name="attack">
+      <t:param name="client_secret" value="wrong" />
+      <t:assert path="status" equals="401" type="number" />
+    </t:step>
+    <t:step xml:id="invalid-client-auth-replay-does-not-revoke--still-valid" operation="resource" name="still-valid">
+      <t:param name="bearer" ref="responses.issue.body.access_token" />
+      <t:assert path="status" equals="200" type="number" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="missing-response-type" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0251">oauth21-17-b0251</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="missing-response-type--reject" name="reject" operation="authorize">
+      <t:param name="response_type" omit="true" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="invalid_request" type="location-param" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="unsupported-response-type" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0251">oauth21-17-b0251</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="unsupported-response-type--reject" name="reject" operation="authorize">
+      <t:param name="response_type" value="token" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="unsupported_response_type" type="location-param" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="unregistered-redirect-local-error" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0130">oauth21-17-b0130</h:a>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0142">oauth21-17-b0142</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="unregistered-redirect-local-error--reject" name="reject" operation="authorize">
+      <t:param name="redirect_uri" value="https://attacker.example/cb" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="headers.Location" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="public-client-missing-pkce" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a>
+      </h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0132">rfc7636-b0132</h:a>
+    </h:section>
+    <t:step xml:id="public-client-missing-pkce--reject" name="reject" operation="authorize">
+      <t:param name="code_challenge" omit="true" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="invalid_request" type="location-param" />
+      <t:assert path="error_description" type="location-present" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="plain-pkce-rejected" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0254">oauth21-17-b0254</h:a>
+      </h:p>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0137">rfc7636-b0137</h:a>
+    </h:section>
+    <t:step xml:id="plain-pkce-rejected--reject" name="reject" operation="authorize">
+      <t:param name="code_challenge_method" value="plain" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="invalid_request" type="location-param" />
+      <t:assert path="error_description" type="location-present" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="unknown-authorize-parameter-ignored" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0178">oauth21-17-b0178</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="unknown-authorize-parameter-ignored--reject" name="reject" operation="authorize">
+      <t:param name="future_extension" value="opaque" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="login_required" type="location-param" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="unauthenticated-silent-request" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0174">oauth21-17-b0174</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="unauthenticated-silent-request--reject" name="reject" operation="authorize">
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="login_required" type="location-param" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="default-scope-is-mcp-read" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0070">oauth21-17-b0070</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="default-scope-is-mcp-read--reject" name="reject" operation="authorize">
+      <t:param name="scope" omit="true" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="login_required" type="location-param" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="unknown-scope-rejected" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0070">oauth21-17-b0070</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="unknown-scope-rejected--reject" name="reject" operation="authorize">
+      <t:param name="scope" value="not-offered" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="invalid_scope" type="location-param" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="register-reject-fragment" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="register-reject-fragment--reject" name="reject" operation="register">
+      <t:param name="redirect_uris" value="[&quot;https://rp.example/cb#fragment&quot;]" type="json" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_redirect_uri" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="register-reject-relative" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="register-reject-relative--reject" name="reject" operation="register">
+      <t:param name="redirect_uris" value="[&quot;/callback&quot;]" type="json" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_redirect_uri" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="register-reject-response-query" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="register-reject-response-query--reject" name="reject" operation="register">
+      <t:param name="redirect_uris" value="[&quot;https://rp.example/cb?code=fixed&quot;]" type="json" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_redirect_uri" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="register-reject-wildcard" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="register-reject-wildcard--reject" name="reject" operation="register">
+      <t:param name="redirect_uris" value="[&quot;https://*.example/cb&quot;]" type="json" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_redirect_uri" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="callback-query-preserved" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="callback-query-preserved--register" name="register" operation="register">
+      <t:param name="redirect_uris" value="[&quot;https://rp.example/cb?fixed=1&quot;]" type="json" />
+      <t:assert path="status" equals="201" type="number" />
+    </t:step>
+    <t:step xml:id="callback-query-preserved--authorize" name="authorize" operation="authorize">
+      <t:param name="client_id" ref="responses.register.body.client_id" />
+      <t:param name="redirect_uri" value="https://rp.example/cb?fixed=1" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="fixed" equals="1" type="location-param" />
+      <t:assert path="error" equals="login_required" type="location-param" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="registered-native-loopback-port" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0130">oauth21-17-b0130</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="registered-native-loopback-port--register" name="register" operation="register">
+      <t:param name="application_type" value="native" />
+      <t:param name="redirect_uris" value="[&quot;http://127.0.0.1:12345/callback&quot;]" type="json" />
+      <t:assert path="status" equals="201" type="number" />
+    </t:step>
+    <t:step xml:id="registered-native-loopback-port--authorize" name="authorize" operation="authorize">
+      <t:param name="client_id" ref="responses.register.body.client_id" />
+      <t:param name="redirect_uri" value="http://127.0.0.1:54321/callback" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="login_required" type="location-param" />
+    </t:step>
+    <t:step xml:id="registered-native-loopback-port--reject" name="reject" operation="authorize">
+      <t:param name="client_id" ref="responses.register.body.client_id" />
+      <t:param name="redirect_uri" value="http://127.0.0.1:54321/different" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="headers.Location" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="access-token-tamper-signature" fixture="authorized-public">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0063">oauth21-17-b0063</h:a>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0075">oauth21-17-b0075</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="access-token-tamper-signature--issue" name="issue" operation="token">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+    <t:step xml:id="access-token-tamper-signature--reject" name="reject" operation="resource">
+      <t:param name="bearer" ref="responses.issue.body.access_token" transform="tamper-signature" />
+      <t:assert path="status" equals="401" type="number" />
+    </t:step>
+    <t:step xml:id="access-token-tamper-signature--valid" name="valid" operation="resource">
+      <t:param name="bearer" ref="responses.issue.body.access_token" />
+      <t:assert path="status" equals="200" type="number" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="access-token-tamper-payload" fixture="authorized-public">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0063">oauth21-17-b0063</h:a>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0075">oauth21-17-b0075</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="access-token-tamper-payload--issue" name="issue" operation="token">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+    <t:step xml:id="access-token-tamper-payload--reject" name="reject" operation="resource">
+      <t:param name="bearer" ref="responses.issue.body.access_token" transform="tamper-payload" />
+      <t:assert path="status" equals="401" type="number" />
+    </t:step>
+    <t:step xml:id="access-token-tamper-payload--valid" name="valid" operation="resource">
+      <t:param name="bearer" ref="responses.issue.body.access_token" />
+      <t:assert path="status" equals="200" type="number" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="token-lifetime-and-no-store" fixture="authorized-public">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0209">oauth21-17-b0209</h:a>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="token-lifetime-and-no-store--issue" name="issue" operation="token">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.expires_in" equals="300" type="number" />
+      <t:assert path="headers.Cache-Control" equals="no-store" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="confidential-client-must-authenticate" fixture="authorized-confidential">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0201">oauth21-17-b0201</h:a>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0202">oauth21-17-b0202</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="confidential-client-must-authenticate--noauth" name="noauth" operation="token">
+      <t:param name="authMethod" omit="true" />
+      <t:param name="client_secret" omit="true" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_client" />
+    </t:step>
+    <t:step xml:id="confidential-client-must-authenticate--badsecret" name="badsecret" operation="token">
+      <t:param name="client_secret" value="incorrect" />
+      <t:assert path="status" equals="401" type="number" />
+      <t:assert path="body.error" equals="invalid_client" />
+      <t:assert path="headers.WWW-Authenticate" type="present" />
+    </t:step>
+    <t:step xml:id="confidential-client-must-authenticate--valid" name="valid" operation="token">
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="missing-pkce-method" fixture="public-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0254">oauth21-17-b0254</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="missing-pkce-method--reject" name="reject" operation="authorize">
+      <t:param name="code_challenge_method" omit="true" />
+      <t:assert path="status" equals="302" type="number" />
+      <t:assert path="error" equals="invalid_request" type="location-param" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="register-reject-unicode" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="register-reject-unicode--reject" name="reject" operation="register">
+      <t:param name="redirect_uris" value="[&quot;https://rp.example/☃&quot;]" type="json" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_redirect_uri" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="register-reject-braces" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="register-reject-braces--reject" name="reject" operation="register">
+      <t:param name="redirect_uris" value="[&quot;https://rp.example/{callback}&quot;]" type="json" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_redirect_uri" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="register-reject-invalid-ipv6" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="register-reject-invalid-ipv6--reject" name="reject" operation="register">
+      <t:param name="redirect_uris" value="[&quot;https://[:::]/callback&quot;]" type="json" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_redirect_uri" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="register-reject-invalid-port" fixture="no-client">
+    <h:section>
+      <h:p>
+        <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a>
+      </h:p>
+    </h:section>
+    <t:step xml:id="register-reject-invalid-port--reject" name="reject" operation="register">
+      <t:param name="redirect_uris" value="[&quot;http://127.0.0.1:99999/callback&quot;]" type="json" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_redirect_uri" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="pkce-bound-method" fixture="authorized-public">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0128">rfc7636-b0128</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0141">rfc7636-b0141</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0148">rfc7636-b0148</h:a>
+    </h:section>
+    <t:step xml:id="pkce-bound-method--wrong-verifier" name="wrong-verifier" operation="token">
+      <t:param name="code_verifier" value="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" />
+      <t:param name="code_challenge_method" value="plain" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="body.error" equals="invalid_grant" />
+    </t:step>
+    <t:step xml:id="pkce-bound-method--stored-method" name="stored-method" operation="token">
+      <t:param name="code_challenge_method" value="plain" />
+      <t:assert path="status" equals="200" type="number" />
+      <t:assert path="body.access_token" type="present" />
+      <t:assert path="body.id_token" type="absent" />
+      <t:assert path="body.scope" equals="mcp:read" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="missing-client-local-error" fixture="public-client">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0286">oauth21-17-b0286</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0512">oauth21-17-b0512</h:a>
+    </h:section>
+    <t:step xml:id="missing-client-local-error--reject" name="reject" operation="authorize">
+      <t:param name="client_id" omit="true" />
+      <t:param name="response_type" value="unsupported" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="headers.Location" type="absent" />
+      <t:assert path="body.error" equals="invalid_request" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="unknown-client-local-error" fixture="public-client">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0286">oauth21-17-b0286</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0512">oauth21-17-b0512</h:a>
+    </h:section>
+    <t:step xml:id="unknown-client-local-error--reject" name="reject" operation="authorize">
+      <t:param name="client_id" value="not-registered" />
+      <t:param name="response_type" value="unsupported" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="headers.Location" type="absent" />
+      <t:assert path="body.error" equals="invalid_request" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="malformed-redirect-local-error" fixture="public-client">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0285">oauth21-17-b0285</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0286">oauth21-17-b0286</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0512">oauth21-17-b0512</h:a>
+    </h:section>
+    <t:step xml:id="malformed-redirect-local-error--reject" name="reject" operation="authorize">
+      <t:param name="redirect_uri" value="not-a-uri" />
+      <t:param name="response_type" value="unsupported" />
+      <t:assert path="status" equals="400" type="number" />
+      <t:assert path="headers.Location" type="absent" />
+      <t:assert path="body.error" equals="invalid_request" />
+    </t:step>
+  </t:scenario>
+</t:suite>

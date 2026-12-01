@@ -1,0 +1,26 @@
+/** The words `<scxml-data>` shows by default, in English. */
+export const defaultDataStrings = {
+    add: (name) => `Add ${name}`,
+    remove: (name) => `Remove ${name}`,
+    item: (name, i) => `${name} ${i + 1}`,
+    unset: "not set",
+    choose: "One of",
+    anyPlaceholder: "JSON, or text",
+    empty: "none",
+    problems: (n) => (n === 1 ? "1 problem" : `${n} problems`),
+    required: "Required",
+    notNumber: "A number",
+    notInteger: "A whole number",
+    atLeast: (n) => `At least ${n}`,
+    atMost: (n) => `At most ${n}`,
+    above: (n) => `More than ${n}`,
+    below: (n) => `Less than ${n}`,
+    oneOf: (values) => `One of ${values.join(", ")}`,
+    minLength: (n) => `At least ${n} characters`,
+    maxLength: (n) => `At most ${n} characters`,
+    pattern: "Doesn't match the expected form",
+    minItems: (n) => `At least ${n} items`,
+    maxItems: (n) => `At most ${n} items`,
+    notDate: "A date in the expected form",
+};
+//# sourceMappingURL=strings.js.map

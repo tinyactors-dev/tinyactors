@@ -1,0 +1,13 @@
+{
+ "stages": [
+  ["Registration features", "registration-features-test.mjs"],
+  ["Registration discovery", "registration-discovery-test.mjs"],
+  ["Registration discovery on WebAssembly", "registration-discovery-test.mjs", {"LAB_ENGINE": "wasm"}],
+  ["Registration JOSE preferences", "registration-jose-test.mjs"]
+ ],
+ "producers": {
+  "registration-features.xml": "Registration features",
+  "registration-discovery.xml": "Registration discovery",
+  "registration-jose.xml": "Registration JOSE preferences"
+ }
+}

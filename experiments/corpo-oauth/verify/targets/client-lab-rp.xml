@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This project's OpenID relying party (charts/rp-discovery.scxml,
+     charts/oidc-rp.scxml, charts/oidc-rp-id-token.scxml) as a deployed web
+     application in the lab's world (lab/agents.mjs, relyingParty), bridged to
+     the real network. Each round the binding installs a new relying party,
+     configured with the issuer the verifier names or discovering it from the
+     identifier a person enters, with the response type the round asks for. -->
+<v:target xmlns:v="urn:corpo:verify" name="client-lab-rp" version="1">
+  <v:description>Corpo OpenID relying party charts in the lab: issuer discovery, Implicit, Hybrid and Authorization Code flows, UserInfo</v:description>
+  <v:role>relying-party</v:role>
+  <v:profile>oidc-dynamic</v:profile>
+  <v:features>
+    <v:feature name="issuer-discovery"/>
+    <v:feature name="implicit-flow"/>
+    <v:feature name="hybrid-flow"/>
+    <v:feature name="authorization-code"/>
+    <v:feature name="userinfo"/>
+    <v:feature name="signed-userinfo"/>
+    <v:feature name="dynamic-registration"/>
+  </v:features>
+  <v:bindings>
+    <v:binding name="client-driver" module="../bindings/client-lab.mjs"/>
+  </v:bindings>
+</v:target>

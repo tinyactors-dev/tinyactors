@@ -1,0 +1,368 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- An OAuth 2.1 client: a web application that signs a person in at an
+     authorization server and calls a protected resource for them. One actor per
+     browser session. Its tokens stay in the actor: the browser sees pages, never
+     a token (OAuth 2.1 7.4.2, the backend-for-frontend pattern).
+
+     cfg: {issuer, clientId, clientSecret|null, redirectUri, resource, scope}
+     Events from the application's site: login, callback {params}, call
+     {method, params}, logout; each carries the requestId its answer is sent with
+     (urn:corpo:http http.response). Requests go out through urn:corpo:client. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="oauth-client" datamodel="ecmascript" initial="idle">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="metadata" expr="null" />
+    <data id="verifier" expr="''" />
+    <data id="challenge" expr="''" />
+    <data id="state" expr="''" />
+    <data id="issuer" expr="''" />
+    <data id="callback" expr="null" />
+    <data id="tokens" expr="null" />
+    <data id="call" expr="null" />
+    <data id="retried" expr="false" />
+    <data id="failure" expr="''" />
+    <data id="returnTo" expr="''" />
+    <data id="defense" expr="''" />
+    <data id="transport" expr="''" />
+    <data id="requestObject" expr="''" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <script>
+    // An unsecured Request Object (OIDC Core 6.1, alg none): base64url of the
+    // UTF-8 of each JSON part, without padding.
+    function base64urlText(text) {
+      var bytes=unescape(encodeURIComponent(text)),table='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',out='';
+      for(var i=0;i&lt;bytes.length;i+=3){var a=bytes.charCodeAt(i),b=i+1&lt;bytes.length?bytes.charCodeAt(i+1):-1,c=i+2&lt;bytes.length?bytes.charCodeAt(i+2):-1;
+        out+=table.charAt(a&gt;&gt;2)+table.charAt(((a&amp;3)&lt;&lt;4)|(b&lt;0?0:b&gt;&gt;4))+(b&lt;0?'':table.charAt(((b&amp;15)&lt;&lt;2)|(c&lt;0?0:c&gt;&gt;6)))+(c&lt;0?'':table.charAt(c&amp;63));}
+      return out;
+    }
+    function unsecuredRequestObject(claims){return base64urlText(JSON.stringify({alg:'none'}))+'.'+base64urlText(JSON.stringify(claims))+'.';}
+  </script>
+
+  <state id="idle">
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0136">oauth21-17-b0136</h:a></h:p></h:aside>
+    <!-- OAuth 2.1 browser-based applications 6.1 and 6.2: a backend for frontend
+         and a token-mediating backend are confidential clients and use the
+         authorization code grant; without credentials they do not start. -->
+    <transition event="login" cond="(cfg.architecture==='bff' || cfg.architecture==='token-mediating') &amp;&amp; typeof cfg.clientSecret!=='string'" target="failed">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="failure" expr="'A backend for frontend or a token-mediating backend must be a confidential client'" />
+    </transition>
+    <transition event="login" cond="typeof _event.data.issuer==='string' &amp;&amp; !(cfg.servers &amp;&amp; cfg.servers[_event.data.issuer])" target="failed">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="failure" expr="'This client knows no authorization server '+_event.data.issuer" />
+    </transition>
+    <!-- A client of several authorization servers: each has its own registration
+         and its own redirect URI; the one the person chose is this session's. -->
+    <transition event="login" target="discover">
+      <assign location="cfg" expr="typeof _event.data.issuer==='string'?Object.assign({},cfg,cfg.servers[_event.data.issuer]):cfg" />
+      <assign location="requestId" expr="_event.data.requestId" />
+      <!-- OAuth 2.1 2.3.1: per-request customization rides in state, not in a varying
+           redirect URI: the page to return to (a local path) after the random part. -->
+      <assign location="returnTo" expr="typeof _event.data.returnTo==='string' &amp;&amp; /^\/[A-Za-z0-9._~\/-]{0,200}$/.test(_event.data.returnTo) &amp;&amp; _event.data.returnTo.indexOf('//')&lt;0?_event.data.returnTo:''" />
+    </transition>
+  </state>
+
+  <!-- RFC 8414 3: the server's metadata, from the well-known URI of the issuer
+       the client was configured with. -->
+  <state id="discover">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="metadata">
+        <content expr="({url:cfg.issuer+'/.well-known/oauth-authorization-server',method:'GET'})" />
+      </send>
+      <send event="deadline" id="discoverDeadline" delay="10s" />
+    </onentry>
+    <onexit><cancel sendid="discoverDeadline" /></onexit>
+    <transition event="deadline error.communication" target="failed">
+      <assign location="failure" expr="'The authorization server could not be reached'" />
+    </transition>
+    <transition event="client.response" target="validateMetadata">
+      <assign location="metadata" expr="_event.data.status===200?_event.data.body:null" />
+    </transition>
+  </state>
+
+  <!-- RFC 8414 3.3: "The issuer value returned MUST be identical to the
+       authorization server's issuer identifier value into which the well-known
+       URI string was inserted"; compared code point by code point, with no Unicode
+       normalization (OIDC Discovery 7.2). When validation fails, the information
+       is not used (OIDC Discovery 4.3). Every endpoint the client will send a
+       credential to is HTTPS (OAuth 2.1 7.4.1). -->
+  <state id="validateMetadata">
+    <transition cond="!metadata || typeof metadata!=='object'" target="failed">
+      <assign location="failure" expr="'The authorization server published no metadata'" />
+    </transition>
+    <transition cond="metadata.issuer!==cfg.issuer" target="failed">
+      <assign location="failure" expr="'The metadata names another issuer'" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc8414-b0118">rfc8414-b0118</h:a></h:p></h:aside>
+    </transition>
+    <transition cond="['authorization_endpoint','token_endpoint'].some(function(name){return typeof metadata[name]!=='string' || !uri(metadata[name]) || uri(metadata[name]).scheme!=='https'}) || metadata.revocation_endpoint!==undefined &amp;&amp; (!uri(metadata.revocation_endpoint) || uri(metadata.revocation_endpoint).scheme!=='https')" target="failed">
+      <assign location="failure" expr="'The metadata names an endpoint that is not HTTPS'" />
+    </transition>
+    <transition cond="!Array.isArray(metadata.code_challenge_methods_supported) || metadata.code_challenge_methods_supported.indexOf('S256')&lt;0" target="failed">
+      <assign location="failure" expr="'The authorization server does not offer S256 PKCE'" />
+    </transition>
+    <transition target="begin" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc8414-b0118">rfc8414-b0118</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0123">rfc8414-b0123</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0124">rfc8414-b0124</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0144">rfc8414-b0144</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0124">oidc-discovery-b0124</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OAuth 2.1 4.1.1: a fresh code_verifier, its S256 challenge, and a state
+       bound to this session; the issuer the request goes to is remembered with
+       them (RFC 9700 4.4.2: "clients MUST store, for each authorization request,
+       the issuer to which they sent the authorization request"). -->
+  <state id="begin">
+    <onentry>
+      <send type="urn:corpo:crypto" event="random" id="random">
+        <content expr="({count:2})" />
+      </send>
+    </onentry>
+    <transition event="random.ok" target="challengeHash">
+      <assign location="verifier" expr="_event.data.values[0]" />
+      <assign location="state" expr="_event.data.values[1]+(returnTo?'.'+encodeURIComponent(returnTo):'')" />
+      <assign location="issuer" expr="metadata.issuer" />
+      <!-- RFC 9700 4.4.2: the mix-up defense. The iss parameter where the server
+           provides it (and the client supports RFC 9207); distinct redirect URIs
+           per issuer only when that is not available. -->
+      <assign location="defense" expr="metadata.authorization_response_iss_parameter_supported===true &amp;&amp; cfg.issParameter!=='unsupported'?'iss':'redirect-uri'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0498">oauth21-13-b0498</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0244">rfc9700-b0244</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0107">rfc9700-b0107</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0256">rfc9700-b0256</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0511">oauth21-13-b0511</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0532">oauth21-17-b0532</h:a></h:p></h:aside>
+  </state>
+  <state id="challengeHash">
+    <onentry>
+      <send type="urn:corpo:crypto" event="hash" id="hash">
+        <content expr="({value:verifier})" />
+      </send>
+    </onentry>
+    <!-- OIDC Core 6.2: the request passed by reference. The Request Object, with
+         the Claims it requests, is served at a request_uri of high entropy (the
+         one this client registered), to the authorization server only, once,
+         and for a minute at most; then it is gone. -->
+    <transition event="hash.ok" cond="typeof cfg.requestObjectUri==='string'" target="awaitingCallback">
+      <assign location="challenge" expr="_event.data.digest" />
+      <assign location="requestObject" expr="unsecuredRequestObject({iss:cfg.clientId,aud:metadata.issuer,client_id:cfg.clientId,response_type:'code',redirect_uri:cfg.redirectUri,scope:cfg.scope,state:state,code_challenge:_event.data.digest,code_challenge_method:'S256',resource:cfg.resource,claims:cfg.claims||{userinfo:{email:{essential:true}}}})" />
+      <send event="requestObjectExpired" id="requestObjectExpiry" delay="60s" />
+      <send type="urn:corpo:http" event="http.response" id="redirectByReference">
+        <content expr="({requestId:requestId,status:302,headers:{Location:metadata.authorization_endpoint+'?'+['client_id='+encodeURIComponent(cfg.clientId),'request_uri='+encodeURIComponent(cfg.requestObjectUri),'response_type=code','scope='+encodeURIComponent(cfg.scope)].join('&amp;')},body:''})" />
+      </send>
+    </transition>
+    <transition event="hash.ok" target="awaitingCallback">
+      <assign location="challenge" expr="_event.data.digest" />
+      <send type="urn:corpo:http" event="http.response" id="redirect">
+        <content expr="({requestId:requestId,status:302,headers:{Location:metadata.authorization_endpoint+'?'+['response_type=code','client_id='+encodeURIComponent(cfg.clientId),'redirect_uri='+encodeURIComponent(cfg.redirectUri),'scope='+encodeURIComponent(cfg.scope),'state='+encodeURIComponent(state),'code_challenge='+encodeURIComponent(challenge),'code_challenge_method=S256','resource='+encodeURIComponent(cfg.resource)].concat(cfg.responseMode==='web_message'?['response_mode=web_message']:[]).join('&amp;')},body:''})" />
+      </send>
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0523">oauth21-17-b0523</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8707-b0027">rfc8707-b0027</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8707-b0030">rfc8707-b0030</h:a></h:p></h:aside>
+  </state>
+
+  <!-- The authorization response. A response for another state is not this
+       session's. RFC 9207 2.4: "clients MUST compare the iss parameter value to
+       the issuer value in the server's metadata document"; a server that
+       advertises the parameter and omits it is refused too. -->
+  <state id="awaitingCallback">
+    <onentry><send event="deadline" id="callbackDeadline" delay="600s" /></onentry>
+    <onexit><cancel sendid="callbackDeadline" /></onexit>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0422">rfc9700-b0422</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0423">rfc9700-b0423</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0142">rfc9700-b0142</h:a></h:p></h:aside>
+    <transition event="deadline" target="idle" />
+    <transition event="request-object" cond="requestObject!=='' &amp;&amp; _event.data.from===metadata.issuer">
+      <send type="urn:corpo:http" event="http.response" id="requestObject">
+        <content expr="({requestId:_event.data.requestId,status:200,headers:{'Content-Type':'application/oauth-authz-req+jwt','Cache-Control':'no-store'},body:requestObject})" />
+      </send>
+      <assign location="requestObject" expr="''" />
+    </transition>
+    <transition event="request-object">
+      <send type="urn:corpo:http" event="http.response" id="noRequestObject">
+        <content expr="({requestId:_event.data.requestId,status:404,headers:{'Content-Type':'text/plain'},body:'Not found'})" />
+      </send>
+    </transition>
+    <transition event="requestObjectExpired">
+      <assign location="requestObject" expr="''" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0549">oidc-core-b0549</h:a></h:p></h:aside>
+    <!-- RFC 9700 4.16.2: an authorization response by web message (cfg.responseMode
+         web_message) is taken only from the authorization server's origin, compared
+         exactly; then it is a callback like any other and every check below applies
+         to it equally (state, iss, error, code). -->
+    <transition event="message" cond="cfg.responseMode!=='web_message' || _event.data.origin!==webMessageOrigin(metadata.authorization_endpoint) || !_event.data.data || _event.data.data.type!=='authorization_response' || !_event.data.data.response || typeof _event.data.data.response!=='object'" target="awaitingCallback">
+      <send type="urn:corpo:http" event="http.response" id="untrustedMessage">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'untrusted_message'}})" />
+      </send>
+    </transition>
+    <transition event="message">
+      <send event="callback">
+        <content expr="({requestId:_event.data.requestId,params:_event.data.data.response})" />
+      </send>
+    </transition>
+    <transition event="callback" cond="_event.data.params.state!==state" target="awaitingCallback">
+      <send type="urn:corpo:http" event="http.response" id="foreign">
+        <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'unknown_state'}})" />
+      </send>
+    </transition>
+    <!-- The distinct redirect URI defense: the response must arrive at the
+         redirect URI of the issuer this session sent the person to. -->
+    <transition event="callback" cond="defense==='redirect-uri' &amp;&amp; typeof _event.data.url==='string' &amp;&amp; _event.data.url.split('#')[0].split('?')[0]!==cfg.redirectUri" target="failed">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="failure" expr="'The authorization response arrived at the redirect URI of another issuer (a mix-up)'" />
+    </transition>
+    <!-- RFC 9207 2.4: a client may require the iss parameter of every server, by
+         local policy, and refuse a response without it. -->
+    <transition event="callback" cond="cfg.issParameter==='require' &amp;&amp; _event.data.params.iss===undefined" target="failed">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="failure" expr="'The authorization response carries no iss parameter'" />
+    </transition>
+    <!-- A client that does not support RFC 9207 ignores the parameter (RFC 6749
+         and RFC 9207 2.4), and relies on its distinct redirect URIs. -->
+    <transition event="callback" cond="cfg.issParameter!=='unsupported' &amp;&amp; (metadata.authorization_response_iss_parameter_supported===true &amp;&amp; _event.data.params.iss!==issuer || _event.data.params.iss!==undefined &amp;&amp; _event.data.params.iss!==issuer)" target="failed">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="failure" expr="_event.data.params.iss===undefined?'The authorization response carries no iss parameter, though the server advertises it':'The authorization response came from another issuer (a mix-up)'" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9207-b0042">rfc9207-b0042</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0043">rfc9207-b0043</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0526">oauth21-17-b0526</h:a></h:p></h:aside>
+    </transition>
+    <transition event="callback" cond="typeof _event.data.params.error==='string'" target="failed">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="failure" expr="'The authorization server answered '+_event.data.params.error" />
+    </transition>
+    <transition event="callback" cond="typeof _event.data.params.code==='string' &amp;&amp; _event.data.params.code.length&gt;0" target="exchange">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="callback" expr="_event.data.params" />
+    </transition>
+    <transition event="callback" target="failed">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="failure" expr="'The authorization response carried no code'" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9207-b0042">rfc9207-b0042</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0043">rfc9207-b0043</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0044">rfc9207-b0044</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0051">rfc9207-b0051</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0045">rfc9207-b0045</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0047">rfc9207-b0047</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0250">rfc9700-b0250</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0252">rfc9700-b0252</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0253">rfc9700-b0253</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0507">oauth21-13-b0507</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0508">oauth21-13-b0508</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0528">oauth21-17-b0528</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0529">oauth21-17-b0529</h:a></h:p></h:aside>
+  </state>
+
+  <!-- OAuth 2.1 4.1.3: the code, the verifier and the same redirect URI, at the
+       token endpoint of the validated metadata; a confidential client
+       authenticates with client_secret_basic. -->
+  <state id="exchange">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="token">
+        <content expr="Object.assign({url:metadata.token_endpoint,method:'POST',form:{grant_type:'authorization_code',code:callback.code,redirect_uri:cfg.redirectUri,code_verifier:verifier,client_id:cfg.clientId,resource:cfg.resource}},cfg.clientSecret?{basic:{client_id:cfg.clientId,client_secret:cfg.clientSecret}}:{})" />
+      </send>
+      <send event="deadline" id="tokenDeadline" delay="10s" />
+    </onentry>
+    <onexit><cancel sendid="tokenDeadline" /></onexit>
+    <transition event="deadline error.communication" target="failed">
+      <assign location="failure" expr="'The token endpoint could not be reached'" />
+    </transition>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.access_token==='string' &amp;&amp; typeof _event.data.body.token_type==='string' &amp;&amp; _event.data.body.token_type.toLowerCase()==='bearer'" target="signedIn">
+      <assign location="tokens" expr="_event.data.body" />
+      <send type="urn:corpo:http" event="http.response" id="signedIn">
+        <content expr="({requestId:requestId,status:200,headers:{},body:Object.assign({signedIn:true,issuer:issuer,scope:_event.data.body.scope,defense:defense},callback.state.indexOf('.')&gt;0?{returnTo:decodeURIComponent(callback.state.slice(callback.state.indexOf('.')+1))}:{})})" />
+      </send>
+    </transition>
+    <transition event="client.response" target="failed">
+      <assign location="failure" expr="'The token endpoint refused the code: '+(_event.data.body &amp;&amp; _event.data.body.error || _event.data.status)" />
+    </transition>
+  </state>
+
+  <!-- Signed in. A call to the resource carries the access token in the
+       Authorization header and nowhere else (RFC 6750 2.1, OAuth 2.1 5.2: "MUST NOT
+       use more than one method"), over HTTPS only. A 401 with a refresh token
+       refreshes once and retries. -->
+  <state id="signedIn">
+    <!-- RFC 6750 2 / OAuth 2.1 5.2: the Authorization header whenever the client
+         has it. Only a client that cannot set it may put the token in
+         form-encoded content: single-part, ASCII only, and never with GET. The
+         query is the last resort, when neither is possible, and then asks that
+         nothing be cached. -->
+    <transition event="call" target="chooseTransport">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="call" expr="({method:_event.data.method,params:_event.data.params,http:_event.data.http==='GET'?'GET':'POST'})" />
+      <assign location="retried" expr="false" />
+      <assign location="transport" expr="cfg.authorizationHeader!==false?'header':call.http!=='GET' &amp;&amp; /^[\x20-\x7e]*$/.test(JSON.stringify(call.params||{})+call.method)?'body':cfg.queryAllowed===true?'query':'none'" />
+    </transition>
+    <!-- A token-mediating backend hands the access token, never the refresh
+         token, to its frontend; a backend for frontend keeps every token. -->
+    <transition event="access-token" cond="cfg.architecture==='token-mediating'">
+      <send type="urn:corpo:http" event="http.response" id="mediated">
+        <content expr="({requestId:_event.data.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{access_token:tokens.access_token,token_type:tokens.token_type,expires_in:tokens.expires_in,scope:tokens.scope}})" />
+      </send>
+    </transition>
+    <transition event="access-token">
+      <send type="urn:corpo:http" event="http.response" id="notMediated">
+        <content expr="({requestId:_event.data.requestId,status:403,headers:{},body:{error:'tokens_stay_in_the_backend'}})" />
+      </send>
+    </transition>
+    <transition event="logout" target="revoking">
+      <assign location="requestId" expr="_event.data.requestId" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0360">oauth21-17-b0360</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0437">oauth21-17-b0437</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0439">oauth21-17-b0439</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0596">oauth21-17-b0596</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0599">oauth21-17-b0599</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0363">oauth21-13-b0363</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0077">rfc6750-b0077</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0091">rfc6750-b0091</h:a></h:p></h:aside>
+  </state>
+  <state id="chooseTransport">
+    <transition cond="transport==='none'" target="signedIn">
+      <send type="urn:corpo:http" event="http.response" id="noTransport">
+        <content expr="({requestId:requestId,status:400,headers:{},body:{error:'no_token_transport',error_description:'The token can go neither in the Authorization header nor in form-encoded content, and the query is not allowed'}})" />
+      </send>
+    </transition>
+    <transition target="calling" />
+  </state>
+  <state id="calling">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="resource">
+      <content expr="transport==='body'?{url:cfg.resource,method:'POST',bearer:tokens.access_token,bearerIn:'body',form:{method:call.method,tool:(call.params||{}).name}}:transport==='query'?Object.assign({url:cfg.resource+'?tool='+encodeURIComponent((call.params||{}).name||''),method:call.http,bearer:tokens.access_token,bearerIn:'query'},call.http==='POST'?{json:{jsonrpc:'2.0',id:1,method:call.method,params:call.params||{}}}:{}):{url:cfg.resource,method:'POST',bearer:tokens.access_token,json:{jsonrpc:'2.0',id:1,method:call.method,params:call.params||{}}}" />
+      </send>
+      <send event="deadline" id="callDeadline" delay="10s" />
+    </onentry>
+    <onexit><cancel sendid="callDeadline" /></onexit>
+    <transition event="deadline error.communication" target="signedIn">
+      <send type="urn:corpo:http" event="http.response" id="unreachable">
+        <content expr="({requestId:requestId,status:502,headers:{},body:{error:'resource_unreachable'}})" />
+      </send>
+    </transition>
+    <transition event="client.response" cond="_event.data.status===401 &amp;&amp; typeof tokens.refresh_token==='string' &amp;&amp; !retried" target="refreshing" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0355">oauth21-13-b0355</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0357">oauth21-13-b0357</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0358">oauth21-13-b0358</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0359">oauth21-13-b0359</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0360">oauth21-13-b0360</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0361">oauth21-13-b0361</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0062">rfc6750-b0062</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0071">rfc6750-b0071</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0072">rfc6750-b0072</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0082">rfc6750-b0082</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0090">rfc6750-b0090</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0082">rfc9068-b0082</h:a></h:p></h:aside>
+    <transition event="client.response" target="signedIn">
+      <send type="urn:corpo:http" event="http.response" id="answer">
+        <content expr="({requestId:requestId,status:_event.data.status,headers:{},body:_event.data.body})" />
+      </send>
+    </transition>
+  </state>
+  <state id="refreshing">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="refresh">
+        <content expr="Object.assign({url:metadata.token_endpoint,method:'POST',form:{grant_type:'refresh_token',refresh_token:tokens.refresh_token,client_id:cfg.clientId,resource:cfg.resource}},cfg.clientSecret?{basic:{client_id:cfg.clientId,client_secret:cfg.clientSecret}}:{})" />
+      </send>
+    </onentry>
+    <!-- OAuth 2.1 4.3.3: the new refresh token replaces the old one. -->
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.access_token==='string'" target="calling">
+      <assign location="tokens" expr="Object.assign({},tokens,_event.data.body)" />
+      <assign location="retried" expr="true" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The session expired'" />
+    </transition>
+  </state>
+
+  <!-- Signing out revokes the refresh token (the grant) and the access token at
+       the revocation endpoint of the validated metadata, never one from
+       elsewhere (RFC 7009 2, 5). Without one, the tokens are simply dropped. -->
+  <state id="revoking">
+    <transition cond="typeof metadata.revocation_endpoint!=='string'" target="signedOut" />
+    <transition target="revokeRefresh" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7009-b0043">rfc7009-b0043</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0142">rfc7009-b0142</h:a></h:p></h:aside>
+  </state>
+  <state id="revokeRefresh">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="revoke">
+        <content expr="Object.assign({url:metadata.revocation_endpoint,method:'POST',form:{token:tokens.refresh_token||tokens.access_token,token_type_hint:tokens.refresh_token?'refresh_token':'access_token',client_id:cfg.clientId}},cfg.clientSecret?{basic:{client_id:cfg.clientId,client_secret:cfg.clientSecret}}:{})" />
+      </send>
+    </onentry>
+    <transition event="client.response error.communication" target="signedOut" />
+  </state>
+  <final id="signedOut">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="signedOut">
+        <content expr="({requestId:requestId,status:200,headers:{},body:{signedIn:false}})" />
+      </send>
+    </onentry>
+  </final>
+
+  <final id="failed">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="failed">
+        <content expr="({requestId:requestId,status:400,headers:{},body:{error:'sign_in_failed',error_description:failure}})" />
+      </send>
+    </onentry>
+  </final>
+</scxml>

@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Signed and encrypted responses to a client that registered for them (OpenID
+     Connect Core 5.3.2, 10; Registration 2): an ID token encrypted to the
+     client's key, signed first; a UserInfo response signed as application/jwt
+     with iss and aud; one signed and then encrypted. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-encryption" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="key" expr="null" />
+    <data id="signer" expr="null" />
+    <data id="both" expr="null" />
+    <data id="tokens" expr="null" />
+    <data id="decrypted" expr="null" />
+    <data id="verified" expr="null" />
+    <data id="userinfo" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'id-token-encryption')" target="userinfoGate">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oidc-registration-b0055', 'oidc-registration-b0056', 'oidc-core-b0674', 'oidc-core-b0684', 'oidc-core-b0686'], 'id-token-encryption')" />
+      </transition>
+      <transition target="encryptionKey" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0055">oidc-registration-b0055</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0056">oidc-registration-b0056</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0674">oidc-core-b0674</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0684">oidc-core-b0684</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0686">oidc-core-b0686</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="encryptionKey">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.key.generate">
+          <content expr="({label: 'enc', kty: 'RSA', use: 'enc', alg: 'RSA-OAEP-256'})" />
+        </send>
+      </onentry>
+      <transition event="crypto.key.generated" target="registerSigner">
+        <assign location="key" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="registerSigner">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {scope: 'openid', jwks: {keys: [key.jwk]}, id_token_encrypted_response_alg: 'RSA-OAEP-256', id_token_encrypted_response_enc: 'A128CBC-HS256', userinfo_signed_response_alg: 'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="signerRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="signerRegistered">
+      <transition cond="registered201(response)" target="keepSigner" />
+      <transition target="done" />
+    </state>
+    <state id="keepSigner">
+      <onentry>
+        <assign location="signer" expr="clientOf(response)" />
+      </onentry>
+      <transition target="signerGrant" />
+    </state>
+    <state id="signerGrant">
+      <invoke id="signerGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="signer" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: 'verifier-encryption-nonce'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.signerGrantGrant" target="signerExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="signerExchange">
+      <transition cond="codeIssued(grant)" target="signerToken" />
+      <transition target="done" />
+    </state>
+    <state id="signerToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, signer, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: signer.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="decryptIdToken">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="keepTokens">
+      <onentry>
+        <assign location="tokens" expr="jsonObject(response) || {}" />
+      </onentry>
+      <transition target="decryptRequest" />
+    </state>
+    <state id="decryptIdToken">
+      <transition target="keepTokens" />
+    </state>
+    <state id="decryptRequest">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jwe.decrypt">
+          <content expr="({label: 'id', keyId: key.keyId, jwe: tokens.id_token || ''})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jwe.decrypted" target="verifyInner">
+        <assign location="decrypted" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="verifyInner">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'inner', jws: decrypted.plaintext || '', jwks: context.jwks || {keys: []}, algorithms: ['RS256', 'PS256', 'ES256']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="encryptedIdToken">
+        <assign location="verified" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="encryptedIdToken">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'encryptedIdToken', ['oidc-registration-b0055', 'oidc-registration-b0056', 'rfc8725-b0096'], (isJWE(tokens.id_token) &amp;&amp; decrypted.valid === true &amp;&amp; decrypted.header.alg === 'RSA-OAEP-256' &amp;&amp; decrypted.header.enc === 'A128CBC-HS256'), (isJWE(tokens.id_token) ? (decrypted.valid ? 'the ID token is a JWE (' + decrypted.header.alg + ', ' + decrypted.header.enc + ') the client decrypts' : 'the JWE does not decrypt: ' + decrypted.error) : 'the ID token is not encrypted'))" />
+        <assign location="verdicts" expr="judge(verdicts, 'encryptedIdToken', ['oidc-core-b0674'], (verified.valid === true), (verified.valid ? 'signed (' + verified.header.alg + ') then encrypted' : 'the decrypted content is not a JWS the OP signed: ' + verified.error))" />
+        <assign location="verdicts" expr="judge(verdicts, 'encryptedIdToken', ['rfc8725-b0080'], (decrypted.header === undefined || decrypted.header.zip === undefined), ('zip ' + JSON.stringify(decrypted.header &amp;&amp; decrypted.header.zip)))" />
+        <assign location="verdicts" expr="judge(verdicts, 'encryptedIdToken', ['oidc-core-b0684', 'oidc-core-b0686'], (decrypted.valid === true &amp;&amp; (decrypted.header.kid === undefined || decrypted.header.kid === key.keyId)), ('encrypted to the registered key ' + JSON.stringify(decrypted.header &amp;&amp; decrypted.header.kid)))" />
+      </onentry>
+      <transition target="userinfoGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0055">oidc-registration-b0055</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0056">oidc-registration-b0056</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0674">oidc-core-b0674</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0080">rfc8725-b0080</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0684">oidc-core-b0684</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0686">oidc-core-b0686</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8725-b0096">rfc8725-b0096</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="userinfoGate">
+      <transition cond="!claimed(target, 'userinfo-signing')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'userinfoGate', ['oidc-core-b0418', 'oidc-core-b0419', 'oidc-registration-b0058', 'oidc-registration-b0059'], 'userinfo-signing')" />
+      </transition>
+      <transition target="userinfoSigned" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0418">oidc-core-b0418</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0419">oidc-core-b0419</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0058">oidc-registration-b0058</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0059">oidc-registration-b0059</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="userinfoSigned">
+      <transition cond="signer &amp;&amp; tokens &amp;&amp; typeof tokens.access_token === 'string'" target="userinfoRequest" />
+      <transition target="done" />
+    </state>
+    <state id="userinfoRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'userinfo', url: context.openid.userinfo_endpoint, method: 'GET', bearer: tokens.access_token, headers: {accept: 'application/jwt, application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="userinfoVerify">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="userinfoVerify">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'userinfo', jws: response.body || '', jwks: context.jwks || {keys: []}, algorithms: ['RS256', 'PS256', 'ES256']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="signedUserinfo">
+        <assign location="verified" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="signedUserinfo">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'signedUserinfo', ['oidc-core-b0418', 'oidc-registration-b0057', 'oidc-registration-b0186'], (response.status === 200 &amp;&amp; /^application\/jwt\s*(;|$)/i.test(header(response, 'content-type') || '')), ('status ' + response.status + ', Content-Type ' + JSON.stringify(header(response, 'content-type'))))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'signedUserinfo', ['oidc-core-b0419'], (verified.valid === true &amp;&amp; verified.payload.iss === target.issuer &amp;&amp; audienceIncludes(verified.payload.aud, signer.client_id)), (verified.valid ? 'iss ' + JSON.stringify(verified.payload.iss) + ', aud ' + JSON.stringify(verified.payload.aud) : 'not a signed UserInfo response: ' + verified.error))" />
+      </onentry>
+      <transition target="encryptedGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0418">oidc-core-b0418</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0419">oidc-core-b0419</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0057">oidc-registration-b0057</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0186">oidc-registration-b0186</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="encryptedGate">
+      <transition cond="!claimed(target, 'userinfo-encryption')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'encryptedGate', ['oidc-registration-b0058', 'oidc-registration-b0059'], 'userinfo-encryption')" />
+      </transition>
+      <transition target="registerBoth" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0058">oidc-registration-b0058</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0059">oidc-registration-b0059</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="registerBoth">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {scope: 'openid', jwks: {keys: [key.jwk]}, userinfo_signed_response_alg: 'RS256', userinfo_encrypted_response_alg: 'RSA-OAEP-256', userinfo_encrypted_response_enc: 'A256GCM'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="bothRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="bothRegistered">
+      <transition cond="registered201(response)" target="keepBoth" />
+      <transition target="done" />
+    </state>
+    <state id="keepBoth">
+      <onentry>
+        <assign location="both" expr="clientOf(response)" />
+      </onentry>
+      <transition target="bothGrant" />
+    </state>
+    <state id="bothGrant">
+      <invoke id="bothGrantGrant" src="server-grant.scxml">
+        <param name="client" expr="both" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: 'verifier-encryption-nonce'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.bothGrantGrant" target="bothExchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="bothExchange">
+      <transition cond="codeIssued(grant)" target="bothToken" />
+      <transition target="done" />
+    </state>
+    <state id="bothToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, both, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: both.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="bothTokens">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="bothTokens">
+      <onentry>
+        <assign location="tokens" expr="jsonObject(response) || {}" />
+      </onentry>
+      <transition target="bothUserinfo" />
+    </state>
+    <state id="bothUserinfo">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'userinfo', url: context.openid.userinfo_endpoint, method: 'GET', bearer: tokens.access_token || '', headers: {accept: 'application/jwt'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="bothDecrypt">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="bothDecrypt">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jwe.decrypt">
+          <content expr="({label: 'userinfo', keyId: key.keyId, jwe: response.body || ''})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jwe.decrypted" target="bothVerify">
+        <assign location="decrypted" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="bothVerify">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'inner', jws: decrypted.plaintext || '', jwks: context.jwks || {keys: []}, algorithms: ['RS256', 'PS256', 'ES256']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="encryptedUserinfo">
+        <assign location="verified" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="encryptedUserinfo">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'encryptedUserinfo', ['oidc-registration-b0058', 'oidc-registration-b0059'], (/^application\/jwt/i.test(header(response, 'content-type') || '') &amp;&amp; decrypted.valid === true &amp;&amp; decrypted.header.enc === 'A256GCM'), (decrypted.valid ? 'UserInfo encrypted with ' + decrypted.header.alg + ', ' + decrypted.header.enc : 'not an encrypted UserInfo response: ' + (decrypted.error || describe(response))))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'encryptedUserinfo', ['oidc-core-b0674'], (verified.valid === true &amp;&amp; verified.payload.iss === target.issuer), (verified.valid ? 'signed, then encrypted' : 'the decrypted UserInfo is not a JWS the OP signed: ' + verified.error))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0058">oidc-registration-b0058</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0059">oidc-registration-b0059</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0674">oidc-core-b0674</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

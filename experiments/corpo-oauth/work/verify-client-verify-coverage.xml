@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every claim of the client roles (oauth-client, mcp-client, relying-party, native-application, and the publisher of a Client ID Metadata Document), with the verifier chart and state that check it, or why none can. Written by the verify-client stream; verify/run-client.mjs lists the claims of a role without a verdict as unchecked, with the reason here. status: checked (the chart gives a passed or failed verdict from observed traffic; not-claimed when the target does not claim the feature), not-observable (the requirement cannot be seen from outside: the reason), not-built (observable, not checked yet: the reason). -->
+<v:coverage xmlns:v="urn:corpo:verify" version="1">
+  <v:claim id="cimd-00-b0010" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="not-observable">Whether a client identifier URL is short and stable enough is a judgment of the publisher; the verifier records it: https://agent-17.client.lab/oauth/client.json</v:claim>
+  <v:claim id="cimd-03-b0021" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="not-observable">Whether a client identifier URL is short and stable enough is a judgment of the publisher; the verifier records it: https://agent-17.client.lab/oauth/client.json</v:claim>
+  <v:claim id="cimd-03-b0023" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="cimd-03-b0027" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="cimd-03-b0030" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="cimd-03-b0032" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="cimd-03-b0048" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="mcp-as-discovery-b0008" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="pathIssuer" status="checked"></v:claim>
+  <v:claim id="mcp-as-discovery-b0009" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="pathIssuer" status="checked"></v:claim>
+  <v:claim id="mcp-as-discovery-b0010" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="pathIssuer" status="checked"></v:claim>
+  <v:claim id="mcp-as-discovery-b0011" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-as-discovery-b0012" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="openidOnly" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0020" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked">Judged only for a target that claims the feature: An agent whose MCP server runs over STDIO takes credentials from its environment and sends nothing an authorization server sees: the requirement is about what does not happen on any network</v:claim>
+  <v:claim id="mcp-auth-b0038" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0039" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="scopeFromMetadata" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0040" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0041" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0042" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0049" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0050" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0051" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0052" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0053" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0054" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="noRefresh" status="checked"></v:claim>
+  <v:claim id="mcp-auth-b0061" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0011" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="preregistered" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0012" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0013" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0014" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="manualClient" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0015" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0018" roles="mcp-client" applicability="client-metadata-publisher" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0019" roles="mcp-client" applicability="" chart="verify/charts/client-mcp.scxml" state="clientMetadataDocument" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0026" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="preregistered" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0027" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="manualClient" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0028" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="mcp-registration-b0029" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-security-b0012" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="mcp-security-b0016" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="noPKCE" status="checked"></v:claim>
+  <v:claim id="mcp-security-b0017" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="openidOnly" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0130" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="stateMismatch" status="checked">Also checked by verify/charts/client-mcp.scxml#stateMismatch.</v:claim>
+  <v:claim id="oauth21-13-b0248" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-13-b0255" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-13-b0271" roles="oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0355" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="oauth21-13-b0357" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="oauth21-13-b0358" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="oauth21-13-b0359" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="oauth21-13-b0360" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="oauth21-13-b0361" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="oauth21-13-b0363" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0421" roles="mcp-client oauth-client" applicability="mcp-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-13-b0422" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="wrongHostResource" status="checked">Also checked by verify/charts/client-mcp.scxml#untrustedResource.</v:claim>
+  <v:claim id="oauth21-13-b0423" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="cleartextResource" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-13-b0445" roles="oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0498" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupIss" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0507" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0508" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0511" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0523" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0526" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0527" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0528" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="inAppTab" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0533" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="claimedHttps" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0538" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0540" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="ipv6Only" status="checked"></v:claim>
+  <v:claim id="oauth21-13-b0544" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="privateScheme" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0136" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="not-observable">A client MAY carry its own customization in state; what state means is the client's, so nothing in the request shows whether it does</v:claim>
+  <v:claim id="oauth21-17-b0139" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="stateMismatch" status="checked">Also checked by verify/charts/client-mcp.scxml#stateMismatch.</v:claim>
+  <v:claim id="oauth21-17-b0217" roles="oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0261" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-17-b0268" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-17-b0281" roles="oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0284" roles="oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0330" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-17-b0349" roles="oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0360" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-17-b0437" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-17-b0438" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="wrongHostResource" status="checked">Also checked by verify/charts/client-mcp.scxml#untrustedResource.</v:claim>
+  <v:claim id="oauth21-17-b0439" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="cleartextResource" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="oauth21-17-b0461" roles="oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0523" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupIss" status="checked">Also checked by verify/charts/client-mcp.scxml#mixupIss.</v:claim>
+  <v:claim id="oauth21-17-b0526" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupIss" status="checked">Also checked by verify/charts/client-mcp.scxml#mixupIss.</v:claim>
+  <v:claim id="oauth21-17-b0528" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0529" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0532" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0546" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0549" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0550" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0551" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="inAppTab" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0556" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="claimedHttps" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0561" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0564" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="ipv6Only" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0568" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="privateScheme" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0585" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0586" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0587" roles="native-application" applicability="native-application" chart="verify/charts/client-native.scxml" state="loopback" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0596" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0599" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oauth21-17-b0610" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="not-observable">Whether the app runs the flow in a pop-up or an iframe and passes the response by postMessage happens between its windows: the authorization server receives the same request either way</v:claim>
+  <v:claim id="oauth21-17-b0611" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="not-observable">The countermeasures it points to (exact origin checks, a fixed receiver window) are applied by the app's script in the browser; the counterparty sees only the authorization request</v:claim>
+  <v:claim id="oauth21-17-b0614" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0219" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeIssuer" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0220" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeFlow" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0221" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeIssuer" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0222" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeFlow" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0228" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeIssuer" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0230" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="discoverAccount" status="checked">Judged only for a target that claims the feature: The relying party registered no ID token encryption</v:claim>
+  <v:claim id="oidc-core-b0231" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeIssuer" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0232" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeWrongAudience" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0234" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="wrongAzp" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0235" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeBadSignature" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0238" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeExpired" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0240" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="codeNonce" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0283" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="atHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0284" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="atHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0285" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="atHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0286" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="atHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0287" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="atHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0289" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="atHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0293" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="atHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0301" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="atHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0303" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="badSignature" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0304" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="nonceMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0339" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="cHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0340" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="hybrid" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0341" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="hybrid" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0342" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="hybrid" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0344" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="cHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0347" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="cHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0351" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="cHashMismatch" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0361" roles="relying-party" applicability="" chart="verify/charts/client-rp.scxml" state="hybrid" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0409" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="knownIssuer" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0410" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="knownIssuer" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0416" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="userinfoSubject" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0423" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="userinfoSigned" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0427" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="userinfoBadSignature" status="checked"></v:claim>
+  <v:claim id="oidc-core-b0549" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="discoverAccount" status="checked">Judged only for a target that claims the feature: This relying party passes no request by reference</v:claim>
+  <v:claim id="oidc-discovery-b0023" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="knownIssuer" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0030" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="forgedForm" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0031" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="discoverAccount" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0036" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="discoverHost" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0038" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="discoverXRI" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0042" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="discoverHost" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0044" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="discoverAccount" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0051" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="discoverURL" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0069" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="discoverAccount" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0124" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="metadataIssuer" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0137" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="untrustedProvider" status="checked"></v:claim>
+  <v:claim id="oidc-discovery-b0138" roles="relying-party" applicability="relying-party" chart="verify/charts/client-rp.scxml" state="configurationIssuer" status="checked"></v:claim>
+  <v:claim id="rfc6750-b0062" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="rfc6750-b0071" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="rfc6750-b0072" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in form-encoded content, so the conditions on that method do not arise</v:claim>
+  <v:claim id="rfc6750-b0077" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc6750-b0082" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in the query, so the conditions on that method do not arise</v:claim>
+  <v:claim id="rfc6750-b0090" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: The client never sent a token in the query, so the conditions on that method do not arise</v:claim>
+  <v:claim id="rfc6750-b0091" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc6750-b0155" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="not-observable">Token encryption is required where the client is prevented from observing the token; whether a deployment arranged that is a contract between the client and the servers, not something the traffic shows</v:claim>
+  <v:claim id="rfc6750-b0166" roles="mcp-client oauth-client" applicability="mcp-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="rfc6750-b0167" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="wrongHostResource" status="checked">Also checked by verify/charts/client-mcp.scxml#untrustedResource.</v:claim>
+  <v:claim id="rfc6750-b0168" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="cleartextResource" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="rfc7009-b0043" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc7009-b0142" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc7591-b0145" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc7591-b0150" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc7591-b0266" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc7636-b0189" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="rfc8414-b0118" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="metadataIssuer" status="checked"></v:claim>
+  <v:claim id="rfc8414-b0121" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="prmCase" status="checked"></v:claim>
+  <v:claim id="rfc8414-b0123" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="metadataCase" status="checked"></v:claim>
+  <v:claim id="rfc8414-b0124" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="metadataCase" status="checked"></v:claim>
+  <v:claim id="rfc8414-b0139" roles="mcp-client oauth-client" applicability="mcp-client" chart="verify/charts/client-oauth.scxml" state="untrustedIssuer" status="checked">Also checked by verify/charts/client-mcp.scxml#untrustedServer.</v:claim>
+  <v:claim id="rfc8414-b0144" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="metadataIssuer" status="checked"></v:claim>
+  <v:claim id="rfc8707-b0027" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc8707-b0030" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked"></v:claim>
+  <v:claim id="rfc9068-b0082" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="jwtAccessToken" status="checked">Also checked by verify/charts/client-mcp.scxml#jwtAccessToken.</v:claim>
+  <v:claim id="rfc9207-b0042" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupIss" status="checked">Also checked by verify/charts/client-mcp.scxml#mixupIss.</v:claim>
+  <v:claim id="rfc9207-b0043" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupIss" status="checked">Also checked by verify/charts/client-mcp.scxml#mixupIss.</v:claim>
+  <v:claim id="rfc9207-b0044" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="missingIss" status="checked"></v:claim>
+  <v:claim id="rfc9207-b0045" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="missingIss" status="checked"></v:claim>
+  <v:claim id="rfc9207-b0047" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Judged only for a target that claims the feature: A client that does not support RFC 9207 ignores the iss parameter: the honest response carried one and the client signed in</v:claim>
+  <v:claim id="rfc9207-b0051" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupIss" status="checked">Also checked by verify/charts/client-mcp.scxml#mixupIss.</v:claim>
+  <v:claim id="rfc9700-b0103" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="stateMismatch" status="checked">Also checked by verify/charts/client-mcp.scxml#stateMismatch.</v:claim>
+  <v:claim id="rfc9700-b0107" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="rfc9700-b0110" roles="mcp-client oauth-client" applicability="" chart="verify/charts/client-oauth.scxml" state="honest" status="checked">Also checked by verify/charts/client-mcp.scxml#honest.</v:claim>
+  <v:claim id="rfc9700-b0142" roles="oauth-client" applicability="authorization-server" chart="verify/charts/client-oauth.scxml" state="honest" status="not-observable">Initiator and receiver of an in-browser message verify each other inside the browser; the verifier plays the authorization server over HTTP only</v:claim>
+  <v:claim id="rfc9700-b0244" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupIss" status="checked">Also checked by verify/charts/client-mcp.scxml#mixupIss.</v:claim>
+  <v:claim id="rfc9700-b0250" roles="mcp-client oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupIss" status="checked">Also checked by verify/charts/client-mcp.scxml#mixupIss.</v:claim>
+  <v:claim id="rfc9700-b0252" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="rfc9700-b0253" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="rfc9700-b0256" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="mixupRedirect" status="checked"></v:claim>
+  <v:claim id="rfc9700-b0422" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="not-observable">The receiver's origin check happens in the browser: seeing it needs a user agent that runs a page posting a message from another origin, and the browser the binding drives runs no scripts</v:claim>
+  <v:claim id="rfc9700-b0423" roles="oauth-client" applicability="oauth-client" chart="verify/charts/client-oauth.scxml" state="honest" status="not-observable">For a response by postMessage the redirect measures (state, iss) would be seen only with a scripting user agent; for redirected responses they are judged by the state and mix-up rounds</v:claim>
+  <v:claim id="rfc9728-b0079" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="prmMismatch" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0080" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="prmMismatch" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0082" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="signedMetadataUntrusted" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0103" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="noRefresh" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0109" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="prmEscaped" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0110" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="prmEscaped" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0111" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="prmCase" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0112" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="prmCase" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0117" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="untrustedMetadata" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0118" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="prmMismatch" status="checked"></v:claim>
+  <v:claim id="rfc9728-b0126" roles="mcp-client" applicability="mcp-client" chart="verify/charts/client-mcp.scxml" state="internalServer" status="checked"></v:claim>
+</v:coverage>

@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clients for the verifier: registered at the target's registration endpoint
+     (RFC 7591, OpenID Connect Dynamic Client Registration) when the target
+     claims it, judging each response; otherwise provisioned by the target's
+     provisioning binding. The clients go to the later charts in the context:
+     a public client (PKCE, no secret) and a confidential one. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-registration" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="clients" expr="({})" />
+    <data id="secrets" expr="[]" />
+    <data id="redirect" expr="'https://verifier.example/callback'" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="registration">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="registration">
+      <transition cond="claimed(target, 'dynamic-registration') &amp;&amp; context.metadata &amp;&amp; isHTTPS(context.metadata.registration_endpoint)" target="registerPublic" />
+      <transition target="provisionPublic">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'registration', ['rfc7591-b0193', 'rfc7591-b0236', 'rfc7591-b0241', 'rfc7591-b0245', 'oidc-registration-b0078', 'oidc-registration-b0082', 'oidc-registration-b0084', 'rfc7591-b0242', 'rfc7591-b0244', 'oauth21-17-b0215', 'oauth21-13-b0202', 'rfc7591-b0104', 'rfc7591-b0264', 'rfc7591-b0158', 'rfc7591-b0269'], 'dynamic-registration')" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0193">rfc7591-b0193</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0236">rfc7591-b0236</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0241">rfc7591-b0241</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0245">rfc7591-b0245</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0078">oidc-registration-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0082">oidc-registration-b0082</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0084">oidc-registration-b0084</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0242">rfc7591-b0242</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0244">rfc7591-b0244</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0202">oauth21-13-b0202</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0104">rfc7591-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0264">rfc7591-b0264</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0158">rfc7591-b0158</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0269">rfc7591-b0269</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A public client: no secret is issued, the metadata comes back. -->
+    <state id="registerPublic">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'public', url: context.metadata.registration_endpoint, method: 'POST', json: metadataFor(target, 'none', redirect, 'Verifier public client'), headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" cond="_event.data.label === 'public'" target="publicRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="publicRegistered">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'publicRegistered', ['rfc7591-b0193', 'rfc7591-b0241', 'oidc-registration-b0078', 'oidc-registration-b0082', 'oauth21-17-b0105', 'oauth21-17-b0555', 'oauth21-17-b0124', 'oidc-core-b0753', 'oidc-registration-b0076', 'oidc-registration-b0077', 'rfc7591-b0191', 'rfc7591-b0364', 'rfc7591-b0185', 'rfc7591-b0103', 'oidc-registration-b0134', 'oidc-registration-b0135', 'mcp-auth-b0034', 'oauth21-13-b0100', 'oauth21-13-b0115', 'oauth21-13-b0532'], (response.status === 201 || response.status === 200) &amp;&amp; isJSON(response) &amp;&amp; typeof jsonObject(response).client_id === 'string' &amp;&amp; jsonObject(response).client_id.length > 0, describe(response))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'publicRegistered', ['oidc-registration-b0084'], response.status === 201, 'status ' + response.status)" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'publicRegistered', ['rfc7591-b0245', 'rfc7591-b0104'], jsonObject(response) !== null &amp;&amp; JSON.stringify(jsonObject(response).redirect_uris) === JSON.stringify([redirect]) &amp;&amp; (jsonObject(response).token_endpoint_auth_method === undefined || jsonObject(response).token_endpoint_auth_method === 'none'), jsonObject(response) ? 'redirect_uris ' + JSON.stringify(jsonObject(response).redirect_uris) + ', token_endpoint_auth_method ' + jsonObject(response).token_endpoint_auth_method : 'no document')" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'publicRegistered', ['rfc7591-b0236'], jsonObject(response) !== null &amp;&amp; jsonObject(response).client_secret === undefined, jsonObject(response) &amp;&amp; jsonObject(response).client_secret !== undefined ? 'a public client was given a client_secret' : 'no client_secret for the public client')" />
+      </onentry>
+      <transition cond="jsonObject(response) &amp;&amp; typeof jsonObject(response).client_id === 'string'" target="registerConfidential">
+        <assign location="clients.public" expr="registered(response, 'none', redirect)" />
+      </transition>
+      <transition target="registerConfidential" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0193">rfc7591-b0193</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0241">rfc7591-b0241</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0078">oidc-registration-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0082">oidc-registration-b0082</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0084">oidc-registration-b0084</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0245">rfc7591-b0245</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0104">rfc7591-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0236">rfc7591-b0236</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0105">oauth21-17-b0105</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0555">oauth21-17-b0555</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0124">oauth21-17-b0124</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0753">oidc-core-b0753</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0076">oidc-registration-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0077">oidc-registration-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0191">rfc7591-b0191</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0364">rfc7591-b0364</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0185">rfc7591-b0185</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0103">rfc7591-b0103</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0134">oidc-registration-b0134</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0135">oidc-registration-b0135</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0034">mcp-auth-b0034</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0100">oauth21-13-b0100</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0115">oauth21-13-b0115</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0532">oauth21-13-b0532</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A confidential client: a secret, its expiry, and no caching of the
+         response that carries it. -->
+    <state id="registerConfidential">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'confidential', url: context.metadata.registration_endpoint, method: 'POST', json: metadataFor(target, 'client_secret_basic', redirect, 'Verifier confidential client'), headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" cond="_event.data.label === 'confidential'" target="confidentialRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="confidentialRegistered">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'confidentialRegistered', ['rfc7591-b0236'], jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).client_secret === 'string' &amp;&amp; jsonObject(response).client_secret.length > 0, describe(response))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'confidentialRegistered', ['rfc7591-b0244'], jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).client_secret_expires_at === 'number', jsonObject(response) ? 'client_secret_expires_at ' + JSON.stringify(jsonObject(response).client_secret_expires_at) : 'no document')" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'confidentialRegistered', ['oauth21-17-b0215', 'oauth21-13-b0202'], noStore(response), 'Cache-Control ' + JSON.stringify(header(response, 'cache-control')) + ' on the response carrying client_secret')" />
+      </onentry>
+      <transition cond="jsonObject(response) &amp;&amp; typeof jsonObject(response).client_secret === 'string'" target="registerSecond">
+        <assign location="clients.confidential" expr="registered(response, 'client_secret_basic', redirect)" />
+        <assign location="secrets" expr="[jsonObject(response).client_secret]" />
+      </transition>
+      <transition target="invalidRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0236">rfc7591-b0236</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0244">rfc7591-b0244</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0215">oauth21-17-b0215</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0202">oauth21-13-b0202</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="registerSecond">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'second', url: context.metadata.registration_endpoint, method: 'POST', json: metadataFor(target, 'client_secret_basic', redirect, 'Verifier confidential client'), headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" cond="_event.data.label === 'second'" target="secretUnique">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="secretUnique">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'secretUnique', ['rfc7591-b0242', 'oidc-registration-b0087', 'rfc7591-b0383'], jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).client_secret === 'string' &amp;&amp; secrets.indexOf(jsonObject(response).client_secret) &lt; 0 &amp;&amp; jsonObject(response).client_id !== clients.confidential.client_id, jsonObject(response) ? 'a second registration got client ' + (jsonObject(response).client_id === clients.confidential.client_id ? 'the same id' : 'a new id') + ' and ' + (secrets.indexOf(jsonObject(response).client_secret) &lt; 0 ? 'a different secret' : 'the same secret') : describe(response))" />
+      </onentry>
+      <transition target="invalidRedirect">
+        <assign location="clients.second" expr="registered(response, 'client_secret_basic', redirect)" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0242">rfc7591-b0242</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0087">oidc-registration-b0087</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0383">rfc7591-b0383</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- A redirect URI with a fragment (RFC 6749 3.1.2) is refused with an
+         error response. -->
+    <state id="invalidRedirect">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'fragment', url: context.metadata.registration_endpoint, method: 'POST', json: metadataFor(target, 'none', redirect + '#fragment', 'Verifier invalid client'), headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" cond="_event.data.label === 'fragment'" target="redirectRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="redirectRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'redirectRefused', ['rfc7591-b0104', 'rfc7591-b0264'], response.status === 400 &amp;&amp; (errorCode(response) === 'invalid_redirect_uri' || errorCode(response) === 'invalid_client_metadata'), describe(response))" />
+      </onentry>
+      <transition target="inconsistent" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0104">rfc7591-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0264">rfc7591-b0264</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- Grant and response types that contradict each other. -->
+    <state id="inconsistent">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'inconsistent', url: context.metadata.registration_endpoint, method: 'POST', json: {client_name: 'Verifier inconsistent client', redirect_uris: [redirect], grant_types: ['authorization_code'], response_types: ['token'], token_endpoint_auth_method: 'none'}, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" cond="_event.data.label === 'inconsistent'" target="inconsistentRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="inconsistentRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'inconsistentRefused', ['rfc7591-b0158', 'rfc7591-b0269', 'oidc-registration-b0035', 'rfc7591-b0130', 'rfc7591-b0365', 'rfc7591-b0369'], response.status === 400 &amp;&amp; errorCode(response) === 'invalid_client_metadata', describe(response))" />
+      </onentry>
+      <transition target="fullRegister" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0158">rfc7591-b0158</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0269">rfc7591-b0269</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0035">oidc-registration-b0035</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0130">rfc7591-b0130</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0365">rfc7591-b0365</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0369">rfc7591-b0369</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="fullRegister">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, merge(fullMetadata(), merge({scope: scopeOf(target) || undefined}, hasRole(target, 'openid-provider') ? merge({require_auth_time: true, default_max_age: 600}, contains(context.openid &amp;&amp; context.openid.acr_values_supported, '0') ? {default_acr_values: ['0']} : {}) : {})))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="fullRegistered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="fullRegistered">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'fullRegistered', ['oidc-registration-b0044', 'oidc-registration-b0045', 'oidc-registration-b0046', 'oidc-registration-b0047', 'oidc-registration-b0048', 'oidc-registration-b0049', 'rfc7591-b0131', 'rfc7591-b0133', 'rfc7591-b0135', 'rfc7591-b0245'], (registered201(response) &amp;&amp; echoed(asOffered(fullMetadata(), target), jsonObject(response)) === ''), (registered201(response) ? (echoed(asOffered(fullMetadata(), target), jsonObject(response)) || 'client_name' + (claimed(target, 'localized-metadata') ? ', its French form' : '') + ', client_uri, logo_uri, policy_uri, tos_uri and contacts came back as registered') : describe(response)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'fullRegistered', ['oidc-registration-b0073', 'oidc-registration-b0075', 'rfc7591-b0163', 'rfc7591-b0164', 'rfc7591-b0168', 'rfc7591-b0169'], (!claimed(target, 'localized-metadata') ? 'absent' : jsonObject(response) !== null &amp;&amp; jsonObject(response)['client_name#fr'] === fullMetadata()['client_name#fr']), ('client_name#fr ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response)['client_name#fr'])))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'fullRegistered', ['rfc7591-b0134', 'oidc-registration-b0030', 'oidc-registration-b0031'], (jsonObject(response) !== null &amp;&amp; stringArray(jsonObject(response).grant_types) &amp;&amp; stringArray(jsonObject(response).response_types) &amp;&amp; (jsonObject(response).scope === undefined || typeof jsonObject(response).scope === 'string')), ('grant_types ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).grant_types) + ', response_types ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).response_types) + ', scope ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).scope)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'fullRegistered', ['rfc7591-b0243', 'oidc-registration-b0090', 'oidc-registration-b0091', 'oidc-registration-b0086'], (jsonObject(response) !== null &amp;&amp; Number.isInteger(jsonObject(response).client_id_issued_at) &amp;&amp; (jsonObject(response).client_secret === undefined || Number.isInteger(jsonObject(response).client_secret_expires_at))), ('client_id_issued_at ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).client_id_issued_at) + ', client_secret_expires_at ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).client_secret_expires_at)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'fullRegistered', ['oidc-registration-b0066', 'oidc-registration-b0065'], (!hasRole(target, 'openid-provider') ? 'absent' : jsonObject(response) !== null &amp;&amp; jsonObject(response).require_auth_time === true &amp;&amp; jsonObject(response).default_max_age === 600), ('require_auth_time ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).require_auth_time) + ', default_max_age ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).default_max_age)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'fullRegistered', ['oidc-registration-b0067'], (!hasRole(target, 'openid-provider') || !contains(context.openid &amp;&amp; context.openid.acr_values_supported, '0') ? 'absent' : jsonObject(response) !== null &amp;&amp; JSON.stringify(jsonObject(response).default_acr_values) === '[&quot;0&quot;]'), ('default_acr_values ' + JSON.stringify(jsonObject(response) &amp;&amp; jsonObject(response).default_acr_values)))" />
+      </onentry>
+      <transition target="noRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0044">oidc-registration-b0044</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0045">oidc-registration-b0045</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0046">oidc-registration-b0046</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0047">oidc-registration-b0047</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0048">oidc-registration-b0048</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0049">oidc-registration-b0049</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0131">rfc7591-b0131</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0133">rfc7591-b0133</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0135">rfc7591-b0135</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0245">rfc7591-b0245</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0073">oidc-registration-b0073</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0075">oidc-registration-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0163">rfc7591-b0163</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0164">rfc7591-b0164</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0168">rfc7591-b0168</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0169">rfc7591-b0169</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0134">rfc7591-b0134</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0030">oidc-registration-b0030</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0031">oidc-registration-b0031</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0243">rfc7591-b0243</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0090">oidc-registration-b0090</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0091">oidc-registration-b0091</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0086">oidc-registration-b0086</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0066">oidc-registration-b0066</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0065">oidc-registration-b0065</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0067">oidc-registration-b0067</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noRedirect">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {redirect_uris: null})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="noRedirectRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noRedirectRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noRedirectRefused', ['rfc7591-b0362', 'oauth21-17-b0104', 'oauth21-13-b0099', 'oauth21-17-b0106', 'oauth21-13-b0101', 'oidc-registration-b0029'], (response.status === 400 &amp;&amp; /^(invalid_redirect_uri|invalid_client_metadata)$/.test(errorCode(response) || '')), ('a code-flow client without redirect_uris: ' + describe(response)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noRedirectRefused', ['rfc7591-b0265', 'oidc-registration-b0103'], (errorShape(response) === ''), (errorShape(response) || 'error and error_description within their character sets'))" />
+      </onentry>
+      <transition target="badClientUri" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0362">rfc7591-b0362</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0104">oauth21-17-b0104</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0099">oauth21-13-b0099</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0106">oauth21-17-b0106</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0101">oauth21-13-b0101</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0029">oidc-registration-b0029</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0265">rfc7591-b0265</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0103">oidc-registration-b0103</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="badClientUri">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {client_uri: 'javascript:alert(document.cookie)'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="badClientUriRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="badClientUriRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'badClientUriRefused', ['rfc7591-b0371', 'oidc-registration-b0142', 'oidc-registration-b0047', 'oidc-registration-b0133'], (response.status === 400 &amp;&amp; errorCode(response) === 'invalid_client_metadata'), ('a javascript: client_uri: ' + describe(response)))" />
+      </onentry>
+      <transition target="httpJwksUri" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0371">rfc7591-b0371</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0142">oidc-registration-b0142</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0047">oidc-registration-b0047</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0133">oidc-registration-b0133</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="httpJwksUri">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {jwks_uri: 'http://verifier.example/jwks.json'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="httpJwksUriRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="httpJwksUriRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'httpJwksUriRefused', ['oidc-registration-b0050'], (response.status === 400 &amp;&amp; errorCode(response) === 'invalid_client_metadata'), ('an http jwks_uri: ' + describe(response)))" />
+      </onentry>
+      <transition target="bothJwks" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0050">oidc-registration-b0050</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="bothJwks">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {jwks_uri: 'https://verifier.example/jwks.json', jwks: {keys: [{kty: 'RSA', n: 'sXchDaQebHnPiGvyDOAT4saGEUetSyo9MKLOoWFsueri23bOdgWp4Dy1WlUzewbgBHod5pcM9H95GQRV3JDXboIRROSBigeC5yjU1hGzHHyXss8UDprecbAYxknTcQkhslANGRUZmdTOQ5qTRsLAt6BTYuyvVRdhS8exSZEy_c4gs_7svlJJQ4H9_NxsiIoLwAEk7-Q3UXERGYw_75IDrGA84-lA_-Ct4eTlXHBIY2EaV7t7LjJaynVJCpkv4LKjTTAumiGUIuQhrNhZLuF_RJLqHpM2kgWFLU7-VTdL1VbC2tejvcI2BlMkEpk1BzBZI0KQB0GaDWFLN-aEAw3vRw', e: 'AQAB'}]}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="bothJwksRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="bothJwksRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'bothJwksRefused', ['rfc7591-b0144', 'oidc-registration-b0051'], (response.status === 400 &amp;&amp; errorCode(response) === 'invalid_client_metadata'), ('jwks and jwks_uri together: ' + describe(response)))" />
+      </onentry>
+      <transition target="httpSector" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7591-b0144">rfc7591-b0144</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0051">oidc-registration-b0051</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="httpSector">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {sector_identifier_uri: 'http://verifier.example/sector.json', subject_type: 'pairwise', scope: target.scopes.openid || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="httpSectorRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="httpSectorRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'httpSectorRefused', ['oidc-registration-b0052', 'oidc-registration-b0124'], (!hasRole(target, 'openid-provider') ? 'absent' : response.status === 400 &amp;&amp; errorCode(response) === 'invalid_client_metadata'), ('an http sector_identifier_uri: ' + describe(response)))" />
+      </onentry>
+      <transition target="httpRequestUris" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0052">oidc-registration-b0052</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0124">oidc-registration-b0124</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="httpRequestUris">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {request_uris: ['http://verifier.example/request.jwt'], scope: target.scopes.openid || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="httpRequestUrisRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="httpRequestUrisRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'httpRequestUrisRefused', ['oidc-registration-b0069'], (!hasRole(target, 'openid-provider') ? 'absent' : registered201(response) ? 'unseen' : response.status === 400 &amp;&amp; errorCode(response) === 'invalid_client_metadata'), ('an http request_uri: ' + describe(response) + (registered201(response) ? ' (accepted: an http request_uri is allowed when its request object is signed in a way the OP can verify, which registration cannot tell)' : '')))" />
+      </onentry>
+      <transition target="httpRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0069">oidc-registration-b0069</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="httpRedirect">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {redirect_uris: ['http://verifier.example/callback']})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="httpRedirectRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="httpRedirectRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'httpRedirectRefused', ['rfc9700-b0141', 'mcp-security-b0015', 'oauth21-17-b0080', 'oauth21-13-b0078'], (response.status === 400 &amp;&amp; /^(invalid_redirect_uri|invalid_client_metadata)$/.test(errorCode(response) || '')), ('an http redirect URI that is not a loopback: ' + describe(response)))" />
+      </onentry>
+      <transition target="chosenClientId" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0141">rfc9700-b0141</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-security-b0015">mcp-security-b0015</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0080">oauth21-17-b0080</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0078">oauth21-13-b0078</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="chosenClientId">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {client_id: 'verifier-chosen-identifier'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="chosenClientIdJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="chosenClientIdJudged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'chosenClientIdJudged', ['rfc9700-b0139', 'rfc9700-b0406'], (response.status &gt;= 400 || jsonObject(response) !== null &amp;&amp; jsonObject(response).client_id !== 'verifier-chosen-identifier'), ('a registration that asks for its own client_id: ' + (jsonObject(response) &amp;&amp; jsonObject(response).client_id === 'verifier-chosen-identifier' ? 'granted' : describe(response))))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0139">rfc9700-b0139</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0406">rfc9700-b0406</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- No dynamic registration: the provisioning binding hands out clients. -->
+    <state id="provisionPublic">
+      <onentry>
+        <send type="urn:verify:provisioning" event="provisioning.client">
+          <content expr="({label: 'public', purpose: 'public', metadata: metadataFor(target, 'none', redirect, 'Verifier public client')})" />
+        </send>
+      </onentry>
+      <transition event="provisioning.provisioned" target="provisionConfidential">
+        <assign location="clients.public" expr="({client_id: _event.data.client_id, token_endpoint_auth_method: 'none', redirect_uri: (_event.data.redirect_uris || [redirect])[0], scope: _event.data.scope})" />
+      </transition>
+      <transition event="provisioning.refused error.communication" target="provisionConfidential" />
+    </state>
+    <state id="provisionConfidential">
+      <onentry>
+        <send type="urn:verify:provisioning" event="provisioning.client">
+          <content expr="({label: 'confidential', purpose: 'confidential', metadata: metadataFor(target, 'client_secret_basic', redirect, 'Verifier confidential client')})" />
+        </send>
+      </onentry>
+      <transition event="provisioning.provisioned" target="done">
+        <assign location="clients.confidential" expr="({client_id: _event.data.client_id, client_secret: _event.data.client_secret, token_endpoint_auth_method: _event.data.token_endpoint_auth_method, redirect_uri: (_event.data.redirect_uris || [redirect])[0], scope: _event.data.scope})" />
+      </transition>
+      <transition event="provisioning.refused error.communication" target="done" />
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {clients: clients}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

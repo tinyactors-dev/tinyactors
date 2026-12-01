@@ -1,0 +1,27 @@
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="oauth21" version="1">
+ <t:scenario xml:id="independent-strict-oauth-discovery">
+  <h:section><h:a rel="specification" href="../claims/registry.xml#rfc8414-b0044">OAuth issuer metadata</h:a></h:section>
+  <t:check name="Independent RFC8414 discovery identifies the strict OAuth issuer"/>
+  <t:check name="Strict metadata advertises mcp scope and S256 without OpenID capabilities"/>
+  <t:check name="Strict issuer does not expose OpenID discovery or UserInfo"/>
+  <t:check name="Dynamic OAuth registration preserves the selected authentication method"/>
+  <t:check name="Strict registration refuses downstream OpenID scopes"/>
+ </t:scenario>
+ <t:scenario xml:id="independent-strict-oauth-code">
+  <h:section><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0267">S256 binding</h:a></h:section>
+  <t:check name="Independent client validates strict code state and issuer binding"/>
+  <t:check name="Strict authorization rejects OpenID scope with bound OAuth error"/>
+  <t:check name="Strict authorization still requires S256 PKCE"/>
+  <t:check name="Independent exchange rejects a mismatched PKCE verifier"/>
+  <t:check name="Independent strict exchange returns OAuth tokens without an ID token"/>
+  <t:check name="Independent validator verifies strict access signature audience and client"/>
+  <t:check name="Strict access token authorizes the MCP resource"/>
+ </t:scenario>
+ <t:scenario xml:id="independent-strict-oauth-token-lifecycle">
+  <h:section><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0346">Rotation and family binding</h:a><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0309">Code single use</h:a></h:section>
+  <t:check name="Independent strict refresh rotates tokens without issuing OpenID data"/>
+  <t:check name="Independent client observes authorization code replay rejection"/>
+  <t:check name="Code replay revokes the strict token family"/>
+  <t:check name="Independent revocation invalidates strict resource access"/>
+ </t:scenario>
+</t:feature-suite>

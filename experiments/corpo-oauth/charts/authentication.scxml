@@ -1,0 +1,165 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="authentication" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="state" expr="''" />
+    <data id="startedAt" expr="0" />
+    <data id="identity" expr="null" />
+    <data id="callbackInput" expr="null" />
+    <data id="bound" expr="false" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="choose">
+    <onentry>
+      <send event="authentication.expired" id="transactionDeadline" delay="300s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="transactionDeadline" />
+    </onexit>
+    <transition event="authentication.expired" target="failure" />
+    <state id="choose">
+      <transition cond="cfg.authenticationProcessor==='urn:corpo:authentication'" target="randomState" />
+      <transition cond="cfg.authenticationProcessor===undefined || cfg.authenticationProcessor==='google'" target="google" />
+      <transition target="failure" />
+    </state>
+    <state id="google">
+      <invoke id="google" src="google-login.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="google.callback">
+        <send target="#_google" event="google.callback">
+          <content expr="_event.data" />
+        </send>
+      </transition>
+      <transition event="done.invoke.google" target="completed">
+        <assign location="outcome" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="randomState">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="state">
+          <content expr="({count:1})" />
+        </send>
+        <send event="operation.expired.randomState" id="operationDeadline.randomState" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.randomState" />
+      </onexit>
+      <transition event="operation.expired.randomState" target="failure" />
+      <transition event="random.ok" target="startTime">
+        <assign location="state" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <state id="startTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="startTime">
+          <content expr="({})" />
+        </send>
+        <send event="operation.expired.startTime" id="operationDeadline.startTime" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.startTime" />
+      </onexit>
+      <transition event="operation.expired.startTime" target="failure" />
+      <transition event="now.ok" target="start">
+        <assign location="startedAt" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="start">
+      <onentry>
+        <send type="urn:corpo:authentication" event="authentication.start" id="start">
+          <content expr="Object.assign({state:state,requestId:req.requestId,flow:req.flow,browserBinding:req.browserBinding,issuer:cfg.authenticationIssuer || cfg.issuer,callbackUri:cfg.authenticationCallback || cfg.issuer+'/login/authentication/callback',prompt:req.prompt || '',requireAuthTime:req.requireAuthTime===true},req.max_age!==undefined?{maxAge:Number(req.max_age)}:{},typeof req.ui_locales==='string'?{uiLocales:req.ui_locales}:{},typeof req.login_hint==='string'?{loginHint:req.login_hint}:{})" />
+        </send>
+      </onentry>
+      <transition event="authentication.started" cond="_event.data.state===state &amp;&amp; typeof _event.data.ok==='boolean'" target="startOutcome">
+        <assign location="identity" expr="_event.data" />
+        <assign location="bound" expr="true" />
+      </transition>
+      <transition event="authentication.started" cond="_event.data.state===state &amp;&amp; uri(_event.data.redirect_uri) &amp;&amp; uri(_event.data.redirect_uri).scheme==='https'" target="callback">
+        <send type="urn:corpo:http" event="http.response" id="redirect">
+          <content expr="({requestId:req.requestId,status:302,headers:{'Cache-Control':'no-store',Location:_event.data.redirect_uri},body:{view:'authentication_redirect',state:state}})" />
+        </send>
+      </transition>
+      <transition event="authentication.started" target="invalid" />
+    </state>
+    <state id="startOutcome">
+      <transition cond="identity.ok" target="admissionTime" />
+      <transition target="denied" />
+    </state>
+    <state id="callback">
+      <transition event="authentication.callback" cond="_event.data.state===state &amp;&amp; _event.data.browserBinding===req.browserBinding" target="complete">
+        <assign location="callbackInput" expr="_event.data" />
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <assign location="bound" expr="true" />
+      </transition>
+      <transition event="authentication.callback" target="invalid">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+      </transition>
+    </state>
+    <state id="complete">
+      <onentry>
+        <send type="urn:corpo:authentication" event="authentication.complete" id="complete">
+          <content expr="({state:state,callback:callbackInput})" />
+        </send>
+      </onentry>
+      <transition event="authentication.completed" cond="_event.data.ok===true &amp;&amp; (_event.data.state===undefined || _event.data.state===state)" target="admissionTime">
+        <assign location="identity" expr="_event.data" />
+      </transition>
+      <transition event="authentication.completed" target="denied">
+        <assign location="identity" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="admissionTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="admissionTime">
+          <content expr="({})" />
+        </send>
+        <send event="operation.expired.admissionTime" id="operationDeadline.admissionTime" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.admissionTime" />
+      </onexit>
+      <transition event="operation.expired.admissionTime" target="failure" />
+      <transition event="now.ok" cond="!authenticationIdentity( identity,cfg,_event.data.seconds)" target="invalid" />
+      <transition event="now.ok" cond="authenticationFresh(identity,req,startedAt,_event.data.seconds)" target="validated" />
+      <transition event="now.ok" target="freshnessUnavailable" />
+    </state>
+    <final id="validated">
+      <donedata>
+        <content expr="Object.assign({ok:true,issuer:identity.issuer,subject:identity.subject,auth_time:identity.auth_time,requestId:req.requestId},identity.profile &amp;&amp; typeof identity.profile==='object' &amp;&amp; oidcClaimsOffered(cfg)?{profile:identity.profile}:{})" />
+      </donedata>
+    </final>
+    <final id="denied">
+      <donedata>
+        <content expr="({ok:false,error:'authentication_denied',oauthError:authenticationError(identity),bound:bound,requestId:req.requestId})" />
+      </donedata>
+    </final>
+    <final id="freshnessUnavailable">
+      <donedata>
+        <content expr="({ok:false,error:'freshness_unavailable',oauthError:'login_required',bound:bound,requestId:req.requestId})" />
+      </donedata>
+    </final>
+    <final id="invalid">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_upstream_identity',oauthError:'server_error',bound:bound,requestId:req.requestId})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable',oauthError:'temporarily_unavailable',bound:bound,requestId:req.requestId})" />
+    </donedata>
+  </final>
+</scxml>

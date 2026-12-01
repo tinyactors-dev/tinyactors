@@ -1,0 +1,66 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The window of a single-page application whose tokens live in its service
+     worker (spa-service-worker.scxml; OAuth 2.1 7.6): the page the person uses,
+     and the execution context a script injected into the page (cross-site
+     scripting) runs in. It never holds a token: it asks the worker to start a
+     sign-in and to call the API, and keeps only what the API answered. It may
+     use the window's own storage (localStorage) for what is not a credential.
+
+     Events: login {requestId}, call {requestId, tool}; message {source, message}
+     from the worker (post-message). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="spa-window" datamodel="ecmascript" initial="idle">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="inbox" expr="[]" />
+    <data id="lastResult" expr="null" />
+  </datamodel>
+  <state id="idle">
+    <transition event="login" target="loggingIn">
+      <assign location="requestId" expr="_event.data.requestId" />
+    </transition>
+    <transition event="call" target="calling">
+      <assign location="requestId" expr="_event.data.requestId" />
+    </transition>
+    <transition event="message">
+      <assign location="inbox" expr="inbox.concat([_event.data.message])" />
+    </transition>
+  </state>
+  <state id="loggingIn">
+    <onentry>
+      <send type="urn:corpo:platform" event="post-message" id="login">
+        <content expr="({to:'worker',message:{type:'login'}})" />
+      </send>
+    </onentry>
+    <transition event="message" cond="_event.data.source==='worker' &amp;&amp; _event.data.message.type==='navigate'" target="idle">
+      <assign location="inbox" expr="inbox.concat([_event.data.message])" />
+      <send type="urn:corpo:http" event="http.response" id="navigate">
+        <content expr="({requestId:requestId,status:302,headers:{Location:_event.data.message.url},body:''})" />
+      </send>
+    </transition>
+  </state>
+  <state id="calling">
+    <onentry>
+      <send type="urn:corpo:platform" event="post-message" id="api">
+        <content expr="({to:'worker',message:{type:'api',tool:'whoami'}})" />
+      </send>
+    </onentry>
+    <transition event="message" cond="_event.data.source==='worker' &amp;&amp; _event.data.message.type==='api-result'" target="remember">
+      <assign location="inbox" expr="inbox.concat([_event.data.message])" />
+      <assign location="lastResult" expr="_event.data.message" />
+    </transition>
+  </state>
+  <!-- What the page shows is no secret: it may stay in the window's storage. -->
+  <state id="remember">
+    <onentry>
+      <send type="urn:corpo:platform" event="storage" id="remember">
+        <content expr="({op:'put',area:'local',key:'last-result',value:lastResult})" />
+      </send>
+    </onentry>
+    <transition event="storage.ok" target="idle">
+      <send type="urn:corpo:http" event="http.response" id="result">
+        <content expr="({requestId:requestId,status:200,headers:{},body:lastResult})" />
+      </send>
+    </transition>
+  </state>
+</scxml>

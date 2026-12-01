@@ -1,0 +1,204 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="request-resolve" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="jwt" expr="''" />
+    <data id="decoded" expr="null" />
+    <data id="keys" expr="null" />
+    <data id="jwk" expr="null" />
+    <data id="outcome" expr="null" />
+    <data id="signedRedirectUri" expr="''" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="choose">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="choose">
+      <transition cond="!cfg.features.requestObjects || (!req.request &amp;&amp; !req.request_uri)" target="resolved" />
+      <transition cond="!!req.request &amp;&amp; !!req.request_uri" target="invalid" />
+      <transition cond="typeof req.request_uri==='string' &amp;&amp; Array.isArray(client.request_uris) &amp;&amp; client.request_uris.some(function(value){return value===req.request_uri;})" target="fetch" />
+      <transition cond="typeof req.request==='string' &amp;&amp; !req.request_uri" target="envelope">
+        <assign location="jwt" expr="req.request" />
+      </transition>
+      <transition target="invalid" />
+    </state>
+    <state id="fetch">
+      <onentry>
+        <send type="urn:corpo:http" event="http.request-object" id="http.request-object">
+          <content expr="({url:req.request_uri})" />
+        </send>
+      </onentry>
+      <transition event="http.request-object.ok" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body==='string'" target="envelope">
+        <assign location="jwt" expr="_event.data.body" />
+      </transition>
+      <transition event="http.request-object.ok" target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0756">oidc-core-b0756</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <!-- OIDC Core 6.1 and 6.3.1: a Request Object MAY be encrypted (a JWE of five
+         parts) to the provider's key; it is decrypted first, and the result is a
+         signed or an unsecured Request Object. Where the profile does not offer
+         encrypted Request Objects, one is refused. -->
+    <state id="envelope">
+      <transition cond="jwt.split('.').length===5 &amp;&amp; offers(cfg,'request-object-encryption')" target="decrypt" />
+      <transition cond="jwt.split('.').length===5" target="invalid" />
+      <transition target="decode" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0528">oidc-core-b0528</h:a></h:p></h:aside>
+    </state>
+    <state id="decrypt">
+      <onentry>
+        <send type="urn:corpo:crypto" event="decrypt" id="decrypt">
+          <content expr="({keyRef:'corpo',jwe:jwt})" />
+        </send>
+      </onentry>
+      <transition event="decrypt.ok" cond="_event.data.valid &amp;&amp; typeof _event.data.plaintext==='string' &amp;&amp; _event.data.plaintext.split('.').length===3" target="decode">
+        <assign location="jwt" expr="_event.data.plaintext" />
+      </transition>
+      <!-- "The Authorization Server MUST return an error if decryption fails." -->
+      <transition event="decrypt.ok" target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0566">oidc-core-b0566</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0567">oidc-core-b0567</h:a></h:p></h:aside>
+    </state>
+    <state id="decode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="jwt-decode">
+          <content expr="({jwt:jwt})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="_event.data.valid" target="proof">
+        <assign location="decoded" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0525">oidc-core-b0525</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="proof">
+      <transition cond="decoded.header.alg==='none' &amp;&amp; decoded.unsecured &amp;&amp; (!client.request_object_signing_alg || client.request_object_signing_alg==='none')" target="requestTime" />
+      <transition cond="decoded.header.alg==='RS256' &amp;&amp; !decoded.unsecured &amp;&amp; (!client.request_object_signing_alg || client.request_object_signing_alg==='RS256')" target="keySource" />
+      <transition target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0568">oidc-core-b0568</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="keySource">
+      <transition cond="client.jwks &amp;&amp; Array.isArray(client.jwks.keys)" target="selectKey">
+        <assign location="keys" expr="client.jwks.keys" />
+      </transition>
+      <transition cond="typeof client.jwks_uri==='string'" target="fetchKeys" />
+      <transition target="invalid" />
+    </state>
+    <state id="fetchKeys">
+      <onentry>
+        <send type="urn:corpo:http" event="http.document" id="http.document">
+          <content expr="({url:client.jwks_uri})" />
+        </send>
+      </onentry>
+      <transition event="http.documented" cond="_event.data.status===200 &amp;&amp; _event.data.body" target="selectKey">
+        <assign location="keys" expr="_event.data.body.keys" />
+      </transition>
+      <transition event="http.documented" target="invalid" />
+    </state>
+    <state id="selectKey">
+      <onentry>
+        <assign location="jwk" expr="requestObjectKey(keys,decoded.header)" />
+      </onentry>
+      <transition cond="!!jwk" target="signature" />
+      <transition target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0568">oidc-core-b0568</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="signature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="request-signature">
+          <content expr="({jwt:jwt,jwk:jwk})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid &amp;&amp; offers(cfg,'signed-request-redirect-trust') &amp;&amp; typeof decoded.claims.redirect_uri==='string'" target="requestTime">
+        <assign location="signedRedirectUri" expr="decoded.claims.redirect_uri" />
+      </transition>
+      <transition event="request-signature.ok" cond="_event.data.valid" target="requestTime" />
+      <transition event="request-signature.ok" target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0568">oidc-core-b0568</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0569">oidc-core-b0569</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="requestTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="requestTimeNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="validateClaims">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="validateClaims">
+      <transition cond="requestObjectClaims(decoded.claims,req,client,Object.assign({},cfg,{now:currentTime}))" target="assemble" />
+      <transition target="invalid" />
+    </state>
+    <state id="assemble">
+      <onentry>
+        <assign location="req" expr="assembleRequest(req,decoded.claims)" />
+      </onentry>
+      <transition target="resolved" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0524">oidc-core-b0524</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0570">oidc-core-b0570</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <!-- RFC 9700 4.1.3 (signed-request-redirect-trust): the redirect URI of a
+         Request Object whose signature verified with the client's registered key
+         is handed back apart from the request, which an attacker may fill. -->
+    <final id="resolved">
+      <donedata>
+        <content expr="({ok:true,request:req,signedRedirectUri:signedRedirectUri})" />
+      </donedata>
+    </final>
+    <final id="invalid">
+      <donedata>
+        <content expr="({ok:false,error:req.request_uri?'invalid_request_uri':'invalid_request_object'})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

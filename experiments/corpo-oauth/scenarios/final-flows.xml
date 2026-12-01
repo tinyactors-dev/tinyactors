@@ -1,0 +1,89 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="device-endpoints">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a>
+    </h:section>
+    <t:check name="A public client without redirect URIs registers for the device grant" />
+    <t:check name="The complete profile advertises the device authorization endpoint and the device grant type" />
+    <t:check name="The device authorization endpoint answers a device code, a user code, the verification URIs, the lifetime and the interval" />
+    <t:check name="The store keeps the device code by its hash only" />
+    <t:check name="The verification page without a code asks for one" />
+    <t:check name="An unknown or malformed user code is refused on the page" />
+    <t:check name="The user code is compared without case or the dash, the person signs in, and the page names the client, the access and the code to compare" />
+    <t:check name="A decision without the page's CSRF value and browser binding is refused" />
+    <t:check name="The person approves on the verification page" />
+    <t:check name="A user code that was decided cannot be used again" />
+    <t:check name="A device authorization request beyond the client's scope is invalid_scope" />
+  </t:scenario>
+  <t:scenario xml:id="device-polling">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a>
+    </h:section>
+    <t:check name="A poll before the person decides is authorization_pending" />
+    <t:check name="A poll sooner than the interval is slow_down, and the interval grows by 5 seconds" />
+    <t:check name="After approval the next poll gets the access token for the person, and a refresh token" />
+    <t:check name="The device's access token opens the protected resource" />
+    <t:check name="A device code is used once" />
+    <t:check name="The device's refresh token refreshes as any other" />
+    <t:check name="A device code the person denied is access_denied" />
+    <t:check name="A device code polled by another client is invalid_grant" />
+    <t:check name="A device code past its lifetime is expired_token" />
+    <t:check name="A client not registered for the device grant is unauthorized_client at both endpoints" />
+  </t:scenario>
+  <t:scenario xml:id="device-strict">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a>
+    </h:section>
+    <t:check name="A strict profile offers no device grant: no endpoint in its metadata, no registration for it, its endpoints answer 404 and the token endpoint unsupported_grant_type" />
+  </t:scenario>
+  <t:scenario xml:id="stateless-codes">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0199">rfc7636-b0199</h:a>
+    </h:section>
+    <t:check name="A stateless code is a JWE sealed with the server's own key (dir, A256GCM), and no grant is stored for it" />
+    <t:check name="The stateless code redeems for tokens with its verifier" />
+    <t:check name="A stateless code is still used once: its id is in the replay cache, a second use fails and revokes what the first issued" />
+    <t:check name="A stateless code changed in transit does not open: invalid_grant" />
+    <t:check name="A code made by anyone but the server, even encrypted to its published key, is refused" />
+  </t:scenario>
+  <t:scenario xml:id="stateless-plain-challenge">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0199">rfc7636-b0199</h:a>
+    </h:section>
+    <t:check name="A plain challenge carried inside a stateless code is encrypted: neither the code nor any of its decoded parts shows it" />
+    <t:check name="Only the server extracts the plain challenge: a wrong verifier fails, the right one redeems" />
+  </t:scenario>
+  <t:scenario xml:id="stateless-strict">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0199">rfc7636-b0199</h:a>
+    </h:section>
+    <t:check name="A strict profile issues stored codes: a random value, its grant stored by hash; a sealed code means nothing there" />
+  </t:scenario>
+  <t:scenario xml:id="signed-redirect-trusted">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0198">rfc9700-b0198</h:a>
+    </h:section>
+    <t:check name="A redirect URI inside a Request Object signed with the client's registered key is trusted without a registered match: the code goes there" />
+    <t:check name="The code issued to the signed redirect URI redeems with that redirect URI" />
+  </t:scenario>
+  <t:scenario xml:id="signed-redirect-only-there">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0198">rfc9700-b0198</h:a>
+    </h:section>
+    <t:check name="An unsigned request with the same redirect URI still needs an exact match: invalid_request" />
+    <t:check name="A redirect URI in an unsigned Request Object still needs an exact match" />
+    <t:check name="A redirect URI outside the signed object (in the query beside it) still needs an exact match" />
+    <t:check name="A Request Object not signed by the client's registered key earns no trust" />
+    <t:check name="A trusted redirect URI must still be an absolute URI without a fragment" />
+  </t:scenario>
+  <t:scenario xml:id="signed-redirect-strict">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0198">rfc9700-b0198</h:a>
+    </h:section>
+    <t:check name="A profile without the feature requires an exact match even inside a signed Request Object" />
+  </t:scenario>
+</t:feature-suite>

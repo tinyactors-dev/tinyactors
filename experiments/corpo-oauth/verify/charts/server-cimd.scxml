@@ -1,0 +1,330 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Client ID Metadata Documents (CIMD drafts 00 and 03, MCP registration), as a
+     client whose identifier is a URL meets them: the metadata advertises support;
+     the target's CIMD Service provisions a document and serves it with its own URL
+     as client_id; an authorization with that URL as client_id issues a code to
+     its document's redirect URI and no other; client identifier URLs that are not
+     https, carry a fragment or dot segments, name the issuer itself, a private
+     address or a document that does not exist are refused. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-cimd" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="client" expr="null" />
+    <data id="document" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'client-id-metadata-documents')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['cimd-03-b0090', 'cimd-03-b0091', 'cimd-00-b0033', 'cimd-00-b0034', 'mcp-auth-b0033'], 'client-id-metadata-documents')" />
+      </transition>
+      <transition target="discovered" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0090">cimd-03-b0090</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0091">cimd-03-b0091</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0033">cimd-00-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0034">cimd-00-b0034</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0033">mcp-auth-b0033</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="discovered">
+      <transition cond="context.metadata" target="advertised" />
+      <transition target="unseen" />
+    </state>
+    <state id="unseen">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'unseen', ['cimd-03-b0090', 'cimd-03-b0091', 'cimd-00-b0033', 'cimd-00-b0034', 'mcp-auth-b0033'], ('unseen'), ('no authorization server metadata was discovered, so no client identifier URL could be tried'))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0090">cimd-03-b0090</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0091">cimd-03-b0091</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0033">cimd-00-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0034">cimd-00-b0034</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0033">mcp-auth-b0033</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="advertised">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'advertised', ['cimd-03-b0090', 'cimd-03-b0091', 'cimd-00-b0033', 'cimd-00-b0034', 'mcp-auth-b0033'], (context.metadata &amp;&amp; context.metadata.client_id_metadata_document_supported === true), ('client_id_metadata_document_supported ' + JSON.stringify(context.metadata &amp;&amp; context.metadata.client_id_metadata_document_supported)))" />
+      </onentry>
+      <transition target="serviceGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0090">cimd-03-b0090</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0091">cimd-03-b0091</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0033">cimd-00-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0034">cimd-00-b0034</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-auth-b0033">mcp-auth-b0033</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="serviceGate">
+      <transition cond="!claimed(target, 'cimd-service')" target="invalidURLs">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'serviceGate', ['cimd-03-b0160', 'cimd-03-b0163', 'cimd-03-b0164', 'cimd-03-b0165', 'cimd-00-b0024', 'cimd-00-b0025', 'cimd-00-b0014', 'cimd-03-b0076', 'cimd-00-b0012', 'cimd-03-b0109', 'mcp-registration-b0020', 'mcp-registration-b0021', 'cimd-00-b0031', 'cimd-03-b0036', 'mcp-registration-b0023', 'cimd-03-b0089'], 'cimd-service')" />
+      </transition>
+      <transition target="provision" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0160">cimd-03-b0160</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0163">cimd-03-b0163</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0164">cimd-03-b0164</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0165">cimd-03-b0165</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0024">cimd-00-b0024</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0025">cimd-00-b0025</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0014">cimd-00-b0014</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0076">cimd-03-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0012">cimd-00-b0012</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0109">cimd-03-b0109</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0020">mcp-registration-b0020</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0021">mcp-registration-b0021</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0031">cimd-00-b0031</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0036">cimd-03-b0036</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0023">mcp-registration-b0023</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0089">cimd-03-b0089</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="provision">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'cimd', url: parseURL(target.issuer).origin + '/cimd', method: 'POST', json: {client_name: 'Verifier CIMD client', redirect_uris: ['https://verifier.example/cimd-callback'], token_endpoint_auth_method: 'none', grant_types: ['authorization_code'], response_types: ['code']}, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="provisioned">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="provisioned">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'provisioned', ['cimd-03-b0160', 'cimd-03-b0163', 'cimd-03-b0164', 'cimd-00-b0024', 'cimd-00-b0025', 'mcp-registration-b0016'], ((response.status === 201 || response.status === 200) &amp;&amp; jsonObject(response) !== null &amp;&amp; isHTTPS(jsonObject(response).client_id) &amp;&amp; parseURL(jsonObject(response).client_id).path.length &gt; 1), ('the CIMD Service: ' + describe(response)))" />
+      </onentry>
+      <transition target="keep" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0160">cimd-03-b0160</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0163">cimd-03-b0163</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0164">cimd-03-b0164</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0024">cimd-00-b0024</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0025">cimd-00-b0025</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0016">mcp-registration-b0016</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="keep">
+      <transition cond="jsonObject(response) &amp;&amp; isHTTPS(jsonObject(response).client_id)" target="keepClient" />
+      <transition target="invalidURLs" />
+    </state>
+    <state id="keepClient">
+      <onentry>
+        <assign location="client" expr="{client_id: jsonObject(response).client_id, token_endpoint_auth_method: 'none', redirect_uri: 'https://verifier.example/cimd-callback'}" />
+      </onentry>
+      <transition target="serve" />
+    </state>
+    <state id="serve">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'document', url: client.client_id, method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="served">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="served">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'served', ['cimd-03-b0165', 'cimd-03-b0076', 'cimd-00-b0014', 'mcp-registration-b0017'], (response.status === 200 &amp;&amp; isJSON(response) &amp;&amp; jsonObject(response).client_id === client.client_id &amp;&amp; stringArray(jsonObject(response).redirect_uris) &amp;&amp; typeof jsonObject(response).client_name === 'string'), ('the document at its URL: ' + describe(response)))" />
+      </onentry>
+      <transition target="authorize" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0165">cimd-03-b0165</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0076">cimd-03-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0014">cimd-00-b0014</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0017">mcp-registration-b0017</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="authorize">
+      <invoke id="authorizeGrant" src="server-grant.scxml">
+        <param name="client" expr="client" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.authorizeGrant" target="authorized">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="authorized">
+      <transition cond="codeIssued(grant)" target="exchange" />
+      <transition target="codeRefused" />
+    </state>
+    <state id="codeRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'codeRefused', ['cimd-00-b0012', 'cimd-03-b0109', 'mcp-registration-b0020', 'mcp-registration-b0021'], (false), ('an authorization request whose client_id is the document URL: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="otherRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0012">cimd-00-b0012</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0109">cimd-03-b0109</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0020">mcp-registration-b0020</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0021">mcp-registration-b0021</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="exchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, client, merge({grant_type: 'authorization_code', code: grant.result.callback.code, redirect_uri: client.redirect_uri, code_verifier: grant.verifier}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="exchanged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="exchanged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'exchanged', ['cimd-00-b0012', 'cimd-03-b0109', 'mcp-registration-b0020', 'mcp-registration-b0021', 'cimd-03-b0093'], (codeIssued(grant) &amp;&amp; response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).access_token === 'string'), ('a client known only by its document URL got a code and redeemed it: ' + describe(response)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'exchanged', ['cimd-03-b0089'], (grant.result.callback.iss === target.issuer), ('iss ' + JSON.stringify(grant.result.callback.iss)))" />
+      </onentry>
+      <transition target="otherRedirect" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0012">cimd-00-b0012</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0109">cimd-03-b0109</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0020">mcp-registration-b0020</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0021">mcp-registration-b0021</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0089">cimd-03-b0089</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0093">cimd-03-b0093</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="otherRedirect">
+      <invoke id="otherRedirectGrant" src="server-grant.scxml">
+        <param name="client" expr="merge(client, {redirect_uri: 'https://verifier.example/not-in-the-document'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.otherRedirectGrant" target="otherRedirectJudged">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="otherRedirectJudged">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'otherRedirectJudged', ['cimd-00-b0031', 'cimd-03-b0036', 'mcp-registration-b0023'], (grant.ok &amp;&amp; !grant.result.navigated), ('a redirect URI the document does not list: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="invalidURLs" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0031">cimd-00-b0031</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0036">cimd-03-b0036</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0023">mcp-registration-b0023</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="invalidURLs">
+      <invoke id="invalidURLsGrant" src="server-grant.scxml">
+        <param name="client" expr="({client_id: 'http://verifier.example/client.json', token_endpoint_auth_method: 'none', redirect_uri: 'https://verifier.example/callback'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.invalidURLsGrant" target="httpRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="httpRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'httpRefused', ['cimd-00-b0009', 'cimd-03-b0116', 'mcp-registration-b0016'], (grant.ok &amp;&amp; !codeIssued(grant)), ('an http client identifier URL: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="fragmentURL" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0009">cimd-00-b0009</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0116">cimd-03-b0116</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0016">mcp-registration-b0016</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="fragmentURL">
+      <invoke id="fragmentURLGrant" src="server-grant.scxml">
+        <param name="client" expr="({client_id: 'https://verifier.example/client.json#part', token_endpoint_auth_method: 'none', redirect_uri: 'https://verifier.example/callback'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.fragmentURLGrant" target="fragmentRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="fragmentRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'fragmentRefused', ['cimd-00-b0009'], (grant.ok &amp;&amp; !codeIssued(grant)), ('a client identifier URL with a fragment: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="dotURL" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0009">cimd-00-b0009</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="dotURL">
+      <invoke id="dotURLGrant" src="server-grant.scxml">
+        <param name="client" expr="({client_id: 'https://verifier.example/a/../client.json', token_endpoint_auth_method: 'none', redirect_uri: 'https://verifier.example/callback'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.dotURLGrant" target="dotRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="dotRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'dotRefused', ['cimd-00-b0009'], (grant.ok &amp;&amp; !codeIssued(grant)), ('a client identifier URL with a dot segment: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="issuerURL" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0009">cimd-00-b0009</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="issuerURL">
+      <invoke id="issuerURLGrant" src="server-grant.scxml">
+        <param name="client" expr="({client_id: target.issuer, token_endpoint_auth_method: 'none', redirect_uri: 'https://verifier.example/callback'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.issuerURLGrant" target="issuerRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="issuerRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'issuerRefused', ['cimd-03-b0098'], (grant.ok &amp;&amp; !codeIssued(grant)), ('the issuer identifier as a client identifier URL: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="ssrfGate" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0098">cimd-03-b0098</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="ssrfGate">
+      <transition cond="target.conduct &amp;&amp; target.conduct.ssrfProbes" target="privateURL" />
+      <transition target="privateNotSent" />
+    </state>
+    <state id="privateNotSent">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'privateNotSent', ['cimd-03-b0112', 'cimd-03-b0115', 'cimd-00-b0048', 'cimd-03-b0113', 'cimd-03-b0114'], ('unseen'), ('not sent: a client identifier URL on a private address asks the target to fetch it, a probe sent only to a test deployment (the descriptor\'s conduct, ssrf-probes)'))" />
+      </onentry>
+      <transition target="missingDocument" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0112">cimd-03-b0112</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0115">cimd-03-b0115</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0048">cimd-00-b0048</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0113">cimd-03-b0113</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0114">cimd-03-b0114</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="privateURL">
+      <invoke id="privateURLGrant" src="server-grant.scxml">
+        <param name="client" expr="({client_id: 'https://127.0.0.1/client.json', token_endpoint_auth_method: 'none', redirect_uri: 'https://verifier.example/callback'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.privateURLGrant" target="privateRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="privateRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'privateRefused', ['cimd-03-b0112', 'cimd-03-b0115', 'cimd-00-b0048', 'cimd-03-b0113', 'cimd-03-b0114'], (grant.ok &amp;&amp; !codeIssued(grant)), ('a client identifier URL on a private address: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="missingDocument" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0112">cimd-03-b0112</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0115">cimd-03-b0115</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0048">cimd-00-b0048</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0113">cimd-03-b0113</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0114">cimd-03-b0114</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="missingDocument">
+      <invoke id="missingDocumentGrant" src="server-grant.scxml">
+        <param name="client" expr="({client_id: parseURL(target.issuer).origin + '/cimd/verifier-no-such-document', token_endpoint_auth_method: 'none', redirect_uri: 'https://verifier.example/callback'})" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.missingDocumentGrant" target="missingRefused">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="missingRefused">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'missingRefused', ['cimd-03-b0078', 'cimd-00-b0027', 'cimd-03-b0076', 'cimd-00-b0030', 'cimd-03-b0087', 'mcp-registration-b0024'], (grant.ok &amp;&amp; !codeIssued(grant)), ('a client identifier URL whose document does not exist: ' + outcome(grant)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0078">cimd-03-b0078</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0027">cimd-00-b0027</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0076">cimd-03-b0076</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-00-b0030">cimd-00-b0030</h:a> <h:a rel="specification" href="../../claims/registry.xml#cimd-03-b0087">cimd-03-b0087</h:a> <h:a rel="specification" href="../../claims/registry.xml#mcp-registration-b0024">mcp-registration-b0024</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

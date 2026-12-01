@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" version="1" profile="shared">
+  <t:scenario xml:id="mcp-policy-discovery">
+    <h:section>
+      <h:p>HTTP AS/RS policy checks. CIMD retrieval uses explicit document processor fixtures; TLS and cache mechanics are verified separately.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0036">mcp-auth-b0036</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0037">mcp-auth-b0037</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0034">mcp-auth-b0034</h:a>
+    </h:section>
+    <t:check name="MCP authorization server provides issuer-matched RFC8414 discovery" />
+    <t:check name="Dynamic provider exposes the optional OpenID discovery alternative" />
+    <t:check name="Advertised Dynamic Client Registration supports public Basic and POST clients" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-policy-consent-host">
+    <h:section>
+      <h:p>HTTP AS/RS policy checks. CIMD retrieval uses explicit document processor fixtures; TLS and cache mechanics are verified separately.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0020">mcp-security-b0020</h:a>
+    </h:section>
+    <t:check name="Consent displays the actual selected redirect hostname and full URI" />
+    <t:check name="Consent escapes client-controlled display fields" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-policy-cimd">
+    <h:section>
+      <h:p>HTTP AS/RS policy checks. CIMD retrieval uses explicit document processor fixtures; TLS and cache mechanics are verified separately.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0033">mcp-auth-b0033</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0020">mcp-registration-b0020</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0021">mcp-registration-b0021</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0023">mcp-registration-b0023</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0024">mcp-registration-b0024</h:a>
+    </h:section>
+    <t:check name="Advertised CIMD support fetches an unknown HTTPS URL-formatted client identifier" />
+    <t:check name="Fetched CIMD client identifiers must match the requested URL exactly" />
+    <t:check name="CIMD identity mismatch revokes only that client persisted families" />
+    <t:check name="CIMD processing rejects nonobjects and missing required metadata" />
+    <t:check name="CIMD authorization applies exact registered redirect matching before any redirect" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-policy-resource-audience">
+    <h:section>
+      <h:p>HTTP AS/RS policy checks. CIMD retrieval uses explicit document processor fixtures; TLS and cache mechanics are verified separately.</h:p>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0013">mcp-security-b0013</h:a>
+    </h:section>
+    <t:check name="MCP resource rejects a signed access token issued for another resource" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-policy-native-gap"><h:section><h:a rel="specification" href="../claims/registry.xml#mcp-security-b0015">MCP redirect policy is explicitly separate from general OAuth native support</h:a></h:section><t:check name="MCP rejects custom-scheme redirects while its general OAuth policy remains separate" /></t:scenario>
+  <t:scenario xml:id="mcp-policy-self-asserted-metadata">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0370">Self-asserted client metadata needs impersonation-risk mitigation</h:a>
+      <h:p>Actual HTTP consent for client-provided branding and independently hosted links. The warning does not establish domain ownership, malware scanning or external page safety.</h:p>
+    </h:section>
+    <t:check name="Consent warns about self-asserted names and links before showing client links" />
+  </t:scenario>
+  <t:scenario xml:id="mcp-redirect-admission"><h:section><h:a rel="specification" href="../claims/registry.xml#mcp-security-b0015">MCP redirect boundary</h:a></h:section><t:check name="MCP accepts typed native loopback redirects without opening custom schemes" /></t:scenario>
+  <t:scenario xml:id="registration-admission-limit"><h:section><h:p>Processor-side admission is bounded before parsing metadata or creating a client.</h:p></h:section><t:check name="Open registration admission rejects excess requests before creating another client" /></t:scenario>
+  <t:scenario xml:id="metadata-link-association"><h:section><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0142">Compare metadata link hosts with registered redirects</h:a></h:section><t:check name="Client links report a different host or scheme from every registered redirect" /></t:scenario>
+  <t:scenario xml:id="cimd-client-origin-display"><h:section><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0110">Display Client Identifier URL origin</h:a></h:section><t:check name="CIMD consent shows the Client Identifier URL hostname independently of client branding" /></t:scenario>
+  <t:scenario xml:id="mcp-loopback-identity-warning"><h:section><h:a rel="specification" href="../claims/registry.xml#mcp-security-b0018">Localhost destinations do not identify an application</h:a></h:section><t:check name="Localhost-only redirects receive an additional application identity warning" /></t:scenario>
+</t:feature-suite>

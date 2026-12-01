@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An independent OpenID relying party written with oauth4webapi
+     (verify/bindings/client-oauth4webapi-rp.mjs): the Authorization Code Flow
+     with PKCE, state and nonce, the ID token from the token endpoint, UserInfo
+     (signed responses checked), the issuer configured out of band. -->
+<v:target xmlns:v="urn:corpo:verify" name="client-oauth4webapi-rp" version="1">
+  <v:description>An OpenID relying party written with oauth4webapi 3.8.9, code flow</v:description>
+  <v:role>relying-party</v:role>
+  <v:profile>oidc-basic</v:profile>
+  <v:features>
+    <v:feature name="authorization-code"/>
+    <v:feature name="userinfo"/>
+    <v:feature name="signed-userinfo"/>
+    <v:feature name="dynamic-registration"/>
+  </v:features>
+  <v:bindings>
+    <v:binding name="client-driver" module="../bindings/client-oauth4webapi-rp.mjs"/>
+  </v:bindings>
+</v:target>

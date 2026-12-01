@@ -1,0 +1,207 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="resource" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="claims" expr="null" />
+    <data id="outcome" expr="null" />
+    <data id="cacheKey" expr="''" />
+    <data id="currentTime" expr="0" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="check">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="check">
+      <transition cond="typeof req.bearer === 'string' &amp;&amp; req.bearer.length &gt; 0 &amp;&amp; offers(cfg,'resource-introspection-cache')" target="cacheKey" />
+      <transition cond="typeof req.bearer === 'string' &amp;&amp; req.bearer.length &gt; 0" target="verify" />
+      <transition target="unauthorized" />
+    </state>
+    <state id="verify">
+      <invoke id="access" src="access-check.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.access" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.access" cond="_event.data.ok &amp;&amp; offers(cfg,'resource-introspection-cache')" target="cacheStore">
+        <assign location="claims" expr="_event.data.claims" />
+      </transition>
+      <transition event="done.invoke.access" cond="_event.data.ok" target="scope">
+        <assign location="claims" expr="_event.data.claims" />
+      </transition>
+      <transition event="done.invoke.access" target="unauthorized" />
+    </state>
+    <!-- RFC 7662 2.2: "The response MAY be cached by the protected resource ... at
+         the cost of liveness". The resource keeps the token state it obtained
+         (active, with the token's claims) for at most cfg.resourceCacheSeconds,
+         and never past the token's exp (RFC 7662 4: "MUST NOT be cached beyond the
+         time indicated therein"). Only active answers are kept. -->
+    <state id="cacheKey">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="cacheKey">
+          <content expr="({value:req.bearer})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="cacheTime">
+        <assign location="cacheKey" expr="_event.data.digest" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#rfc7662-b0087">rfc7662-b0087</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0167">rfc7662-b0167</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="cacheTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="cacheNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="cacheLookup">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="cacheLookup">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="cacheLookup">
+          <content expr="({namespace:'resource-cache',key:cacheKey})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; typeof _event.data.value.expires==='number' &amp;&amp; _event.data.value.expires&gt;currentTime &amp;&amp; _event.data.value.claims &amp;&amp; _event.data.value.claims.exp&gt;currentTime &amp;&amp; !_event.data.value.claims.cnf &amp;&amp; req.scheme!=='DPoP'" target="scope">
+        <assign location="claims" expr="_event.data.value.claims" />
+      </transition>
+      <transition event="get.ok" target="verify" />
+    </state>
+    <state id="cacheStore">
+      <onentry>
+        <send type="urn:corpo:store" event="put" id="cacheStore">
+          <content expr="({namespace:'resource-cache',key:cacheKey,value:{claims:claims,expires:Math.min(claims.exp,currentTime+(Number.isSafeInteger(cfg.resourceCacheSeconds)&amp;&amp;cfg.resourceCacheSeconds&gt;=0?cfg.resourceCacheSeconds:60))}})" />
+        </send>
+      </onentry>
+      <transition event="put.ok" target="scope" />
+    </state>
+    <state id="scope">
+      <transition cond="typeof claims.scope === 'string' &amp;&amp; claims.scope.split(' ').indexOf('mcp:read') &gt;= 0" target="allowed" />
+      <transition target="forbidden" />
+    </state>
+    <state id="allowed">
+      <transition cond="req.method === 'initialize'" target="initialize" />
+      <transition cond="req.method === 'notifications/initialized'" target="notified" />
+      <transition cond="req.method === 'tools/list'" target="list" />
+      <transition cond="req.method === 'tools/call' &amp;&amp; req.params &amp;&amp; req.params.name === 'whoami'" target="call" />
+      <transition cond="req.method === 'tools/call' &amp;&amp; req.params &amp;&amp; req.params.name === 'recent-sign-in' &amp;&amp; offers(cfg,'resource-step-up')" target="stepUpTime" />
+      <transition cond="req.method === 'ping'" target="ping" />
+      <transition target="unknown" />
+    </state>
+    <!-- RFC 9470 3 with RFC 9728 5.1 (registration stream): a tool that needs a
+         recent authentication answers an access token whose auth_time is older
+         than its max_age with a challenge that combines max_age with the
+         resource_metadata parameter. -->
+    <state id="stepUpTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="stepUpNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="typeof claims.auth_time==='number' &amp;&amp; isFinite(claims.auth_time) &amp;&amp; _event.data.seconds-claims.auth_time&lt;=stepUpMaxAge(cfg)" target="recentSignIn" />
+      <transition event="now.ok" target="stepUp" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9728-b0102">rfc9728-b0102</h:a></h:p></h:aside>
+    </state>
+    <final id="recentSignIn">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{jsonrpc:'2.0',id:req.rpcId,result:{content:[{type:'text',text:String(claims.auth_time)}]}}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="stepUp">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:401,headers:{'Cache-Control':'no-store','WWW-Authenticate':'Bearer error=&quot;insufficient_user_authentication&quot;, error_description=&quot;A more recent authentication is required&quot;, max_age=&quot;'+stepUpMaxAge(cfg)+'&quot;, resource_metadata=&quot;'+cfg.resourceMetadata+'&quot;'},body:{error:'insufficient_user_authentication'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="initialize">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({jsonrpc:'2.0',id:req.rpcId,result:({protocolVersion:cfg.mcpVersion,capabilities:{tools:{}},serverInfo:{name:'corpo-demo',version:'0.1.0'}})})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="list">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({jsonrpc:'2.0',id:req.rpcId,result:({tools:[{name:'whoami',description:'Returns your corpo.dev subject',inputSchema:{type:'object',properties:{},additionalProperties:false}}].concat(offers(cfg,'resource-step-up')?[{name:'recent-sign-in',description:'Returns when you last signed in; needs a recent sign-in',inputSchema:{type:'object',properties:{},additionalProperties:false}}]:[])})})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="call">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({jsonrpc:'2.0',id:req.rpcId,result:({content:[{type:'text',text:claims.sub}]})})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="ping">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({jsonrpc:'2.0',id:req.rpcId,result:({})})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="notified">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:202,headers:{},body:''}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="unknown">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({jsonrpc:'2.0',id:req.rpcId,error:{code:-32601,message:'Method not found'}})}))" />
+        </send>
+      </onentry>
+    </final>
+    <!-- RFC 9728 5.1 and RFC 9449 7.1 (feature dpop-access-binding): beside
+         the Bearer challenge, a DPoP challenge with its algorithms and the
+         resource_metadata parameter, so a client picks the scheme it supports. -->
+    <final id="unauthorized">
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9728-b0101">rfc9728-b0101</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0107">rfc9728-b0107</h:a></h:p></h:aside>
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:401,headers:({'WWW-Authenticate':'Bearer resource_metadata=&quot;' + cfg.resourceMetadata + '&quot;, scope=&quot;mcp:read&quot;' + (typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0?', error=&quot;invalid_token&quot;':'') + dpopChallenge(cfg,typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0?'invalid_token':'')}),body:(typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0?{error:'invalid_token'}:{})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="forbidden">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:403,headers:({'WWW-Authenticate':'Bearer error=&quot;insufficient_scope&quot;, scope=&quot;mcp:read&quot;'}),body:({error:'insufficient_scope'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:503,headers:{},body:({error:'temporarily_unavailable'})}))" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

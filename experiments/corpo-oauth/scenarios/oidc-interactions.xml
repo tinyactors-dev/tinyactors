@@ -1,0 +1,328 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:interaction-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" version="1">
+  <t:scenario xml:id="oidc-none-and-selection-rejected">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0131">oidc-core-b0131</h:a>
+    </h:section>
+    <t:step name="request" operation="authorize">
+      <t:param name="prompt" value="none select_account" />
+      <t:assert path="parameters.error" equals="invalid_request" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-negative-max-age">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0134">oidc-core-b0134</h:a>
+    </h:section>
+    <t:step name="request" operation="authorize">
+      <t:param name="max_age" value="-1" />
+      <t:assert path="parameters.error" equals="invalid_request" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-unsafe-max-age">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0134">oidc-core-b0134</h:a>
+    </h:section>
+    <t:step name="request" operation="authorize">
+      <t:param name="max_age" value="9007199254740992" />
+      <t:assert path="parameters.error" equals="invalid_request" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-long-max-age">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0134">oidc-core-b0134</h:a>
+    </h:section>
+    <t:step name="request" operation="authorize">
+      <t:param name="max_age" value="40000000" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" ref="fixtures.owner.subject" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-silent-without-hint">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0136">oidc-core-b0136</h:a>
+    </h:section>
+    <t:step name="request" operation="authorize">
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" ref="fixtures.owner.subject" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-current-session">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0136">oidc-core-b0136</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0150">oidc-core-b0150</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.owner.hint" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" ref="fixtures.owner.subject" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-expired-current-session">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0136">oidc-core-b0136</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0150">oidc-core-b0150</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.expiredHint" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" ref="fixtures.owner.subject" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-signature-rejected">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0150">oidc-core-b0150</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.tamperedHint" />
+      <t:assert path="parameters.error" equals="invalid_request" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-foreign-issuer-rejected">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0150">oidc-core-b0150</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.foreignIssuer" />
+      <t:assert path="parameters.error" equals="invalid_request" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-foreign-audience-rejected">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0150">oidc-core-b0150</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.foreignAudience" />
+      <t:assert path="parameters.error" equals="invalid_request" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-access-token-rejected">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0150">oidc-core-b0150</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.accessAsHint" />
+      <t:assert path="parameters.error" equals="invalid_request" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-malformed-rejected">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0150">oidc-core-b0150</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" value="not-a-jwt" />
+      <t:assert path="parameters.error" equals="invalid_request" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-is-not-authentication">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0136">oidc-core-b0136</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0160">oidc-core-b0160</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.owner.hint" />
+      <t:param name="browserBinding" value="no-session" />
+      <t:assert path="parameters.error" equals="login_required" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-silent-subject-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0136">oidc-core-b0136</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0149">oidc-core-b0149</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.other.hint" />
+      <t:assert path="parameters.error" equals="login_required" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-hint-interactive-subject-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0149">oidc-core-b0149</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.other.hint" />
+      <t:param name="prompt" value="login" />
+      <t:assert path="upstream.prompt" type="absent" />
+      <t:assert path="upstream.claims" equals="{&quot;id_token&quot;:{&quot;auth_time&quot;:{&quot;essential&quot;:true}}}" />
+    </t:step>
+    <t:step name="authenticate" operation="authenticate">
+      <t:assert path="parameters.error" equals="login_required" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-select-account-disables-session-reuse">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0131">oidc-core-b0131</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="prompt" value="select_account" />
+      <t:assert path="upstream.prompt" equals="select_account" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+    <t:step name="authenticate" operation="authenticate">
+      <t:param name="error" value="access_denied" />
+      <t:assert path="parameters.error" equals="account_selection_required" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-select-account-hint-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0131">oidc-core-b0131</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0149">oidc-core-b0149</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="prompt" value="select_account" />
+      <t:param name="id_token_hint" ref="fixtures.owner.hint" />
+      <t:assert path="upstream.prompt" equals="select_account" />
+    </t:step>
+    <t:step name="authenticate" operation="authenticate">
+      <t:param name="subject" value="google-user-b" />
+      <t:assert path="parameters.error" equals="login_required" />
+      <t:assert path="parameters.code" type="absent" />
+    </t:step>
+    <t:step name="original-session" operation="authorize">
+      <t:param name="id_token_hint" ref="fixtures.owner.hint" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" ref="fixtures.owner.subject" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-prompt-login-explicit-max-age">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0129">oidc-core-b0129</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0157">oidc-core-b0157</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="prompt" value="login" />
+      <t:param name="max_age" value="10000" />
+      <t:assert path="upstream.prompt" type="absent" />
+      <t:assert path="upstream.max_age" type="absent" />
+      <t:assert path="parameters.code" type="absent" />
+      <t:assert path="upstream.claims" equals="{&quot;id_token&quot;:{&quot;auth_time&quot;:{&quot;essential&quot;:true}}}" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-prompt-login-and-selection">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0131">oidc-core-b0131</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0157">oidc-core-b0157</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="prompt" value="login select_account" />
+      <t:assert path="upstream.prompt" equals="select_account" />
+      <t:assert path="parameters.code" type="absent" />
+      <t:assert path="upstream.claims" equals="{&quot;id_token&quot;:{&quot;auth_time&quot;:{&quot;essential&quot;:true}}}" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-select-account-matching-hint-completes">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0131">oidc-core-b0131</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0136">oidc-core-b0136</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="prompt" value="select_account" />
+      <t:param name="id_token_hint" ref="fixtures.owner.hint" />
+      <t:assert path="upstream.prompt" equals="select_account" />
+    </t:step>
+    <t:step name="authenticate" operation="authenticate">
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" ref="fixtures.owner.subject" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-select-account-can-switch-users">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0131">oidc-core-b0131</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="prompt" value="select_account" />
+      <t:assert path="upstream.prompt" equals="select_account" />
+    </t:step>
+    <t:step name="authenticate" operation="authenticate">
+      <t:param name="subject" value="google-user-b" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" ref="fixtures.other.subject" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-display-page">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0743">oidc-core-b0743</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="display" value="page" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" type="present" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-display-popup">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0743">oidc-core-b0743</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="display" value="popup" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" type="present" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-display-touch">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0743">oidc-core-b0743</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="display" value="touch" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" type="present" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-display-wap">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0743">oidc-core-b0743</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="display" value="wap" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.sub" type="present" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-none-without-session">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0160">oidc-core-b0160</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0175">oidc-core-b0175</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="browserBinding" value="not-authenticated" />
+      <t:assert path="parameters.error" equals="login_required" />
+      <t:assert path="parameters.code" type="absent" />
+      <t:assert path="upstream.prompt" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-none-needs-new-consent">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0177">oidc-core-b0177</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="scope" value="openid mcp:read offline_access" />
+      <t:assert path="parameters.error" equals="consent_required" />
+      <t:assert path="parameters.code" type="absent" />
+      <t:assert path="upstream.prompt" type="absent" />
+    </t:step>
+  </t:scenario>
+  <t:scenario xml:id="oidc-code-acr-preferences">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0747">oidc-core-b0747</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0475">oidc-core-b0475</h:a>
+    </h:section>
+    <t:step name="authorize" operation="authorize">
+      <t:param name="acr_values" value="unavailable high-assurance" />
+      <t:assert path="parameters.code" type="present" />
+      <t:assert path="identity.acr" equals="0" />
+      <t:assert path="identity.sub" type="present" />
+    </t:step>
+  </t:scenario>
+</t:interaction-suite>

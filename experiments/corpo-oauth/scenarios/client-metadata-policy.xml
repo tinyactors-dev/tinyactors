@@ -1,0 +1,67 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="metadata-cimd-port">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="explicit port URL client is accepted" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-cimd-fetch-abort">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="document failure 404 aborts before login" />
+    <t:check name="document failure 503 aborts before login" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-cimd-redirects">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="native URL client supports loopback port exception" />
+    <t:check name="native loopback varies only port http://127.0.0.1:45678/other" />
+    <t:check name="native loopback varies only port http://127.0.0.2:9000/cb" />
+    <t:check name="native loopback varies only port http://127.0.0.1:9000/cb?extra=1" />
+    <t:check name="web URL client uses exact redirect matching" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-untagged-name">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="untagged multilingual name is returned unchanged" />
+    <t:check name="untagged multilingual name reaches consent unchanged" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-ignore-software-statement">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="unsupported software statement is ignored" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-generated-identifier">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="server generated ID does not use URL client namespace" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-preregistered-url">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="pre-associated URL metadata does not fetch document" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-cimd-issuer">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="URL client authorization includes issuer" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-trusted-identifiers">
+    <h:section>
+      <h:p>Deterministic client metadata consumer and registration policy, scoped separately from external publisher and transport duties.</h:p>
+    </h:section>
+    <t:check name="trusted issuer or resource cannot be client https://corpo.dev" />
+    <t:check name="trusted issuer or resource cannot be client https://corpo.dev/mcp" />
+    <t:check name="trusted issuer or resource cannot be client https://accounts.google.com" />
+    <t:check name="trusted issuer or resource cannot be client accounts.google.com" />
+  </t:scenario>
+  <t:scenario xml:id="metadata-cimd-families"><h:section><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0081">Terminal identity mismatch invalidates families</h:a></h:section><t:check name="a transient fetch failure preserves an outstanding family"/><t:check name="an explicit client identifier mismatch revokes its outstanding families"/><t:check name="terminal mismatch does not revoke another client family"/></t:scenario>
+</t:feature-suite>

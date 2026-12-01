@@ -1,0 +1,856 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="authorize" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="currentTime" expr="null" />
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="validation" expr="null" />
+    <data id="identity" expr="null" />
+    <data id="subject" expr="''" />
+    <data id="csrf" expr="''" />
+    <data id="code" expr="''" />
+    <data id="codeHash" expr="''" />
+    <data id="grant" expr="null" />
+    <data id="authTime" expr="null" />
+    <data id="authTimeVerified" expr="false" />
+    <data id="session" expr="null" />
+    <data id="sessionEpoch" expr="null" />
+    <data id="hintSubject" expr="null" />
+    <data id="outcome" expr="null" />
+    <data id="appliedProfiles" expr="[]" />
+    <data id="oidc" expr="null" />
+    <data id="profileRecord" expr="null" />
+    <data id="pairwiseSalt" expr="''" />
+    <data id="pkceOmitted" expr="false" />
+    <data id="signedRedirectUri" expr="''" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="compatibility">
+    <onentry>
+      <send event="transaction.expired" id="transactionDeadline" delay="300s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="transactionDeadline" />
+    </onexit>
+    <transition event="transaction.expired" target="expired" />
+    <state id="resolve">
+      <invoke id="resolve" src="client-resolve.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.resolve" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.resolve" cond="_event.data.ok" target="requestObject">
+        <assign location="client" expr="_event.data.client" />
+      </transition>
+      <transition event="done.invoke.resolve" cond="uri(req.client_id) &amp;&amp; uri(req.client_id).scheme==='https'" target="invalidClient" />
+      <transition event="done.invoke.resolve" target="invalid" />
+    </state>
+    <!-- The authorization request (OAuth 2.1 4.1.1, OIDC Core 3.1.2.2), checked
+         in order. Until the redirect URI is known to be the client's, an error
+         stays local (invalid); after it, it goes back to the client
+         (protocolError, with the error in validation). -->
+    <state id="validate" initial="validateRedirect">
+      <onexit>
+        <!-- This runs before the executable content of the transition that
+             leaves validate (validateClaims assigns req.claimsObject there), so
+             the claims request is read from req.claims here. -->
+        <assign location="req.requireAuthTime" expr="cfg.features.oidc===true &amp;&amp; has(req.scope,'openid') &amp;&amp; (client.require_auth_time===true || claimsAuthTimeEssential(claimsRequest(Object.assign({},req,{claimsObject:req.claimsObject || (req.claims ? claimsObject(req.claims) : undefined)}),cfg)))" />
+      </onexit>
+      <state id="validateRedirect">
+        <!-- OIDC Core 3.1.2.1: redirect_uri is REQUIRED in an OpenID request. -->
+        <transition cond="has(req.scope,'openid') &amp;&amp; !req.redirect_uri" target="invalid" />
+        <!-- A client with one registered redirect URI may omit it. -->
+        <transition cond="!req.redirect_uri &amp;&amp; client.redirect_uris.length===1" target="redirectRegistered">
+          <assign location="req.redirect_uri" expr="client.redirect_uris[0]" />
+        </transition>
+        <transition target="redirectRegistered" />
+      </state>
+      <state id="redirectRegistered">
+        <!-- "The redirect URI MUST be an absolute URI ... MUST NOT include a fragment component" -->
+        <transition cond="!redirectValid(req.redirect_uri,client.application_type || 'web',cfg.profile,client.grant_types.indexOf('implicit')&gt;=0)" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a></h:p></h:aside>
+        </transition>
+        <!-- "MUST reject authorization requests that specify a redirect URI that
+             doesn't exactly match one that was registered" (a native loopback
+             redirect may vary its port) -->
+        <!-- RFC 9700 4.1.3: "If the origin and integrity of the authorization request
+             containing the redirect URI can be verified ... the authorization server
+             MAY trust the redirect URI without further checks": a redirect URI that
+             came inside a Request Object signed with the client's registered key
+             (request-resolve.scxml), where the profile offers it. -->
+        <transition cond="signedRedirectTrusted(cfg,signedRedirectUri,req)" target="validateResponseType">
+          <assign location="req.response_type" expr="req.response_type===undefined?undefined:responseType(req.response_type)" />
+        </transition>
+        <transition cond="!client.redirect_uris.some(function(registered){return redirectMatches(req.redirect_uri,registered,client.application_type)})" target="invalid">
+          <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0130">oauth21-17-b0130</h:a></h:p></h:aside>
+        </transition>
+        <transition target="validateResponseType">
+          <assign location="req.response_type" expr="req.response_type===undefined?undefined:responseType(req.response_type)" />
+        </transition>
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0198">rfc9700-b0198</h:a></h:p></h:aside>
+      </state>
+      <state id="validateResponseType">
+        <!-- "If an authorization request is missing the response_type parameter, or
+             if the response type is not understood ... MUST return an error" -->
+        <transition cond="req.response_type===undefined" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Missing response_type')" />
+        </transition>
+        <transition cond="cfg.features.responseTypes.indexOf(req.response_type)&lt;0" target="protocolError">
+          <assign location="validation" expr="fail('unsupported_response_type','Unsupported response type')" />
+        </transition>
+        <!-- The client must have registered the response type and its grant. -->
+        <transition cond="client.response_types.indexOf(req.response_type)&lt;0 || has(req.response_type,'code') &amp;&amp; client.grant_types.indexOf('authorization_code')&lt;0 || req.response_type!=='code' &amp;&amp; client.grant_types.indexOf('implicit')&lt;0" target="protocolError">
+          <assign location="validation" expr="fail('unauthorized_client','Grant not registered')" />
+        </transition>
+        <!-- OAuth 2.0 Multiple Response Types: no query response mode for a response
+             that carries tokens; fragment only where implicit is offered. -->
+        <!-- RFC 9700 4.16 (web-message): an in-browser message to an https redirect origin. -->
+        <transition cond="req.response_mode==='web_message' &amp;&amp; offers(cfg,'web-message') &amp;&amp; !webMessageOrigin(req.redirect_uri)" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Web messages go to an https origin only')" />
+        </transition>
+        <transition cond="req.response_mode &amp;&amp; (cfg.features.implicit?['query','fragment','form_post']:['query','form_post']).concat(offers(cfg,'web-message')?['web_message']:[]).indexOf(req.response_mode)&lt;0 || req.response_type!=='code' &amp;&amp; req.response_mode==='query'" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Unsupported response mode')" />
+        </transition>
+        <transition target="validateUnsupported" />
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0251">oauth21-17-b0251</h:a></h:p></h:aside>
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0420">rfc9700-b0420</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0421">rfc9700-b0421</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0142">rfc9700-b0142</h:a></h:p></h:aside>
+      </state>
+      <state id="validateUnsupported">
+        <!-- OIDC Core 6: request objects, request URIs and inline registration are
+             not offered here (a request object was already folded in, if any). -->
+        <transition cond="req.request" target="protocolError">
+          <assign location="validation" expr="fail('request_not_supported','Request objects are not supported')" />
+        </transition>
+        <transition cond="req.request_uri" target="protocolError">
+          <assign location="validation" expr="fail('request_uri_not_supported','Request URIs are not supported')" />
+        </transition>
+        <transition cond="req.registration" target="protocolError">
+          <assign location="validation" expr="fail('registration_not_supported','Inline registration is not supported')" />
+        </transition>
+        <transition target="validateShapes" />
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0570">oidc-core-b0570</h:a></h:p></h:aside>
+      </state>
+      <state id="validateShapes">
+        <!-- Values a parameter may not take; unrecognized parameters are ignored
+             ("MUST ignore unrecognized request parameters"). -->
+        <transition cond="req.nonce!==undefined &amp;&amp; (typeof req.nonce!=='string' || !req.nonce)" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid nonce')" />
+        </transition>
+        <transition cond="req.state!==undefined &amp;&amp; typeof req.state!=='string'" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid state')" />
+        </transition>
+        <transition cond="req.id_token_hint!==undefined &amp;&amp; (typeof req.id_token_hint!=='string' || !req.id_token_hint)" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid ID token hint')" />
+        </transition>
+        <transition target="validatePKCE" />
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0178">oauth21-17-b0178</h:a></h:p></h:aside>
+      </state>
+      <state id="validatePKCE">
+        <!-- Optional (tokens stream): a confidential OpenID client using the nonce
+             instead of PKCE (OAuth 2.1 7.5.1, RFC 9700 2.1.1), and a client the
+             deployment lists as still migrating from plain (OAuth 2.1 7.5.2). -->
+        <transition cond="pkceNonceAlternative(req,client,cfg)" target="validateResource">
+          <assign location="pkceOmitted" expr="true" />
+        </transition>
+        <transition cond="req.response_type==='code' &amp;&amp; req.code_challenge_method==='plain' &amp;&amp; plainPkceClient(cfg,client) &amp;&amp; typeof req.code_challenge==='string' &amp;&amp; /^[A-Za-z0-9._~-]{43,128}$/.test(req.code_challenge)" target="validateResource" />
+        <!-- "authorization servers MUST enforce their use": a code request carries an
+             S256 challenge of 43 base64url characters (RFC 7636 4.2, 4.4.1). -->
+        <transition cond="has(req.response_type,'code') &amp;&amp; (typeof req.code_challenge!=='string' || req.code_challenge_method!=='S256' || !/^[A-Za-z0-9_-]{43}$/.test(req.code_challenge))" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','S256 PKCE is required')" />
+        </transition>
+        <transition target="validateResource" />
+        <h:aside class="specification-links">
+          <h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0267">oauth21-17-b0267</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0268">oauth21-17-b0268</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0254">oauth21-17-b0254</h:a></h:p>
+          <h:p><h:a rel="specification" href="../claims/registry.xml#rfc7636-b0132">rfc7636-b0132</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0137">rfc7636-b0137</h:a></h:p>
+        </h:aside>
+      </state>
+      <state id="validateResource">
+        <!-- RFC 8707: the one protected resource, the default when none is named. -->
+        <transition cond="req.resource!==undefined &amp;&amp; req.resource!==cfg.resource" target="protocolError">
+          <assign location="validation" expr="fail('invalid_target','Unknown resource')" />
+        </transition>
+        <transition target="validateScope">
+          <assign location="req.resource" expr="cfg.resource" />
+          <!-- "MUST either process the request using a predefined default value" -->
+          <assign location="req.scope" expr="req.scope===undefined?'mcp:read':req.scope" />
+        </transition>
+      </state>
+      <state id="validateScope">
+        <!-- RFC 6749 3.3: scope-token = 1*( %x21 / %x23-5B / %x5D-7E ), space-delimited. -->
+        <transition cond="typeof req.scope!=='string' || !/^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*(?![\s\S])/.test(req.scope)" target="protocolError">
+          <assign location="validation" expr="fail('invalid_scope','Malformed scope')" />
+        </transition>
+        <!-- OIDC Core 3.1.2.1: scope values the server does not understand are
+             ignored in an OpenID request; they are never granted. -->
+        <transition cond="cfg.features.oidc &amp;&amp; has(req.scope,'openid')" target="scopeGranted">
+          <assign location="req.scope" expr="words(req.scope).filter(function(scope){return has(cfg.scopes,scope)}).join(' ')" />
+        </transition>
+        <transition target="scopeGranted" />
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0070">oauth21-17-b0070</h:a></h:p></h:aside>
+      </state>
+      <state id="scopeGranted">
+        <!-- Every scope must be one the server offers and the client registered. -->
+        <transition cond="!req.scope || !subset(req.scope,client.scope) || !subset(req.scope,cfg.scopes)" target="protocolError">
+          <assign location="validation" expr="fail('invalid_scope','Unknown or unregistered scope')" />
+        </transition>
+        <!-- OIDC Core 3.2.2.1: an implicit request is an OpenID request with a nonce;
+             OIDC Core 3.3.2.1: so is a hybrid one that returns an ID token (the
+             nonce is OPTIONAL only for code token). -->
+        <transition cond="req.response_type!=='code' &amp;&amp; (!has(req.scope,'openid') || !req.nonce &amp;&amp; has(req.response_type,'id_token'))" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Implicit OIDC requires openid and nonce')" />
+        </transition>
+        <!-- OIDC Core 11: offline_access only with a code response. Duplicates go. -->
+        <transition target="validateAuthentication">
+          <assign location="req.scope" expr="Array.from(new Set(words(req.scope))).filter(function(scope){return has(req.response_type,'code') || scope!=='offline_access'}).join(' ')" />
+        </transition>
+      </state>
+      <state id="validateAuthentication">
+        <onentry>
+          <!-- OIDC Registration 2: the client's default_max_age and default_acr_values
+               apply when the request names none; prompt=login is max_age=0. -->
+          <assign location="req.max_age" expr="req.max_age===undefined &amp;&amp; client.default_max_age!==undefined?String(client.default_max_age):req.max_age" />
+          <assign location="req.acr_values" expr="req.acr_values===undefined &amp;&amp; client.default_acr_values!==undefined?client.default_acr_values.join(' '):req.acr_values" />
+          <assign location="req.max_age" expr="has(req.prompt,'login') &amp;&amp; req.max_age===undefined?'0':req.max_age" />
+        </onentry>
+        <!-- OIDC Core 3.1.2.1: prompt values; none may not be combined. -->
+        <transition cond="words(req.prompt).some(function(p){return ['none','login','consent','select_account'].indexOf(p)&lt;0}) || has(req.prompt,'none') &amp;&amp; words(req.prompt).length&gt;1" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid prompt')" />
+        </transition>
+        <transition cond="req.max_age!==undefined &amp;&amp; (!/^\d+$/.test(String(req.max_age)) || !Number.isSafeInteger(Number(req.max_age)))" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid max_age')" />
+        </transition>
+        <!-- acr_values expresses preferences: unsupported values are no error. -->
+        <transition cond="req.acr_values!==undefined &amp;&amp; typeof req.acr_values!=='string'" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid acr_values')" />
+        </transition>
+        <transition target="validateClaims" />
+      </state>
+      <state id="validateClaims">
+        <!-- OIDC Core 5.5: the claims parameter is a JSON object. -->
+        <transition cond="req.claims &amp;&amp; claimsObject(req.claims)===null" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid claims JSON')" />
+        </transition>
+        <!-- OIDC Core 5.5.1: where the issuer offers the claims parameter, each
+             requested Claim is null or an object, essential a boolean, value and
+             values valid values for the Claim; other members are ignored. -->
+        <transition cond="req.claims &amp;&amp; offers(cfg,'claims-parameter') &amp;&amp; !claimsRequestValid(claimsObject(req.claims))" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid claims request')" />
+        </transition>
+        <!-- OIDC Core 5.5: "When the userinfo member is used, the request MUST also
+             use a response_type value that results in an Access Token". -->
+        <transition cond="req.claims &amp;&amp; offers(cfg,'claims-parameter') &amp;&amp; !claimsUserinfoAllowed(claimsObject(req.claims),req.response_type)" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','The userinfo member needs an Access Token')" />
+        </transition>
+        <!-- OIDC Core 5.5.1.1: an Essential acr whose values this provider cannot
+             meet (it performs context "0" only) is a failed authentication. -->
+        <transition cond="req.claims &amp;&amp; offers(cfg,'claims-parameter') &amp;&amp; !claimsAcrAccepted(claimsObject(req.claims))" target="protocolError">
+          <assign location="validation" expr="fail('access_denied','The requested Essential acr cannot be met')" />
+        </transition>
+        <transition cond="req.claims" target="hintPolicy">
+          <assign location="req.claimsObject" expr="claimsObject(req.claims)" />
+        </transition>
+        <transition target="hintPolicy" />
+        <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0445">oidc-core-b0445</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0452">oidc-core-b0452</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0458">oidc-core-b0458</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0464">oidc-core-b0464</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0468">oidc-core-b0468</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0474">oidc-core-b0474</h:a></h:p></h:aside>
+      </state>
+    </state>
+    <state id="random">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:2})" />
+        </send>
+        <send event="operation.expired.random" id="operationDeadline.random" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.random" />
+      </onexit>
+      <transition event="operation.expired.random" target="failure" />
+      <transition event="random.ok" target="session">
+        <assign location="csrf" expr="_event.data.values[0]" />
+        <assign location="code" expr="_event.data.values[1]" />
+      </transition>
+    </state>
+    <state id="session">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'sessions',key:req.browserBinding})" />
+        </send>
+        <send event="operation.expired.session" id="operationDeadline.session" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.session" />
+      </onexit>
+      <transition event="operation.expired.session" target="failure" />
+      <transition event="get.ok" cond="_event.data.found" target="sessionAdmissionTime">
+        <assign location="session" expr="_event.data.value" />
+      </transition>
+      <transition event="get.ok" cond="has(req.prompt,'none')" target="interactionRequired">
+        <assign location="validation" expr="({error:'login_required'})" />
+      </transition>
+      <transition event="get.ok" target="login" />
+    </state>
+    <state id="sessionAdmissionTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="sessionAdmissionTimeNow">
+          <content expr="({})" />
+        </send>
+        <send event="operation.expired.sessionAdmissionTime" id="operationDeadline.sessionAdmissionTime" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.sessionAdmissionTime" />
+      </onexit>
+      <transition event="operation.expired.sessionAdmissionTime" target="failure" />
+      <transition event="now.ok" target="sessionDecision">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="sessionDecision">
+      <transition cond="session.expires&gt;currentTime &amp;&amp; (!browserSessionBound(req.scope,client) || typeof session.id==='string' &amp;&amp; session.id.length&gt;0) &amp;&amp; !has(req.prompt,'login') &amp;&amp; !has(req.prompt,'select_account') &amp;&amp; (!hintSubject || pairwiseClient(client,cfg) || session.subject===hintSubject) &amp;&amp; (!req.requireAuthTime || session.auth_time_verified===true &amp;&amp; typeof session.auth_time==='number' &amp;&amp; session.auth_time&lt;=currentTime) &amp;&amp; (req.max_age===undefined || Number(req.max_age)&gt;0 &amp;&amp; session.auth_time_verified===true &amp;&amp; typeof session.auth_time==='number' &amp;&amp; session.auth_time&lt;=currentTime &amp;&amp; currentTime-session.auth_time&lt;=Number(req.max_age))" target="consentPolicy">
+        <assign location="subject" expr="session.subject" />
+        <assign location="sessionEpoch" expr="session.id || null" />
+        <assign location="authTimeVerified" expr="session.auth_time_verified===true &amp;&amp; typeof session.auth_time==='number'" />
+        <assign location="authTime" expr="authTimeVerified?session.auth_time:null" />
+      </transition>
+      <transition cond="has(req.prompt,'none')" target="interactionRequired">
+        <assign location="validation" expr="({error:'login_required'})" />
+      </transition>
+      <transition target="login" />
+    </state>
+    <state id="login">
+      <invoke id="login" src="authentication.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="google.callback">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <send target="#_login" event="google.callback">
+          <content expr="_event.data" />
+        </send>
+      </transition>
+      <transition event="authentication.callback">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+        <send target="#_login" event="authentication.callback">
+          <content expr="_event.data" />
+        </send>
+      </transition>
+      <transition event="done.invoke.login" cond="!_event.data.ok &amp;&amp; _event.data.bound" target="protocolError">
+        <assign location="validation" expr="({error:has(req.prompt,'select_account') &amp;&amp; _event.data.oauthError==='access_denied'?'account_selection_required':_event.data.oauthError || 'server_error'})" />
+      </transition>
+      <transition event="done.invoke.login" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.login" cond="_event.data.ok" target="account">
+        <assign location="identity" expr="_event.data" />
+        <assign location="req.requestId" expr="_event.data.requestId" />
+      </transition>
+      <transition event="done.invoke.login" target="upstreamError" />
+    </state>
+    <state id="account">
+      <invoke id="account" src="account.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="identity" expr="identity" />
+      </invoke>
+      <transition event="done.invoke.account" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.account" cond="_event.data.ok" target="identityPolicy">
+        <assign location="subject" expr="_event.data.subject" />
+      </transition>
+      <transition event="done.invoke.account" target="failure" />
+    </state>
+    <state id="hintPolicy">
+      <transition cond="req.id_token_hint===undefined" target="random" />
+      <!-- OIDC Core 3.1.2.1: an ID token the provider encrypted comes back as the
+           signed ID token inside it, or encrypted again to the provider's key,
+           which the provider decrypts. -->
+      <transition cond="req.id_token_hint.split('.').length===5 &amp;&amp; offers(cfg,'id-token-encryption')" target="decryptHint" />
+      <transition target="verifyHint" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0137">oidc-core-b0137</h:a></h:p></h:aside>
+    </state>
+    <state id="decryptHint">
+      <onentry>
+        <send type="urn:corpo:crypto" event="decrypt" id="decrypt">
+          <content expr="({keyRef:'corpo',jwe:req.id_token_hint})" />
+        </send>
+        <send event="operation.expired.decryptHint" id="operationDeadline.decryptHint" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.decryptHint" />
+      </onexit>
+      <transition event="operation.expired.decryptHint" target="failure" />
+      <transition event="decrypt.ok" cond="_event.data.valid &amp;&amp; _event.data.plaintext.split('.').length===3" target="verifyHint">
+        <assign location="req.id_token_hint" expr="_event.data.plaintext" />
+      </transition>
+      <transition event="decrypt.ok" target="protocolError">
+        <assign location="validation" expr="fail('invalid_request','Invalid ID token hint')" />
+      </transition>
+    </state>
+    <state id="verifyHint">
+      <onentry>
+        <send type="urn:corpo:crypto" event="verify" id="verify">
+          <content expr="({keyRef:'corpo',jwt:req.id_token_hint,algorithm:'RS256'})" />
+        </send>
+        <send event="operation.expired.verifyHint" id="operationDeadline.verifyHint" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.verifyHint" />
+      </onexit>
+      <transition event="operation.expired.verifyHint" target="failure" />
+      <transition event="verify.ok" cond="_event.data.valid &amp;&amp; _event.data.header.typ==='JWT' &amp;&amp; _event.data.claims.iss===cfg.issuer &amp;&amp; typeof _event.data.claims.sub==='string' &amp;&amp; _event.data.claims.sub.length&gt;0 &amp;&amp; (Array.isArray(_event.data.claims.aud)?_event.data.claims.aud:[_event.data.claims.aud]).indexOf(client.client_id)&gt;=0" target="random">
+        <assign location="hintSubject" expr="_event.data.claims.sub" />
+      </transition>
+      <transition event="verify.ok" target="protocolError">
+        <assign location="validation" expr="({error:'invalid_request',error_description:'Invalid ID token hint'})" />
+      </transition>
+    </state>
+    <state id="identityPolicy">
+      <transition cond="hintSubject &amp;&amp; subject!==hintSubject &amp;&amp; !pairwiseClient(client,cfg)" target="protocolError">
+        <assign location="validation" expr="({error:'login_required'})" />
+      </transition>
+      <transition target="sessionTime" />
+    </state>
+    <state id="sessionTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+        <send event="operation.expired.sessionTime" id="operationDeadline.sessionTime" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.sessionTime" />
+      </onexit>
+      <transition event="operation.expired.sessionTime" target="failure" />
+      <!-- Re-authentication of the user already signed in to this browser
+           continues the browser session, so the refresh tokens bound to it
+           live on (OIDC Core 11: without offline_access a refresh token is
+           usable while the user stays signed in). Another subject, or a
+           session that ended, starts a new one. -->
+      <transition event="now.ok" cond="session &amp;&amp; session.subject===subject &amp;&amp; session.expires&gt;_event.data.seconds &amp;&amp; typeof session.id==='string' &amp;&amp; session.id.length&gt;0" target="saveSession">
+        <assign location="currentTime" expr="_event.data.seconds" />
+        <assign location="sessionEpoch" expr="session.id" />
+        <assign location="authTimeVerified" expr="typeof identity.auth_time==='number'" />
+        <assign location="authTime" expr="authTimeVerified?identity.auth_time:null" />
+      </transition>
+      <transition event="now.ok" target="saveSession">
+        <assign location="currentTime" expr="_event.data.seconds" />
+        <assign location="sessionEpoch" expr="req.flow" />
+        <assign location="authTimeVerified" expr="typeof identity.auth_time==='number'" />
+        <assign location="authTime" expr="authTimeVerified?identity.auth_time:null" />
+      </transition>
+    </state>
+    <state id="saveSession">
+      <onentry>
+        <send type="urn:corpo:store" event="put" id="put">
+          <content expr="({namespace:'sessions',key:req.browserBinding,value:{id:sessionEpoch,subject:subject,auth_time:authTime,auth_time_verified:authTimeVerified,created_at:currentTime,expires:currentTime+3600}})" />
+        </send>
+        <send event="operation.expired.saveSession" id="operationDeadline.saveSession" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.saveSession" />
+      </onexit>
+      <transition event="operation.expired.saveSession" target="failure" />
+      <transition event="put.ok" target="consentPolicy" />
+    </state>
+    <state id="consentPolicy">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'consents',key:subject+'|'+client.client_id+'|'+req.resource})" />
+        </send>
+        <send event="operation.expired.consentPolicy" id="operationDeadline.consentPolicy" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.consentPolicy" />
+      </onexit>
+      <transition event="operation.expired.consentPolicy" target="failure" />
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; subset(req.scope,_event.data.value.scope) &amp;&amp; consentReuseAllowed(req,client,cfg) &amp;&amp; !has(req.prompt,'consent') &amp;&amp; !has(req.scope,'offline_access')" target="issuance" />
+      <transition event="get.ok" cond="has(req.prompt,'none')" target="interactionRequired">
+        <assign location="validation" expr="({error:'consent_required'})" />
+      </transition>
+      <transition event="get.ok" target="consent" />
+    </state>
+    <state id="consent">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({view:'consent',flow:req.flow,csrf:csrf,clientName:localizedValue(client,'client_name',req.ui_locales),clientIdentifier:client.client_id,redirectUris:client.redirect_uris,logoUri:consentLink(client,'logo_uri',req.ui_locales),logoImage:offers(cfg,'logo-display') &amp;&amp; typeof client.logo_image==='string'?cfg.issuer+'/logos/'+client.logo_image:'',clientUri:consentLink(client,'client_uri',req.ui_locales),policyUri:consentLink(client,'policy_uri',req.ui_locales),tosUri:consentLink(client,'tos_uri',req.ui_locales),locale:offers(cfg,'localized-metadata')?userInterfaceLocale(req.ui_locales):'en',scope:req.scope,resource:cfg.resource,redirectUri:req.redirect_uri,accessTokenLifetime:req.response_type==='id_token'?0:300,refreshTokenLifetime:req.response_type==='code' &amp;&amp; client.grant_types.indexOf('refresh_token')&gt;=0?2592000:0})}))" />
+        </send>
+      </onentry>
+      <transition event="consent.submit" cond="_event.data.browserBinding===req.browserBinding &amp;&amp; _event.data.csrf===csrf &amp;&amp; _event.data.approve===true" target="saveConsent">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+      </transition>
+      <transition event="consent.submit" cond="_event.data.browserBinding===req.browserBinding &amp;&amp; _event.data.csrf===csrf" target="denied">
+        <assign location="req.requestId" expr="_event.data.requestId" />
+      </transition>
+      <transition event="consent.submit">
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:_event.data.requestId,status:403,headers:{},body:{error:'invalid_consent_binding'}}))" />
+        </send>
+      </transition>
+    </state>
+    <state id="saveConsent">
+      <onentry>
+        <send type="urn:corpo:store" event="put" id="put">
+          <content expr="({namespace:'consents',key:subject+'|'+client.client_id+'|'+req.resource,value:{scope:req.scope}})" />
+        </send>
+        <send event="operation.expired.saveConsent" id="operationDeadline.saveConsent" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.saveConsent" />
+      </onexit>
+      <transition event="operation.expired.saveConsent" target="failure" />
+      <transition event="put.ok" target="issuance" />
+    </state>
+    <state id="hash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:code})" />
+        </send>
+        <send event="operation.expired.hash" id="operationDeadline.hash" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.hash" />
+      </onexit>
+      <transition event="operation.expired.hash" target="failure" />
+      <transition event="hash.ok" target="clockSave">
+        <assign location="codeHash" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <state id="clockSave">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+        <send event="operation.expired.clockSave" id="operationDeadline.clockSave" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.clockSave" />
+      </onexit>
+      <transition event="operation.expired.clockSave" target="failure" />
+      <transition event="now.ok" target="codeGrant">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- The grant the code stands for. Stored under the code's hash; or, where the
+         profile offers stateless codes, sealed into the code itself (below). -->
+    <state id="codeGrant">
+      <onentry>
+        <assign location="grant" expr="Object.assign({client_id:client.client_id,redirect_uri:req.redirect_uri,resource:req.resource,scope:req.scope,nonce:req.nonce,challenge:req.code_challenge,challenge_method:req.code_challenge_method,subject:subject,auth_time:authTime,auth_time_verified:authTimeVerified,expires:currentTime+120,consumed:false,refresh:client.grant_types.indexOf('refresh_token')&gt;=0},pkceOmitted?{pkce_omitted:true}:{},oidc?{oidc:oidc}:{},browserSessionBound(req.scope,client)?{sessionBinding:req.browserBinding,sessionEpoch:sessionEpoch}:{})" />
+      </onentry>
+      <transition cond="offers(cfg,'stateless-authorization-codes')" target="sealCode" />
+      <transition target="save" />
+    </state>
+    <!-- RFC 7636 7.2: a stateless server returns the challenge inside the code, and
+         a "plain" challenge "MUST be encrypted in such a manner that only the server
+         can decrypt and extract it". The whole grant, the challenge with it, is
+         sealed as a JWE with a key only this server's crypto processor holds
+         ("dir", A256GCM: authenticated encryption, so nobody else can read, alter
+         or make one). The code's id (the hash of its random value) goes with it;
+         the token endpoint keeps a replay cache of ids, so a code is used once. -->
+    <state id="sealCode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="encrypt" id="sealCode">
+          <content expr="({alg:'dir',enc:'A256GCM',keyRef:'corpo-codes',plaintext:JSON.stringify(Object.assign({jti:codeHash,iss:cfg.issuer,typ:'authorization_code'},grant))})" />
+        </send>
+        <send event="operation.expired.sealCode" id="operationDeadline.sealCode" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.sealCode" />
+      </onexit>
+      <transition event="operation.expired.sealCode" target="failure" />
+      <transition event="encrypt.ok" cond="_event.data.valid &amp;&amp; req.response_type!=='code'" target="implicit">
+        <assign location="code" expr="_event.data.jwe" />
+      </transition>
+      <transition event="encrypt.ok" cond="_event.data.valid" target="authorized">
+        <assign location="code" expr="_event.data.jwe" />
+      </transition>
+      <transition event="encrypt.ok" target="failure" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7636-b0199">rfc7636-b0199</h:a></h:p></h:aside>
+    </state>
+    <state id="save">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="insert">
+          <content expr="({namespace:'codes',key:codeHash,value:grant})" />
+        </send>
+        <send event="operation.expired.save" id="operationDeadline.save" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.save" />
+      </onexit>
+      <transition event="operation.expired.save" target="failure" />
+      <transition event="insert.ok" cond="_event.data.inserted &amp;&amp; req.response_type!=='code'" target="implicit" />
+      <transition event="insert.ok" cond="_event.data.inserted" target="authorized" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <final id="authorized">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,{code:code}))" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0128">rfc7636-b0128</h:a>
+        </h:p>
+      </h:aside>
+    </final>
+    <final id="denied">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,{error:'access_denied'}))" />
+        </send>
+      </onentry>
+    </final>
+    <!-- An authorization error goes back to the client's registered redirect URI
+         (OAuth 2.1 4.1.2.1, with state and iss: RFC 9207). Sent automatically, it
+         would make an open registration an open redirector (RFC 9700 4.11.2), so
+         it is sent automatically only to a silent request (prompt=none, OIDC Core
+         3.1.2.6) or after the user signed in to a client whose consent may be
+         reused; otherwise the user sees the destination and follows it. -->
+    <state id="protocolError">
+      <transition cond="words(req.prompt).length===1 &amp;&amp; has(req.prompt,'none') || !!subject &amp;&amp; consentReuseAllowed(req,client,cfg)" target="errorRedirect" />
+      <transition target="errorPage" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0302">oauth21-17-b0302</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0034">rfc9207-b0034</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0153">oidc-core-b0153</h:a></h:p></h:aside>
+    </state>
+    <final id="errorRedirect">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,validation))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="errorPage">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="authorizationErrorPage(req,client,cfg,validation)" />
+        </send>
+      </onentry>
+    </final>
+    <final id="interactionRequired">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,validation))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidClient">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store'},body:{error:'invalid_client'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalid">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:400,headers:{},body:({error:'invalid_request'})}))" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0142">oauth21-17-b0142</h:a>
+        </h:p>
+      </h:aside>
+    </final>
+    <final id="upstreamError">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:401,headers:{},body:({error:'invalid_upstream_identity'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="expired">
+      <onentry>
+        <send type="urn:corpo:http" event="http.expired" id="http.expired">
+          <content expr="({flow:req.flow})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+    <state id="compatibility">
+      <invoke id="compatibility" src="compatibility-policy.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="role" expr="'client'" />
+        <param name="peer" expr="req.client_id || ''" />
+        <param name="phase" expr="'authorize'" />
+      </invoke>
+      <transition event="done.invoke.compatibility" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.compatibility" target="resolve" cond="_event.data.ok">
+        <assign location="req" expr="_event.data.request" />
+        <assign location="appliedProfiles" expr="_event.data.profiles" />
+      </transition>
+      <transition event="done.invoke.compatibility" target="failure" />
+      <h:aside class="compatibility-point">
+        <h:p>Explicit peer policy is evaluated here. Strict behavior remains the default.</h:p>
+        <h:a rel="compatibility" href="../compatibility.xml">Inspect configured peer profiles</h:a>
+      </h:aside>
+    </state>
+    <state id="requestObject">
+      <invoke id="requestObject" src="request-resolve.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="client" expr="client" />
+      </invoke>
+      <transition event="done.invoke.requestObject" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.requestObject" cond="_event.data.ok" target="validate">
+        <assign location="req" expr="_event.data.request" />
+        <assign location="signedRedirectUri" expr="typeof _event.data.signedRedirectUri==='string'?_event.data.signedRedirectUri:''" />
+      </transition>
+      <transition event="done.invoke.requestObject" target="requestError">
+        <assign location="validation" expr="({error:_event.data.error})" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0756">oidc-core-b0756</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="requestError">
+      <transition cond="validCallback(req,client)" target="protocolError" />
+      <transition target="invalid" />
+    </state>
+    <!-- What the authorization releases about the End-User is fixed here, after
+         consent: the subject the client sees and the Claims for the ID token and
+         UserInfo (OIDC Core 5.4, 5.5, 8). -->
+    <state id="issuance">
+      <transition cond="oidcReleaseNeeded(req,client,cfg)" target="releaseProfile" />
+      <transition target="issue" />
+    </state>
+    <state id="releaseProfile">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'profiles',key:subject})" />
+        </send>
+        <send event="operation.expired.releaseProfile" id="operationDeadline.releaseProfile" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.releaseProfile" />
+      </onexit>
+      <transition event="operation.expired.releaseProfile" target="failure" />
+      <transition event="get.ok" cond="pairwiseClient(client,cfg)" target="pairwiseSalt">
+        <assign location="profileRecord" expr="_event.data.found?_event.data.value:null" />
+      </transition>
+      <transition event="get.ok" target="released">
+        <assign location="profileRecord" expr="_event.data.found?_event.data.value:null" />
+        <assign location="oidc" expr="oidcRelease(profileRecord,req,subject,cfg)" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0434">oidc-core-b0434</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0435">oidc-core-b0435</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0436">oidc-core-b0436</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0437">oidc-core-b0437</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0447">oidc-core-b0447</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0451">oidc-core-b0451</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0453">oidc-core-b0453</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0397">oidc-core-b0397</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0477">oidc-core-b0477</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0478">oidc-core-b0478</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0385">oidc-core-b0385</h:a></h:p></h:aside>
+    </state>
+    <!-- OIDC Core 8.1: a pairwise subject is a keyed hash of the Sector Identifier
+         and the local subject. The key (the salt) is the provider's secret, made
+         once and kept in its store: not reversible by anyone else, deterministic,
+         and distinct for distinct sectors. -->
+    <state id="pairwiseSalt">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'pairwise',key:'salt'})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found" target="pairwiseSubject">
+        <assign location="pairwiseSalt" expr="_event.data.value.salt" />
+      </transition>
+      <transition event="get.ok" target="pairwiseSaltRandom" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0630">oidc-core-b0630</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0635">oidc-core-b0635</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0636">oidc-core-b0636</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0637">oidc-core-b0637</h:a></h:p></h:aside>
+    </state>
+    <state id="pairwiseSaltRandom">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="pairwiseSaltCreate">
+        <assign location="pairwiseSalt" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <state id="pairwiseSaltCreate">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="insert">
+          <content expr="({namespace:'pairwise',key:'salt',value:{salt:pairwiseSalt}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="pairwiseSubject" />
+      <transition event="insert.ok" target="pairwiseSalt" />
+    </state>
+    <state id="pairwiseSubject">
+      <!-- OIDC Core 8.1: the Sector Identifier is the sector_identifier_uri's host,
+           or the host of the client's one registered redirect host. -->
+      <transition cond="!sectorIdentifier(client)" target="protocolError">
+        <assign location="validation" expr="fail('invalid_request','A pairwise client needs one redirect host or a sector_identifier_uri')" />
+      </transition>
+      <transition target="pairwiseHash" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0631">oidc-core-b0631</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0632">oidc-core-b0632</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0633">oidc-core-b0633</h:a></h:p></h:aside>
+    </state>
+    <state id="pairwiseHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:'pairwise|'+sectorIdentifier(client)+'|'+subject+'|'+pairwiseSalt})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="released">
+        <assign location="oidc" expr="oidcRelease(profileRecord,req,_event.data.digest,cfg)" />
+      </transition>
+    </state>
+    <state id="released">
+      <!-- OIDC Core 5.5.1: a sub requested with a value the End-User does not have
+           fails the authentication; so does an id_token_hint of another subject. -->
+      <transition cond="!claimsSubjectAccepted(claimsRequest(req,cfg),oidc.sub) || hintSubject &amp;&amp; hintSubject!==oidc.sub" target="protocolError">
+        <assign location="validation" expr="({error:'login_required'})" />
+      </transition>
+      <transition target="issue" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0463">oidc-core-b0463</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0465">oidc-core-b0465</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0466">oidc-core-b0466</h:a></h:p></h:aside>
+    </state>
+    <state id="issue">
+      <!-- OIDC Core 3.3: the Hybrid Flow issues a code too, saved first; the ID
+           token and access token of the front channel follow (implicit). -->
+      <transition cond="has(req.response_type,'code')" target="hash" />
+      <transition target="implicit" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0751">oidc-core-b0751</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <state id="implicit">
+      <invoke id="implicit" src="oidc-issue.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="client" expr="client" />
+        <param name="subject" expr="subject" />
+        <param name="authTime" expr="authTime" />
+        <param name="authTimeVerified" expr="authTimeVerified" />
+        <param name="sessionEpoch" expr="sessionEpoch" />
+        <param name="code" expr="req.response_type!=='code' &amp;&amp; has(req.response_type,'code')?code:''" />
+        <param name="oidc" expr="oidc" />
+      </invoke>
+      <transition event="done.invoke.implicit" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.implicit" cond="_event.data.error==='server_error'" target="protocolError">
+        <assign location="validation" expr="({error:'server_error'})" />
+      </transition>
+      <transition event="done.invoke.implicit" cond="_event.data.ok" target="implicitResponse">
+        <assign location="grant" expr="_event.data.values" />
+      </transition>
+      <transition event="done.invoke.implicit" target="failure" />
+    </state>
+    <final id="implicitResponse">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="authorizationResponse(req,cfg,grant)" />
+        </send>
+      </onentry>
+    </final>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:503,headers:{},body:({error:'temporarily_unavailable'})}))" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

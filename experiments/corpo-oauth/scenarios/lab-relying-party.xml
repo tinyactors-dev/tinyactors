@@ -1,0 +1,155 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="rp-issuer-known">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0023">oidc-discovery-b0023</h:a>
+    </h:section>
+    <t:check name="A relying party that knows the issuer out of band skips issuer discovery and goes to the provider's configuration" />
+  </t:scenario>
+  <t:scenario xml:id="rp-identifier-csrf">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0030">oidc-discovery-b0030</h:a>
+    </h:section>
+    <t:check name="The identifier form carries a token against cross-site request forgery" />
+    <t:check name="A submission without that token (a forged cross-site request) is refused, and discovery does not start" />
+  </t:scenario>
+  <t:scenario xml:id="rp-webfinger">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0031">oidc-discovery-b0031</h:a>
+    </h:section>
+    <t:check name="The relying party asks the host's WebFinger endpoint with the resource and the issuer link relation as rel" />
+    <t:check name="The issuer WebFinger names is the provider the person is sent to" />
+    <t:check name="The sign-in completes with the discovered provider" />
+  </t:scenario>
+  <t:scenario xml:id="rp-identifier-normalization">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0042">oidc-discovery-b0042</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0044">oidc-discovery-b0044</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0051">oidc-discovery-b0051</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0069">oidc-discovery-b0069</h:a>
+    </h:section>
+    <t:check name="An e-mail-like identifier is an acct URI at its host" />
+    <t:check name="A URL identifier keeps its path and loses its fragment" />
+    <t:check name="An identifier without a scheme is an https URL" />
+    <t:check name="An identifier with a scheme and a rootless path is used as that URI" />
+    <t:check name="An account whose local name is itself an e-mail address: the inner @ is percent-encoded, the host is the last part" />
+    <t:check name="RFC 5322's extras are not part of an account identifier: a quoted local part is refused" />
+    <t:check name="RFC 5322's extras are not part of an account identifier: a display name is refused" />
+    <t:check name="RFC 5322's extras are not part of an account identifier: a comment is refused" />
+  </t:scenario>
+  <t:scenario xml:id="rp-identifier-authority">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0036">oidc-discovery-b0036</h:a>
+    </h:section>
+    <t:check name="An identifier without an authority component is refused" />
+    <t:check name="An acct identifier without a host is refused" />
+  </t:scenario>
+  <t:scenario xml:id="rp-identifier-types">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0038">oidc-discovery-b0038</h:a>
+    </h:section>
+    <t:check name="An XRI, an identifier type no extension of this relying party supports, is refused" />
+  </t:scenario>
+  <t:scenario xml:id="rp-configuration-issuer">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0138">oidc-discovery-b0138</h:a>
+    </h:section>
+    <t:check name="A configuration whose issuer is not exactly the issuer it was fetched for is not used" />
+    <t:check name="An ID token whose iss is not the discovered issuer is refused, though its signature verifies" />
+  </t:scenario>
+  <t:scenario xml:id="rp-configuration-tls">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0137">oidc-discovery-b0137</h:a>
+    </h:section>
+    <t:check name="The configuration request checks the provider's certificate: a hijacked name gets no request" />
+  </t:scenario>
+  <t:scenario xml:id="rp-implicit">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0289">oidc-core-b0289</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0293">oidc-core-b0293</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0303">oidc-core-b0303</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0304">oidc-core-b0304</h:a>
+    </h:section>
+    <t:check name="An Implicit Flow request: response_type id_token token, with a nonce" />
+    <t:check name="The response comes in the fragment and the relying party signs the person in" />
+    <t:check name="The ID token's signature is verified with the provider's keys, by the algorithm of its header" />
+    <t:check name="The access token is checked against the ID token's at_hash" />
+  </t:scenario>
+  <t:scenario xml:id="rp-implicit-replay">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0304">oidc-core-b0304</h:a>
+    </h:section>
+    <t:check name="The same response replayed to the session is refused" />
+  </t:scenario>
+  <t:scenario xml:id="rp-implicit-conformance">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0284">oidc-core-b0284</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0283">oidc-core-b0283</h:a>
+    </h:section>
+    <t:check name="A response without token_type does not conform to the response type and is refused" />
+    <t:check name="A response without the access token its response type asks for is refused" />
+  </t:scenario>
+  <t:scenario xml:id="rp-implicit-oauth">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0285">oidc-core-b0285</h:a>
+    </h:section>
+    <t:check name="An Implicit Flow response in the query, not the fragment, is refused" />
+    <t:check name="A response for another state is not this session's (RFC 6749 10.12)" />
+  </t:scenario>
+  <t:scenario xml:id="rp-implicit-id-token">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0286">oidc-core-b0286</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0301">oidc-core-b0301</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0303">oidc-core-b0303</h:a>
+    </h:section>
+    <t:check name="An ID token whose signature does not verify is refused" />
+    <t:check name="An unsigned ID token (alg none) is refused" />
+    <t:check name="An ID token for another client is refused, as in the code flow" />
+    <t:check name="An expired ID token is refused, as in the code flow" />
+  </t:scenario>
+  <t:scenario xml:id="rp-implicit-nonce">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0304">oidc-core-b0304</h:a>
+    </h:section>
+    <t:check name="An ID token whose nonce is not the one the request sent is refused" />
+  </t:scenario>
+  <t:scenario xml:id="rp-implicit-at-hash">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0287">oidc-core-b0287</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0289">oidc-core-b0289</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0293">oidc-core-b0293</h:a>
+    </h:section>
+    <t:check name="An access token that does not match the ID token's at_hash is refused" />
+  </t:scenario>
+  <t:scenario xml:id="rp-implicit-id-token-only">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0287">oidc-core-b0287</h:a>
+    </h:section>
+    <t:check name="With response_type id_token there is no access token to validate: the ID token alone signs the person in" />
+  </t:scenario>
+  <t:scenario xml:id="rp-userinfo-request">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0409">oidc-core-b0409</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0410">oidc-core-b0410</h:a>
+    </h:section>
+    <t:check name="The UserInfo request is a GET with the access token as a Bearer token in the Authorization header" />
+  </t:scenario>
+  <t:scenario xml:id="rp-userinfo-sub">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0416">oidc-core-b0416</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0423">oidc-core-b0423</h:a>
+    </h:section>
+    <t:check name="A UserInfo response whose sub is not the ID token's is not used" />
+  </t:scenario>
+  <t:scenario xml:id="rp-userinfo-signed">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0427">oidc-core-b0427</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0423">oidc-core-b0423</h:a>
+    </h:section>
+    <t:check name="A signed UserInfo response is validated (its signature with the provider's keys, its issuer and audience) before it is used" />
+    <t:check name="A signed UserInfo response whose signature does not verify is not used" />
+  </t:scenario>
+</t:feature-suite>

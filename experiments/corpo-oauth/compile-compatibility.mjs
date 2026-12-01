@@ -1,0 +1,10 @@
+import {sxmlPath} from './toolchain.mjs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync,writeFileSync,existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+const sxml=sxmlPath();
+execFileSync(sxml,['validate','--schema','schemas/compatibility.xsd','compatibility.xml']);
+const profiles=JSON.parse(execFileSync(sxml,['xquery','--context-item','compatibility.xml','--method=json','queries/compatibility-json.xq'],{encoding:'utf8'}));
+const hash=createHash('sha256').update(readFileSync('compatibility.xml')).digest('hex');
+writeFileSync('protocol/compatibility.generated.mjs','// Generated from compatibility.xml. Do not edit.\nexport const sourceSHA256='+JSON.stringify(hash)+';\nexport const profiles='+JSON.stringify(profiles,null,2)+';\n');
+console.log('Compiled '+profiles.length+' peer profiles from validated XML');

@@ -1,0 +1,140 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- An MCP client over WebSocket, a transport other than HTTP and STDIO (MCP
+     authorization, Protocol Requirements: "Implementations using alternative
+     transports MUST follow established security best practices for their
+     protocol"). It follows WebSocket's (RFC 6455 10) and the bearer token's
+     (RFC 6750 5) practices: only wss: with the certificate checked by its
+     platform; the access token in the opening handshake's Authorization header,
+     never in the URL; a token for the server's own resource (RFC 8707), found
+     through the server's protected resource metadata (RFC 9728); and a closed
+     connection when the token expires (1008), after which it authorizes again
+     and reconnects once. The lab simulates the server (lab/websocket.mjs).
+
+     cfg: {server: 'wss://...', resourceMetadata: 'https://...', clientId,
+           clientSecret, scope}
+     Events: call {requestId, tool} answers the tool's result. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="mcp-websocket-client" datamodel="ecmascript" initial="idle">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="tool" expr="'whoami'" />
+    <data id="resource" expr="''" />
+    <data id="tokenEndpoint" expr="''" />
+    <data id="token" expr="''" />
+    <data id="socket" expr="''" />
+    <data id="rpcId" expr="0" />
+    <data id="retried" expr="false" />
+    <data id="failure" expr="''" />
+    <data id="result" expr="null" />
+  </datamodel>
+  <state id="idle">
+    <transition event="call" target="transport">
+      <assign location="requestId" expr="_event.data.requestId" />
+      <assign location="tool" expr="typeof _event.data.tool==='string'?_event.data.tool:'whoami'" />
+      <assign location="retried" expr="false" />
+    </transition>
+  </state>
+  <!-- RFC 6455 10.6, 11.1.2: wss only; an unencrypted ws: URL is never opened. -->
+  <state id="transport">
+    <transition cond="typeof cfg.server!=='string' || cfg.server.indexOf('wss://')!==0" target="failed">
+      <assign location="failure" expr="'refusing an unencrypted WebSocket URL'" />
+    </transition>
+    <transition cond="socket" target="sending" />
+    <transition cond="token" target="connect" />
+    <transition cond="tokenEndpoint" target="authorize" />
+    <transition target="resourceMetadata" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0021">mcp-auth-b0021</h:a></h:p></h:aside>
+  </state>
+  <state id="resourceMetadata">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="resourceMetadata">
+        <content expr="({url:cfg.resourceMetadata,method:'GET'})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.resource==='string' &amp;&amp; Array.isArray(_event.data.body.authorization_servers) &amp;&amp; typeof _event.data.body.authorization_servers[0]==='string'" target="serverMetadata">
+      <assign location="resource" expr="_event.data.body.resource" />
+      <assign location="tokenEndpoint" expr="_event.data.body.authorization_servers[0]" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'no protected resource metadata'" />
+    </transition>
+  </state>
+  <state id="serverMetadata">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="serverMetadata">
+        <content expr="({url:tokenEndpoint+'/.well-known/oauth-authorization-server',method:'GET'})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; _event.data.body.issuer===tokenEndpoint &amp;&amp; typeof _event.data.body.token_endpoint==='string'" target="authorize">
+      <assign location="tokenEndpoint" expr="_event.data.body.token_endpoint" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'no authorization server metadata'" />
+    </transition>
+  </state>
+  <!-- A token for the server's resource: the audience it will check. -->
+  <state id="authorize">
+    <onentry>
+      <send type="urn:corpo:client" event="client.request" id="token">
+        <content expr="({url:tokenEndpoint,method:'POST',form:{grant_type:'client_credentials',scope:cfg.scope,resource:resource},basic:{client_id:cfg.clientId,client_secret:cfg.clientSecret}})" />
+      </send>
+    </onentry>
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.access_token==='string'" target="connect">
+      <assign location="token" expr="_event.data.body.access_token" />
+    </transition>
+    <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'no access token'" />
+    </transition>
+  </state>
+  <!-- The token travels in the opening handshake's Authorization header. -->
+  <state id="connect">
+    <onentry>
+      <send type="urn:corpo:platform" event="socket-open" id="connect">
+        <content expr="({url:cfg.server,headers:{Authorization:'Bearer '+token}})" />
+      </send>
+    </onentry>
+    <transition event="socket-open.ok" cond="_event.data.ok" target="sending">
+      <assign location="socket" expr="_event.data.id" />
+    </transition>
+    <transition event="socket-open.ok" cond="_event.data.status===401 &amp;&amp; !retried" target="authorize">
+      <assign location="retried" expr="true" />
+      <assign location="token" expr="''" />
+    </transition>
+    <transition event="socket-open.ok error.communication" target="failed">
+      <assign location="failure" expr="'the connection was refused: '+(_event.data &amp;&amp; _event.data.reason || 'no answer')" />
+      <assign location="token" expr="''" />
+    </transition>
+  </state>
+  <state id="sending">
+    <onentry>
+      <assign location="rpcId" expr="rpcId+1" />
+      <send type="urn:corpo:platform" event="socket-send" id="send">
+        <content expr="({id:socket,message:{jsonrpc:'2.0',id:rpcId,method:'tools/call',params:{name:tool}}})" />
+      </send>
+    </onentry>
+    <transition event="socket-send.ok" cond="!_event.data.closed &amp;&amp; _event.data.message" target="idle">
+      <send type="urn:corpo:http" event="http.response" id="answer">
+        <content expr="({requestId:requestId,status:200,headers:{},body:{result:_event.data.message.result,connection:socket}})" />
+      </send>
+    </transition>
+    <!-- RFC 6455 7.4.1, 1008: the server closed the connection because the token
+         that opened it expired. Authorize again and reconnect, once. -->
+    <transition event="socket-send.ok" cond="_event.data.closed &amp;&amp; _event.data.code===1008 &amp;&amp; !retried" target="authorize">
+      <assign location="retried" expr="true" />
+      <assign location="socket" expr="''" />
+      <assign location="token" expr="''" />
+    </transition>
+    <transition event="socket-send.ok error.communication" target="failed">
+      <assign location="failure" expr="'the connection closed: '+(_event.data &amp;&amp; (_event.data.code+' '+_event.data.reason) || 'no answer')" />
+      <assign location="socket" expr="''" />
+    </transition>
+  </state>
+  <state id="failed">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="failed">
+        <content expr="({requestId:requestId,status:502,headers:{},body:{error:'websocket_failed',reason:failure}})" />
+      </send>
+    </onentry>
+    <transition target="idle" />
+  </state>
+</scxml>

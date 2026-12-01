@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OpenID Provider Issuer Discovery (OpenID Connect Discovery 2): WebFinger over
+     TLS at the issuer's host answers an acct: and a URL resource with the issuer
+     as the href of the issuer link. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-webfinger" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'webfinger')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oidc-discovery-b0032', 'oidc-discovery-b0033', 'oidc-discovery-b0034'], 'webfinger')" />
+      </transition>
+      <transition target="acct" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0032">oidc-discovery-b0032</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0033">oidc-discovery-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0034">oidc-discovery-b0034</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="acct">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'acct', url: parseURL(target.issuer).origin + '/.well-known/webfinger?resource=' + encode('acct:verifier@' + parseURL(target.issuer).host + (parseURL(target.issuer).explicitPort ? ':' + parseURL(target.issuer).explicitPort : '')) + '&amp;rel=' + encode('http://openid.net/specs/connect/1.0/issuer'), method: 'GET', headers: {accept: 'application/jrd+json, application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="acctAnswered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="acctAnswered">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'acctAnswered', ['oidc-discovery-b0032'], (response.status === 200 &amp;&amp; response.tls &amp;&amp; response.tls.authorized === true), ('WebFinger over ' + (response.tls ? response.tls.protocol : 'no TLS') + ': ' + describe(response)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'acctAnswered', ['oidc-discovery-b0033', 'oidc-discovery-b0034'], (jsonObject(response) !== null &amp;&amp; Array.isArray(jsonObject(response).links) &amp;&amp; jsonObject(response).links.some(function (link) { return link.rel === 'http://openid.net/specs/connect/1.0/issuer' &amp;&amp; link.href === target.issuer; })), (jsonObject(response) ? 'links ' + JSON.stringify(jsonObject(response).links) : 'no JRD'))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0032">oidc-discovery-b0032</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0033">oidc-discovery-b0033</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-discovery-b0034">oidc-discovery-b0034</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

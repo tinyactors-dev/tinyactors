@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Signed metadata (RFC 8414 2.1, RFC 9728 2.2): the signed_metadata member of
+     the authorization server's and the protected resource's metadata is a JWT
+     the issuer signed, naming the issuer, whose values are those of the document. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-signed-metadata" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="document" expr="null" />
+    <data id="verified" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'signed-metadata')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['rfc8414-b0085', 'rfc8414-b0086', 'rfc8414-b0087', 'rfc9728-b0065'], 'signed-metadata')" />
+      </transition>
+      <transition target="asDocument" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0085">rfc8414-b0085</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0086">rfc8414-b0086</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0087">rfc8414-b0087</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0065">rfc9728-b0065</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="asDocument">
+      <onentry>
+        <assign location="document" expr="context.metadata" />
+      </onentry>
+      <transition target="asVerify" />
+    </state>
+    <state id="asVerify">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'as', jws: typeof document.signed_metadata === 'string' ? document.signed_metadata : '', jwks: context.jwks || {keys: []}, algorithms: ['RS256', 'PS256', 'ES256']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="asSigned">
+        <assign location="verified" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="asSigned">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'asSigned', ['rfc8414-b0085', 'rfc8414-b0086', 'rfc8414-b0087'], (verified.valid === true &amp;&amp; verified.payload.iss === target.issuer &amp;&amp; signedValuesMatch(verified.payload, document).length === 0 &amp;&amp; verified.payload.signed_metadata === undefined), (verified.valid ? (signedValuesMatch(verified.payload, document).length ? 'signed values differ from the document: ' + signedValuesMatch(verified.payload, document).join(', ') : 'signed by ' + verified.kid + ', iss ' + verified.payload.iss + ', values as in the document') : 'signed_metadata does not verify: ' + verified.error))" />
+      </onentry>
+      <transition target="prFetch" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0085">rfc8414-b0085</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0086">rfc8414-b0086</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc8414-b0087">rfc8414-b0087</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="prFetch">
+      <transition cond="context.resourceMetadata" target="prVerify" />
+      <transition target="done" />
+    </state>
+    <state id="prVerify">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'pr', jws: typeof context.resourceMetadata.signed_metadata === 'string' ? context.resourceMetadata.signed_metadata : '', jwks: context.jwks || {keys: []}, algorithms: ['RS256', 'PS256', 'ES256']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="prSigned">
+        <assign location="verified" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="prSigned">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'prSigned', ['rfc9728-b0065', 'rfc9728-b0066'], (verified.valid === true &amp;&amp; typeof verified.payload.iss === 'string' &amp;&amp; signedValuesMatch(verified.payload, context.resourceMetadata).length === 0), (verified.valid ? (signedValuesMatch(verified.payload, context.resourceMetadata).length ? 'signed values differ: ' + signedValuesMatch(verified.payload, context.resourceMetadata).join(', ') : 'signed by ' + verified.kid + ', values as in the document') : 'signed_metadata does not verify: ' + verified.error))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0065">rfc9728-b0065</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9728-b0066">rfc9728-b0066</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

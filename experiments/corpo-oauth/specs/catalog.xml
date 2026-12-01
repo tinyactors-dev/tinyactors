@@ -1,0 +1,25 @@
+<catalog xmlns="urn:corpo:specs" version="1">
+  <spec id="oauth21-17" title="OAuth 2.1 · draft 17" url="https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-17.xml" format="rfcxml" role="authorization-server"/>
+  <spec id="oauth21-13" title="OAuth 2.1 · MCP reference draft 13" url="https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-13.xml" format="rfcxml" role="authorization-server"/>
+  <spec id="rfc9700" title="OAuth Security BCP" url="https://www.rfc-editor.org/rfc/rfc9700.xml" fallback="https://www.rfc-editor.org/rfc/rfc9700.txt" format="rfcxml" role="mixed"/>
+  <spec id="rfc7636" title="PKCE" url="https://www.rfc-editor.org/rfc/rfc7636.txt" format="text" role="mixed"/>
+  <spec id="rfc6750" title="Bearer Token Usage" url="https://www.rfc-editor.org/rfc/rfc6750.txt" format="text" role="resource-server"/>
+  <spec id="rfc7591" title="Dynamic Client Registration" url="https://www.rfc-editor.org/rfc/rfc7591.txt" format="text" role="mixed"/>
+  <spec id="rfc8414" title="Authorization Server Metadata" url="https://www.rfc-editor.org/rfc/rfc8414.txt" format="text" role="mixed"/>
+  <spec id="rfc8707" title="Resource Indicators" url="https://www.rfc-editor.org/rfc/rfc8707.txt" format="text" role="mixed"/>
+  <spec id="rfc9728" title="Protected Resource Metadata" url="https://www.rfc-editor.org/rfc/rfc9728.xml" fallback="https://www.rfc-editor.org/rfc/rfc9728.txt" format="rfcxml" role="mixed"/>
+  <spec id="rfc9207" title="Authorization Response Issuer" url="https://www.rfc-editor.org/rfc/rfc9207.xml" fallback="https://www.rfc-editor.org/rfc/rfc9207.txt" format="rfcxml" role="mixed"/>
+  <spec id="rfc7009" title="Token Revocation" url="https://www.rfc-editor.org/rfc/rfc7009.txt" format="text" role="authorization-server"/>
+  <spec id="rfc7662" title="Token Introspection" url="https://www.rfc-editor.org/rfc/rfc7662.txt" format="text" role="authorization-server"/>
+  <spec id="rfc9068" title="JWT Access Token Profile" url="https://www.rfc-editor.org/rfc/rfc9068.xml" fallback="https://www.rfc-editor.org/rfc/rfc9068.txt" format="rfcxml" role="mixed"/>
+  <spec id="rfc8725" title="JWT Security BCP" url="https://www.rfc-editor.org/rfc/rfc8725.txt" format="text" role="mixed"/>
+  <spec id="oidc-core" title="OpenID Connect Core · errata 2" url="https://openid.net/specs/openid-connect-core-1_0.html" format="html" role="mixed"/>
+  <spec id="oidc-discovery" title="OpenID Connect Discovery" url="https://openid.net/specs/openid-connect-discovery-1_0.html" format="html" role="mixed"/>
+  <spec id="oidc-registration" title="OpenID Connect Registration" url="https://openid.net/specs/openid-connect-registration-1_0.html" format="html" role="mixed"/>
+  <spec id="cimd-03" title="Client ID Metadata · draft 03" url="https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-03.xml" format="rfcxml" role="mixed"/>
+  <spec id="cimd-00" title="Client ID Metadata · MCP draft 00" url="https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-00.xml" format="rfcxml" role="mixed"/>
+  <spec id="mcp-auth" title="MCP Authorization · 2026-07-28" url="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization" format="html" role="mixed"/>
+  <spec id="mcp-as-discovery" title="MCP Authorization Server Discovery · 2026-07-28" url="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery" format="html" role="mixed"/>
+  <spec id="mcp-registration" title="MCP Client Registration · 2026-07-28" url="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration" format="html" role="mixed"/>
+  <spec id="mcp-security" title="MCP Authorization Security Considerations · 2026-07-28" url="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations" format="html" role="mixed"/>
+</catalog>

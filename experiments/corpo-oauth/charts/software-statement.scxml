@@ -1,0 +1,78 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- A software statement (RFC 7591 2.3): a JWT that asserts metadata about the
+     client software as a bundle, signed (RS256) by a software publisher this
+     issuer trusts (cfg.softwareStatementIssuers: {iss, jwks, singleInstance}),
+     with an iss naming that publisher. It ends in "accepted" with the metadata
+     to validate, the statement's claims taking precedence over the same members
+     of the plain JSON (input), or in "refused" with the registration error. Used
+     by registration and by client ID metadata documents that carry one
+     (CIMD 03 "Relationship with software_statement"). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="software-statement" datamodel="ecmascript" initial="decode">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="input" expr="null" />
+    <data id="decoded" expr="null" />
+    <data id="publisher" expr="null" />
+    <data id="key" expr="null" />
+    <data id="error" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="decode">
+    <onentry>
+      <send type="urn:corpo:crypto" event="jwt-decode" id="statement-decode">
+        <content expr="({jwt:input.software_statement})" />
+      </send>
+    </onentry>
+    <!-- Signed or MACed, never unsecured, with an iss; RS256 here. -->
+    <transition event="jwt-decode.ok" cond="softwareStatementIssuer(_event.data,cfg) &amp;&amp; (_event.data.claims.exp===undefined || typeof _event.data.claims.exp==='number' &amp;&amp; _event.data.claims.exp&gt;cfg.now)" target="selectKey">
+      <assign location="decoded" expr="_event.data" />
+      <assign location="publisher" expr="softwareStatementIssuer(_event.data,cfg)" />
+    </transition>
+    <transition event="jwt-decode.ok" cond="_event.data.valid===true &amp;&amp; !_event.data.unsecured &amp;&amp; _event.data.header.alg==='RS256' &amp;&amp; typeof _event.data.claims.iss==='string' &amp;&amp; !softwareStatementIssuer(_event.data,cfg)" target="refused">
+      <assign location="error" expr="fail('unapproved_software_statement','The software statement is not from a trusted publisher')" />
+    </transition>
+    <transition event="jwt-decode.ok" target="refused">
+      <assign location="error" expr="fail('invalid_software_statement','The software statement is invalid')" />
+    </transition>
+    <transition event="error.communication error.execution" target="refused">
+      <assign location="error" expr="fail('invalid_software_statement','The software statement is invalid')" />
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0172">rfc7591-b0172</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0039">cimd-03-b0039</h:a></h:p></h:aside>
+  </state>
+  <state id="selectKey">
+    <onentry>
+      <assign location="key" expr="publisher.jwks &amp;&amp; requestObjectKey(publisher.jwks.keys,decoded.header)" />
+    </onentry>
+    <transition cond="!key" target="refused">
+      <assign location="error" expr="fail('invalid_software_statement','No key of the publisher verifies the software statement')" />
+    </transition>
+    <transition target="signature" />
+  </state>
+  <state id="signature">
+    <onentry>
+      <send type="urn:corpo:crypto" event="request-signature" id="statement-signature">
+        <content expr="({jwt:input.software_statement,jwk:key})" />
+      </send>
+    </onentry>
+    <transition event="request-signature.ok" cond="_event.data.valid===true" target="accepted" />
+    <transition event="request-signature.ok" target="refused">
+      <assign location="error" expr="fail('invalid_software_statement','The software statement signature is invalid')" />
+    </transition>
+    <transition event="error.communication error.execution" target="refused">
+      <assign location="error" expr="fail('invalid_software_statement','The software statement is invalid')" />
+    </transition>
+  </state>
+  <!-- RFC 7591 2.3 and 3.1.1: the statement's values take precedence over the
+       plain JSON members, which could have been changed in transit. -->
+  <final id="accepted">
+    <donedata>
+      <content expr="({ok:true,input:softwareStatementMetadata(input,decoded.claims),statement:input.software_statement,claims:decoded.claims,publisher:publisher})" />
+    </donedata>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0152">rfc7591-b0152</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0376">rfc7591-b0376</h:a></h:p></h:aside>
+  </final>
+  <final id="refused">
+    <donedata>
+      <content expr="({ok:false,error:error})" />
+    </donedata>
+  </final>
+</scxml>

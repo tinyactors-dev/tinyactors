@@ -1,0 +1,2 @@
+{"stages": [["Token features", "tokens-features-test.mjs"], ["Token features in the lab", "tokens-lab-test.mjs"], ["Token features in the lab on WebAssembly", "tokens-lab-test.mjs", {"LAB_ENGINE": "wasm"}]],
+ "producers": {"tokens-features.xml": "Token features", "tokens-lab.xml": "Token features in the lab", "tokens-lab-wasm.xml": "Token features in the lab on WebAssembly"}}

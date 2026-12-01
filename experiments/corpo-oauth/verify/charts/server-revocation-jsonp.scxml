@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Revocation with JSONP (RFC 7009 2.3): a GET with a callback that is a
+     qualified JavaScript function name answers as that function's call; a callback
+     that is not a name is refused. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-revocation-jsonp" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'revocation-jsonp')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['rfc7009-b0084', 'rfc7009-b0085'], 'revocation-jsonp')" />
+      </transition>
+      <transition target="named" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0084">rfc7009-b0084</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0085">rfc7009-b0085</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="named">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'jsonp', url: withQuery(context.metadata.revocation_endpoint, {token: 'verifier-not-a-token', callback: 'verifier.revoked', client_id: context.clients.public.client_id}), method: 'GET'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="namedAnswered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="namedAnswered">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'namedAnswered', ['rfc7009-b0084', 'rfc7009-b0085'], (response.status === 200 &amp;&amp; /^\s*verifier\.revoked\((\{.*\})?\);?\s*$/.test(response.body || '')), ('GET with callback verifier.revoked: ' + describe(response)))" />
+      </onentry>
+      <transition target="script" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0084">rfc7009-b0084</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0085">rfc7009-b0085</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="script">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'script', url: withQuery(context.metadata.revocation_endpoint, {token: 'verifier-not-a-token', callback: 'alert(document.cookie)', client_id: context.clients.public.client_id}), method: 'GET'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="scriptRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="scriptRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'scriptRefused', ['rfc7009-b0085'], (response.status &gt;= 400 &amp;&amp; (response.body || '').indexOf('alert(') &lt; 0), ('a callback that is not a qualified name: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0085">rfc7009-b0085</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

@@ -1,0 +1,95 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="lab-fragment-guard">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0196">rfc9700-b0196</h:a>
+    </h:section>
+    <t:check name="Through the HTTP boundary a query-mode authorization response carries the fragment guard" />
+  </t:scenario>
+  <t:scenario xml:id="lab-dpop-header">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0395">rfc9700-b0395</h:a>
+    </h:section>
+    <t:check name="The DPoP request header reaches the token chart: a public client's refresh token is bound to its key and refreshes only with a proof in that header" />
+  </t:scenario>
+  <t:scenario xml:id="issuer-other-mechanisms">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0041">rfc9207-b0041</h:a>
+    </h:section>
+    <t:check name="Beside the iss response parameter, the issuer identifier reaches clients through the resource's challenge and protected resource metadata and through the discovery documents" />
+  </t:scenario>
+  <t:scenario xml:id="revocation-jsonp">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0084">rfc7009-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7009-b0085">rfc7009-b0085</h:a>
+    </h:section>
+    <t:check name="A JSONP revocation error calls the callback with the error object" />
+    <t:check name="A GET with a callback revokes the token and answers with a script that calls the callback with nothing" />
+    <t:check name="A callback that is not the qualified name of a function is refused without a script" />
+    <t:check name="A strict profile offers no JSONP: a GET to its revocation endpoint is not allowed" />
+  </t:scenario>
+  <t:scenario xml:id="client-two-servers">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0140">oauth21-17-b0140</h:a>
+    </h:section>
+    <t:check name="The client signs in at the first authorization server and records its issuer" />
+  </t:scenario>
+  <t:scenario xml:id="client-state-customization">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0136">oauth21-17-b0136</h:a>
+    </h:section>
+    <t:check name="The client customizes the request through state, not the redirect URI: the page to return to comes back in state and the person lands there" />
+  </t:scenario>
+  <t:scenario xml:id="client-opaque-token">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0056">oauth21-17-b0056</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0055">oauth21-13-b0055</h:a>
+    </h:section>
+    <t:check name="The client uses an access token whose value it cannot parse (an opaque handle) without trying to read it" />
+  </t:scenario>
+  <t:scenario xml:id="client-one-bearer-method">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0049">rfc6750-b0049</h:a>
+    </h:section>
+    <t:check name="A resource request carries the access token by one method only: the Authorization header, never the query or the body" />
+  </t:scenario>
+  <t:scenario xml:id="client-mix-up-two-servers">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0140">oauth21-17-b0140</h:a>
+    </h:section>
+    <t:check name="A response of another authorization server is refused in the session that asked this one (mix-up defense with two servers)" />
+    <t:check name="A response delivered to another browser than the one that sent the request is not processed" />
+  </t:scenario>
+  <t:scenario xml:id="web-message-server">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0420">rfc9700-b0420</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0421">rfc9700-b0421</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0142">rfc9700-b0142</h:a>
+    </h:section>
+    <t:check name='The authorization server posts the response to the origin of the registered redirect URI only, never to "*"' />
+    <t:check name="A redirect URI that does not match a registered one exactly gets no web message at all" />
+  </t:scenario>
+  <t:scenario xml:id="web-message-both-ends">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0142">rfc9700-b0142</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0422">rfc9700-b0422</h:a>
+    </h:section>
+    <t:check name="Both ends are verified: the browser hands the message only to the registered origin, and the client takes messages only from the authorization server's origin, compared exactly" />
+  </t:scenario>
+  <t:scenario xml:id="web-message-same-protections">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0423">rfc9700-b0423</h:a>
+    </h:section>
+    <t:check name="A message from the right origin still passes every check of a redirect response: a state of another request is refused" />
+    <t:check name="A message naming another issuer is a mix-up and ends the attempt, as a redirect response would" />
+    <t:check name="The genuine message from the authorization server signs the person in, the code redeemed with its PKCE verifier" />
+  </t:scenario>
+  <t:scenario xml:id="web-message-strict">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0142">rfc9700-b0142</h:a>
+    </h:section>
+    <t:check name="A strict profile offers no web messages: it does not list the mode and refuses a request for it" />
+  </t:scenario>
+</t:feature-suite>

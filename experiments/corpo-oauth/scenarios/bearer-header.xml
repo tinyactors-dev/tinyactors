@@ -1,0 +1,6 @@
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="shared" version="1">
+ <t:scenario xml:id="bearer-scheme-cases"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc6750-b0060">Bearer header support</h:a></h:section><t:check name="Bearer scheme casing does not change resource or UserInfo access"/></t:scenario>
+ <t:scenario xml:id="bearer-spacing"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc6750-b0060">Header credentials</h:a></h:section><t:check name="Multiple separating spaces are accepted"/></t:scenario>
+ <t:scenario xml:id="bearer-token-integrity"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc6750-b0060">Token bytes remain exact</h:a></h:section><t:check name="Missing and unsupported schemes and case-modified tokens remain unauthorized"/></t:scenario>
+ <t:scenario xml:id="bearer-ambiguous-transports"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc6750-b0118">Ambiguous token requests are invalid</h:a></h:section><t:check name="Mixed header query and form transports and repeated query tokens receive 400 invalid_request"/></t:scenario>
+</t:feature-suite>

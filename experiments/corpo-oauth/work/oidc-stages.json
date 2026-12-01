@@ -1,0 +1,14 @@
+{"stages":[
+ ["OpenID Claims","oidc-claims-test.mjs"],
+ ["OpenID Hybrid Flow","oidc-hybrid-test.mjs"],
+ ["OpenID pairwise subjects and JOSE","oidc-jose-test.mjs"],
+ ["OpenID JWT client authentication","oidc-client-auth-test.mjs"],
+ ["OpenID relying party and Self-Issued OP","oidc-rp-test.mjs"]
+],
+"producers":{
+ "oidc-claims.xml":"OpenID Claims",
+ "oidc-hybrid.xml":"OpenID Hybrid Flow",
+ "oidc-jose.xml":"OpenID pairwise subjects and JOSE",
+ "oidc-client-auth.xml":"OpenID JWT client authentication",
+ "oidc-rp.xml":"OpenID relying party and Self-Issued OP"
+}}

@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ES256 ID tokens (RFC 7518, OpenID Registration 2): a client registered for
+     id_token_signed_response_alg ES256 receives ID tokens signed with ES256 by a
+     key in the provider's JWK set. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-es256" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="client" expr="null" />
+    <data id="tokens" expr="null" />
+    <data id="verified" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'es256-signing')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oidc-registration-b0054', 'oidc-core-b0081'], 'es256-signing')" />
+      </transition>
+      <transition target="register" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0054">oidc-registration-b0054</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0081">oidc-core-b0081</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="register">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {scope: 'openid', id_token_signed_response_alg: 'ES256'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="registered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="registered">
+      <transition cond="registered201(response)" target="keep" />
+      <transition target="refused" />
+    </state>
+    <state id="refused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'refused', ['oidc-registration-b0054'], (false), ('a client registering for ES256 ID tokens: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0054">oidc-registration-b0054</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="keep">
+      <onentry>
+        <assign location="client" expr="clientOf(response)" />
+      </onentry>
+      <transition target="authenticate" />
+    </state>
+    <state id="authenticate">
+      <invoke id="authenticateGrant" src="server-grant.scxml">
+        <param name="client" expr="client" />
+        <param name="scope" expr="'openid'" />
+        <param name="extra" expr="merge(resourceOf(target), {nonce: 'verifier-es256'})" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.authenticateGrant" target="exchange">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="exchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.openid.token_endpoint, client, merge({grant_type: 'authorization_code', code: grant.result &amp;&amp; grant.result.callback ? grant.result.callback.code || '' : '', redirect_uri: client.redirect_uri, code_verifier: grant.verifier || ''}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="keepTokens">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="keepTokens">
+      <onentry>
+        <assign location="tokens" expr="jsonObject(response) || {}" />
+      </onentry>
+      <transition target="verify" />
+    </state>
+    <state id="verify">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.verify">
+          <content expr="({label: 'es256', jws: tokens.id_token || '', jwks: context.jwks || {keys: []}, algorithms: ['ES256']})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.verified" target="signed">
+        <assign location="verified" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="signed">
+      <onentry>
+        <assign location="verdicts" expr="judge(verdicts, 'signed', ['oidc-registration-b0054', 'oidc-core-b0081'], (verified.valid === true &amp;&amp; verified.header.alg === 'ES256'), (verified.valid ? 'ID token signed with ES256 by ' + verified.kid : 'not an ES256 ID token from the JWK set: ' + verified.error + ' (header ' + JSON.stringify(verified.header) + ')'))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0054">oidc-registration-b0054</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-core-b0081">oidc-core-b0081</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DPoP-bound refresh tokens (RFC 9449 5, OAuth 2.1 4.3.1): a public client's
+     refresh token issued with a DPoP proof is bound to the proof's key: a refresh
+     with a proof of that key succeeds, one without a proof, with another key's or
+     with a proof used before is refused. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-dpop" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="key" expr="null" />
+    <data id="other" expr="null" />
+    <data id="now" expr="0" />
+    <data id="jti" expr="null" />
+    <data id="proof" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="tokens" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'dpop-refresh-binding')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oauth21-17-b0345', 'oauth21-13-b0330', 'rfc9700-b0126', 'rfc9700-b0125', 'oauth21-17-b0077', 'oauth21-13-b0075'], 'dpop-refresh-binding')" />
+      </transition>
+      <transition target="clock" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0126">rfc9700-b0126</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0125">rfc9700-b0125</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0077">oauth21-17-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0075">oauth21-13-b0075</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:verify:clock" event="clock.now">
+          <content expr="({label: 'now'})" />
+        </send>
+      </onentry>
+      <transition event="clock.now.ok" target="key1">
+        <assign location="now" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="key1">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.key.generate">
+          <content expr="({label: 'dpop', kty: 'RSA', use: 'sig', alg: 'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="crypto.key.generated" target="key2">
+        <assign location="key" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="key2">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.key.generate">
+          <content expr="({label: 'other', kty: 'RSA', use: 'sig', alg: 'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="crypto.key.generated" target="authorize">
+        <assign location="other" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="authorize">
+      <invoke id="authorizeGrant" src="server-grant.scxml">
+        <param name="client" expr="context.clients.public" />
+        <param name="scope" expr="scopeOf(target)" />
+        <param name="extra" expr="resourceOf(target)" />
+        <param name="target" expr="target" />
+        <param name="metadata" expr="context.openid || context.metadata" />
+      </invoke>
+      <transition event="done.invoke.authorizeGrant" target="proofJti">
+        <assign location="grant" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="proofJti">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'jti', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="proofSign">
+        <assign location="jti" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="proofSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'proof', keyId: key.keyId, header: {typ: 'dpop+jwt', alg: 'RS256', jwk: publicOf(key.jwk)}, payload: dpopClaims('POST', context.metadata.token_endpoint, jti.value, now.seconds)})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="exchange">
+        <assign location="proof" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="exchange">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="merge(tokenRequest(context.metadata.token_endpoint, context.clients.public, merge({grant_type: 'authorization_code', code: grant.result &amp;&amp; grant.result.callback ? grant.result.callback.code || '' : '', redirect_uri: context.clients.public.redirect_uri, code_verifier: grant.verifier || ''}, resourceOf(target))), {headers: {accept: 'application/json', dpop: proof.jws}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="issued">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="issued">
+      <transition cond="jsonObject(response) &amp;&amp; typeof jsonObject(response).refresh_token === 'string'" target="keepTokens" />
+      <transition target="noTokens" />
+    </state>
+    <state id="noTokens">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noTokens', ['oauth21-17-b0345', 'oauth21-13-b0330'], (false), ('a code exchanged with a DPoP proof: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="keepTokens">
+      <onentry>
+        <assign location="tokens" expr="jsonObject(response)" />
+      </onentry>
+      <transition target="withoutProof" />
+    </state>
+    <state id="withoutProof">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, context.clients.public, merge({grant_type: 'refresh_token', refresh_token: tokens.refresh_token}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="withoutProofRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="withoutProofRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'withoutProofRefused', ['oauth21-17-b0345', 'oauth21-13-b0330', 'rfc9700-b0126'], (response.status === 400 || response.status === 401), ('the bound refresh token without a proof: ' + describe(response)))" />
+      </onentry>
+      <transition target="otherJti" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0126">rfc9700-b0126</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="otherJti">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'jti', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="otherSign">
+        <assign location="jti" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="otherSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'other', keyId: other.keyId, header: {typ: 'dpop+jwt', alg: 'RS256', jwk: publicOf(other.jwk)}, payload: dpopClaims('POST', context.metadata.token_endpoint, jti.value, now.seconds)})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="otherKeyRequest">
+        <assign location="proof" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="otherKeyRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="merge(tokenRequest(context.metadata.token_endpoint, context.clients.public, merge({grant_type: 'refresh_token', refresh_token: tokens.refresh_token}, resourceOf(target))), {headers: {accept: 'application/json', dpop: proof.jws}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="otherKeyRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="otherKeyRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'otherKeyRefused', ['oauth21-17-b0345', 'oauth21-13-b0330'], (response.status === 400 || response.status === 401), ('the bound refresh token with another key\'s proof: ' + describe(response)))" />
+      </onentry>
+      <transition target="sameJti" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="sameJti">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.random">
+          <content expr="({label: 'jti', bytes: 16})" />
+        </send>
+      </onentry>
+      <transition event="crypto.random.ok" target="sameSign">
+        <assign location="jti" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="sameSign">
+      <onentry>
+        <send type="urn:verify:crypto" event="crypto.jws.sign">
+          <content expr="({label: 'same', keyId: key.keyId, header: {typ: 'dpop+jwt', alg: 'RS256', jwk: publicOf(key.jwk)}, payload: dpopClaims('POST', context.metadata.token_endpoint, jti.value, now.seconds)})" />
+        </send>
+      </onentry>
+      <transition event="crypto.jws.signed" target="sameKeyRequest">
+        <assign location="proof" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="sameKeyRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="merge(tokenRequest(context.metadata.token_endpoint, context.clients.public, merge({grant_type: 'refresh_token', refresh_token: tokens.refresh_token}, resourceOf(target))), {headers: {accept: 'application/json', dpop: proof.jws}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="sameKeyAccepted">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="sameKeyAccepted">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'sameKeyAccepted', ['oauth21-17-b0345', 'oauth21-13-b0330', 'rfc9700-b0125', 'oauth21-17-b0077', 'oauth21-13-b0075', 'rfc9700-b0333', 'rfc9700-b0395'], (response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; typeof jsonObject(response).access_token === 'string'), ('the bound refresh token with a proof of its key: ' + describe(response)))" />
+      </onentry>
+      <transition target="replayProof" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0125">rfc9700-b0125</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0077">oauth21-17-b0077</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0075">oauth21-13-b0075</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0333">rfc9700-b0333</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0395">rfc9700-b0395</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="replayProof">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="merge(tokenRequest(context.metadata.token_endpoint, context.clients.public, merge({grant_type: 'refresh_token', refresh_token: jsonObject(response) &amp;&amp; jsonObject(response).refresh_token || tokens.refresh_token}, resourceOf(target))), {headers: {accept: 'application/json', dpop: proof.jws}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="replayRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="replayRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'replayRefused', ['oauth21-17-b0345', 'oauth21-13-b0330'], (response.status === 400 || response.status === 401), ('a proof used a second time: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

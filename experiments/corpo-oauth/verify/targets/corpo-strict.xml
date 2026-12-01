@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This project's server (server.mjs) in its strict OAuth 2.1 profile, behind a
+     TLS frontend at https://localhost:8443. The test CA is made per run and
+     given to the run (verify-server-test.mjs); a deployment names its own with
+     <trust ca-file="..."/>. -->
+<v:target xmlns:v="urn:corpo:verify" name="corpo-strict" version="1">
+  <v:description>Corpo OAuth 2.1 authorization server and MCP resource, oauth21 profile</v:description>
+  <v:role>authorization-server</v:role>
+  <v:role>resource-server</v:role>
+  <v:issuer>https://localhost:8443</v:issuer>
+  <v:resource>https://localhost:8443/mcp</v:resource>
+  <v:profile>oauth21</v:profile>
+  <v:features>
+    <v:feature name="authorization-server-metadata"/>
+    <v:feature name="dynamic-registration"/>
+    <v:feature name="client-id-metadata-documents"/>
+    <v:feature name="cimd-service"/>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="refresh-tokens"/>
+    <v:feature name="refresh-rotation"/>
+    <v:feature name="revocation"/>
+    <v:feature name="introspection"/>
+    <v:feature name="protected-resource-metadata"/>
+    <v:feature name="jwt-access-tokens"/>
+  </v:features>
+  <v:scope purpose="resource">mcp:read</v:scope>
+  <v:conduct kind="test"/>
+  <v:bindings>
+    <v:binding name="sign-in" module="../bindings/server-corpo.mjs"/>
+    <v:binding name="provisioning" module="../bindings/server-corpo.mjs"/>
+  </v:bindings>
+</v:target>

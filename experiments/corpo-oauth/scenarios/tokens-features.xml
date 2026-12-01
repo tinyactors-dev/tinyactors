@@ -1,0 +1,143 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="dpop-refresh-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0345">oauth21-17-b0345</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0330">oauth21-13-b0330</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0395">rfc9700-b0395</h:a>
+    </h:section>
+    <t:check name="A refresh token issued with a DPoP proof is bound to the proof key's thumbprint, and the access token stays a Bearer token" />
+    <t:check name="The metadata of a profile that binds refresh tokens advertises the DPoP signing algorithms" />
+    <t:check name="A bound refresh token without a proof, or with a proof by another key, is refused as invalid_grant" />
+    <t:check name="A proof by the bound key refreshes it, and the rotated refresh token stays bound to the same key" />
+    <t:check name="A replayed proof, a proof for another URI or method, a stale proof, a proof whose signature fails and a proof of the wrong type are invalid_dpop_proof" />
+    <t:check name="Refused proofs consume nothing: the bound token still refreshes with a fresh proof" />
+    <t:check name="A strict profile ignores the DPoP header: its refresh tokens are not bound and refresh without a proof" />
+  </t:scenario>
+  <t:scenario xml:id="self-contained-refresh-tokens">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0347">oauth21-17-b0347</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0332">oauth21-13-b0332</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0397">rfc9700-b0397</h:a>
+    </h:section>
+    <t:check name="A self-contained refresh token encodes its grant and client, typed rt+jwt and signed by the issuer" />
+    <t:check name="A refresh token whose encoded grant was changed fails its signature check and is refused before any lookup" />
+    <t:check name="Another token of the issuer (an ID token, an access token) cannot stand in for a refresh token, nor can another client use it" />
+    <t:check name="The legitimate token still refreshes after the forgeries, and its successor is self-contained for the same grant" />
+    <t:check name="After the signing key rotates and an hour passes, a self-contained refresh token signed by the retired key still refreshes" />
+    <t:check name="A strict profile issues opaque random refresh tokens that encode nothing" />
+  </t:scenario>
+  <t:scenario xml:id="pkce-nonce-alternative">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0462">oauth21-17-b0462</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0463">oauth21-17-b0463</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0446">oauth21-13-b0446</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0447">oauth21-13-b0447</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0112">rfc9700-b0112</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0154">rfc7636-b0154</h:a>
+    </h:section>
+    <t:check name="A confidential OpenID client that sends a nonce and no challenge gets a code, redeems it without a verifier, and its ID token carries the nonce" />
+    <t:check name="A verifier sent for a code issued without a challenge is refused (PKCE downgrade)" />
+    <t:check name="Without PKCE, a public client, a request without a nonce or one without openid is refused" />
+    <t:check name="A strict OpenID profile requires S256 PKCE of confidential OpenID clients too" />
+  </t:scenario>
+  <t:scenario xml:id="pkce-plain-migration">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0471">oauth21-17-b0471</h:a>
+    </h:section>
+    <t:check name="A listed legacy client redeems a plain challenge with the verifier itself, and a wrong verifier is refused" />
+    <t:check name="Its refresh token gets an extended lifetime (90 days against 30) while plain is still supported" />
+    <t:check name="The metadata lists plain beside S256 while the migration lasts" />
+    <t:check name="A client not listed as migrating, or any client of a strict profile, cannot use plain" />
+  </t:scenario>
+  <t:scenario xml:id="access-token-claims">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0046">rfc9068-b0046</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0055">rfc9068-b0055</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0056">rfc9068-b0056</h:a>
+    </h:section>
+    <t:check name="Access tokens carry the authentication time and level of the authorization response, unchanged across refreshes" />
+    <t:check name="Access tokens carry the owner's groups, roles and entitlements as SCIM User attributes, and nothing else of the account record" />
+    <t:check name="A client credentials token, which no resource owner authorized, carries neither" />
+    <t:check name="A strict profile issues neither the authentication claims nor the attributes" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-members">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0073">rfc7662-b0073</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0076">rfc7662-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0077">rfc7662-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0084">rfc7662-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0085">rfc7662-b0085</h:a>
+    </h:section>
+    <t:check name="An active access token's introspection carries iat, jti and the human-readable username of its owner" />
+    <t:check name="It carries the service-specific member urn:corpo:introspection:grant_expires, a collision-resistant name kept to this service" />
+    <t:check name="A token with a not-before time is introspected with its nbf" />
+    <t:check name="A refresh token's introspection carries its username but no access-token identifiers" />
+  </t:scenario>
+  <t:scenario xml:id="introspection-context-and-views">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0048">rfc7662-b0048</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0086">rfc7662-b0086</h:a>
+    </h:section>
+    <t:check name="A caller that names the resource it protects learns the token is active only when the token was issued for that resource" />
+    <t:check name="An extra parameter the server does not define is ignored" />
+    <t:check name="A protected resource configured with a narrower view sees only the scopes relevant to it" />
+    <t:check name="A strict profile answers with the registered members only, ignores the context parameter and applies no view" />
+  </t:scenario>
+  <t:scenario xml:id="resource-cache">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0087">rfc7662-b0087</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0167">rfc7662-b0167</h:a>
+    </h:section>
+    <t:check name="The resource keeps the token state it obtained for its cache period, never past the token's exp" />
+    <t:check name="Within the cache period a cached answer is used (liveness traded for load); after it the token state is asked again and the revocation is seen" />
+    <t:check name="A cached answer is never used past the exp of the token it describes" />
+    <t:check name="A strict profile's resource keeps no cache" />
+  </t:scenario>
+  <t:scenario xml:id="security-event-revocation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0351">oauth21-17-b0351</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0336">oauth21-13-b0336</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0398">rfc9700-b0398</h:a>
+    </h:section>
+    <t:check name="A password change revokes every grant of its owner: their refresh tokens and access tokens stop working" />
+    <t:check name="Another owner's grants are untouched" />
+    <t:check name="Signing out at the authorization server is a security event: the owner's offline grants are revoked too" />
+    <t:check name="A strict profile revokes nothing automatically, neither on a security event nor on logout" />
+  </t:scenario>
+  <t:scenario xml:id="fragment-guard">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0196">rfc9700-b0196</h:a>
+    </h:section>
+    <t:check name="A query-mode authorization response ends with the empty fragment #_, so the browser cannot reattach the request's fragment" />
+    <t:check name="A strict profile's redirect carries no fragment" />
+  </t:scenario>
+  <t:scenario xml:id="access-token-encryption">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0428">oauth21-17-b0428</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0412">oauth21-13-b0412</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0069">rfc9068-b0069</h:a>
+    </h:section>
+    <t:check name="When the resource server registered an encryption key, the access token the client receives is a JWE (a nested JWT) whose contents the client cannot read" />
+    <t:check name="The resource decrypts it with its registered key and algorithms, verifies the signed token inside, and introspection reads it the same way" />
+    <t:check name="Once encryption is negotiated, an access token that is only signed is refused" />
+    <t:check name="A JWE with algorithms other than the registered ones, or one sent where no encryption was negotiated, is refused" />
+    <t:check name="An encrypted access token can be revoked by its client" />
+    <t:check name="A strict profile issues signed access tokens only, whatever the resource registered" />
+  </t:scenario>
+  <t:scenario xml:id="claimed-https-identity">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0438">oauth21-13-b0438</h:a>
+    </h:section>
+    <t:check name="A native app whose redirect is a claimed https URL is accepted as identified: its earlier consent is reused without asking again" />
+    <t:check name="A strict profile does not take a native app's https redirect as identity proof: the person is asked again" />
+  </t:scenario>
+  <t:scenario xml:id="other-authentication-methods">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0165">oauth21-17-b0165</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0153">oauth21-13-b0153</h:a>
+    </h:section>
+    <t:check name="The registration record names each client's authentication method, and only that method authenticates it: a private_key_jwt client with its assertion (audience: the issuer identifier), never with a secret, and a secret client never with an assertion" />
+    <t:check name="A strict profile offers no other method: a client cannot register for private_key_jwt" />
+  </t:scenario>
+</t:feature-suite>

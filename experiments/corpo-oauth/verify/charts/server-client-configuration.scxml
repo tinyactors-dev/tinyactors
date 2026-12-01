@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The client configuration endpoint (OpenID Connect Registration 4), as the
+     client that registered uses it: the registration response gives its URL and
+     a registration access token; a read with the token returns the client's
+     metadata; a read without it, or with another, is refused. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-client-configuration" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="response" expr="null" />
+    <data id="grant" expr="null" />
+    <data id="aborted" expr="''" />
+    <data id="client" expr="null" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="gate">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="150s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="gate">
+      <transition cond="!claimed(target, 'client-configuration')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'gate', ['oidc-registration-b0110', 'oidc-registration-b0113', 'oidc-registration-b0115', 'oidc-registration-b0117'], 'client-configuration')" />
+      </transition>
+      <transition target="register" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0110">oidc-registration-b0110</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0113">oidc-registration-b0113</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0115">oidc-registration-b0115</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0117">oidc-registration-b0117</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="register">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="registration(context, {scope: target.scopes.openid || undefined})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="registered">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="registered">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'registered', ['oidc-registration-b0110', 'oidc-registration-b0083', 'oidc-registration-b0088', 'oidc-registration-b0089', 'oidc-registration-b0108', 'oidc-registration-b0111'], (registered201(response) &amp;&amp; isHTTPS(jsonObject(response).registration_client_uri) &amp;&amp; typeof jsonObject(response).registration_access_token === 'string'), (jsonObject(response) ? 'registration_client_uri ' + JSON.stringify(jsonObject(response).registration_client_uri) + (typeof jsonObject(response).registration_access_token === 'string' ? ' with a registration access token' : ' without a registration access token') : describe(response)))" />
+      </onentry>
+      <transition target="keep" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0110">oidc-registration-b0110</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0083">oidc-registration-b0083</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0088">oidc-registration-b0088</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0089">oidc-registration-b0089</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0108">oidc-registration-b0108</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0111">oidc-registration-b0111</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="keep">
+      <transition cond="registered201(response) &amp;&amp; isHTTPS(jsonObject(response).registration_client_uri)" target="keepClient" />
+      <transition target="done" />
+    </state>
+    <state id="keepClient">
+      <onentry>
+        <assign location="client" expr="clientOf(response)" />
+      </onentry>
+      <transition target="read" />
+    </state>
+    <state id="read">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'read', url: client.registration.registration_client_uri, method: 'GET', bearer: client.registration.registration_access_token, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="readResponse">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="readResponse">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'readResponse', ['oidc-registration-b0113', 'oidc-registration-b0117'], (response.status === 200 &amp;&amp; isJSON(response)), (describe(response)))" />
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'readResponse', ['oidc-registration-b0115'], (jsonObject(response) !== null &amp;&amp; jsonObject(response).client_id === client.client_id &amp;&amp; JSON.stringify(jsonObject(response).redirect_uris) === JSON.stringify(client.registration.redirect_uris)), (jsonObject(response) ? 'client_id ' + (jsonObject(response).client_id === client.client_id ? 'the same' : 'another') + ', redirect_uris ' + JSON.stringify(jsonObject(response).redirect_uris) : 'no document'))" />
+      </onentry>
+      <transition target="anonymous" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0113">oidc-registration-b0113</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0117">oidc-registration-b0117</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0115">oidc-registration-b0115</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="anonymous">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'anonymous', url: client.registration.registration_client_uri, method: 'GET', headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="anonymousRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="anonymousRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'anonymousRefused', ['oidc-registration-b0113'], (response.status === 401 || response.status === 403), ('a read without the registration access token: ' + describe(response)))" />
+      </onentry>
+      <transition target="wrongToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0113">oidc-registration-b0113</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="wrongToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'wrong', url: client.registration.registration_client_uri, method: 'GET', bearer: 'not-' + client.registration.registration_access_token, headers: {accept: 'application/json'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="wrongTokenRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="wrongTokenRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'wrongTokenRefused', ['oidc-registration-b0113', 'oidc-registration-b0112', 'oidc-registration-b0119', 'oidc-registration-b0120'], (response.status === 401 || response.status === 403), ('a read with another token: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0113">oidc-registration-b0113</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0112">oidc-registration-b0112</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0119">oidc-registration-b0119</h:a> <h:a rel="specification" href="../../claims/registry.xml#oidc-registration-b0120">oidc-registration-b0120</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

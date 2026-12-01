@@ -1,0 +1,5 @@
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" profile="shared" version="1">
+ <t:scenario xml:id="redirect-web-http-denied"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0141">Native-only HTTP exception</h:a></h:section><t:check name="HTTPS web registration succeeds; HTTP web loopback registrations fail"/></t:scenario>
+ <t:scenario xml:id="redirect-native-loopback"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0141">Native loopback exception</h:a></h:section><t:check name="Native IPv4 IPv6 and localhost loopback redirects work; remote HTTP fails"/></t:scenario>
+ <t:scenario xml:id="redirect-legacy-rejected"><h:section><h:a rel="specification" href="../claims/registry.xml#rfc9700-b0141">Existing registration enforcement</h:a></h:section><t:check name="Stored web HTTP registrations receive local errors without redirects"/></t:scenario>
+</t:feature-suite>

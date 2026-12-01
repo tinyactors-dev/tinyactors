@@ -1,0 +1,99 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="shared" version="1">
+  <t:scenario xml:id="auth-supported-method-catalog">
+    <h:section>
+      <h:p>Valid but unsupported HTTP authentication schemes must fail; they do not become supported client authentication methods.</h:p>
+    </h:section>
+    <t:check name="Unsupported HTTP schemes remain unadvertised" />
+  </t:scenario>
+  <t:scenario xml:id="auth-token-http-errors">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0221">oauth21-17-b0221</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0201">oauth21-17-b0201</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0202">oauth21-17-b0202</h:a>
+      <h:a rel="source" href="../specs/xml/oauth21-17.xml#oauth21-17-b0220">Malformed or mixed authentication requests</h:a>
+    </h:section>
+    <t:check name="token: unknown Basic client is invalid_client with matching challenge" />
+    <t:check name="token: wrong Basic secret is invalid_client with matching challenge" />
+    <t:check name="token: wrong POST secret follows endpoint authentication status" />
+    <t:check name="token: unsupported Bearer scheme is invalid_client with matching challenge" />
+    <t:check name="token: unsupported Digest auth-params are invalid_client" />
+    <t:check name="token: valid custom HTTP scheme is invalid_client with matching challenge" />
+    <t:check name="token: bare unsupported scheme is rejected as authentication failure" />
+    <t:check name="token: unsupported header cannot downgrade to public none authentication" />
+    <t:check name="token: malformed Basic credentials are invalid_request" />
+    <t:check name="token: Basic credentials without colon are invalid_request" />
+    <t:check name="token: malformed unsupported credentials are invalid_request" />
+    <t:check name="token: invalid HTTP scheme characters are invalid_request" />
+    <t:check name="token: Basic plus POST secret is invalid_request" />
+    <t:check name="token: unsupported header plus POST secret is invalid_request" />
+    <t:check name="token: empty Basic secret remains an authentication failure" />
+    <t:check name="token: empty POST secret is omitted and cannot authenticate" />
+    <t:check name="token: missing confidential credentials cannot authenticate" />
+    <t:check name="token: repeated form credentials remain invalid_request" />
+    <t:check name="token: valid Basic credentials are not rejected" />
+    <t:check name="token: valid POST credentials are not rejected" />
+    <t:check name="token: authentication responses never echo supplied credentials" />
+  </t:scenario>
+  <t:scenario xml:id="auth-revoke-http-errors">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0221">oauth21-17-b0221</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0201">oauth21-17-b0201</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0202">oauth21-17-b0202</h:a>
+      <h:a rel="source" href="../specs/xml/oauth21-17.xml#oauth21-17-b0220">Malformed or mixed authentication requests</h:a>
+    </h:section>
+    <t:check name="revoke: unknown Basic client is invalid_client with matching challenge" />
+    <t:check name="revoke: wrong Basic secret is invalid_client with matching challenge" />
+    <t:check name="revoke: wrong POST secret follows endpoint authentication status" />
+    <t:check name="revoke: unsupported Bearer scheme is invalid_client with matching challenge" />
+    <t:check name="revoke: unsupported Digest auth-params are invalid_client" />
+    <t:check name="revoke: valid custom HTTP scheme is invalid_client with matching challenge" />
+    <t:check name="revoke: bare unsupported scheme is rejected as authentication failure" />
+    <t:check name="revoke: unsupported header cannot downgrade to public none authentication" />
+    <t:check name="revoke: malformed Basic credentials are invalid_request" />
+    <t:check name="revoke: Basic credentials without colon are invalid_request" />
+    <t:check name="revoke: malformed unsupported credentials are invalid_request" />
+    <t:check name="revoke: invalid HTTP scheme characters are invalid_request" />
+    <t:check name="revoke: Basic plus POST secret is invalid_request" />
+    <t:check name="revoke: unsupported header plus POST secret is invalid_request" />
+    <t:check name="revoke: empty Basic secret remains an authentication failure" />
+    <t:check name="revoke: empty POST secret is omitted and cannot authenticate" />
+    <t:check name="revoke: missing confidential credentials cannot authenticate" />
+    <t:check name="revoke: repeated form credentials remain invalid_request" />
+    <t:check name="revoke: valid Basic credentials are not rejected" />
+    <t:check name="revoke: valid POST credentials are not rejected" />
+    <t:check name="revoke: authentication responses never echo supplied credentials" />
+  </t:scenario>
+  <t:scenario xml:id="auth-introspect-http-errors">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0221">oauth21-17-b0221</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0201">oauth21-17-b0201</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0202">oauth21-17-b0202</h:a>
+      <h:a rel="source" href="../specs/xml/oauth21-17.xml#oauth21-17-b0220">Malformed or mixed authentication requests</h:a>
+      <h:a rel="source" href="../specs/xml/rfc7662.xml#rfc7662-b0106">Introspection uses 401 for invalid credentials</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7662-b0053">Introspection requires authorization</h:a>
+    </h:section>
+    <t:check name="introspect: unknown Basic client is invalid_client with matching challenge" />
+    <t:check name="introspect: wrong Basic secret is invalid_client with matching challenge" />
+    <t:check name="introspect: wrong POST secret follows endpoint authentication status" />
+    <t:check name="introspect: unsupported Bearer scheme is invalid_client with matching challenge" />
+    <t:check name="introspect: unsupported Digest auth-params are invalid_client" />
+    <t:check name="introspect: valid custom HTTP scheme is invalid_client with matching challenge" />
+    <t:check name="introspect: bare unsupported scheme is rejected as authentication failure" />
+    <t:check name="introspect: unsupported header cannot downgrade to public none authentication" />
+    <t:check name="introspect: malformed Basic credentials are invalid_request" />
+    <t:check name="introspect: Basic credentials without colon are invalid_request" />
+    <t:check name="introspect: malformed unsupported credentials are invalid_request" />
+    <t:check name="introspect: invalid HTTP scheme characters are invalid_request" />
+    <t:check name="introspect: Basic plus POST secret is invalid_request" />
+    <t:check name="introspect: unsupported header plus POST secret is invalid_request" />
+    <t:check name="introspect: empty Basic secret remains an authentication failure" />
+    <t:check name="introspect: empty POST secret is omitted and cannot authenticate" />
+    <t:check name="introspect: missing confidential credentials cannot authenticate" />
+    <t:check name="introspect: repeated form credentials remain invalid_request" />
+    <t:check name="introspect: valid Basic credentials are not rejected" />
+    <t:check name="introspect: valid POST credentials are not rejected" />
+    <t:check name="introspect: authentication responses never echo supplied credentials" />
+    <t:check name="introspect: public none client cannot authorize introspection" />
+  </t:scenario>
+</t:feature-suite>

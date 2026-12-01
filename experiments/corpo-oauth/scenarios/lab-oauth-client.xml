@@ -1,0 +1,149 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="mixup-distinct-redirects">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0507">oauth21-13-b0507</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0508">oauth21-13-b0508</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0528">oauth21-17-b0528</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0529">oauth21-17-b0529</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0252">rfc9700-b0252</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0253">rfc9700-b0253</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0107">rfc9700-b0107</h:a>
+    </h:section>
+    <t:check name="The client uses a distinct redirect URI for each issuer it interacts with" />
+    <t:check name="At a server without the iss parameter, the response arrives at that server's redirect URI and the sign-in completes" />
+    <t:check name="The attacker forwards the request to the honest server with the client's registration there" />
+    <t:check name="The response arrives at the honest server's redirect URI while the session expects the attacker's: the client aborts the flow" />
+    <t:check name="The code is sent to no token endpoint: the attacker learns nothing" />
+  </t:scenario>
+  <t:scenario xml:id="mixup-issuer-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0498">oauth21-13-b0498</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0244">rfc9700-b0244</h:a>
+    </h:section>
+    <t:check name="The issuer the request went to is remembered with the session, and the code goes to that issuer's token endpoint only" />
+  </t:scenario>
+  <t:scenario xml:id="mixup-iss-preferred">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0511">oauth21-13-b0511</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0532">oauth21-17-b0532</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0256">rfc9700-b0256</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9700-b0250">rfc9700-b0250</h:a>
+    </h:section>
+    <t:check name="Where the server provides the iss parameter, the client uses it: distinct redirect URIs are the defense only when it is not available" />
+    <t:check name="The iss value is evaluated as RFC 9207 says: the honest server's iss in a response to a request sent to the attacker is refused" />
+  </t:scenario>
+  <t:scenario xml:id="iss-required-or-not">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0045">rfc9207-b0045</h:a>
+    </h:section>
+    <t:check name="A client whose policy requires the iss parameter rejects a response without it" />
+    <t:check name="A client whose policy accepts it signs in, relying on its other defense" />
+  </t:scenario>
+  <t:scenario xml:id="iss-unsupported-ignored">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0047">rfc9207-b0047</h:a>
+    </h:section>
+    <t:check name="A client that does not support RFC 9207 ignores the iss parameter, whatever it says, and signs in" />
+  </t:scenario>
+  <t:scenario xml:id="bearer-header-preferred">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0363">oauth21-13-b0363</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0077">rfc6750-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0091">rfc6750-b0091</h:a>
+    </h:section>
+    <t:check name="A client with access to the Authorization header uses it, though the resource also takes the token in content or query" />
+  </t:scenario>
+  <t:scenario xml:id="bearer-form-body">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0355">oauth21-13-b0355</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0357">oauth21-13-b0357</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0358">oauth21-13-b0358</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0360">oauth21-13-b0360</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0361">oauth21-13-b0361</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0062">rfc6750-b0062</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0072">rfc6750-b0072</h:a>
+    </h:section>
+    <t:check name="A client without the header sends the token as access_token in form-encoded content" />
+    <t:check name="The content is single-part application/x-www-form-urlencoded, encoded as the URL standard says" />
+    <t:check name="The request method has defined content semantics: POST, never GET" />
+    <t:check name="The other parameters are separated from access_token by &amp;" />
+    <t:check name="The content is ASCII only" />
+  </t:scenario>
+  <t:scenario xml:id="bearer-form-ascii">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0359">oauth21-13-b0359</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0071">rfc6750-b0071</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0360">oauth21-13-b0360</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0072">rfc6750-b0072</h:a>
+    </h:section>
+    <t:check name="Content that is not ASCII is never sent with the token in it: with the query not allowed, the call is refused before any request" />
+    <t:check name="Nor with GET, which has no content semantics" />
+  </t:scenario>
+  <t:scenario xml:id="bearer-query">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0082">rfc6750-b0082</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0090">rfc6750-b0090</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc6750-b0091">rfc6750-b0091</h:a>
+    </h:section>
+    <t:check name="Only when neither the header nor the content can carry it, the token goes in the query" />
+    <t:check name="with Cache-Control: no-store on the request" />
+    <t:check name="and the other query parameters separated from access_token by &amp;" />
+    <t:check name="The resource answers a success to such a request with Cache-Control: private" />
+    <t:check name="Content that cannot be form-encoded as ASCII sends the token in the query instead" />
+  </t:scenario>
+  <t:scenario xml:id="bff-confidential">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0596">oauth21-17-b0596</h:a>
+    </h:section>
+    <t:check name="A backend for frontend authenticates to the token endpoint as a confidential client and uses the authorization code grant" />
+    <t:check name="The browser holds only its session cookie: the backend gives it no token" />
+    <t:check name="A backend for frontend without client credentials refuses to start" />
+  </t:scenario>
+  <t:scenario xml:id="token-mediating-confidential">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0599">oauth21-17-b0599</h:a>
+    </h:section>
+    <t:check name="A token-mediating backend is a confidential client of the authorization code grant" />
+    <t:check name="It hands the frontend the access token, and never the refresh token" />
+    <t:check name="Without client credentials it refuses to start" />
+  </t:scenario>
+  <t:scenario xml:id="browser-token-storage">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0614">oauth21-17-b0614</h:a>
+    </h:section>
+    <t:check name="No token is ever stored in a cookie: the frontend receives the access token in a response body, and the browsers' cookies hold session identifiers only" />
+  </t:scenario>
+  <t:scenario xml:id="opaque-access-token">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9068-b0082">rfc9068-b0082</h:a>
+    </h:section>
+    <t:check name="A client signs in and calls the resource the same way when the access token is opaque" />
+    <t:check name="The client never decodes the access token: none of its effects reads a JWT" />
+  </t:scenario>
+  <t:scenario xml:id="request-uri-confidential">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0549">oidc-core-b0549</h:a>
+    </h:section>
+    <t:check name="The authorization request passes the Request Object by reference, at a request_uri with 256 bits of entropy" />
+    <t:check name="The authorization server fetches it, with the Claims it requests, from the client" />
+    <t:check name="Nobody but the authorization server gets it" />
+    <t:check name="The sign-in completes with the request it carried" />
+  </t:scenario>
+  <t:scenario xml:id="request-uri-removed">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0549">oidc-core-b0549</h:a>
+    </h:section>
+    <t:check name="Once used, it is removed: a second fetch, even by the authorization server, finds nothing" />
+    <t:check name="A request object nobody fetched is removed after a reasonable timeout" />
+  </t:scenario>
+  <t:scenario xml:id="credential-guessing">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0464">oauth21-13-b0464</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0484">oauth21-17-b0484</h:a>
+    </h:section>
+    <t:check name="After five wrong passwords the account is locked: even the right one is refused for a while" />
+    <t:check name="Another person signs in meanwhile" />
+    <t:check name="After the lock expires, the person signs in with her password" />
+  </t:scenario>
+</t:feature-suite>

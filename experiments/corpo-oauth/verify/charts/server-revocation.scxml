@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Token revocation (RFC 7009), as the confidential client uses it: its
+     refresh token revoked, then refused at the token endpoint, and the access
+     token of the same grant no longer accepted (at the protected resource,
+     else at the introspection endpoint). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="server-revocation" datamodel="ecmascript" initial="run">
+  <datamodel>
+    <data id="target" expr="null" />
+    <data id="context" expr="null" />
+    <data id="verdicts" expr="[]" />
+    <data id="client" expr="null" />
+    <data id="token" expr="null" />
+    <data id="revoked" expr="null" />
+    <data id="response" expr="null" />
+    <data id="aborted" expr="''" />
+  </datamodel>
+  <script src="server-common.js" />
+  <state id="run" initial="start">
+    <onentry>
+      <send event="verify.deadline" id="deadline" delay="120s" />
+    </onentry>
+    <transition event="verify.deadline" target="done">
+      <assign location="aborted" expr="'deadline'" />
+    </transition>
+    <transition event="error.*" target="done">
+      <assign location="aborted" expr="_event.name + (_event.data &amp;&amp; _event.data.message ? ': ' + _event.data.message : '')" />
+    </transition>
+    <state id="start">
+      <transition cond="!claimed(target, 'revocation')" target="done">
+        <assign location="verdicts" expr="notClaimed(verdicts, 'start', ['rfc7009-b0042', 'rfc7009-b0068'], 'revocation')" />
+      </transition>
+      <transition cond="!context.metadata || !isHTTPS(context.metadata.revocation_endpoint) || !context.tokens || !context.tokens.confidential || typeof context.tokens.confidential.refresh_token !== 'string'" target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'start', ['rfc7009-b0042', 'rfc7009-b0068'], 'not-observable', 'no revocation endpoint or no refresh token to revoke')" />
+      </transition>
+      <transition target="revoke">
+        <assign location="token" expr="context.tokens.confidential" />
+        <assign location="client" expr="context.tokens.confidential.client" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0042">rfc7009-b0042</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0068">rfc7009-b0068</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="revoke">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.revocation_endpoint, client, {token: token.refresh_token, token_type_hint: 'refresh_token'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="refreshAfter">
+        <assign location="revoked" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="refreshAfter">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.token_endpoint, client, merge({grant_type: 'refresh_token', refresh_token: token.refresh_token}, resourceOf(target)))" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="refreshRevoked">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="refreshRevoked">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'refreshRevoked', ['rfc7009-b0042', 'oauth21-17-b0341', 'rfc7009-b0053', 'oauth21-13-b0327'], revoked.status === 200 &amp;&amp; response.status === 400 &amp;&amp; errorCode(response) === 'invalid_grant', 'revocation: ' + describe(revoked) + '; the refresh token afterwards: ' + describe(response))" />
+      </onentry>
+      <transition cond="isHTTPS(context.metadata.introspection_endpoint) &amp;&amp; claimed(target, 'introspection')" target="accessIntrospected" />
+      <transition cond="hasRole(target, 'resource-server') &amp;&amp; target.resources.length" target="accessAtResource" />
+      <transition target="done">
+        <assign location="verdicts" expr="verdict(verdicts, 'accessRevoked', ['rfc7009-b0068'], 'not-observable', 'no protected resource or introspection endpoint to try the access token at')" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0042">rfc7009-b0042</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0341">oauth21-17-b0341</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0053">rfc7009-b0053</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0327">oauth21-13-b0327</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="accessAtResource">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'after', url: target.resources[0], method: 'POST', json: rpcPing(9), bearer: token.access_token, headers: {accept: 'application/json, text/event-stream'}})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="accessRevoked">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="accessIntrospected">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.introspection_endpoint, client, {token: token.access_token})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="accessRevoked">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="accessRevoked">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'accessRevoked', ['rfc7009-b0068'], response.status === 401 || response.status === 200 &amp;&amp; jsonObject(response) !== null &amp;&amp; jsonObject(response).active === false, 'the access token of the revoked grant: ' + describe(response))" />
+      </onentry>
+      <transition target="noToken" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0068">rfc7009-b0068</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="noToken">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="tokenRequest(context.metadata.revocation_endpoint, client, {token_type_hint: 'refresh_token'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="noTokenRefused">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="noTokenRefused">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'noTokenRefused', ['rfc7009-b0052'], (response.status === 400 &amp;&amp; errorCode(response) === 'invalid_request'), ('a revocation request without token: ' + describe(response)))" />
+      </onentry>
+      <transition target="done" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#rfc7009-b0052">rfc7009-b0052</h:a></h:p>
+      </h:aside>
+    </state>
+  </state>
+  <final id="done">
+    <donedata>
+      <content expr="({verdicts: verdicts, context: {}, aborted: aborted})" />
+    </donedata>
+  </final>
+</scxml>

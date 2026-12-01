@@ -1,0 +1,116 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The client configuration endpoint (OIDC Registration 4): a protected
+     resource, provisioned per client at the registration_client_uri the
+     registration response gave it, where the client reads its registration with
+     its registration access token as a bearer token. A read changes nothing. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="client-configuration" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="offered">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <!-- RFC 6750 3.1: a request without a token gets a challenge without an
+         error code; the client must use the token in every call. -->
+    <state id="offered">
+      <transition cond="!offers(cfg,'client-configuration')" target="unknown" />
+      <transition cond="typeof req.bearer!=='string' || !req.bearer" target="unauthenticated" />
+      <transition target="lookup" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0108">oidc-registration-b0108</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0113">oidc-registration-b0113</h:a></h:p></h:aside>
+    </state>
+    <state id="lookup">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'clients',key:typeof req.client_id==='string'?req.client_id:''})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; typeof _event.data.value.registration_access_token_hash==='string'" target="digest">
+        <assign location="client" expr="_event.data.value" />
+      </transition>
+      <!-- OIDC Registration 4.4: an unknown client is 401, never 404. -->
+      <transition event="get.ok" target="invalidToken" />
+    </state>
+    <!-- OIDC Registration 4.1: the client the URL names must be the one the
+         token was issued to. -->
+    <state id="digest">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="hash">
+          <content expr="({value:req.bearer})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" cond="_event.data.digest===client.registration_access_token_hash &amp;&amp; client.configuration_read===false" target="forbidden" />
+      <transition event="hash.ok" cond="_event.data.digest===client.registration_access_token_hash" target="read" />
+      <transition event="hash.ok" target="invalidToken" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0112">oidc-registration-b0112</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0119">oidc-registration-b0119</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0120">oidc-registration-b0120</h:a></h:p></h:aside>
+    </state>
+    <!-- OIDC Registration 4.3: 200, JSON, every registered member at the top
+         level, those the server provisioned included; secrets are kept only as
+         digests and never shown again. -->
+    <final id="read">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store','Pragma':'no-cache'},body:Object.assign(safeClient(client),{registration_client_uri:cfg.issuer+'/register/'+encodeURIComponent(client.client_id)},sharedSecretMethod(client.token_endpoint_auth_method)?{client_secret_expires_at:0}:{})})" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0115">oidc-registration-b0115</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0117">oidc-registration-b0117</h:a></h:p></h:aside>
+    </final>
+    <final id="unauthenticated">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:401,headers:{'Cache-Control':'no-store','WWW-Authenticate':'Bearer realm=&quot;'+cfg.issuer+'/register&quot;'},body:{error:'invalid_request'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalidToken">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:401,headers:{'Cache-Control':'no-store','WWW-Authenticate':'Bearer realm=&quot;'+cfg.issuer+'/register&quot;, error=&quot;invalid_token&quot;'},body:{error:'invalid_token'}})" />
+        </send>
+      </onentry>
+    </final>
+    <!-- OIDC Registration 4.4: a valid token for a client that may not read its
+         record (an operator locked it) is 403. -->
+    <final id="forbidden">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:403,headers:{'Cache-Control':'no-store','WWW-Authenticate':'Bearer realm=&quot;'+cfg.issuer+'/register&quot;, error=&quot;insufficient_scope&quot;'},body:{error:'insufficient_scope'}})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="unknown">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:404,headers:{'Cache-Control':'no-store'},body:{error:'not_found'}})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="({requestId:req.requestId,status:503,headers:{'Cache-Control':'no-store'},body:{error:'temporarily_unavailable'}})" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

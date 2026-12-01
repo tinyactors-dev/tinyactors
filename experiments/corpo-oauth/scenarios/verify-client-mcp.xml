@@ -1,0 +1,65 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="verify-client-own-mcp">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0008">mcp-as-discovery-b0008</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-as-discovery-b0012">mcp-as-discovery-b0012</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0038">mcp-auth-b0038</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0039">mcp-auth-b0039</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0042">mcp-auth-b0042</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0052">mcp-auth-b0052</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0054">mcp-auth-b0054</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-auth-b0061">mcp-auth-b0061</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0011">mcp-registration-b0011</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0013">mcp-registration-b0013</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0016">mcp-security-b0016</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-security-b0017">mcp-security-b0017</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0080">rfc9728-b0080</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0110">rfc9728-b0110</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0112">rfc9728-b0112</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0126">rfc9728-b0126</h:a>
+    </h:section>
+    <t:check name="The verifier passes this project's MCP client chart over real HTTPS: no claim fails" />
+    <t:check name="Every message of the MCP client verifier conforms to the processor contracts" />
+    <t:check name="The MCP client verifier judges discovery, scope selection, the resource, registration, step-up, refresh and the metadata checks of the MCP client chart" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-publisher">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0023">cimd-03-b0023</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0027">cimd-03-b0027</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0030">cimd-03-b0030</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0032">cimd-03-b0032</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0048">cimd-03-b0048</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0015">mcp-registration-b0015</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0018">mcp-registration-b0018</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0019">mcp-registration-b0019</h:a>
+    </h:section>
+    <t:check name="The verifier reads the client's metadata document over HTTPS and judges what it publishes, and its private_key_jwt assertions" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-signed-metadata">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0082">rfc9728-b0082</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0014">mcp-registration-b0014</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0027">mcp-registration-b0027</h:a>
+    </h:section>
+    <t:check name="Signed protected resource metadata is used when valid and refused when its signature or issuer is not, and a person can enter client information" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-mutants-mcp">
+    <h:section>
+
+    </h:section>
+    <t:check name="Mutant no-state of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant no-pkce of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant no-resource of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant token-in-query of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-iss of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-state of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant no-tls-validation of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-pkce-metadata of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant ignore-prm-resource of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant drop-signed-metadata of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant document-with-secret of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant document-with-private-key of the MCP client fails the claims it breaks and no other" />
+    <t:check name="Mutant document-from-request of the MCP client fails the claims it breaks and no other" />
+  </t:scenario>
+</t:feature-suite>

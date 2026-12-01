@@ -1,0 +1,156 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The UserInfo Endpoint (OIDC Core 5.3): the Claims the authorization released
+     for UserInfo, as JSON, or as a JWT signed, encrypted, or signed then encrypted
+     when the client registered it. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="userinfo" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="claims" expr="null" />
+    <data id="body" expr="null" />
+    <data id="client" expr="null" />
+    <data id="jwt" expr="''" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="access">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <state id="access">
+      <invoke id="access" src="access-check.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.access" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.access" cond="_event.data.ok &amp;&amp; has(_event.data.claims.scope,'openid') &amp;&amp; !oidcClaimsOffered(cfg)" target="valid">
+        <assign location="claims" expr="_event.data.claims" />
+        <assign location="body" expr="({sub:_event.data.claims.sub})" />
+      </transition>
+      <transition event="done.invoke.access" cond="_event.data.ok &amp;&amp; has(_event.data.claims.scope,'openid')" target="released">
+        <assign location="claims" expr="_event.data.claims" />
+      </transition>
+      <transition event="done.invoke.access" cond="_event.data.ok" target="insufficient" />
+      <transition event="done.invoke.access" target="invalid" />
+    </state>
+    <!-- What the authorization released for UserInfo, kept with the token's
+         family; without it, the subject alone. -->
+    <state id="released">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'families',key:claims.sid || claims.jti})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value.oidc" target="client">
+        <assign location="body" expr="_event.data.value.oidc.userinfo" />
+      </transition>
+      <transition event="get.ok" target="client">
+        <assign location="body" expr="({sub:claims.sub})" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0434">oidc-core-b0434</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0451">oidc-core-b0451</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0490">oidc-core-b0490</h:a></h:p></h:aside>
+    </state>
+    <state id="client">
+      <transition cond="!['userinfo-signing','userinfo-encryption'].some(function(feature){return offers(cfg,feature)})" target="valid" />
+      <transition target="loadClient" />
+    </state>
+    <state id="loadClient">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'clients',key:claims.client_id})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; userinfoSigned(_event.data.value,cfg)" target="sign">
+        <assign location="client" expr="_event.data.value" />
+      </transition>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; userinfoEncrypted(_event.data.value,cfg)" target="encrypt">
+        <assign location="client" expr="_event.data.value" />
+        <assign location="jwt" expr="JSON.stringify(userinfoJWTClaims(body,cfg,claims.client_id))" />
+      </transition>
+      <transition event="get.ok" target="valid" />
+    </state>
+    <!-- OIDC Core 5.3.2: "If signed, the UserInfo Response MUST contain the Claims
+         iss (issuer) and aud (audience)". -->
+    <state id="sign">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="sign">
+          <content expr="({keyRef:'corpo',type:'JWT',claims:userinfoJWTClaims(body,cfg,claims.client_id)})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" cond="userinfoEncrypted(client,cfg)" target="encrypt">
+        <assign location="jwt" expr="_event.data.jwt" />
+      </transition>
+      <transition event="sign.ok" target="jwtResponse">
+        <assign location="jwt" expr="_event.data.jwt" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0419">oidc-core-b0419</h:a></h:p></h:aside>
+    </state>
+    <!-- "The response MAY be encrypted without also being signed. If both signing
+         and encryption are requested, the response MUST be signed then encrypted". -->
+    <state id="encrypt">
+      <invoke id="encrypt" src="oidc-encrypt.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="client" expr="client" />
+        <param name="plaintext" expr="jwt" />
+        <param name="alg" expr="client.userinfo_encrypted_response_alg" />
+        <param name="enc" expr="client.userinfo_encrypted_response_enc" />
+        <param name="nested" expr="userinfoSigned(client,cfg)" />
+      </invoke>
+      <transition event="done.invoke.encrypt" cond="_event.data.ok" target="jwtResponse">
+        <assign location="jwt" expr="_event.data.jwe" />
+      </transition>
+      <transition event="done.invoke.encrypt" target="failure" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0418">oidc-core-b0418</h:a></h:p></h:aside>
+    </state>
+    <final id="jwtResponse">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store','Content-Type':'application/jwt'},body:jwt})" />
+        </send>
+      </onentry>
+    </final>
+    <final id="valid">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:body}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="invalid">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:401,headers:({'WWW-Authenticate':req.bearer?'Bearer error=&quot;invalid_token&quot;':'Bearer realm=&quot;corpo&quot;'}),body:(req.bearer?{error:'invalid_token'}:{})}))" />
+        </send>
+      </onentry>
+    </final>
+    <final id="insufficient">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:403,headers:({'WWW-Authenticate':'Bearer error=&quot;insufficient_scope&quot;, scope=&quot;openid&quot;'}),body:({error:'insufficient_scope'})}))" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:503,headers:{},body:({error:'temporarily_unavailable'})}))" />
+      </send>
+    </onentry>
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

@@ -1,0 +1,78 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="oidc-dynamic" version="1">
+  <t:scenario xml:id="oidc-reg-invalid-metadata">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0103">oidc-registration-b0103</h:a>
+    </h:section>
+    <t:check name="Invalid subject pairwise metadata returns invalid_client_metadata" />
+    <t:check name="Invalid ID signing none metadata returns invalid_client_metadata" />
+    <t:check name="Invalid ID signing HS256 metadata returns invalid_client_metadata" />
+    <t:check name="Invalid ID JWE algorithm metadata returns invalid_client_metadata" />
+    <t:check name="Invalid ID JWE encryption metadata returns invalid_client_metadata" />
+    <t:check name="Invalid UserInfo signed metadata returns invalid_client_metadata" />
+    <t:check name="Invalid UserInfo JWE algorithm metadata returns invalid_client_metadata" />
+    <t:check name="Invalid UserInfo JWE encryption metadata returns invalid_client_metadata" />
+    <t:check name="Invalid private key client auth metadata returns invalid_client_metadata" />
+    <t:check name="Invalid secret JWT client auth metadata returns invalid_client_metadata" />
+    <t:check name="Invalid unsupported sector metadata returns invalid_client_metadata" />
+    <t:check name="Invalid time string metadata returns invalid_client_metadata" />
+    <t:check name="Invalid time number metadata returns invalid_client_metadata" />
+    <t:check name="Invalid negative default age metadata returns invalid_client_metadata" />
+    <t:check name="Invalid fractional default age metadata returns invalid_client_metadata" />
+    <t:check name="Invalid unsupported default ACR metadata returns invalid_client_metadata" />
+    <t:check name="Invalid implicit without grant metadata returns invalid_client_metadata" />
+    <t:check name="Invalid code without grant metadata returns invalid_client_metadata" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-reg-validation-aborts">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0133">oidc-registration-b0133</h:a>
+    </h:section>
+    <t:check name="Invalid subject pairwise aborts before credentials and store writes" />
+    <t:check name="Invalid ID signing none aborts before credentials and store writes" />
+    <t:check name="Invalid ID signing HS256 aborts before credentials and store writes" />
+    <t:check name="Invalid ID JWE algorithm aborts before credentials and store writes" />
+    <t:check name="Invalid ID JWE encryption aborts before credentials and store writes" />
+    <t:check name="Invalid UserInfo signed aborts before credentials and store writes" />
+    <t:check name="Invalid UserInfo JWE algorithm aborts before credentials and store writes" />
+    <t:check name="Invalid UserInfo JWE encryption aborts before credentials and store writes" />
+    <t:check name="Invalid private key client auth aborts before credentials and store writes" />
+    <t:check name="Invalid secret JWT client auth aborts before credentials and store writes" />
+    <t:check name="Invalid unsupported sector aborts before credentials and store writes" />
+    <t:check name="Invalid time string aborts before credentials and store writes" />
+    <t:check name="Invalid time number aborts before credentials and store writes" />
+    <t:check name="Invalid negative default age aborts before credentials and store writes" />
+    <t:check name="Invalid fractional default age aborts before credentials and store writes" />
+    <t:check name="Invalid unsupported default ACR aborts before credentials and store writes" />
+    <t:check name="Invalid implicit without grant aborts before credentials and store writes" />
+    <t:check name="Invalid code without grant aborts before credentials and store writes" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-reg-supported-defaults">
+    <h:section>
+      <h:p>Concrete registration defaults and supported policy, without an unverified normative promotion.</h:p>
+    </h:section>
+    <t:check name="Omitted metadata uses web code Basic defaults" />
+    <t:check name="Supported public RS256 and boolean false are preserved" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-reg-id-signing">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0168">oidc-registration-b0168</h:a>
+    </h:section>
+    <t:check name="Registered RS256 governs issued ID token" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-reg-required-time">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0234">oidc-registration-b0234</h:a>
+    </h:section>
+    <t:check name="Boolean false does not fabricate an optional auth_time" />
+    <t:check name="Registered true requests essential provider authentication time" />
+    <t:check name="Registered true cannot issue an ID token without verified time" />
+    <t:check name="Registered true emits verified provider auth_time" />
+  </t:scenario>
+  <t:scenario xml:id="oidc-reg-request-signing">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0204">oidc-registration-b0204</h:a>
+    </h:section>
+    <t:check name="Registered Request Object algorithm accepts a matching RS256 signature" />
+    <t:check name="Registered Request Object algorithm rejects an unsigned downgrade" />
+  </t:scenario>
+</t:feature-suite>

@@ -1,0 +1,147 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="discovery-documentation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0094">oidc-discovery-b0094</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0097">oidc-discovery-b0097</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0104">oidc-discovery-b0104</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0105">oidc-discovery-b0105</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0059">rfc8414-b0059</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0066">rfc8414-b0066</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0067">rfc8414-b0067</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0012">oidc-discovery-b0012</h:a>
+    </h:section>
+    <t:check name="The complete issuer publishes service_documentation, op_policy_uri and op_tos_uri as its own pages" />
+    <t:check name="Each page is human-readable HTML served by the issuer" />
+    <t:check name="The documentation tells developers how to register clients" />
+    <t:check name="The registration page shows the person registering a client the policy and terms URLs" />
+    <t:check name="display_values_supported lists the display the provider renders: page" />
+    <t:check name="A strict issuer publishes none of them and serves no such pages" />
+    <t:check name="Metadata values are literal JSON strings, never quoted" />
+    <t:check name="An authorization request with the advertised display value page is served as a full page" />
+  </t:scenario>
+  <t:scenario xml:id="discovery-locales">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0098">oidc-discovery-b0098</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0099">oidc-discovery-b0099</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0065">rfc8414-b0065</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0168">rfc7591-b0168</h:a>
+    </h:section>
+    <t:check name="ui_locales_supported lists the languages of the issuer's pages, as BCP 47 tags" />
+    <t:check name="claims_locales_supported lists the languages of Claim values as BCP 47 tags, the accounts' default among them" />
+    <t:check name="A page asked for in French is in French" />
+    <t:check name="Consent asked for in French is in French and names the client by its French name" />
+    <t:check name="Without a language the page and the name are the untagged ones" />
+  </t:scenario>
+  <t:scenario xml:id="discovery-client-authentication">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0093">oidc-discovery-b0093</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0058">rfc8414-b0058</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0070">rfc8414-b0070</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0074">rfc8414-b0074</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0077">rfc8414-b0077</h:a>
+    </h:section>
+    <t:check name="Every endpoint that takes client authentication lists private_key_jwt and client_secret_jwt" />
+    <t:check name="With them, the signing algorithms are listed: RS256 among them, never none" />
+    <t:check name="A strict issuer lists neither the JWT methods nor their algorithms" />
+    <t:check name="Registration accepts exactly the advertised methods and algorithms" />
+  </t:scenario>
+  <t:scenario xml:id="discovery-cryptography">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0084">oidc-discovery-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0085">oidc-discovery-b0085</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0086">oidc-discovery-b0086</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0087">oidc-discovery-b0087</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0088">oidc-discovery-b0088</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0090">oidc-discovery-b0090</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0091">oidc-discovery-b0091</h:a>
+    </h:section>
+    <t:check name="The complete issuer lists the algorithms of encrypted ID tokens, signed and encrypted UserInfo and encrypted Request Objects" />
+    <t:check name="Every advertised combination registers, and an unlisted one does not" />
+    <t:check name="Every key management and content encryption the provider uses is advertised: ECDH-ES and dir beside RSA-OAEP-256, A128GCM to A256CBC-HS512" />
+    <t:check name="A strict issuer lists none of them" />
+  </t:scenario>
+  <t:scenario xml:id="signed-metadata">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0085">rfc8414-b0085</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0086">rfc8414-b0086</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0087">rfc8414-b0087</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0065">rfc9728-b0065</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0066">rfc9728-b0066</h:a>
+    </h:section>
+    <t:check name="The authorization server metadata carry signed_metadata, a JWT the issuer signed with a key of its JWK Set" />
+    <t:check name="Its claims are the metadata values with an iss naming the issuer, and no signed_metadata claim" />
+    <t:check name="The protected resource metadata carry signed_metadata too, with an iss and the same values" />
+    <t:check name="A strict issuer publishes plain JSON only" />
+  </t:scenario>
+  <t:scenario xml:id="resource-metadata">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0060">rfc9728-b0060</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0061">rfc9728-b0061</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0062">rfc9728-b0062</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0063">rfc9728-b0063</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0064">rfc9728-b0064</h:a>
+    </h:section>
+    <t:check name="The resource publishes further optional parameters: its documentation, policy, terms and token binding" />
+    <t:check name="Human-readable members carry language tags after #, beside an untagged instance" />
+    <t:check name="A strict resource publishes its required members only" />
+  </t:scenario>
+  <t:scenario xml:id="webfinger">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0032">oidc-discovery-b0032</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0033">oidc-discovery-b0033</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0034">oidc-discovery-b0034</h:a>
+    </h:section>
+    <t:check name="The issuer is the href of a links element with the issuer rel" />
+    <t:check name="Browser clients may call it across origins (CORS)" />
+    <t:check name="The issuer location is an https URI with a host and no query or fragment" />
+    <t:check name="A URL of the host answers too; a resource of another host is not found" />
+    <t:check name="A strict issuer has no WebFinger endpoint" />
+  </t:scenario>
+  <t:scenario xml:id="client-configuration-http">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0108">oidc-registration-b0108</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0110">oidc-registration-b0110</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0113">oidc-registration-b0113</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0117">oidc-registration-b0117</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0119">oidc-registration-b0119</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0120">oidc-registration-b0120</h:a>
+    </h:section>
+    <t:check name="The registration response gives the client configuration URL to use as given" />
+    <t:check name="A GET with the token as a bearer token returns 200 application/json with the client's metadata" />
+    <t:check name="The endpoint supports CORS for browser-based clients" />
+    <t:check name="An invalid token or an unknown client is 401 with a Bearer invalid_token challenge, never 404" />
+    <t:check name="A strict issuer provisions no configuration endpoint" />
+  </t:scenario>
+  <t:scenario xml:id="initial-access-token-http">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0190">rfc7591-b0190</h:a>
+    </h:section>
+    <t:check name="The registration endpoint takes an initial access token as an OAuth bearer token" />
+  </t:scenario>
+  <t:scenario xml:id="logo-display-http">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0120">cimd-03-b0120</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0121">cimd-03-b0121</h:a>
+    </h:section>
+    <t:check name="The consent page shows the logo from the issuer's own server, under its content security policy" />
+    <t:check name="The issuer serves the image with its media type, not sniffed" />
+  </t:scenario>
+  <t:scenario xml:id="path-issuer">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0115">oidc-discovery-b0115</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0101">rfc8414-b0101</h:a>
+    </h:section>
+    <t:check name="The OAuth metadata of an issuer with a path is at the well-known URI inserted before the path" />
+    <t:check name="The OpenID configuration of an issuer with a path is the path followed by /.well-known/openid-configuration" />
+    <t:check name="A terminating slash of the issuer is removed before the well-known URI is formed" />
+    <t:check name="Its endpoints under the path serve an authorization end to end, the response naming the issuer with its path" />
+  </t:scenario>
+  <t:scenario xml:id="assertion-http">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0148">oauth21-17-b0148</h:a>
+    </h:section>
+    <t:check name="Over HTTP the token endpoint takes client_assertion and client_assertion_type, and requires the issuer as the sole audience" />
+    <t:check name="The legacy client named by the compatibility profile keeps the token endpoint audience" />
+  </t:scenario>
+</t:feature-suite>

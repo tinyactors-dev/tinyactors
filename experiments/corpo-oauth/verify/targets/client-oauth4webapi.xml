@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An independent OAuth client written with oauth4webapi
+     (verify/bindings/client-oauth4webapi.mjs): a confidential web client that
+     registers dynamically, uses PKCE, state, the iss parameter and the resource
+     indicator, refreshes once when a call is refused and revokes at sign-out. -->
+<v:target xmlns:v="urn:corpo:verify" name="client-oauth4webapi" version="1">
+  <v:description>A confidential web client written with oauth4webapi 3.8.9</v:description>
+  <v:role>oauth-client</v:role>
+  <v:profile>oauth21</v:profile>
+  <v:features>
+    <v:feature name="authorization-code"/>
+    <v:feature name="pkce"/>
+    <v:feature name="iss-parameter"/>
+    <v:feature name="resource-indicators"/>
+    <v:feature name="refresh-tokens"/>
+    <v:feature name="revocation"/>
+    <v:feature name="confidential-client"/>
+    <v:feature name="dynamic-registration"/>
+  </v:features>
+  <v:bindings>
+    <v:binding name="client-driver" module="../bindings/client-oauth4webapi.mjs"/>
+  </v:bindings>
+</v:target>

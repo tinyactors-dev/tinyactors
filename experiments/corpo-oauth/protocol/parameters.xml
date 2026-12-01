@@ -1,0 +1,106 @@
+<?xml version='1.0' encoding='utf-8'?>
+<p:parameters xmlns:h="http://www.w3.org/1999/xhtml" xmlns:p="urn:corpo:parameters" version="1">
+  <p:endpoint path="/authorize">
+    <p:parameter name="client_id" repeat="false" />
+    <p:parameter name="response_type" repeat="false" />
+    <p:parameter name="redirect_uri" repeat="false" />
+    <p:parameter name="scope" repeat="false" />
+    <p:parameter name="resource" repeat="true" />
+    <p:parameter name="state" repeat="false" />
+    <p:parameter name="code_challenge" repeat="false" />
+    <p:parameter name="code_challenge_method" repeat="false" />
+    <p:parameter name="response_mode" repeat="false" />
+    <p:parameter name="nonce" repeat="false" />
+    <p:parameter name="prompt" repeat="false" />
+    <p:parameter name="max_age" repeat="false" />
+    <p:parameter name="display" repeat="false" />
+    <p:parameter name="ui_locales" repeat="false" />
+    <p:parameter name="claims_locales" repeat="false" />
+    <p:parameter name="id_token_hint" repeat="false" />
+    <p:parameter name="login_hint" repeat="false" />
+    <p:parameter name="acr_values" repeat="false" />
+    <p:parameter name="claims" repeat="false" />
+    <p:parameter name="request" repeat="false" />
+    <p:parameter name="request_uri" repeat="false" />
+    <p:parameter name="registration" repeat="false" />
+  </p:endpoint>
+  <p:endpoint path="/token">
+    <p:parameter name="client_id" repeat="false" />
+    <p:parameter name="client_secret" repeat="false" />
+    <!-- RFC 7523 2.2: JWT client authentication (jwt-client-authentication). -->
+    <p:parameter name="client_assertion" repeat="false" />
+    <p:parameter name="client_assertion_type" repeat="false" />
+    <p:parameter name="grant_type" repeat="false" />
+    <p:parameter name="code" repeat="false" />
+    <p:parameter name="code_verifier" repeat="false" />
+    <p:parameter name="redirect_uri" repeat="false" />
+    <p:parameter name="resource" repeat="true" />
+    <p:parameter name="scope" repeat="false" />
+    <p:parameter name="refresh_token" repeat="false" />
+    <!-- RFC 8628 3.4: the device access token request (device-authorization-grant). -->
+    <p:parameter name="device_code" repeat="false" />
+  </p:endpoint>
+  <!-- RFC 8628 3.1: the device authorization request (device-authorization-grant). -->
+  <p:endpoint path="/device_authorization">
+    <p:parameter name="client_id" repeat="false" />
+    <p:parameter name="client_secret" repeat="false" />
+    <p:parameter name="client_assertion" repeat="false" />
+    <p:parameter name="client_assertion_type" repeat="false" />
+    <p:parameter name="scope" repeat="false" />
+    <p:parameter name="resource" repeat="true" />
+  </p:endpoint>
+  <!-- RFC 8628 3.3: the verification page's user code. -->
+  <p:endpoint path="/device">
+    <p:parameter name="user_code" repeat="false" />
+  </p:endpoint>
+  <p:endpoint path="/revoke">
+    <p:parameter name="client_id" repeat="false" />
+    <p:parameter name="client_secret" repeat="false" />
+    <!-- RFC 7523 2.2: JWT client authentication (jwt-client-authentication). -->
+    <p:parameter name="client_assertion" repeat="false" />
+    <p:parameter name="client_assertion_type" repeat="false" />
+    <p:parameter name="token" repeat="false" />
+    <p:parameter name="token_type_hint" repeat="false" />
+    <!-- RFC 7009 2.3: JSONP, where the profile offers it (revocation-jsonp). -->
+    <p:parameter name="callback" repeat="false" />
+  </p:endpoint>
+  <p:endpoint path="/introspect">
+    <p:parameter name="client_id" repeat="false" />
+    <p:parameter name="client_secret" repeat="false" />
+    <!-- RFC 7523 2.2: JWT client authentication (jwt-client-authentication). -->
+    <p:parameter name="client_assertion" repeat="false" />
+    <p:parameter name="client_assertion_type" repeat="false" />
+    <p:parameter name="token" repeat="false" />
+    <p:parameter name="token_type_hint" repeat="false" />
+    <!-- RFC 7662 2.1: context, the resource the caller protects (introspection-context). -->
+    <p:parameter name="resource" repeat="false" />
+  </p:endpoint>
+  <p:endpoint path="/userinfo">
+    <p:parameter name="access_token" repeat="false" />
+  </p:endpoint>
+  <p:endpoint path="/consent">
+    <p:parameter name="flow" repeat="false" />
+    <p:parameter name="csrf" repeat="false" />
+    <p:parameter name="approve" repeat="false" />
+  </p:endpoint>
+  <p:endpoint path="/login/google/callback">
+    <p:parameter name="code" repeat="false" />
+    <p:parameter name="state" repeat="false" />
+    <p:parameter name="error" repeat="false" />
+    <p:parameter name="error_description" repeat="false" />
+    <p:parameter name="error_uri" repeat="false" />
+    <p:parameter name="iss" repeat="false" />
+    <p:parameter name="scope" repeat="false" />
+    <p:parameter name="authuser" repeat="false" />
+    <p:parameter name="prompt" repeat="false" />
+    <p:parameter name="hd" repeat="false" />
+  </p:endpoint>
+  <h:section>
+    <h:p>Only understood parameters are retained for each endpoint. Duplicate understood parameters are rejected, except the Resource Indicators extension permits repeated resource values. Repeated unrecognized parameters are ignored.</h:p>
+    <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0178">oauth21-17-b0178</h:a>
+    <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0179">oauth21-17-b0179</h:a>
+    <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0187">oauth21-17-b0187</h:a>
+    <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0188">oauth21-17-b0188</h:a>
+    <h:a rel="specification" href="../claims/registry.xml#rfc8707-b0028">rfc8707-b0028</h:a>
+  </h:section>
+</p:parameters>

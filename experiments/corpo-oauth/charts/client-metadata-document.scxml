@@ -1,0 +1,67 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The Client ID Metadata Document a client publishes: one actor per client,
+     serving one fixed document at its Client Identifier URL. The document is
+     checked once, when the client starts publishing it, and is then the same for
+     every request: nothing of a request (its query, headers, cookies, who asks)
+     reaches it. A document the specification forbids is never served.
+
+     cfg: {url, document}
+     Events: document {requestId, query, cookie, userAgent}: answered with an
+     http.response. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="client-metadata-document" datamodel="ecmascript" initial="check">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="problem" expr="''" />
+  </datamodel>
+  <script>
+    function jwkPrivate(set){return !!set &amp;&amp; Array.isArray(set.keys) &amp;&amp; set.keys.some(function(key){return ['d','p','q','dp','dq','qi','oth','k'].some(function(member){return key &amp;&amp; key[member]!==undefined;});});}
+  </script>
+
+  <!-- CIMD 3: the Client Identifier URL is an https URL with a path, no
+       fragment, and here no query either; the document names it as its
+       client_id exactly (MCP: "Clients MUST ensure the client_id value in the
+       metadata matches the document URL exactly"). A short URL that does not
+       change is recommended: the URL is fixed in the configuration and kept
+       short. -->
+  <state id="check">
+    <transition cond="typeof cfg.url!=='string' || !/^https:\/\/[^/?#]+\/[^?#]*$/.test(cfg.url)" target="refused">
+      <assign location="problem" expr="'The Client Identifier URL must be an https URL with a path and no query or fragment'" />
+    </transition>
+    <transition cond="cfg.url.length&gt;120" target="refused">
+      <assign location="problem" expr="'The Client Identifier URL should be short: it is shown to people'" />
+    </transition>
+    <transition cond="!cfg.document || cfg.document.client_id!==cfg.url" target="refused">
+      <assign location="problem" expr="'The document must name its own URL as client_id'" />
+    </transition>
+    <!-- CIMD 4.1: "the client_secret and client_secret_expires_at properties MUST
+         NOT be used"; "private key material MUST NOT be included". -->
+    <transition cond="cfg.document.client_secret!==undefined || cfg.document.client_secret_expires_at!==undefined" target="refused">
+      <assign location="problem" expr="'A metadata document carries no client secret'" />
+    </transition>
+    <transition cond="jwkPrivate(cfg.document.jwks)" target="refused">
+      <assign location="problem" expr="'A metadata document carries public keys only'" />
+    </transition>
+    <transition target="publishing" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-00-b0010">cimd-00-b0010</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0021">cimd-03-b0021</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0030">cimd-03-b0030</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0032">cimd-03-b0032</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0015">mcp-registration-b0015</h:a> <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0018">mcp-registration-b0018</h:a></h:p></h:aside>
+  </state>
+
+  <!-- CIMD 3 and 4: the document, at its URL, with 200 OK and a JSON media type.
+       Its content comes from the configuration alone: the request's query,
+       cookies, headers and requester are not read (CIMD 6.6). -->
+  <state id="publishing">
+    <transition event="document">
+      <send type="urn:corpo:http" event="http.response" id="document">
+        <content expr="({requestId:_event.data.requestId,status:200,headers:{'Content-Type':'application/json','Cache-Control':'max-age=3600'},body:cfg.document})" />
+      </send>
+    </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0023">cimd-03-b0023</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0027">cimd-03-b0027</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0048">cimd-03-b0048</h:a></h:p></h:aside>
+  </state>
+
+  <state id="refused">
+    <transition event="document">
+      <send type="urn:corpo:http" event="http.response" id="nothing">
+        <content expr="({requestId:_event.data.requestId,status:404,headers:{'Content-Type':'text/plain'},body:'Not published: '+problem})" />
+      </send>
+    </transition>
+  </state>
+</scxml>

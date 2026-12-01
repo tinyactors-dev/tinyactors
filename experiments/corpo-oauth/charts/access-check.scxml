@@ -1,0 +1,183 @@
+<?xml version='1.0' encoding='utf-8'?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="access-check" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="claims" expr="null" />
+    <data id="valid" expr="false" />
+    <data id="jws" expr="''" />
+    <data id="outcome" expr="null" />
+    <data id="proof" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="format">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <!-- RFC 9068 4: "If the JWT access token is encrypted, decrypt it using the keys
+         and algorithms that the resource server specified during registration. If
+         encryption was negotiated ... and the incoming JWT access token is not
+         encrypted, the resource server SHOULD reject it." -->
+    <state id="format">
+      <transition cond="compactJWE(req.bearer) &amp;&amp; accessTokenEncryption(cfg)" target="decrypt" />
+      <transition cond="compactJWE(req.bearer)" target="invalid" />
+      <transition cond="accessTokenEncryption(cfg)" target="invalid" />
+      <transition target="verify">
+        <assign location="jws" expr="req.bearer" />
+      </transition>
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../claims/registry.xml#rfc9068-b0069">rfc9068-b0069</h:a></h:p>
+      </h:aside>
+    </state>
+    <state id="decrypt">
+      <onentry>
+        <send type="urn:corpo:crypto" event="decrypt" id="decrypt">
+          <content expr="({keyRef:'corpo',jwe:req.bearer})" />
+        </send>
+      </onentry>
+      <transition event="decrypt.ok" cond="negotiatedDecryption(_event.data,cfg)" target="verify">
+        <assign location="jws" expr="_event.data.plaintext" />
+      </transition>
+      <transition event="decrypt.ok" target="invalid" />
+    </state>
+    <state id="verify">
+      <onentry>
+        <send type="urn:corpo:crypto" event="verify" id="verify">
+          <content expr="({keyRef:'corpo',jwt:jws,algorithm:accessTokenAlgorithm(cfg)})" />
+        </send>
+      </onentry>
+      <transition event="verify.ok" cond="accessClaimsShape(_event.data,cfg)" target="binding">
+        <assign location="claims" expr="_event.data.claims" />
+      </transition>
+      <transition event="verify.ok" target="invalid" />
+      <h:aside class="specification-links">
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0063">oauth21-17-b0063</h:a>
+        </h:p>
+        <h:p>
+          <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0075">oauth21-17-b0075</h:a>
+        </h:p>
+      </h:aside>
+    </state>
+    <!-- A sender-constrained access token (RFC 7800 cnf) is accepted only from
+         its holder: a certificate-bound token (RFC 8705 3.2) only over a TLS
+         connection that presented the same certificate (x5t#S256), a DPoP-bound
+         token (RFC 9449 7.1) only with the DPoP scheme and a proof by the bound
+         key for this request and this token. An unbound token is never sent with
+         the DPoP scheme. -->
+    <state id="binding">
+      <transition cond="!claims.cnf &amp;&amp; req.scheme!=='DPoP'" target="family" />
+      <transition cond="!!claims.cnf &amp;&amp; claims.cnf['x5t#S256']!==undefined &amp;&amp; !(req.clientCertificate &amp;&amp; typeof req.clientCertificate.thumbprint==='string' &amp;&amp; req.clientCertificate.thumbprint===claims.cnf['x5t#S256'])" target="invalid" />
+      <transition cond="!!claims.cnf &amp;&amp; typeof claims.cnf.jkt==='string' &amp;&amp; req.scheme==='DPoP' &amp;&amp; typeof req.dpop==='string'" target="dpopDecode" />
+      <transition cond="!!claims.cnf &amp;&amp; claims.cnf.jkt!==undefined || req.scheme==='DPoP'" target="invalid" />
+      <transition target="family" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0079">oauth21-13-b0079</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0081">oauth21-17-b0081</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0101">rfc9728-b0101</h:a></h:p></h:aside>
+    </state>
+    <state id="dpopDecode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="dpopDecode">
+          <content expr="({jwt:req.dpop})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="resourceDpopProofShape(_event.data,cfg,'POST')" target="dpopSignature">
+        <assign location="proof" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
+    </state>
+    <state id="dpopSignature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="dpopSignature">
+          <content expr="({jwt:req.dpop,jwk:proof.header.jwk,algorithm:'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="dpopKey" />
+      <transition event="request-signature.ok" target="invalid" />
+    </state>
+    <!-- RFC 9449 7.1: the proof's key is the key the token is bound to. -->
+    <state id="dpopKey">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="dpopKey">
+          <content expr="({value:jwkThumbprintInput(proof.header.jwk)})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" cond="_event.data.digest===claims.cnf.jkt" target="dpopAccessHash" />
+      <transition event="hash.ok" target="invalid" />
+    </state>
+    <!-- RFC 9449 4.2: ath is the hash of this very access token. -->
+    <state id="dpopAccessHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="dpopAccessHash">
+          <content expr="({value:req.bearer})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" cond="_event.data.digest===proof.claims.ath" target="dpopTime" />
+      <transition event="hash.ok" target="invalid" />
+    </state>
+    <state id="dpopTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="dpopNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="Math.abs(_event.data.seconds-proof.claims.iat)&lt;=60" target="dpopReplay" />
+      <transition event="now.ok" target="invalid" />
+    </state>
+    <!-- RFC 9449 11.1: a proof is used once. -->
+    <state id="dpopReplay">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="dpopReplay">
+          <content expr="({namespace:'dpop-proofs',key:'resource.'+claims.cnf.jkt+'.'+proof.claims.jti,value:{expires:proof.claims.iat+120}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="family" />
+      <transition event="insert.ok" target="invalid" />
+    </state>
+    <state id="family">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="get">
+          <content expr="({namespace:'families',key:claims.sid || claims.jti})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; !_event.data.value.revoked" target="admissionTime" />
+      <transition event="get.ok" target="invalid" />
+    </state>
+    <state id="admissionTime">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="accessClaimsTime(claims,_event.data.seconds)" target="valid" />
+      <transition event="now.ok" target="invalid" />
+    </state>
+    <final id="valid">
+      <donedata>
+        <content expr="({ok:true,claims:claims})" />
+      </donedata>
+    </final>
+    <final id="invalid">
+      <donedata>
+        <content expr="({ok:false})" />
+      </donedata>
+    </final>
+    <transition event="error.communication error.execution" target="failure" />
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <onentry />
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

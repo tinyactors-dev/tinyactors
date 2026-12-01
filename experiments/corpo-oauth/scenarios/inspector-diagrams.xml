@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<t:feature-suite xmlns:t="urn:corpo:tests" xmlns:h="http://www.w3.org/1999/xhtml" version="1" profile="shared">
+ <t:scenario xml:id="inspector-inert-diagrams">
+  <h:section><h:p>The browser chart reader uses an inert structural model. Inspecting, folding and navigating states starts no OAuth session or external I/O. Canonical executable content remains a separate source reader.</h:p></h:section>
+  <t:check name="Diagram sessions remain idle and execution is blocked"/>
+  <t:check name="Canonical state names remain navigable"/>
+  <t:check name="Only local read-only assets are requested"/>
+ </t:scenario>
+</t:feature-suite>

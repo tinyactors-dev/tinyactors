@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This project's MCP client chart (charts/mcp-client.scxml) as a native app on
+     a device of the lab (lab/devices.mjs: its system browser, in-app tabs,
+     URI schemes, app links and loopback ports). The client-driver binding
+     installs the app, is the person at the device, and bridges the device's
+     traffic to the real network. -->
+<v:target xmlns:v="urn:corpo:verify" name="client-lab-native" version="1">
+  <v:description>Corpo MCP client chart as a native app on a lab device</v:description>
+  <v:role>native-application</v:role>
+  <v:profile>rfc8252</v:profile>
+  <v:features>
+    <v:feature name="loopback-redirect"/>
+    <v:feature name="private-use-scheme"/>
+    <v:feature name="claimed-https"/>
+    <v:feature name="dynamic-registration"/>
+  </v:features>
+  <v:bindings>
+    <v:binding name="client-driver" module="../bindings/client-lab.mjs"/>
+  </v:bindings>
+</v:target>

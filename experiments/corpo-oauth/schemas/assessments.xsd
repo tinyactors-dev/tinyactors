@@ -1,0 +1,21 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:c="urn:corpo:claims" xmlns:h="http://www.w3.org/1999/xhtml" targetNamespace="urn:corpo:claims" elementFormDefault="qualified" version="1.1">
+  <xs:element name="assessments">
+    <xs:complexType><xs:sequence>
+      <xs:element name="assessment" minOccurs="0" maxOccurs="unbounded"><xs:complexType><xs:sequence>
+        <xs:element name="reason" type="xs:string"/>
+        <xs:any namespace="http://www.w3.org/1999/xhtml" processContents="skip" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="test" minOccurs="0" maxOccurs="unbounded"><xs:complexType><xs:attribute name="id" type="xs:NCName" use="required"/><xs:attribute name="href" type="xs:string" use="required"/><xs:attribute name="engines" type="xs:NMTOKENS"/><xs:attribute name="profiles" type="xs:NMTOKENS"/><xs:assert test="not(@profiles) or (every $p in tokenize(string(@profiles), '\s+') satisfies $p = ('oauth21', 'oidc-dynamic', 'complete'))"/><xs:assert test="not(@engines) or (every $e in tokenize(string(@engines), '\s+') satisfies $e = ('tinyactors-cli', 'tinyactors-embedded', 'xstate'))"/></xs:complexType></xs:element>
+      </xs:sequence>
+        <xs:attribute name="claim" type="xs:NCName" use="required"/>
+        <xs:attribute name="source-sha256" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[a-f0-9]{64}"/></xs:restriction></xs:simpleType></xs:attribute>
+        <xs:attribute name="status" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="grey"/><xs:enumeration value="yellow"/><xs:enumeration value="green"/></xs:restriction></xs:simpleType></xs:attribute>
+        <xs:attribute name="review" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="partial"/><xs:enumeration value="complete"/></xs:restriction></xs:simpleType></xs:attribute>
+        <xs:attribute name="applicability" type="xs:string" use="required"/>
+        <xs:attribute name="profile" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="oauth21"/><xs:enumeration value="oidc-dynamic"/><xs:enumeration value="complete"/><xs:enumeration value="shared"/></xs:restriction></xs:simpleType></xs:attribute>
+        <xs:assert test="string-length(normalize-space(c:reason)) ge 40"/>
+        <xs:assert test="@status != 'green' or (@review = 'complete' and exists(c:test) and exists(h:a[@rel='implementation']))"/>
+      </xs:complexType></xs:element>
+    </xs:sequence><xs:attribute name="version" fixed="1" use="required"/></xs:complexType>
+    <xs:unique name="assessment-claim"><xs:selector xpath="c:assessment"/><xs:field xpath="@claim"/></xs:unique>
+  </xs:element>
+</xs:schema>

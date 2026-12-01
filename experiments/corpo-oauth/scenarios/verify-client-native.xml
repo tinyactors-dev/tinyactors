@@ -1,0 +1,32 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="verify-client-own-native">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0546">oauth21-17-b0546</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0549">oauth21-17-b0549</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0551">oauth21-17-b0551</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0556">oauth21-17-b0556</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0561">oauth21-17-b0561</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0564">oauth21-17-b0564</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0568">oauth21-17-b0568</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0585">oauth21-17-b0585</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0586">oauth21-17-b0586</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0587">oauth21-17-b0587</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#mcp-registration-b0028">mcp-registration-b0028</h:a>
+    </h:section>
+    <t:check name="The verifier passes this project's MCP client chart as a native app on a device: no claim fails" />
+    <t:check name="Every message of the native app verifier conforms to the processor contracts" />
+    <t:check name="The native app verifier judges the external user agent, in-app tabs, loopback literals on both IP versions, the port's interface and closing, private-use schemes and claimed https links" />
+  </t:scenario>
+  <t:scenario xml:id="verify-client-mutants-native">
+    <h:section>
+
+    </h:section>
+    <t:check name="Mutant embedded-webview of the native app fails the claims it breaks and no other" />
+    <t:check name="Mutant listen-all-interfaces of the native app fails the claims it breaks and no other" />
+    <t:check name="Mutant port-left-open of the native app fails the claims it breaks and no other" />
+    <t:check name="Mutant ipv4-only of the native app fails the claims it breaks and no other" />
+    <t:check name="Mutant loopback-localhost of the native app fails the claims it breaks and no other" />
+    <t:check name="Mutant non-reverse-scheme of the native app fails the claims it breaks and no other" />
+  </t:scenario>
+</t:feature-suite>

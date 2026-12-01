@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="registered-id-token-encryption">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0055">oidc-registration-b0055</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0056">oidc-registration-b0056</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0174">oidc-registration-b0174</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0180">oidc-registration-b0180</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0096">rfc8725-b0096</h:a>
+    </h:section>
+    <t:check name="The registration response states the default enc of each registered alg" />
+    <t:check name="The ID token is encrypted with the registered alg and the default A128CBC-HS256" />
+    <t:check name="It is signed, then encrypted: the plaintext is the provider's JWS, a Nested JWT" />
+    <t:check name="The inner JWT of the Nested JWT carries its typ" />
+  </t:scenario>
+  <t:scenario xml:id="registered-userinfo-jose">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0058">oidc-registration-b0058</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0059">oidc-registration-b0059</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0186">oidc-registration-b0186</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0192">oidc-registration-b0192</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0198">oidc-registration-b0198</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0080">rfc8725-b0080</h:a>
+    </h:section>
+    <t:check name="UserInfo is signed with the registered alg, then encrypted with the default enc" />
+    <t:check name="Nothing is compressed before it is encrypted: no zip header" />
+  </t:scenario>
+  <t:scenario xml:id="resource-step-up-challenge">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0102">rfc9728-b0102</h:a>
+    </h:section>
+    <t:check name="A tool that needs a recent sign-in answers an access token whose auth_time is recent" />
+    <t:check name="An older sign-in gets a 401 challenge combining max_age with resource_metadata" />
+    <t:check name="Other tools do not ask for a recent sign-in" />
+    <t:check name="Without the feature the resource has no such tool and challenges nothing" />
+  </t:scenario>
+  <t:scenario xml:id="registered-key-management">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0055">oidc-registration-b0055</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0059">oidc-registration-b0059</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0084">oidc-discovery-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0085">oidc-discovery-b0085</h:a>
+    </h:section>
+    <t:check name="A client registers a P-256 key and ECDH-ES with A256CBC-HS512, and its ID token is encrypted with them" />
+    <t:check name="A128GCM registers for UserInfo and is used" />
+    <t:check name="An EC key off the curve, or one with its private part, is refused; a profile without encryption takes no EC key" />
+  </t:scenario>
+  <t:scenario xml:id="registered-client-secret-jose">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0055">oidc-registration-b0055</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0078">rfc8725-b0078</h:a>
+    </h:section>
+    <t:check name="A confidential client registers HS256 ID tokens and dir with A256CBC-HS512: its ID token is MAC-signed, then encrypted, both with its secret" />
+    <t:check name="A client without a secret cannot register HS256 ID tokens or dir encryption" />
+    <t:check name="Without client-secret-jose, HS256 ID tokens and dir are refused" />
+  </t:scenario>
+  <t:scenario xml:id="ecdh-epk-validation">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8725-b0076">rfc8725-b0076</h:a>
+    </h:section>
+    <t:check name="A P-256 epk is checked by the partial public-key validation routine: on the curve, in range, not the point at infinity" />
+    <t:check name="A JWE whose epk is not a valid point is refused before any key agreement; a valid one decrypts" />
+  </t:scenario>
+  <t:scenario xml:id="registered-sector-identifier">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0633">oidc-core-b0633</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0124">oidc-registration-b0124</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0052">oidc-registration-b0052</h:a>
+    </h:section>
+    <t:check name="Clients registered with one sector document share the pairwise subject of its host" />
+    <t:check name="A redirect URI outside the document, or a document that is not a JSON array, fails registration" />
+  </t:scenario>
+</t:feature-suite>
