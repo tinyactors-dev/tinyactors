@@ -77,11 +77,19 @@ for ad hoc structures and of SCXML statecharts as universal control flow.
     the polite network and the TLS path check for every target that is not
     declared a test. It is not published until it has verified at least two
     independent providers signed in.
-12. **An error at the authorization endpoint redirects when it can** (RFC 6749
-    4.1.2.1, OAuth 2.1 4.1.2.1): once the client and its redirect URI are
-    known and valid, every other error goes back to the client; an error page
-    is only for an unknown client or an invalid redirect URI. The verifier's
-    findings against this provider are triaged by that rule.
+12. **An error at the authorization endpoint goes back to the client after
+    the user is signed in** (amended the same day, after the triage). Once the
+    client and its redirect URI are known and valid, an error is sent to that
+    redirect URI (RFC 6749 4.1.2.1, OAuth 2.1 4.1.2.1), but only after the user
+    has authenticated (OAuth 2.1 7.12.2, oauth21-17-b0517: "MUST always
+    authenticate the user first ... before redirecting the user"; RFC 9700
+    4.11.2), so a client registered by anyone cannot turn the issuer into an
+    open redirector with one bad request. The error is held across the
+    sign-in. A silent request (`prompt=none`) is answered at once, as it can
+    show no page. An unknown client or an invalid redirect URI gets an error
+    page and is never redirected. Tests that expected an error before any
+    sign-in are changed to sign in first; that is the cost of keeping both
+    rules.
 13. **A public verifier host.** A second exe.dev VM, `ta-oauth-public`, is
     public: it serves a test provider with an MCP server (fixture sign-in, a
     test tool, no real data), client metadata documents the pilots need, and
