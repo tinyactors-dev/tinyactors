@@ -204,3 +204,4 @@ absoluteUri            experiments/corpo-oauth/**/*                # @tinyactors
 sessionId      experiments/corpo-oauth/lab/**/*                          # @tinyactors/scxmljs session field
 activeStateIds experiments/corpo-oauth/lab/**/*                          # @tinyactors/scxmljs session method
 baseUri        experiments/corpo-oauth/verify/**/*                       # @tinyactors/sxml compileQuery option
+activeStateIds experiments/corpo-oauth/lab-browser-test.mjs                  # @tinyactors/scxmljs session method
