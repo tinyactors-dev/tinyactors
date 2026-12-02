@@ -1,24 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <scenario xmlns="urn:corpo:lab" title="Two people, one says no">
   <description>
-    Alice and Bob use Notes, which signs people in at mcp.lab, an OAuth 2.1
-    provider that logs them in itself. Alice allows Notes; Bob denies it, and
-    Notes learns only that he said no.
+    Alice and Bob both use Notes. Notes' sign-in server keeps their accounts
+    itself. Alice allows Notes to read for her; Bob says no, and Notes learns
+    only that he declined.
   </description>
-  <provider origin="https://mcp.lab" profile="oauth21"/>
-  <client origin="https://notes.lab" issuer="https://mcp.lab" name="Notes"/>
-  <person name="alice"/>
-  <person name="bob"/>
+  <person name="alice" label="Alice and her browser"
+    about="Alice keeps her notes in Notes. Her account is at Notes' sign-in server."/>
+  <person name="bob" label="Bob and his browser"
+    about="Bob has an account at Notes' sign-in server too, in a browser of his own."/>
+  <client origin="https://notes.example" issuer="https://auth.notes.example" name="Notes"
+    label="Notes, a web app (an OAuth client)"
+    about="Notes signs people in at its sign-in server and never sees a password."
+    trusts="its sign-in server, to say who a person is"
+    charts="oauth-client"/>
+  <provider origin="https://auth.notes.example" profile="oauth21"
+    name="Notes' sign-in server"
+    label="Notes' sign-in server (an authorization server)"
+    about="The authorization server Notes trusts. It keeps the accounts, asks each person for consent, and guards Notes' API at /mcp."
+    trusts="the people's passwords"
+    charts="maintenance register authorize authentication client-auth token resource"/>
   <steps>
-    <open person="alice" url="https://notes.lab/login" say="Alice opens Notes; mcp.lab asks her to sign in."/>
-    <press person="alice" button="Alice"/>
-    <press person="alice" button="Allow" say="Alice allows Notes."/>
+    <open person="alice" url="https://notes.example/login"
+      say="Alice clicks “Sign in” at Notes. Notes sends her browser to its sign-in server, which shows its sign-in page."
+      spec="OAuth 2.1, section 4.1.1" href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#section-4.1.1"/>
+    <press person="alice" button="Alice" say="Alice signs in. The sign-in server asks whether Notes may read her notes."/>
+    <press person="alice" button="Allow"
+      say="Alice allows it. The sign-in server sends her back to Notes with a code, which Notes redeems for a token."
+      spec="OAuth 2.1, section 4.1.3" href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#section-4.1.3"/>
     <expect person="alice" status="200" text="signedIn"/>
-    <open person="bob" url="https://notes.lab/login" say="Bob opens Notes in his own browser."/>
-    <press person="bob" button="Bob"/>
-    <press person="bob" button="Deny" say="Bob denies it: mcp.lab redirects back with access_denied, and Notes signs nobody in."/>
+    <open person="bob" url="https://notes.example/login" say="Bob opens Notes in his own browser and clicks “Sign in”."/>
+    <press person="bob" button="Bob" say="Bob signs in at the sign-in server, which asks him the same question."/>
+    <press person="bob" button="Deny"
+      say="Bob says no. The sign-in server sends him back to Notes with error=access_denied and no code, and Notes signs nobody in."
+      spec="OAuth 2.1, section 4.1.2.1" href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#section-4.1.2.1"/>
     <expect person="bob" status="400" text="access_denied"/>
-    <open person="alice" url="https://notes.lab/call?tool=whoami" say="Alice's session is untouched."/>
+    <open person="alice" url="https://notes.example/call?tool=whoami" say="Bob's answer changes nothing for Alice: Notes still calls the API for her."/>
     <expect person="alice" status="200" text="user_"/>
   </steps>
 </scenario>

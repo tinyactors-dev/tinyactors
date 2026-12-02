@@ -3,11 +3,12 @@
 A chart and an I/O processor talk in JSON messages: `{type, event, data}`,
 where `type` is the processor's URI, `event` the message's name and `data` an
 object. Every message has a contract, and every contract is an XSD 1.1 type.
-There are three contract files:
+There are four contract files:
 
 | File | What it holds |
 | --- | --- |
 | `contracts/messages.xsd` | The provider's processors (`urn:corpo:*`), the lab's client and device platform, the browser inputs, and the data types the gateway hands the charts (the configuration, the token request, ...) |
+| `contracts/lab-page.xsd` | The lab page and its engine (`urn:corpo:lab-page`): the commands the page posts to the Worker that runs the lab's world (request) and the events the engine posts back (event) |
 | `verify/contracts/processors.xsd` | The verifier's probes and bindings (`urn:verify:*`) |
 | `contracts/json.xsd` | The types both are written with; `verify/contracts/json.xsd` is the same file, so the verifier ships on its own |
 
@@ -231,7 +232,7 @@ annotations carry `id`s (the message's name, `data-types`,
 4. Check it: `node compile-contracts.mjs` compiles both contract files (a
    schema error names its line), and the tests that
    exercise the processor validate its messages: `io-contract-compliance-test.mjs`
-   for the provider's, `lab-*-test.mjs` for the lab platform's (under Node),
+   for the provider's, `lab-*-test.mjs` for the lab platform's and the lab page's (under Node),
    `verify-*-test.mjs` for the verifier's.
 
 There is no JSON Schema of the contracts. An assertion is XPath, and no

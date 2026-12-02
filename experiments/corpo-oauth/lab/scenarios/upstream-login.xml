@@ -1,30 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
-<scenario xmlns="urn:corpo:lab" title="Signing in through an upstream provider">
+<scenario xmlns="urn:corpo:lab" title="Sign in with Google">
   <description>
-    Notes is a web application. It signs Alice in at mcp.lab, an OAuth 2.1
-    provider that has no passwords of its own: it logs its users in at idp.lab,
-    an OpenID provider, as that provider's client. Both providers are the same
-    charts under different issuers and profiles.
+    Alice signs in to Notes with “Sign in with Google”. Notes is an OAuth
+    client of its own sign-in server. The sign-in server keeps no passwords:
+    it signs people in with Google, as Google's OpenID client. Google is
+    simulated here: it is this project's own provider charts under another
+    issuer and the OpenID profile.
   </description>
-  <provider origin="https://idp.lab" profile="oidc-dynamic"/>
-  <provider origin="https://mcp.lab" profile="oauth21" upstream="https://idp.lab"/>
-  <client origin="https://notes.lab" issuer="https://mcp.lab" name="Notes"/>
-  <person name="alice"/>
+  <person name="alice" label="Alice and her browser"
+    about="Alice keeps her notes in Notes. Her account, and her password, are at Google."
+    trusts="the address bar: she types her password only at Google"/>
+  <client origin="https://notes.example" issuer="https://auth.notes.example" name="Notes"
+    label="Notes, a web app (an OAuth client)"
+    about="Notes never sees Alice's password: it gets a token from its sign-in server and calls its API with it."
+    trusts="its sign-in server, to say who Alice is"
+    charts="oauth-client"/>
+  <provider origin="https://auth.notes.example" profile="oauth21" upstream="https://accounts.google.example"
+    name="Notes' sign-in server"
+    label="Notes' sign-in server (an authorization server)"
+    about="The authorization server Notes trusts: it issues Notes' tokens and guards Notes' API, an MCP server at /mcp."
+    trusts="Google, to say who a person is"
+    charts="maintenance register authorize authentication google-login client-auth token resource revoke"/>
+  <provider origin="https://accounts.google.example" profile="oidc-dynamic"
+    name="Google (simulated)"
+    label="Google, where Alice has her account (simulated)"
+    about="An OpenID provider playing Google's part: the same charts as the sign-in server, under another issuer, with the OpenID profile."
+    trusts="Alice's password"
+    charts="maintenance register authorize authentication client-auth token oidc-issue"/>
   <steps>
-    <open person="alice" url="https://notes.lab/login" say="Alice opens Notes and signs in. Notes reads mcp.lab's metadata and sends her there with a PKCE challenge; mcp.lab sends her on to idp.lab, which shows its login page."/>
-    <expect person="alice" origin="https://login.lab" text="Sign in"/>
-    <press person="alice" button="Alice" say="idp.lab knows who she is now, and asks whether mcp.lab may know it too."/>
-    <expect person="alice" origin="https://idp.lab" text="Allow"/>
-    <press person="alice" button="Allow" say="Back at mcp.lab: it redeemed idp.lab's code, checked the ID token, and asks whether Notes may read for her."/>
-    <expect person="alice" origin="https://mcp.lab" text="Notes"/>
-    <press person="alice" button="Allow" say="Notes gets a code, checks state and iss, and redeems it with its PKCE verifier."/>
-    <expect person="alice" status="200" origin="https://notes.lab" text="signedIn"/>
-    <open person="alice" url="https://notes.lab/call?tool=whoami" say="Notes calls the MCP resource with her access token, in the Authorization header."/>
+    <open person="alice" url="https://notes.example/login"
+      say="Alice clicks “Sign in with Google” at Notes. Notes reads its sign-in server's metadata and sends her browser there with a PKCE challenge. The sign-in server has no passwords, so it sends her on to Google's sign-in page."
+      spec="RFC 7636, section 4.3" href="https://www.rfc-editor.org/rfc/rfc7636#section-4.3"/>
+    <expect person="alice" origin="https://accounts.google.example" text="Sign in"/>
+    <press person="alice" button="Alice"
+      say="Alice signs in at Google. Google now knows who she is, and asks her whether Notes' sign-in server may know it too."
+      spec="OpenID Connect Core 1.0, section 3.1.2.4" href="https://openid.net/specs/openid-connect-core-1_0.html#Consent"/>
+    <expect person="alice" origin="https://accounts.google.example" text="Allow"/>
+    <press person="alice" button="Allow"
+      say="Google sends Alice back to the sign-in server with a code. The sign-in server redeems the code at Google, checks the ID token's signature, issuer and nonce, and asks Alice whether Notes may read her notes."
+      spec="OpenID Connect Core 1.0, section 3.1.3.7" href="https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"/>
+    <expect person="alice" origin="https://auth.notes.example" text="Notes"/>
+    <press person="alice" button="Allow"
+      say="The sign-in server sends Alice back to Notes with a code. Notes checks that state and iss match its request, then redeems the code with its PKCE verifier."
+      spec="RFC 9207, section 2.4" href="https://www.rfc-editor.org/rfc/rfc9207#section-2.4"/>
+    <expect person="alice" status="200" origin="https://notes.example" text="signedIn"/>
+    <open person="alice" url="https://notes.example/call?tool=whoami"
+      say="Notes calls its API for Alice: the MCP server the sign-in server guards, with her access token in the Authorization header."
+      spec="RFC 6750, section 2.1" href="https://www.rfc-editor.org/rfc/rfc6750#section-2.1"/>
     <expect person="alice" status="200" text="user_"/>
-    <advance seconds="301" say="Five minutes pass: the access token expires."/>
-    <open person="alice" url="https://notes.lab/call?tool=whoami" say="The resource answers 401; Notes refreshes once and retries."/>
+    <advance seconds="301" say="Five minutes pass. Alice's access token expires."/>
+    <open person="alice" url="https://notes.example/call?tool=whoami"
+      say="The API answers 401. Notes uses its refresh token once at the sign-in server, then calls again."
+      spec="OAuth 2.1, section 4.3" href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1#section-4.3"/>
     <expect person="alice" status="200" text="user_"/>
-    <open person="alice" url="https://notes.lab/logout" say="Alice signs out: Notes revokes the grant at mcp.lab."/>
+    <open person="alice" url="https://notes.example/logout"
+      say="Alice signs out. Notes revokes its grant at the sign-in server, so neither token works again."
+      spec="RFC 7009, section 2.1" href="https://www.rfc-editor.org/rfc/rfc7009#section-2.1"/>
     <expect person="alice" status="200" text="false"/>
   </steps>
 </scenario>

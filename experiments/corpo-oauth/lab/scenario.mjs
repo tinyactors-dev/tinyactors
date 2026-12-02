@@ -5,18 +5,25 @@
 //
 //   <scenario xmlns="urn:corpo:lab" title="...">
 //     <description>...</description>
-//     <provider origin="https://idp.lab" profile="oidc-dynamic"/>
-//     <provider origin="https://mcp.lab" profile="oauth21" upstream="https://idp.lab"/>
-//     <client origin="https://notes.lab" issuer="https://mcp.lab" name="Notes"/>
-//     <agent origin="https://agent.lab" name="Agent" cimd="false"/>   (an MCP agent, lab/agents.mjs)
-//     <person name="alice"/>
+//     <person name="alice" label="Alice and her browser" about="..." trusts="..."/>
+//     <client origin="https://notes.example" issuer="https://auth.notes.example" name="Notes"
+//       label="Notes, a web app (an OAuth client)" about="..." trusts="..." charts="oauth-client"/>
+//     <provider origin="https://auth.notes.example" profile="oauth21" upstream="https://accounts.google.example"
+//       name="..." label="..." about="..." trusts="..." charts="authorize token ..."/>
+//     <agent origin="https://agent.example" name="Agent" cimd="false" server="https://auth.notes.example"/>
 //     <steps>
-//       <open person="alice" url="https://notes.lab/login" say="..."/>
+//       <open person="alice" url="https://notes.example/login" say="..." spec="RFC 7636, section 4.3" href="..."/>
 //       <press person="alice" button="Allow"/>
 //       <advance seconds="301"/>
-//       <expect person="alice" status="200" origin="https://notes.lab" text="signedIn"/>
+//       <expect person="alice" status="200" origin="https://notes.example" text="signedIn"/>
 //     </steps>
 //   </scenario>
+//
+// The cast's label, about, trusts and charts are what the lab page shows of
+// each party before anything runs (the lab tests check that every chart a
+// party spawns is listed); a step's spec and href name the specification
+// section it shows. Every provider of a scenario serves its own sign-in page
+// (origin/sign-in), so the wire shows only the parties of the cast.
 import {mcpAgent} from './agents.mjs';
 
 /** A small XML reader for these documents: elements, attributes and text. */
@@ -43,12 +50,34 @@ export function readScenario(xml) {
   return {title:root.attributes.title,description:(root.children.find(n=>n.name==='description')?.text||'').trim().replace(/\s+/g,' '),cast,steps};
 }
 
-/** Builds the cast in a world, in document order. */
-export async function setUp(world,scenario) {
+/** The relationships between the cast, as arrows {from, to, label}: a person
+    uses each application, an application is a client of its authorization
+    server, a provider signs its users in with its upstream. A party is named
+    by its origin, a person by name. */
+export function relationships(scenario) {
+  const links=[];
   for(const member of scenario.cast){
-    if(member.kind==='provider')await world.provider(member.origin,{profile:member.profile||'oauth21',upstream:member.upstream||null});
-    else if(member.kind==='client')await world.client(member.origin,{issuer:member.issuer,name:member.name||member.origin,confidential:member.confidential==='true',scope:member.scope||'mcp:read'});
-    else if(member.kind==='agent')await mcpAgent(world,member.origin,{kind:'web',name:member.name||member.origin,cimd:member.cimd==='true'});
+    if(member.kind==='person')for(const app of scenario.cast.filter(m=>m.kind==='client'||m.kind==='agent'))links.push({from:member.name,to:app.origin,label:'uses'});
+    if(member.kind==='client')links.push({from:member.origin,to:member.issuer,label:'is an OAuth client of'});
+    if(member.kind==='agent'&&member.server)links.push({from:member.origin,to:member.server,label:'is an MCP client of'});
+    if(member.kind==='provider'&&member.upstream)links.push({from:member.origin,to:member.upstream,label:'signs users in with'});
+  }
+  return links;
+}
+
+/** Builds the cast in a world: providers first, each after its upstream,
+    then the applications and the people (the document lists the cast in the
+    order a reader meets it). */
+export async function setUp(world,scenario) {
+  const built=new Set(),providers=scenario.cast.filter(m=>m.kind==='provider');
+  while(built.size<providers.length){
+    const next=providers.find(m=>!built.has(m)&&(!m.upstream||[...built].some(b=>b.origin===m.upstream)||!providers.some(p=>p.origin===m.upstream)));
+    if(!next)throw Error('The providers\' upstreams form a cycle');
+    await world.provider(next.origin,{profile:next.profile||'oauth21',upstream:next.upstream||null,ownSignIn:true});built.add(next);
+  }
+  for(const member of scenario.cast){
+    if(member.kind==='client')await world.client(member.origin,{issuer:member.issuer,name:member.name||member.origin,confidential:member.confidential==='true',scope:member.scope||'mcp:read'});
+    else if(member.kind==='agent')world.agents=(world.agents||new Map()).set(member.origin,await mcpAgent(world,member.origin,{kind:'web',name:member.name||member.origin,cimd:member.cimd==='true'}));
     else if(member.kind==='person')world.browser(member.name);
   }
 }

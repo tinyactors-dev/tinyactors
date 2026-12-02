@@ -201,3 +201,6 @@ byId                                                               experiments/*
 pointerId                                                          experiments/**/*  # corpo-oauth experiment
 enableHttpPostMethods  experiments/corpo-oauth/docs/FINDINGS.md   # oidc-provider configuration option, not our name
 absoluteUri            experiments/corpo-oauth/**/*                # @tinyactors/sxml resolver API field
+sessionId      experiments/corpo-oauth/lab/**/*                          # @tinyactors/scxmljs session field
+activeStateIds experiments/corpo-oauth/lab/**/*                          # @tinyactors/scxmljs session method
+baseUri        experiments/corpo-oauth/verify/**/*                       # @tinyactors/sxml compileQuery option

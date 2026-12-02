@@ -79,7 +79,7 @@ export class World {
       upstream provider's origin, it logs its users in there as a client. */
   // deployment: further settings of the provider's configuration (the attesters it
   // trusts, whether it requires DPoP nonces or attestation challenges).
-  async provider(origin,{profile='oauth21',upstream=null,mcpRedirectPolicy=true,compatibility=[],introspectionClientIds=[],resource=origin+'/mcp',issuer=origin,deployment={}}={}) {
+  async provider(origin,{profile='oauth21',upstream=null,ownSignIn=false,mcpRedirectPolicy=true,compatibility=[],introspectionClientIds=[],resource=origin+'/mcp',issuer=origin,deployment={}}={}) {
     const features=authorizationProfile(profile);
     const settings={upstream:upstream?{issuer:upstream,authorization:upstream+'/authorize',token:upstream+'/token',jwks:upstream+'/jwks',clientId:null,credential:null}:null};
     const cfg=()=>({profile,features,issuer,resource,resourceMetadata:origin+'/.well-known/oauth-protected-resource/mcp',scopes:features.scopes.join(' '),mcpVersion:'2025-11-25',now:this.time,
@@ -96,7 +96,7 @@ export class World {
     const host=new ActorHost({tinyactors:this.tinyactors,image:this.image,processors,system:new URL(origin).hostname.replaceAll('.','-'),datamodel:this.datamodel,
       observe:event=>this.trace({...event,party:origin})});
     gateway.attach({host,adapters:processors});
-    const provider={kind:'provider',origin,profile,gateway,host,processors,cfg,settings};
+    const provider={kind:'provider',origin,profile,gateway,host,processors,cfg,settings,ownSignIn};
     this.parties.set(origin,provider);this.providers.set(origin,provider);this.certify(origin);
     await host.spawn('maintenance',{cfg:cfg()});await host.settle({timeoutMs:15000});
     if(settings.upstream){
@@ -178,6 +178,7 @@ export class World {
     let response;
     if(!party)response={status:502,headers:{},body:'No such host in the lab: '+target.origin};
     else if(party.kind==='site')response=await party.handle({...request,url:target});
+    else if(party.ownSignIn&&['/sign-in','/signed-in'].includes(target.pathname))response=this.loginSite({...request,url:target});
     else response=await serve(party,request,target);
     if(tamper?.response)response=await tamper.response(request,response);
     const parsed={...response,body:typeof response.body==='string'&&/json/.test(response.headers?.['content-type']||response.headers?.['Content-Type']||'')?safeJSON(response.body):response.body};
@@ -186,14 +187,18 @@ export class World {
   }
 
   // The login page of providers that authenticate their users themselves.
-  loginPage(provider,state){return LOGIN+'/sign-in?'+new URLSearchParams({provider,state})}
+  // A provider made with ownSignIn serves the page at its own origin
+  // (origin/sign-in): a scenario's cast then reads as the parties a person
+  // knows. Otherwise every provider shares the world's login site.
+  signInOrigin(provider){return this.providers.get(provider)?.ownSignIn?provider:LOGIN}
+  loginPage(provider,state){return this.signInOrigin(provider)+'/sign-in?'+new URLSearchParams({provider,state})}
   redeemLogin(provider,code,state){const login=this.logins.get(code);if(!login||login.provider!==provider||login.state!==state)return null;this.logins.delete(code);return login.identity}
   loginSite(request) {
     const provider=request.url.searchParams.get('provider'),state=request.url.searchParams.get('state');
     // With passwords, the page asks for one, and the login service protects the
     // people's credentials from guessing: after five wrong passwords an account
     // is locked for fifteen minutes, whatever password comes next.
-    if(request.url.pathname==='/sign-in')return{status:200,headers:{'Content-Type':'text/html'},body:'<!doctype html><title>Sign in</title><h1>Sign in to '+text(provider)+'</h1>'+this.users.map(user=>'<form method="'+(this.passwords?'post':'get')+'" action="'+LOGIN+'/signed-in"><input type="hidden" name="provider" value="'+text(provider)+'"><input type="hidden" name="state" value="'+text(state)+'"><input type="hidden" name="user" value="'+text(user.subject)+'">'+(this.passwords?'<input type="password" name="password" value="">':'')+'<button>'+text(user.name)+'</button></form>').join('')};
+    if(request.url.pathname==='/sign-in')return{status:200,headers:{'Content-Type':'text/html'},body:'<!doctype html><title>Sign in</title><h1>Sign in to '+text(provider)+'</h1>'+this.users.map(user=>'<form method="'+(this.passwords?'post':'get')+'" action="'+this.signInOrigin(provider)+'/signed-in"><input type="hidden" name="provider" value="'+text(provider)+'"><input type="hidden" name="state" value="'+text(state)+'"><input type="hidden" name="user" value="'+text(user.subject)+'">'+(this.passwords?'<input type="password" name="password" value="">':'')+'<button>'+text(user.name)+'</button></form>').join('')};
     if(request.url.pathname==='/signed-in'){
       const fields=request.method==='POST'?new URLSearchParams(request.body):request.url.searchParams;
       const user=this.users.find(u=>u.subject===fields.get('user')),target=this.providers.get(provider||fields.get('provider'));

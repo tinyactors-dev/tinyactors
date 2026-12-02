@@ -30,6 +30,7 @@
  ["Lab client", "lab-client-test.mjs"],
  ["Lab scenarios on WebAssembly and quickjs", "lab-scenarios-test.mjs", {"LAB_ENGINE": "wasm", "LAB_DATAMODEL": "quickjs"}],
  ["Lab scenarios", "lab-scenarios-test.mjs"],
+ ["Lab page in Chromium", "lab-browser-test.mjs"],
  ["Authorization response", "authorization-response-test.mjs"],
  ["Discovery policy", "discovery-policy-test.mjs"],
  ["OIDC registration policy", "oidc-registration-policy-test.mjs"],

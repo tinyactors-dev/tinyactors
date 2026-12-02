@@ -1,0 +1,627 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:j="http://www.w3.org/2005/xpath-functions"
+  xmlns:c="urn:corpo:contracts" xmlns:h="http://www.w3.org/1999/xhtml"
+  targetNamespace="http://www.w3.org/2005/xpath-functions" elementFormDefault="qualified" version="1" id="lab-page">
+  <xs:annotation>
+    <xs:appinfo><c:processor name="lab-page" uri="urn:corpo:lab-page" kind="page"/></xs:appinfo>
+    <xs:documentation><h:section>
+    <h:h1>The lab page and its engine</h:h1>
+    <h:p>The OAuth lab runs its world (every party's tinyactors host, the simulated network and clock, the scenario stepper) in a module Web Worker, lab/worker.mjs over lab/engine.mjs, and draws it on the page, lab/app.js. They talk in these messages, {type, event, data} with type urn:corpo:lab-page, posted with postMessage: commands from the page (direction request) and events from the engine (direction event). The lab tests check every message both ways under Node (docs/CONTRACTS.md).</h:p>
+    <h:p>Parties are named by their origin, people by their name. The engine sends each scenario's cast and relationships before anything runs, then the messages on the wire, each party's active configuration when it changes, each step's narration and the people's browsers.</h:p>
+    </h:section></xs:documentation>
+  </xs:annotation>
+  <xs:include schemaLocation="json.xsd"/>
+
+  <xs:complexType name="lab-page-load" id="lab-page-load">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="load" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Load a scenario of lab/scenarios/ by its file name, building its cast in a new world; a world already running is closed.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'scenario'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'scenario'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'load'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-step" id="lab-page-step">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="step" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Run the next step of the scenario.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:attribute name="key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'step'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-run" id="lab-page-run">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="run" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Run the remaining steps, pace milliseconds apart, until the end, a step that does not hold, or pause.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'pace'" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $value in j:number[@key = 'pace'] satisfies $value >= 0 and $value &lt;= 10000"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'run'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-pause" id="lab-page-pause">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="pause" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Stop a run after the step in progress.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:attribute name="key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'pause'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-reset" id="lab-page-reset">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="reset" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Load the current scenario again.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:attribute name="key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'reset'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-open" id="lab-page-open">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="open" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>A person opens a URL in their browser (a link of the people panel).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'person'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('person', 'url') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'url'] satisfies matches($value, '^https?://')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'open'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-press" id="lab-page-press">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="press" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>A person presses a button of the page their browser shows.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'person'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'button'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('person', 'button') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'press'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-tab" id="lab-page-tab">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="tab" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>A person opens another tab: its own page, the same cookies.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'person'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'person'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'tab'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-ready" id="lab-page-ready">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="ready" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>The engine compiled every chart; the scenarios it can load.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'scenarios'">
+                    <xs:complexType>
+                      <xs:sequence>
+                        <xs:element name="map" minOccurs="0" maxOccurs="unbounded">
+                          <xs:complexType>
+                            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                              <xs:element name="string">
+                                <xs:alternative test="@key = 'file'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'title'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'description'" type="j:string"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                            </xs:choice>
+                            <xs:attribute name="key"/>
+                            <xs:assert test="every $key in ('file', 'title', 'description') satisfies */@key = $key"/>
+                          </xs:complexType>
+                        </xs:element>
+                      </xs:sequence>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'scenarios'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'ready'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-scenario" id="lab-page-scenario">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="scenario" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>A scenario was loaded: its cast, the relationships between them and its steps, all known before anything runs.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'file'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'title'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'description'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'cast'">
+                    <xs:complexType>
+                      <xs:sequence>
+                        <xs:element name="map" minOccurs="0" maxOccurs="unbounded">
+                          <xs:complexType>
+                            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                              <xs:element name="string">
+                                <xs:alternative test="@key = 'id'" type="j:non-empty-string"><xs:annotation><xs:documentation>The party's origin, or a person's name.</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative test="@key = 'kind'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'name'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'label'" type="j:non-empty-string"><xs:annotation><xs:documentation>What the party is, in a newcomer's words: the card's title.</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative test="@key = 'about'" type="j:string"><xs:annotation><xs:documentation>One sentence: what the party does.</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative test="@key = 'trusts'" type="j:string"><xs:annotation><xs:documentation>What the party trusts.</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative test="@key = 'host'" type="j:string"><xs:annotation><xs:documentation>The host name, small print for the wire log (empty for a person).</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                              <xs:element name="array">
+                                <xs:alternative test="@key = 'charts'" type="j:strings"><xs:annotation><xs:documentation>The charts the party runs.</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                            </xs:choice>
+                            <xs:attribute name="key"/>
+                            <xs:assert test="every $key in ('id', 'kind', 'name', 'label', 'about', 'trusts', 'host', 'charts') satisfies */@key = $key"/>
+                            <xs:assert test="every $value in j:string[@key = 'kind'] satisfies $value = ('person', 'client', 'agent', 'provider')"/>
+                          </xs:complexType>
+                        </xs:element>
+                      </xs:sequence>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative test="@key = 'links'">
+                    <xs:complexType>
+                      <xs:sequence>
+                        <xs:element name="map" minOccurs="0" maxOccurs="unbounded">
+                          <xs:complexType>
+                            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                              <xs:element name="string">
+                                <xs:alternative test="@key = 'from'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'to'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'label'" type="j:non-empty-string"><xs:annotation><xs:documentation>The relationship: "uses", "is an OAuth client of", "signs users in with".</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                            </xs:choice>
+                            <xs:attribute name="key"/>
+                            <xs:assert test="every $key in ('from', 'to', 'label') satisfies */@key = $key"/>
+                          </xs:complexType>
+                        </xs:element>
+                      </xs:sequence>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative test="@key = 'steps'">
+                    <xs:complexType>
+                      <xs:sequence>
+                        <xs:element name="map" minOccurs="0" maxOccurs="unbounded">
+                          <xs:complexType>
+                            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                              <xs:element name="number">
+                                <xs:alternative test="@key = 'index'" type="j:integer"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                              <xs:element name="string">
+                                <xs:alternative test="@key = 'kind'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'text'" type="j:non-empty-string"><xs:annotation><xs:documentation>The step in plain words: who does what to whom, and why.</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative test="@key = 'person'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'spec'" type="j:non-empty-string"><xs:annotation><xs:documentation>The specification section the step shows.</xs:documentation></xs:annotation></xs:alternative>
+                                <xs:alternative test="@key = 'href'" type="j:non-empty-string"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                            </xs:choice>
+                            <xs:attribute name="key"/>
+                            <xs:assert test="every $key in ('index', 'kind', 'text') satisfies */@key = $key"/>
+                            <xs:assert test="every $value in j:number[@key = 'index'] satisfies $value >= 0"/>
+                            <xs:assert test="every $value in j:string[@key = 'kind'] satisfies $value = ('open', 'press', 'advance', 'expect')"/>
+                            <xs:assert test="every $value in j:string[@key = 'href'] satisfies starts-with($value, 'https://')"/>
+                          </xs:complexType>
+                        </xs:element>
+                      </xs:sequence>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('file', 'title', 'description', 'cast', 'links', 'steps') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'scenario'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-progress" id="lab-page-progress">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="progress" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>Where the stepper is: the next step, whether a run or a step is in progress, the simulated clock in seconds since the start.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'next'" type="j:integer"/>
+                  <xs:alternative test="@key = 'total'" type="j:integer"/>
+                  <xs:alternative test="@key = 'seconds'" type="j:number"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'running'" type="j:boolean"/>
+                  <xs:alternative test="@key = 'busy'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('next', 'total', 'running', 'busy', 'seconds') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:number[@key = 'next'] satisfies $value >= 0"/>
+              <xs:assert test="every $value in j:number[@key = 'total'] satisfies $value >= 0"/>
+              <xs:assert test="every $value in j:number[@key = 'seconds'] satisfies $value >= 0"/>
+              <xs:assert test="every $next in j:number[@key = 'next'] satisfies $next &lt;= j:number[@key = 'total']"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'progress'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-narration" id="lab-page-narration">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="narration" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>A step ran: its text, whether it held, and the specification section it shows.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'step'" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'kind'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'text'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'problem'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'person'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'spec'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'href'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'ok'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('step', 'kind', 'text', 'ok') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:number[@key = 'step'] satisfies $value >= 0"/>
+              <xs:assert test="every $value in j:string[@key = 'kind'] satisfies $value = ('open', 'press', 'advance', 'expect')"/>
+              <xs:assert test="if (j:boolean[@key = 'ok'] = false()) then */@key = 'problem' else not(*/@key = 'problem')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'narration'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-message" id="lab-page-message">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="message" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>A message on the simulated wire: a request, its response, or a request a TLS client refused.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'seq'" type="j:integer"/>
+                  <xs:alternative test="@key = 'at'" type="j:number"><xs:annotation><xs:documentation>Simulated seconds since the start.</xs:documentation></xs:annotation></xs:alternative>
+                  <xs:alternative test="@key = 'status'" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'kind'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'from'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'to'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'method'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'url'" type="j:string"/>
+                  <xs:alternative test="@key = 'summary'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('seq', 'at', 'kind', 'from', 'to', 'url', 'summary') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:number[@key = 'seq'] satisfies $value >= 0"/>
+              <xs:assert test="every $value in j:number[@key = 'at'] satisfies $value >= 0"/>
+              <xs:assert test="every $value in j:string[@key = 'kind'] satisfies $value = ('request', 'response', 'refused')"/>
+              <xs:assert test="every $value in j:number[@key = 'status'] satisfies $value >= 100 and $value &lt;= 599"/>
+              <xs:assert test="if (j:string[@key = 'kind'] = 'request') then */@key = 'method' else true()"/>
+              <xs:assert test="if (j:string[@key = 'kind'] = 'response') then */@key = 'status' else true()"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'message'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-configuration" id="lab-page-configuration">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="configuration" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>A party's running actors and the leaf states each is in, sent when they changed: after an exchange the party answered, and after every step.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'party'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'actors'">
+                    <xs:complexType>
+                      <xs:sequence>
+                        <xs:element name="map" minOccurs="0" maxOccurs="unbounded">
+                          <xs:complexType>
+                            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                              <xs:element name="string">
+                                <xs:alternative test="@key = 'session'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'chart'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'parent'" type="j:non-empty-string"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                              <xs:element name="array">
+                                <xs:alternative test="@key = 'states'" type="j:non-empty-strings"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                            </xs:choice>
+                            <xs:attribute name="key"/>
+                            <xs:assert test="every $key in ('session', 'chart', 'states') satisfies */@key = $key"/>
+                          </xs:complexType>
+                        </xs:element>
+                      </xs:sequence>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('party', 'actors') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'configuration'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-browser" id="lab-page-browser">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="browser" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>What a person's browser shows: the address, the status, the page's title and text, its buttons and the links the people panel offers.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'person'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative test="@key = 'title'" type="j:string"/>
+                  <xs:alternative test="@key = 'text'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'status'" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'buttons'" type="j:strings"/>
+                  <xs:alternative test="@key = 'links'">
+                    <xs:complexType>
+                      <xs:sequence>
+                        <xs:element name="map" minOccurs="0" maxOccurs="unbounded">
+                          <xs:complexType>
+                            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                              <xs:element name="string">
+                                <xs:alternative test="@key = 'label'" type="j:non-empty-string"/>
+                                <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                            </xs:choice>
+                            <xs:attribute name="key"/>
+                            <xs:assert test="every $key in ('label', 'url') satisfies */@key = $key"/>
+                          </xs:complexType>
+                        </xs:element>
+                      </xs:sequence>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'tab'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('person', 'title', 'text', 'buttons', 'links', 'tab') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:number[@key = 'status'] satisfies $value >= 0 and $value &lt;= 599"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'browser'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="lab-page-failure" id="lab-page-failure">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:lab-page" event="failure" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>A command could not be carried out.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'message'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'message'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:lab-page' and j:string[@key = 'event'] = 'failure'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+</xs:schema>

@@ -3,6 +3,7 @@
   "type": "module",
   "dependencies": {
     "@tinyactors/node": "0.4.0",
+    "@tinyactors/scxmljs": "0.6.0",
     "@tinyactors/sxml": "0.4.0",
     "@tinyactors/wasm": "0.4.0",
     "ipaddr.js": "^2.2.0",

@@ -10,4 +10,5 @@ if (readFileSync('verify/contracts/json.xsd', 'utf8') !== readFileSync('contract
   throw Error('verify/contracts/json.xsd must be a copy of contracts/json.xsd');
 const provider = compileContracts(['contracts/messages.xsd']);
 const verifier = compileContracts(['verify/contracts/processors.xsd']);
-console.log(`Compiled ${provider.messages.length} provider and lab message contracts, ${provider.inputs.length} browser inputs and ${Object.keys(provider.definitions).length} data types (contracts/messages.xsd), and ${verifier.messages.length} verifier messages of ${verifier.processors.length} processors (verify/contracts/processors.xsd)`);
+const lab = compileContracts(['contracts/lab-page.xsd']);
+console.log(`Compiled ${provider.messages.length} provider and lab message contracts, ${provider.inputs.length} browser inputs and ${Object.keys(provider.definitions).length} data types (contracts/messages.xsd), and ${verifier.messages.length} verifier messages of ${verifier.processors.length} processors (verify/contracts/processors.xsd), and ${lab.messages.length} lab page messages (contracts/lab-page.xsd)`);

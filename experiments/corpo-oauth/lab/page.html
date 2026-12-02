@@ -1,39 +1,65 @@
 <title>OAuth Lab</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/scxmljs/themes/tinyactors.css">
 <link rel="stylesheet" href="lab/style.css">
-<header class="bar">
-  <div class="brand"><strong>OAuth Lab</strong><span>statecharts on the wire</span></div>
-  <label class="pick"><span class="sr">Scenario</span><select id="scenario" aria-label="Scenario"></select></label>
-  <div class="controls">
-    <button id="reset" type="button" title="Start the scenario again">Reset</button>
-    <button id="step" type="button" class="primary" title="Run the next step">Step</button>
-    <button id="run" type="button" title="Run every remaining step">Run</button>
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="#" aria-label="OAuth Lab"><span class="mark" aria-hidden="true"></span>OAuth Lab</a>
+    <label class="pick"><span class="sr">Scenario</span><select id="scenario" aria-label="Scenario" disabled><option>Loading…</option></select></label>
+    <div class="controls" role="group" aria-label="Playback">
+      <button id="reset" type="button" title="Start the scenario again" disabled>Reset</button>
+      <button id="step" type="button" title="Run the next step" disabled>Step</button>
+      <button id="run" type="button" class="primary" title="Run every remaining step" disabled>Run</button>
+    </div>
+    <div class="meter" aria-live="off"><span id="progress">step 0 of 0</span><span id="clock">t + 0:00</span></div>
   </div>
-  <div class="clock"><span id="clock">—</span><span id="progress"></span></div>
 </header>
-<section class="story">
-  <p id="description">Loading the charts and the engine…</p>
-  <p id="say" class="say" aria-live="polite"></p>
+
+<section class="band intro">
+  <div class="intro-text">
+    <h1 id="title">An OAuth lab</h1>
+    <p id="description">Starting the engine in a Web Worker and compiling the charts…</p>
+  </div>
+  <div id="cast" class="cast" aria-label="Who is who"></div>
 </section>
-<main class="lab">
-  <section class="panel wire-panel">
-    <div class="panel-head"><h2>The wire</h2><span id="wire-count"></span></div>
-    <div class="wire-scroll"><div id="wire-lanes" class="wire lanes"></div><div id="wire" class="wire"></div></div>
-  </section>
-  <section class="panel people-panel">
-    <div class="panel-head"><h2>People</h2></div>
+
+<section class="band work">
+  <div class="story">
+    <div class="now">
+      <p class="now-step" id="now-step">Before the first step</p>
+      <p class="now-text" id="now-text" aria-live="polite">Press Step to run the first step, or Run to play the whole story.</p>
+      <p class="now-spec" id="now-spec"></p>
+      <p class="now-next" id="now-next"></p>
+    </div>
+    <h2>People</h2>
+    <p class="hint">A person acts only through their browser: a button on the page they see, or a link.</p>
     <div id="people" class="people"></div>
-  </section>
-  <section class="panel actors-panel">
-    <div class="panel-head"><h2>Actors</h2><div id="parties" class="chips" role="tablist"></div></div>
-    <ol id="actors" class="actors"></ol>
-  </section>
-  <section class="panel chart-panel">
-    <div class="panel-head"><h2 id="chart-name">Chart</h2><span id="chart-state"></span><button id="zoom" type="button" aria-pressed="false" title="Show the chart at full size">Full size</button></div>
-    <div id="chart" class="chart"><p class="hint">Select an actor to see its chart and the states it is in.</p></div>
-  </section>
-</main>
-<footer class="foot">Every party is a statechart running on tinyactors (WebAssembly) with simulated processors: the same charts, gateway and scenarios the tests replay. Specifications linked from each state; sample people and hosts.</footer>
+  </div>
+  <div class="wire-box">
+    <div class="wire-head"><h2>On the wire</h2><span id="wire-count">0 messages</span></div>
+    <div class="wire-scroll" id="wire-scroll">
+      <div class="lanes" id="lanes"></div>
+      <ol class="wire" id="wire"></ol>
+    </div>
+  </div>
+</section>
+
+<section class="band machine">
+  <div class="machine-head">
+    <h2>Inside a party</h2>
+    <div id="parties" class="tabs" role="tablist" aria-label="Parties"></div>
+    <label class="follow"><input type="checkbox" id="follow" checked> Follow the story</label>
+  </div>
+  <div class="machine-body">
+    <ol id="actors" class="actors" aria-label="Running actors"></ol>
+    <div class="chart-box">
+      <div class="chart-head"><span id="chart-name">No chart yet</span><span id="chart-state"></span></div>
+      <div id="views" class="views empty"><p class="views-hint">A party's chart appears here, its active states marked, once one of its actors runs.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer class="band foot">
+  <p>Every party is a set of statecharts running on tinyactors, compiled to WebAssembly, in a Web Worker: the same charts, gateway and scenarios the project's tests replay. The diagrams are drawn by scxmljs from the same charts. Google here is simulated by this project's own charts; no request leaves the page, and every person, host and account is a sample.</p>
+</footer>
 <script type="module" src="lab/app.js"></script>

@@ -30,7 +30,7 @@ const page=(response,cookie)=>({status:response.status,headers:{...response.head
     client-metadata-document actor on the client's host. */
 export async function publishClientMetadata({host,answer},url,document) {
   const actor=await host.spawn('client-metadata-document',{cfg:{url,document}});await host.idle();
-  return {actor,serve:request=>answer(actor,'document',{query:request.url.search,cookie:request.headers.cookie||'',userAgent:request.headers['user-agent']||''}).then(r=>page(r))};
+  return {actor,host,serve:request=>answer(actor,'document',{query:request.url.search,cookie:request.headers.cookie||'',userAgent:request.headers['user-agent']||''}).then(r=>page(r))};
 }
 
 /** An MCP agent at origin. kind 'web': a site the person's browser uses (/start,
