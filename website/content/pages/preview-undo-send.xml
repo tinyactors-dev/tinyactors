@@ -10,8 +10,13 @@
     <stats>
       <stat to="performance" section="actors"><value>532 B</value><label>Per started counter actor in Node.js</label></stat>
       <stat to="performance" section="actors"><value>4 million</value><label>Counter actors measured in one process</label></stat>
-      <stat to="performance" section="correctness"><value>191</value><label>Automated tests for the statechart standard</label></stat>
     </stats>
+    <install>
+      <command package="node" guide="https://github.com/tinyactors-dev/tinyactors-napi#readme">npm install @tinyactors/node</command>
+      <command package="python" guide="https://github.com/tinyactors-dev/tinyactors-cpython#readme">pip install tinyactors</command>
+      <command package="wasm" guide="https://tinyactors.dev/guides/browser/">npm install @tinyactors/wasm</command>
+      <command package="c" guide="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-core/docs/embedding.md">curl -L https://github.com/tinyactors-dev/tinyactors-core/releases/download/v{version}/tinyactors-{version}-src.tar.gz | tar xz</command>
+    </install>
     <actions>
       <action to="docs-quickstart">Start building</action>
       <action to="docs-agents">Build with a coding agent</action>
@@ -39,7 +44,7 @@
   </section>
 
   <section id="simulation">
-    <heading>Test the logic you run in production</heading>
+    <heading>Simulate your system deterministically</heading>
     <p>Start from the same state and repeat the same events, clock advances and service replies to reproduce a run. The rules are stored in a statechart, which describes how events move an actor from one state to another.</p>
     <features>
       <feature to="guide-testing"><name>Control time and service replies</name><text>Step through timeouts and retries with a simulated clock and handlers your tests supply.</text></feature>
@@ -48,14 +53,12 @@
   </section>
 
   <section id="updates">
-    <heading>Update charts while your application runs</heading>
-    <p>Load a new version of a compiled chart into the running host. New actors start on it. Existing actors can finish on the old version or move to the new one at a stable point.</p>
-    <table>
-      <head><cell>Actor</cell><cell>What happens when you load a new chart</cell></head>
-      <row><cell>New</cell><cell>Starts on the new version.</cell></row>
-      <row><cell>Already running</cell><cell>Continues on the version it started on.</cell></row>
-      <row><cell>Explicitly migrated</cell><cell>Moves to the new version and keeps its session ID.</cell></row>
-    </table>
+    <heading>Deploy application logic in milliseconds</heading>
+    <p>Load a compiled chart into the process that’s already running. New actors start on the new version. For actors already running, choose when to <link to="guide-migration" section="why-migrate">move them</link>.</p>
+    <figure src="../images/chart-deploy-flow.svg">
+      <description>The running host loads version 2. A new actor starts there, and messages to an existing actor still reach it on version 1. An explicit migration moves that actor to version 2 under the same address.</description>
+    </figure>
+    <p>In a <link to="guide-migration" section="load-time">Node.js benchmark</link>, at least 95 of 100 trials loaded a precompiled chart and started its first actor in under a millisecond. Moving existing actors is measured separately.</p>
     <actions>
       <action to="guide-migration">Read the migration guide</action>
     </actions>
@@ -87,12 +90,6 @@
   <section id="deployment">
     <heading>Embed tinyactors in your application</heading>
     <p>The host runs inside your process. Statecharts request outside work by sending events to handlers you supply. Those handlers connect to the services and storage your application already uses.</p>
-    <install>
-      <command package="node" guide="https://github.com/tinyactors-dev/tinyactors-napi#readme">npm install @tinyactors/node</command>
-      <command package="python" guide="https://github.com/tinyactors-dev/tinyactors-cpython#readme">pip install tinyactors</command>
-      <command package="wasm" guide="https://tinyactors.dev/guides/browser/">npm install @tinyactors/wasm</command>
-      <command package="c" guide="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-core/docs/embedding.md">curl -L https://github.com/tinyactors-dev/tinyactors-core/releases/download/v{version}/tinyactors-{version}-src.tar.gz | tar xz</command>
-    </install>
     <actions>
       <action to="architecture">Read the architecture</action>
       <action to="guide-io-processors">Connect your services</action>
@@ -102,7 +99,13 @@
   <section id="questions">
     <heading>Frequently asked questions</heading>
     <list as="questions">
-      <item><term>What is a statechart?</term><text>A statechart describes the states a part of your application can be in, the events it responds to and the transitions those events cause. tinyactors uses the <link to="docs-statecharts">W3C SCXML standard</link>.</text></item>
+      <item><term>Does tinyactors support Bun?</term><text>Yes. The same <link to="docs-node">package supports Node.js and Bun</link>. In Bun, run <code>bun add @tinyactors/node</code>.</text></item>
+      <item><term>How does tinyactors compare to Temporal?</term><text>Temporal’s service persists workflow history so workers can resume after failure. tinyactors runs statecharts in your process and your application owns durable state. <link to="compare-temporal">Compare tinyactors with Temporal</link>.</text></item>
+      <item><term>How does tinyactors compare to Cloudflare Durable Objects?</term><text>Cloudflare gives each Durable Object a globally addressable identity and attached storage. tinyactors actors run in your application, which chooses how to route messages and where to store data. <link to="compare-durable-objects">Compare tinyactors with Durable Objects</link>.</text></item>
+      <item><term>How does tinyactors compare to Rivet?</term><text>Rivet’s control plane places actors across machines and Rivet provides actor storage. tinyactors embeds a host in your process for actors that run statecharts. <link to="compare-rivet">Compare tinyactors with Rivet</link>.</text></item>
+      <item><term>Is tinyactors like Erlang, Akka or Orleans?</term><text>All use message passing between stateful units. <link href="https://www.erlang.org/doc/system/ref_man_processes.html">Erlang processes</link>, <link href="https://doc.akka.io/libraries/akka-core/current/typed/actors.html">Akka actors</link> and <link href="https://learn.microsoft.com/en-us/dotnet/orleans/overview">Orleans grains</link> run behavior written in their host languages. Each tinyactors actor runs a statechart that your application can load as data.</text></item>
+      <item><term>How is tinyactors different from XState?</term><text>XState is a good fit for statecharts in JavaScript and TypeScript. With tinyactors, the chart is a separate file you can run in Python or C too, and load into a running host as a new version. <link to="compare-xstate">Compare tinyactors with XState</link>.</text></item>
+      <item><term>What is a statechart?</term><text>A statechart describes the states a part of your application can be in, the events it responds to and the transitions those events cause. <link to="docs-statecharts">Read how statecharts work</link>.</text></item>
       <item><term>What happens if the process stops?</term><text>Actors live in process memory. Save the records your application needs to rebuild them, including any deadlines it must honor after a restart. Read the <link to="when-to-use" section="crash">recovery options</link>.</text></item>
       <item><term>How do I run actors across machines?</term><text>Run a host in each process and provide a <link to="guide-other-systems">transport between hosts</link>. Your application handles actor placement and failover.</text></item>
       <item><term>Is tinyactors open source?</term><text>Yes. The <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/LICENSE">source is MIT-licensed</link>. The packages are at version 0.x and the APIs can still change.</text></item>

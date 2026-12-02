@@ -15,6 +15,14 @@
     <p>Each image becomes a segment of the host: those <code>new Host</code> was given, and each one added after.</p>
   </section>
 
+  <section id="load-time">
+    <heading>Time the first actor on a new version</heading>
+    <p>Compile both versions of the <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/examples/order/order.scxml">order chart</link> up front. In version 2, change the retry delay from one second to two.</p>
+    <p>For each trial, start and settle one version 1 actor on a fresh host with a simulated clock. Time <code>host.addImage()</code>, spawning the first version 2 actor and waiting for <code>host.idle()</code>.</p>
+    <p>After 20 warm-up trials, the next 100 took 0.18 ms at the median and 0.95 ms at the 95th percentile. Measured 2026-12-02 with <code>@tinyactors/node</code> 0.4.0, Node.js 24.22.3 and Linux on an AMD EPYC 9V74.</p>
+    <p>This measures activation inside one process with the chart bytes already in memory. Compilation, transferring the chart and <link to="guide-migration" section="at-scale">moving existing actors</link> are separate steps.</p>
+  </section>
+
   <section id="why-migrate">
     <heading>Decide which actors must move</heading>
     <p>Adding the image is a deploy on its own: an actor that may finish on its version needs no migration.</p>

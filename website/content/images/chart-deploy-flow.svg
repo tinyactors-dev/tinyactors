@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="figure__reload" viewBox="0 0 400 279" width="400" height="279">
+  <defs>
+    <marker id="deploy-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="figure__head" d="M0 0L10 5 0 10Z"/></marker>
+    <marker id="deploy-flow-active-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="figure__accent" d="M0 0L10 5 0 10Z"/></marker>
+  </defs>
+  <rect x="207" y="4" width="181" height="49" rx="4" class="figure__fill"/>
+  <text x="297.5" y="24" text-anchor="middle" class="figure__text figure__reload-title">Compiled chart v2</text>
+  <text x="297.5" y="42" text-anchor="middle" class="figure__note">host.addImage()</text>
+
+  <rect x="1" y="73" width="398" height="205" rx="6" class="figure__frame"/>
+  <text x="15" y="97" class="figure__text figure__reload-title">Running host</text>
+
+  <text x="102" y="121" text-anchor="middle" class="figure__muted">Message to actor</text>
+  <path d="M102 129V148" class="figure__line" marker-end="url(#deploy-flow-arrow)"/>
+  <path d="M297.5 53V97" class="figure__arrow" marker-end="url(#deploy-flow-active-arrow)"/>
+  <text x="297.5" y="121" text-anchor="middle" class="figure__note">Start new actor</text>
+  <path d="M297.5 129V148" class="figure__arrow" marker-end="url(#deploy-flow-active-arrow)"/>
+
+  <rect x="13" y="150" width="178" height="66" rx="4" class="figure__fill"/>
+  <text x="102" y="177" text-anchor="middle" class="figure__text figure__reload-title">Chart v1</text>
+  <text x="102" y="200" text-anchor="middle" class="figure__muted">Existing actor</text>
+
+  <rect x="209" y="150" width="178" height="66" rx="4" class="figure__fill figure__reload-next"/>
+  <text x="298" y="177" text-anchor="middle" class="figure__text figure__reload-title">Chart v2</text>
+  <text x="298" y="200" text-anchor="middle" class="figure__muted">New actor</text>
+
+  <path d="M102 216V237H298V218" class="figure__line figure__dashed" marker-end="url(#deploy-flow-arrow)"/>
+  <text x="200" y="261" text-anchor="middle" class="figure__muted">Optional: move existing actor</text>
+</svg>

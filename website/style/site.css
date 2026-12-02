@@ -334,6 +334,8 @@ ta-copy { display: block; position: relative; min-width: 0; }
 }
 .copy__button[hidden] { display: none; }
 .install .copy__button { top: 50%; right: 4px; transform: translateY(-50%); }
+.hero .install .install__command { min-height: 48px; padding: 14px 52px 14px var(--space-3); }
+.hero .install .copy__button { width: 40px; height: 40px; opacity: 1; }
 ta-copy:hover > .copy__button, ta-copy:focus-within > .copy__button, ta-copy[data-active] > .copy__button, ta-copy[data-copied] > .copy__button { opacity: 1; }
 .copy__button:hover, .copy__button:focus-visible { color: var(--code-fg); }
 .copy__button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -540,6 +542,11 @@ ta-tabs { display: block; }
 .figure { margin: 0; display: grid; gap: var(--space-2); }
 .figure__scroll { overflow-x: auto; border: 1px solid var(--border-1); border-radius: var(--radius-2); background: var(--surface-1); padding: var(--space-4); }
 .figure__scroll > svg { display: block; width: 100%; min-width: 720px; height: auto; font-family: var(--font-mono); }
+.figure__scroll:has(> .figure__reload) { width: min(100%, 40rem); }
+.figure__scroll > .figure__reload { min-width: 0; max-width: 32rem; margin-inline: auto; }
+.figure__reload .figure__text, .figure__reload .figure__muted, .figure__reload .figure__note { font-size: 15px; }
+.figure__reload .figure__reload-title { font-size: 17px; font-weight: 600; }
+.figure__reload .figure__reload-next { stroke: var(--accent-fg); }
 .figure__caption { font: var(--type-body-sm); color: var(--fg-2); max-width: var(--prose-max); }
 /* A picture a command drew (the CLI pages' examples): its own size, never wider than the column. */
 .drawing img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
@@ -1475,6 +1482,8 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
    and the next step before the numbers and the scene */
 @media (max-width: 639px) {
   .stats__item { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .stats:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero__body:has(> .stats) > .install { margin-top: var(--space-5); }
 }
 @media (max-width: 1023px) {
   .hero--scene .hero__body > .install, .hero--scene .hero__body > .actions { order: 1; }
