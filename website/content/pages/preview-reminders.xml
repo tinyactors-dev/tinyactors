@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="preview-reminders" path="/preview/reminders/" preview="true">
-  <title>tinyactors · Reminder investigation preview</title>
-  <description>Follow a click through a running app. See what the browser, server, worker, and inbox do as messages arrive.</description>
+  <title>tinyactors · The same logic in simulation and production</title>
+  <description>Run the same statecharts in your live app and in a simulation. Change the clock and services the charts talk to.</description>
   <purpose kind="pitch" for="workflow-tester agent-platform tech-lead"/>
 
   <hero>
     <headline>Verifiable logic for live systems</headline>
-    <lede>tinyactors runs the rules that tell your application how to respond to events. Click a button and follow what happens across your stack. Run the same logic with simulated services so you can see what each part did.</lede>
+    <lede>tinyactors runs the rules that tell your application how to respond to events. The statecharts that drive your live app can run in a simulation too. Swap the clock and services to see what the app would do.</lede>
     <actions>
       <action to="preview-reminders" section="investigation">Try the simulation</action>
     </actions>
@@ -14,10 +14,28 @@
 
   <section id="investigation">
     <heading>Follow a click through the stack</heading>
-    <p>Click Run report in the staff browser. Read Messages to follow the request to the server, the worker, and the inbox.</p>
+    <p>Click Run report in the staff browser. Read Messages to follow the request, then open Monitor and Report workflow to see the chart making those decisions.</p>
     <playground src="../../examples/reminder-investigation/inbox.mjs">
       <description>The browser requests a report from Monitor. A worker runs it, the app checks who needs a reminder, and the inbox shows what it sent.</description>
     </playground>
+  </section>
+
+  <section id="simulation">
+    <heading>Run the same chart in production</heading>
+    <p>The scheduler, report workflow, and delivery rule above run as statecharts. The browser, report worker, recipient records, and inbox run as simulated services.</p>
+    <p>This transition comes from the report chart you just ran. When the report finishes, the chart asks the mail processor to send reminders.</p>
+    <code src="../../examples/reminder-investigation/reminders.scxml" lines="19-29" language="scxml" file="reminders.scxml"/>
+    <p>In the simulation, a mail handler records deliveries in the inbox above. In a live app, the mail handler can call your email provider. Both receive the same request from the chart.</p>
+    <p>The host also supplies the clock. The controls above advance a simulated clock. In a live app, the host can use a real-time clock.</p>
+  </section>
+
+  <section id="publishing">
+    <heading>See it in a live app</heading>
+    <p>Tinyactors runs the Obsidian plugin and server that publish dariohamidi.com. Its browser simulator runs the publishing charts with simulated services so you can follow an upload through the system. <link href="https://dariohamidi.com/writing/publishing-simulator">See the publishing simulator</link>.</p>
+    <actions>
+      <action to="guide-io-processors">Connect your own services</action>
+      <action to="guide-testing">Build your first simulation test</action>
+    </actions>
   </section>
 
   <section id="fix">
@@ -26,17 +44,9 @@
     <p>Monitor used the staff record to check whether a reminder had already gone out. The shared inbox had no staff record, so it got another email each time the report ran.</p>
     <p>Fix the delivery rule by tracking the last day a reminder went out to each inbox. Replay the same actions and check that each inbox receives at most one reminder per day.</p>
     <playground src="../../examples/reminder-investigation/fix.mjs">
-      <description>The scheduler runs the report, a staff member reruns it, then reopens the browser on that page. Choose a delivery rule and replay to see what it checked.</description>
+      <description>The scheduler runs the report, a staff member reruns it, then reopens the browser. The browser reloads the URL that starts another run. Choose a delivery rule and replay to see what it checked.</description>
     </playground>
     <p>Both replays finish three reports. The original sends three reminders to Support Staff and fails the check. The fix sends one and passes.</p>
   </section>
 
-  <section id="simulation">
-    <heading>Test a workflow in your app</heading>
-    <p>Pick a background job and write down one rule it must follow. The rule here is at most one reminder per inbox per day.</p>
-    <p>Run the job’s statechart with a simulated clock and a stand-in for a service like email. When a sequence breaks the rule, keep it as a test you can run again after a fix.</p>
-    <actions>
-      <action to="guide-testing">Build your first simulation test</action>
-    </actions>
-  </section>
 </page>
