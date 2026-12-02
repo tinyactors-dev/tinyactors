@@ -15,7 +15,7 @@ and dropped it. Nothing here is decided.
 - **Then the same developer's load and property tests.** granary's
   personas (charts that use the system as people do) and the website's
   generated runs would share their drivers, values and properties with the
-  checker ("A language for what the charts do not say").
+  checker ("A manifest beside the charts").
 - **Then the maintainers**, whose example applications make claims of
   the form "whatever happens, …" (`tinyactors-napi/examples/inventory-sync/README.md`)
   that only fixed scenarios check now.
@@ -136,9 +136,8 @@ zero specification, not completeness.
 
 - **Input:**
   - the image;
-  - the annotations of the charts and the system manifest (next section):
-    the system's drivers, the environment's contracts (what each I/O
-    processor may answer), the values, the properties and the bounds.
+  - the manifest beside the charts (next section): the messages in and
+    out with their schemas, the drivers, the properties and the bounds.
 - **Search:** over the boundary's choices only, with the reductions
   above. A state is the host's state with its effects not yet answered.
 - **Properties:** the generic ones first, then the application's own.
@@ -147,89 +146,130 @@ zero specification, not completeness.
 How the application states its drivers, contracts and properties is
 the question of the next section.
 
-## A language for what the charts do not say
+## A manifest beside the charts
 
-The charts say what the system does. A checker also needs to know what
-the world does, what must hold, and which differences do not matter. The
-proposal is to write these as annotations in a namespace of our own,
-inside the charts and the system manifest, so the model stays one set of
-documents.
+The charts say what the system does, and they stay as they are: nothing
+about testing goes into them. What a check needs besides them goes into a
+**manifest** beside the charts:
 
-### Where annotations can go
+- the messages that cross the system's boundary, with their schemas;
+- the **drivers**, charts that produce the sequences of messages real use
+  produces.
 
-- **The runtime does not see them.** Core's compiler ignores attributes
-  in another namespace (`tinyactors-core/src/compile/scxml.c:397`) and
-  skips elements of another namespace in a chart's structure, as children
-  of `<scxml>` or a state (`:454`).
-- **It warns on foreign executable content** ("ignoring foreign executable
-  content", `:773`). That warning is an error for applications that
-  compile with `warningsAsErrors`, as granary and tinyactors-support do.
-  So annotations go in structure and attributes, never inside
-  `<onentry>` or a `<transition>`'s content.
-- **The precedent is there.** copywriter's reference charts already carry
-  documentation in another namespace (XHTML, under `h:`;
-  `copywriter/spec/reference-statecharts/`).
-- **Chart-local facts go in the chart.** A system's facts (which actors,
-  which drivers, which contracts, the bounds) go in the `<system>`
-  manifest `tinyactors-core`'s command already compiles
-  (`tinyactors-core/docs/cli.md:55`).
-- **An XML Schema describes the namespace.** sxml, which the website
-  already uses to validate its documents against a schema with
-  assertions (`website/mise/tasks/test:47`;
-  `website/test/invalid/formal-verification.xml` tests one), can check
-  the annotations and their references in CI: an annotation that names an
-  event no chart handles, or a contract for a processor no chart sends to.
+One manifest serves the checker, property tests and load runs.
 
-### 1. Contracts: what the world answers
+### Messages in and out
 
-For each I/O processor and each event sent to it, the answers it may
-give: an event with its data, a failure, or nothing. tinyactors-support's
-catalog, in the 7 lines the TLA+ experiment needed:
+- **Messages in:** the events the outside may send to which actors.
+  - Each is asked (the sender waits, with a timeout) or only sent.
+  - Each has a schema for its data, and the schemas of the answers an ask
+    may get.
+- **Messages out:** for each I/O processor and each event sent to it, the
+  answers it may give: an event with its data's schema, a failure, or
+  nothing.
+
+tinyactors-support's, in part:
 
 ```xml
-<check:processor type="catalog">
-  <check:on event="ledger.append">
-    <check:answer event="ledger.written"/>
-    <check:fail/>
-  </check:on>
-</check:processor>
+<manifest xmlns="https://www.tinyactors.dev/ns/manifest" system="support">
+  <in to="tracker" ask="report" timeout="10s" data="report" answers="filed counted fixed regressed refused failed"/>
+  <in to="tracker" ask="issue.delete" timeout="10s" data="delete" answers="deleted refused failed"/>
+  <in to="upload.*" ask="upload.begin" timeout="10s" data="begin" answers="upload.go refused"/>
+  <in to="upload.*" send="received upload.aborted"/>
+
+  <out type="catalog" event="ledger.append">
+    <answer event="ledger.written"/>
+    <fail/>
+  </out>
+  <out type="github" event="compare">
+    <answer event="compared" data="comparison"/>
+    <answer event="github.unavailable"/>
+  </out>
+  <out type="blobs" event="blob.delete"><answer event="blob.deleted"/></out>
+  ...
+</manifest>
 ```
 
-What else a contract can say:
+- **What the checker gets from it.** It knows which answer each accepted
+  ask owes, so "a request accepted and never answered" is checkable without
+  touching a chart. It knows the choices the world has at each send to a
+  processor.
+- **What the schemas give.** They check every message a run produces in
+  either direction, so a test fails on a malformed answer, not only on a
+  wrong state.
+- **What else is generated from the manifest:**
+  - stand-in processors for tests;
+  - stand-ins for the MCP server's copies restored from a snapshot, which
+    already run with stand-ins for their I/O processors
+    (`tinyactors-napi/AGENTS.md`, "The MCP server").
+- **A precedent.** copywriter's I/O contracts are this kind of document,
+  with an XML Schema for their messages (`copywriter/spec/io-processors.xml`,
+  `io-messages.xsd`).
+- **What stays out.** How the application exposes the entry points (MCP
+  tools, an HTTP upload) is the application's code, not the manifest's. It
+  matters only to a load run against the real deployment, which maps
+  messages to that transport.
 
-- **Answer timing:** before the ack, after it, or after other inputs.
-- **Retries and faults:** the vocabulary copywriter's I/O contracts already
-  use (`copywriter/spec/io-processors.xml`: `mode`, `retry`, `timeoutMs`,
-  `faultCode`, `resultEvent`, a message schema).
-- **More than one use.** The same contract makes a stand-in processor:
-  - for a test;
-  - for property testing;
-  - for the MCP server's copies restored from a snapshot, which already
-    run with stand-ins for their I/O processors (`tinyactors-napi/AGENTS.md`,
-    "The MCP server").
+### Drivers: sequences that occur
 
-### 2. Drivers: who uses the system, as charts
+A driver is a chart that acts as one participant in real use: an agent
+that reports an issue, a maintainer, an uploading client, a repository
+receiving pushes.
 
-A driver is an ordinary chart that acts on the system: a virtual user, a
-persona, a scheduler, another system's side of a protocol. The manifest
-names the drivers and how many of each run (`<check:driver chart="first-timer"
-count="2"/>`).
+- **Drivers are ordinary charts.** They send the manifest's messages in,
+  receive the answers, and decide what to do next.
+- **They are not the application's charts.** They live with the manifest.
 
-Drivers need one thing SCXML lacks, which is a choice. Transition
-selection is deterministic, so "the user may comment, reopen or wait"
-must come from outside the chart. The proposal is **one choice
-processor**:
+**What matters is how values flow, not which values.** In real use,
+events depend on one another, and a driver carries that dependence in its
+own datamodel:
+
+- **Identity is fixed for a driver's life.** The agent that reports an
+  issue is the caller of everything it does next: its report, its
+  attachment, its follow-up. A driver takes its identity at spawn and puts
+  it in every message. A random caller per message would make sequences no
+  one produces, such as a stranger attaching to an issue whose reporter
+  never returns.
+- **Answers feed the next requests.** The issue's identifier from
+  `filed`, the upload's identifier and key from `upload.opened` and
+  `upload.go`, a `sendid`: a driver keeps what the system gave it and uses
+  it in its next messages. That is where most of the interesting states
+  come from. The bugs found in tinyactors-support needed an upload of the
+  issue just filed, and a delete of that issue, not of any issue.
+- **Participants meet through shared things.** A maintainer acts on issues
+  some reporter filed. Drivers find them as real participants do: by
+  asking the system (`projects.list`, `project.get`), or through a
+  coordinator chart that hands out what the drivers made. granary's load
+  generator has one already: its scenario actor spawns the personas on a
+  plan (`loadgen/actors/scenario.ts`, its ADR 0072).
+- **Values from outside the system:**
+  - **Identities and starting data come from a small pool:** a maintainer,
+    a guest, a caller over quota.
+  - **Text comes from recorded runs, where it matters at all.** It is
+    taken from the traces of load runs or production (granary tests
+    through OTLP traces, its ADR 0007).
+  - **The rest is propagated, not generated.**
+
+This is also what keeps the state space to the states we care about. The
+checker does not combine every value with every message. It follows the
+sequences the drivers produce, and it branches only where a participant
+or the world has a real choice.
+
+**Choices.** SCXML selects transitions deterministically, so a driver's
+"comment, attach, or leave" needs a choice from outside. The proposal is
+**one choice processor**, an ordinary I/O processor (so the runtime needs
+no extension):
 
 ```xml
 <send type="urn:tinyactors:choose" event="pick">
-  <param name="of" expr="['comment', 'reopen', 'wait']"/>
-  <param name="weights" expr="[5, 1, 4]"/>
+  <param name="of" expr="['leave', 'attach', 'report-again']"/>
+  <param name="weights" expr="[5, 2, 1]"/>
 </send>
 <!-- answered with `chosen`, its data the option -->
 ```
 
-It is an ordinary I/O processor, so the runtime needs no extension, and it
-has three implementations:
+Think times are delayed sends, as in granary's personas today. The same
+drivers then run in three modes:
 
 | Mode | The choice processor | Time | Used for |
 |---|---|---|---|
@@ -237,109 +277,67 @@ has three implementations:
 | property test | seeded, by weight, then shrunk | simulated | the website's property testing |
 | check | every option, as a branch | ordered deadlines | the model checker |
 
-So one persona serves all three uses, and a failure found by load or by
-sampling replays exactly in the checker. granary's personas draw their
-choices from a random-number generator held in the datamodel
-(`loadgen/personas/common.ts:148-168`, `[x, rng] = between(rng, …)`). That
-reproduces a run from a seed, but it hides each choice inside data, where
-no search can enumerate it. Their think times (`scaled`) are delayed
-sends already, so they need nothing new.
+A failure found under load or by sampling replays exactly in the checker.
 
-### 3. Values: the sequences that occur, not random ones
+- **What granary's personas would change.** They draw their choices from
+  a random-number generator held in the datamodel
+  (`loadgen/personas/common.ts:148-168`, `[x, rng] = between(rng, …)`).
+  That reproduces a run from a seed, but hides each choice inside data,
+  where no search can enumerate it. Moving the choices to the choice
+  processor is the change granary's personas would need. Their think
+  times (`scaled`) are delayed sends already.
 
-Most applications do not fail on random strings. They fail on sequences
-that occur:
+### Properties
 
-- a report, then a delete;
-- an upload that finishes as its issue goes;
-- the same webhook delivered twice.
+All of them live in the manifest. None goes in a chart.
 
-Values work the same way:
-
-- **Catalogues.** A catalogue names the example values of an event's
-  data or a spawn's params: a maintainer and a guest; a file under the
-  limit and one over it; a commit that contains the fix and one that
-  predates it. Drivers choose from it. A schema (XSD) gives each
-  catalogue's shape, and the shapes of the contracts' messages.
-- **A coverage report the checker gives for free.** The charts' conditions
-  over `_event.data` split a request's values into cases: `attach.open`
-  depends on maintainer or guest, size limit, file count and quota. The
-  checker can report a case no catalogue value reaches ("no
-  `attach.open` over the quota was ever generated"), instead of only
-  failing or passing.
-- **Recorded runs as seeds.** A load run or production records traces
-  (granary tests through OTLP traces, its ADR 0007). Their inputs, in
-  order, are sequences that occurred. The checker can start from each one
-  and explore a bounded neighbourhood around it: one fault, one
-  reordering, one duplicate. Those are the states we care about most:
-  real use, plus what can go wrong with it.
-
-### 4. Properties: generic first, then the application's
-
-- **Generic properties are on by default.** They follow from the
-  semantics:
-  - an event dropped in one state while it can be in flight, and handled
-    in another;
+- **Generic properties, on by default.** They follow from the semantics
+  and the messages in and out:
+  - an ask the system accepted and never answered;
+  - an event an actor drops in one state while it can be in flight, and
+    handles in another;
   - a driver waiting on an answer that cannot come;
   - an actor stuck;
-  - an event sent that nothing handles.
+  - a message that breaks its schema.
 
-  An annotation silences one, with its reason, the way a lint rule is
-  silenced:
-
-  ```xml
-  <check:allow rule="dropped-in-flight" state="deleting" event="ledger.written"
-               because="…"/>
-  ```
-
-  A reason that cannot be written is a bug report.
-- **Invariants on a state.** An expression in the chart's own datamodel
-  that holds while the state is active:
-  `<check:invariant expr="stock + held + sold === initial"/>` on
-  inventory-sync's SKU.
-- **Monitors.** Monitors are charts that watch the system's events and
-  end in a final state the manifest names a violation. The website's
-  reminder investigation already wrote one
+  An exception is written in the manifest with its reason, the way a lint
+  rule is silenced. A reason that cannot be written is a bug report.
+- **Resources:** a pair of messages that acquire and release something,
+  such as an upload's `upload.go` and its `blob.delete`. The checker
+  reports a resource still held when the actors that could release it
+  have ended.
+- **Monitors:** charts in the manifest that watch the system's messages
+  and end in a final state that marks a violation, as the website's
+  reminder investigation does
   (`website/examples/reminder-investigation/reminder-property.scxml`).
-- **Bounded liveness.** "A driver's ask is answered within the horizon"
-  needs no fairness when time is bounded.
+- **Invariants over an actor's data:** an expression the checker
+  evaluates in that actor's datamodel after each of its macrosteps. It is
+  named in the manifest by chart and expression, so the chart is not
+  touched.
 
-### 5. What does not matter
+### Scenarios and bounds
 
-- **The checker derives most of it.** It can work out which data never
-  reaches a condition, a target or a location: the TLA+ experiment found
-  that 15 of tinyactors-support's 23 helpers only produce data that is
-  written or sent. It can also see which actors of one chart are
-  interchangeable.
-- **An annotation overrides the derivation:** `check:ignore` on a `<data>`
-  says the variable does not change what happens, and the checker leaves
-  it out of a state's identity.
-
-### 6. Bounds and scenarios
-
-A scenario is a named set of drivers, catalogues and bounds:
-
-- how many actors of each chart;
-- how many inputs;
-- how many faults;
-- the time horizon.
-
-granary's presets (`load:run -- --preset chaos`) are scenarios of this
-kind. One scenario runs in all three modes.
+A scenario is a named set of drivers, their counts, the pool they draw
+identities from, and bounds: the number of faults, a time horizon, the
+number of actors. One scenario runs in all three modes. granary's presets
+(`load:run -- --preset chaos`) are scenarios of this kind.
 
 ### How it fits the checker
 
-Drivers and monitors are charts, contracts make stand-in processors, and
-the choice processor is a processor. So a check is one host:
+- **In the host:** the application's charts, the drivers and the monitors.
+- **Its processors:** stand-ins generated from the messages out, and the
+  choice processor.
+- **The search's choices:**
+  - what the choice processor answers;
+  - what each processor answers, and when;
+  - when the clock moves.
+- **Reductions it can use:** what does not matter to the next step is
+  mostly derived (data that never reaches a condition, a target or a
+  location; actors of one chart with equal data). Overrides, if ever
+  needed, go in the manifest too.
 
-- **in the host:** the application's charts, the drivers and the monitors;
-- **its processors:** the stand-ins from the contracts, and the choice
-  processor;
-- **the search's choices:** what the choice processor answers, what each
-  contract answers and when, and when the clock moves.
-
-The world is written in the language the system is written in, and the
-whole check runs on core.
+The world is written in the language the system is written in, beside
+it, not in it.
 
 ## What it costs, measured and not
 
@@ -365,27 +363,29 @@ whole check runs on core.
 - **One schedule per configuration.** A property that holds under one
   binding's budget can fail under another's. The quantum and the budget
   may have to be choices too.
-- **A contract can lie.** A contract is a second statement of what an
-  I/O processor does, and it can drift from the processor.
+- **The manifest can drift from the code.** The messages out are a second
+  statement of what an I/O processor does, and they can drift from the
+  processor.
   - A check: record the real processor's answers in tests and load runs,
     and check that each one is an answer its contract allows. Trace
     conformance is the idea from everystate worth keeping.
-- **Annotations can sprawl.** Each kind needs a reader in the checker, an
-  element in the schema and documentation. The six kinds above are the
-  ceiling for a first version. A choice that is not about the world, the
-  properties, equivalence or bounds belongs in the chart.
+- **The manifest can sprawl.** Each kind of element needs a reader in the
+  checker, an element in the schema and documentation. Messages, drivers,
+  properties and scenarios are the ceiling for a first version.
 
 ## Open questions
 
 - A step function in C, or the host API with a cheaper state copy?
-- The namespace's name and prefix, and whether the system manifest grows
-  the `check:` elements or a check document of its own names the
-  manifest.
+- The manifest's relation to the `<system>` manifest core's command
+  compiles: one document, or the manifest names the system.
+- The schema language for event data, which is JSON-like values, not XML:
+  XML Schema, JSON Schema, or a small vocabulary of our own that sxml can
+  still validate.
 - The choice processor's type name, and whether core's command and every
   binding ship its seeded implementation, so that charts using it run
   anywhere.
-- Catalogues: in the chart, beside the schema of the data they fill, or
-  in files a manifest names, which sxml can validate on their own?
+- How drivers share what they made: through the system's own queries
+  only, or also through a coordinator chart (granary's scenario actor).
 - How a recorded trace becomes a seed: which spans carry the inputs, and
   whether the snapshot reader's requests or OTLP is the source.
 - Which generic properties to ship first, and how a user silences one
