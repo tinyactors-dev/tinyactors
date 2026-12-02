@@ -1,3 +1,4 @@
+import { mountMessages } from './messages.mjs';
 import { mountCanvas } from './canvas.mjs';
 import { readCharts } from './system.mjs';
 import { compile, createWorld, monitor, report, rerun } from './simulation.mjs';
@@ -24,11 +25,13 @@ export async function mount(element) {
     return response.text();
   });
   const chart = compile(sources);
-  let world = await createWorld(chart);
+  const startMinute = 4 * 60 + 9;
+  let world = await createWorld(chart, { startMinute });
   let actorStates = await world.inspect();
   let mailbox = 'shared';
   let selectedRun = '';
   let running = false;
+  let untilReportFinishes = false;
   let timer = null;
   let pending = Promise.resolve();
 
@@ -42,6 +45,7 @@ export async function mount(element) {
       <button class="ta-btn ta-btn--secondary" type="button" data-advance="60">+1 hr</button>
       <button class="ta-btn ta-btn--secondary" type="button" data-reset>Reset</button>
     </div>
+    <div class="reminder-demo__scene">
     <section class="reminder-canvas" aria-label="System map">
       <section class="reminder-canvas__node reminder-canvas__schedule" aria-label="Daily schedule" data-node="scheduler">
         <time data-schedule-clock></time>
@@ -74,7 +78,8 @@ export async function mount(element) {
                 <dt>Generated at</dt><dd data-generated></dd>
               </dl>
               <button type="button" data-report>View latest report</button>
-              <button type="button" data-rerun>Run again &amp; view report</button>
+              <button type="button" class="ta-btn ta-btn--primary" data-rerun>Run report</button>
+              <button type="button" class="reminder-demo__jump-messages" data-jump-messages hidden>Follow messages</button>
             </div>
           </div>
       </section>
@@ -93,7 +98,14 @@ export async function mount(element) {
         <ol aria-label="Reminders" aria-live="polite"></ol>
       </section>
     </section>
-    <section class="reminder-demo__property" aria-label="Property check" data-check>
+    <section class="reminder-demo__messages" aria-label="Messages">
+      <header><h3>Messages</h3><span data-message-run></span></header>
+      <p data-message-empty>Run a report to see where each request goes.</p>
+      <ol aria-label="Message sequence" tabindex="-1"></ol>
+      <button type="button" class="reminder-canvas__action" data-all-messages hidden>Show all activity</button>
+    </section>
+    </div>
+    <section class="reminder-demo__property" hidden aria-label="Property check" data-check>
       <h3>At most one reminder per inbox per day</h3>
       <div role="status" aria-atomic="true"><strong data-check-label></strong><span data-check-details></span></div>
     </section>
@@ -104,6 +116,8 @@ export async function mount(element) {
       </header>
       <div class="reminder-demo__backend-layout">
         <div>
+          <details class="reminder-demo__controls">
+            <summary>Scheduler and recipient controls</summary>
           <div class="reminder-demo__services">
             <section aria-label="Scheduler">
               <h3>Scheduler</h3><p data-schedule></p>
@@ -122,6 +136,7 @@ export async function mount(element) {
             </section>
             <section aria-label="Mail delivery"><h3>Mail delivery</h3><p data-delivery></p></section>
           </div>
+          </details>
           <div class="reminder-demo__actors" aria-label="Running actors"></div>
         </div>
         <section class="reminder-demo__activity" aria-label="Backend activity">
@@ -129,7 +144,7 @@ export async function mount(element) {
             <h3>Activity</h3>
             <label>Report run <select data-run-filter><option value="">All runs</option></select></label>
           </div>
-          <ol></ol>
+          <details><summary>Open the run log</summary><ol></ol></details>
         </section>
       </div>
     </section>
@@ -145,6 +160,7 @@ export async function mount(element) {
   function showProperty(property) {
     if (propertyPanel.dataset.status === property.status) return;
     propertyPanel.dataset.status = property.status;
+    propertyPanel.hidden = property.status !== 'failed';
     checkLabel.textContent = {
       waiting: 'Waiting for first delivery',
       holding: 'Holding so far',
@@ -160,6 +176,7 @@ export async function mount(element) {
   const inspector = select('#reminder-backend-view');
   const inspectServer = select('[data-inspect-server]');
   const showCanvas = mountCanvas(select('.reminder-canvas'), select('.reminder-demo__actors'), sources);
+  const showMessages = mountMessages(select('.reminder-demo__messages'), timeLabel);
 
   function openInspector(focus) {
     inspector.hidden = false;
@@ -212,6 +229,9 @@ export async function mount(element) {
     const notices = state.notices[mailbox];
     showProperty(state.property);
     showCanvas(state, actorStates);
+    showMessages(state, selectedRun, mailbox);
+    select('[data-all-messages]').hidden = !selectedRun;
+    select('[data-jump-messages]').hidden = !selectedRun;
     const count = notices.length;
     select('[data-inbox-count]').textContent = `${count} ${count === 1 ? 'message' : 'messages'}`;
     select('[data-schedule-clock]').textContent = timeLabel(state.nextSchedule);
@@ -228,7 +248,8 @@ export async function mount(element) {
     select('.reminder-demo__browser').hidden = !browser.open;
     select('.reminder-demo__address').textContent = `staff.example${browser.path}`;
     select('[data-page-title]').textContent = browser.path === monitor ? 'Monitor' : 'Monitor report';
-    select('[data-report]').hidden = browser.path === report;
+    select('[data-report]').hidden = !latest || browser.path === report;
+    select('[data-rerun]').textContent = latest ? 'Run again & view report' : 'Run report';
     select('[data-current-report]').textContent = state.job
       ? 'The report is running.'
       : latest ? 'Latest daily report' : 'No report is available yet.';
@@ -276,7 +297,7 @@ export async function mount(element) {
         trace.addEventListener('click', () => {
           selectedRun = String(notice.run);
           show();
-          openInspector(runFilter);
+          select('[data-all-messages]').focus();
         });
         row.append(textNode('strong', 'Verify last month'), textNode('time', timeLabel(notice.time)), trace);
         if (state.property.status === 'failed' && state.property.recipient === (mailbox === 'shared' ? 'Support Staff' : 'Staff')
@@ -300,7 +321,16 @@ export async function mount(element) {
   }
 
   inspectServer.addEventListener('click', () => openInspector(select('[data-close-backend]')));
-  select('[data-inspect-scheduler]').addEventListener('click', () => openInspector(select('[data-run-now]')));
+  select('[data-inspect-scheduler]').addEventListener('click', () => {
+    select('.reminder-demo__controls').open = true;
+    openInspector(select('[data-run-now]'));
+  });
+  select('[data-jump-messages]').addEventListener('click', () => select('.reminder-demo__messages ol').focus());
+  select('[data-all-messages]').addEventListener('click', () => {
+    selectedRun = '';
+    show();
+    select('.reminder-demo__messages ol').focus();
+  });
   select('[data-close-backend]').addEventListener('click', () => {
     inspector.hidden = true;
     inspectServer.setAttribute('aria-expanded', 'false');
@@ -309,7 +339,10 @@ export async function mount(element) {
 
   function tick() {
     timer = setTimeout(async () => {
-      await apply(() => world.advance(1));
+      await apply(async () => {
+        await world.advance(1);
+        if (untilReportFinishes && !world.snapshot().job) pause();
+      });
       if (running) tick();
     }, 850);
   }
@@ -317,6 +350,7 @@ export async function mount(element) {
   function pause() {
     clearTimeout(timer);
     running = false;
+    untilReportFinishes = false;
   }
 
   select('[data-play]').addEventListener('click', () => {
@@ -341,7 +375,7 @@ export async function mount(element) {
     pause();
     await apply(async () => {
       world.close();
-      world = await createWorld(chart);
+      world = await createWorld(chart, { startMinute });
       mailbox = 'shared';
       selectedRun = '';
       inspector.hidden = true;
@@ -378,7 +412,16 @@ export async function mount(element) {
     await apply(() => world.navigate(report));
     home.focus();
   });
-  select('[data-rerun]').addEventListener('click', () => apply(() => world.navigate(rerun)));
+  select('[data-rerun]').addEventListener('click', () => apply(async () => {
+    await world.navigate(rerun);
+    const job = world.snapshot().job;
+    selectedRun = String(job.run);
+    if (!running) {
+      running = true;
+      untilReportFinishes = true;
+      tick();
+    }
+  }));
 
   element.replaceChildren(panel);
   show();

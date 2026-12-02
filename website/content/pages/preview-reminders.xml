@@ -1,29 +1,28 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="preview-reminders" path="/preview/reminders/" preview="true">
   <title>tinyactors · Reminder investigation preview</title>
-  <description>Use a reminder app inside a simulation. Control time, use the browser, and see what the backend does.</description>
+  <description>Follow a click through a running app. See what the browser, server, worker, and inbox do as messages arrive.</description>
   <purpose kind="pitch" for="workflow-tester agent-platform tech-lead"/>
 
   <hero>
     <headline>Verifiable logic for live systems</headline>
-    <lede>tinyactors runs the rules that tell your application how to respond to events. Bugs like a deleted record reappearing after a sync are hard to reproduce. With tinyactors, you can simulate different sequences of events and catch bugs before they reach production.</lede>
+    <lede>tinyactors runs the rules that tell your application how to respond to events. Click a button and follow what happens across your stack. Run the same logic with simulated services so you can see what each part did.</lede>
     <actions>
       <action to="preview-reminders" section="investigation">Try the simulation</action>
     </actions>
   </hero>
 
   <section id="investigation">
-    <heading>Reproduce a bug without affecting users</heading>
-    <p>A user reports a bug. How do you make it happen again without affecting real users? With tinyactors, you can run your app’s logic against simulated services.</p>
-    <p>Monitor runs a daily report and emails a reminder. Advance the clock three minutes to see the first reminder arrive. Open the Monitor server to inspect the actors and messages behind a report.</p>
+    <heading>Follow a click through the stack</heading>
+    <p>Click Run report in the staff browser. Read Messages to follow the request to the server, the worker, and the inbox.</p>
     <playground src="../../examples/reminder-investigation/inbox.mjs">
-      <description>The browser and inbox are part of the map. The connections show where the running simulation sends messages. In the shared inbox, select a reminder’s Report run link to trace what sent it.</description>
+      <description>The browser requests a report from Monitor. A worker runs it, the app checks who needs a reminder, and the inbox shows what it sent.</description>
     </playground>
-    <p>This simulation adapts a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team expected one reminder. Their shared inbox received three copies.</p>
   </section>
 
   <section id="fix">
-    <heading>Replay the failure with a fix</heading>
+    <heading>Keep an unexpected run as a test</heading>
+    <p>The example also reproduces a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team expected one reminder and received three.</p>
     <p>Monitor used the staff record to check whether a reminder had already gone out. The shared inbox had no staff record, so it got another email each time the report ran.</p>
     <p>Fix the delivery rule by tracking the last day a reminder went out to each inbox. Replay the same actions and check that each inbox receives at most one reminder per day.</p>
     <playground src="../../examples/reminder-investigation/fix.mjs">

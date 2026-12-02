@@ -17,14 +17,14 @@ export function compile(sources) {
   return compileCharts(Object.entries(sources).map(([name, text]) => ({ name: `${name}.scxml`, text })), { warningsAsErrors: true });
 }
 
-export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
+export async function createWorld(compiled, { useMailboxPolicy = false, startMinute = 4 * 60 + 11 } = {}) {
   const clock = new SimulatedClock();
-  clock.increment((4 * 60 + 11) * minute);
+  clock.increment(startMinute * minute);
   const state = {
     browser: { open: true, tabs: [browserTab(1)], active: 1 },
     schedulerPaused: false,
     sharedStaffRecord: false,
-    nextSchedule: clock.now + minute,
+    nextSchedule: (4 * 60 + 12) * minute,
     job: null,
     runs: [],
     notices: { staff: [], shared: [] },
@@ -46,7 +46,7 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
   }
 
   function exchange(event, data) {
-    const transfer = { ...message(event, data), time: clock.now };
+    const transfer = { ...message(event, data), time: clock.now, run: data?.run };
     state.messages.push(transfer);
     return transfer;
   }
@@ -54,6 +54,7 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
   function forward(event, data, actorEvent = event) {
     const transfer = exchange(event, data);
     actors[transfer.to].send(actorEvent, Object.keys(transfer.data).length ? transfer.data : undefined);
+    return transfer;
   }
 
   function deliver(recipient, run) {
@@ -70,21 +71,24 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
     ioProcessors: {
       [processors.report]: {
         receive(send) {
-          exchange(send.event, send.data ?? {});
+          const transfer = exchange(send.event, send.data ?? {});
           switch (send.event) {
             case 'report.started': {
               const run = { id: state.runs.length + 1, origin: send.data.origin, start: clock.now, finish: null };
               state.runs.push(run);
+              transfer.run = run.id;
               state.job = { run: run.id, due: clock.now + 2 * minute };
               record('Monitor', `Run #${run.id} started (${run.origin}).`, run.id);
               break;
             }
             case 'report.blocked':
+              transfer.run = state.job.run;
               record('Monitor', `Request skipped. Run #${state.job.run} is still in progress.`, state.job.run);
               break;
             case 'report.completed': {
               const run = state.runs.at(-1);
               run.finish = clock.now;
+              transfer.run = run.id;
               state.job = null;
               record('Monitor', `Run #${run.id} finished.`, run.id);
               break;
@@ -95,7 +99,7 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
       [processors.schedule]: {
         receive(send) {
           if (send.event === 'schedule.started') {
-            forward('schedule.requested', {}, 'report.scheduled');
+            forward('schedule.requested', {}, 'report.scheduled').run = state.job?.run ?? state.runs.length + 1;
           } else {
             exchange(send.event, send.data ?? {});
           }
@@ -103,7 +107,7 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
       },
       [processors.recipients]: {
         receive(send) {
-          exchange(send.event, send.data);
+          exchange(send.event, send.data).run = state.runs.at(-1).id;
           const { recipient, staffID } = send.data;
           const data = {
             recipient, run: state.runs.at(-1).id, day: Math.floor(clock.now / day),
@@ -164,9 +168,10 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
     const path = tab.history[tab.index];
     const request = record('HTTP', `GET ${path}`);
     if (path === rerun) {
-      forward('http.request', { path }, 'report.reopened');
+      const transfer = forward('http.request', { path }, 'report.reopened');
       await host.idle();
       request.run = state.job.run;
+      transfer.run = request.run;
     } else {
       exchange('http.request', { path });
     }
@@ -187,7 +192,7 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
       if (next > until) break;
       clock.increment(next - clock.now);
       if (finish === next) {
-        forward('report.finished');
+        forward('report.finished').run = state.job.run;
         await host.idle();
       }
       if (state.nextSchedule === next) {

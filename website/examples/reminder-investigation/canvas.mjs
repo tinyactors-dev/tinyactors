@@ -19,14 +19,13 @@ function route(from, to) {
 export function mountCanvas(element, inspector, sources) {
   const lines = node('canvas', 'reminder-canvas__lines');
   lines.setAttribute('aria-hidden', 'true');
-  const message = node('p', 'reminder-canvas__message');
   element.prepend(lines);
-  element.append(message);
   const anchors = new Map(Array.from(element.querySelectorAll('[data-node]')).map(card => [card.dataset.node, card]));
   const routes = [...new Set(connections.map(([from, to]) => route(from, to)))]
     .map(pair => pair.split(':')).filter(([from, to]) => from !== to);
   const actorRows = Object.entries(components).filter(([, part]) => part.chart).map(([id, part]) => {
     const details = node('details', 'reminder-canvas__actor');
+    details.name = 'reminder-actors';
     const heading = node('summary', '', '');
     heading.append(node('strong', '', part.label));
     const status = node('span', 'reminder-canvas__state');
@@ -35,7 +34,9 @@ export function mountCanvas(element, inspector, sources) {
       .map(([event, [, , fields]]) => `${event}(${Object.keys(fields).join(', ')})`);
     const source = node('pre', '', '');
     source.append(node('code', '', sources[part.chart].trim()));
-    details.append(heading, node('p', '', events.join(' · ')), source);
+    const definition = node('details', 'reminder-canvas__definition');
+    definition.append(node('summary', '', 'Chart source and message contracts'), node('p', '', events.join(' · ')), source);
+    details.append(heading, definition);
     inspector.append(details);
     return [id, status];
   });
@@ -108,10 +109,7 @@ export function mountCanvas(element, inspector, sources) {
     seen = state.messages.length;
     if (batch.length > 0) {
       active = new Set(batch.map(entry => route(entry.from, entry.to)));
-      const latest = batch.at(-1);
-      const from = components[latest.from].label;
-      const to = components[latest.to].label;
-      message.textContent = `${from} → ${to} · ${latest.event}`;
+
     }
     element.dataset.running = String(actors.monitor === 'running');
     draw();
