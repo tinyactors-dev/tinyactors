@@ -1,4 +1,5 @@
 import { compileCharts, Host, SimulatedClock } from '@tinyactors/wasm';
+import { components, message, processors } from './system.mjs';
 
 const minute = 60_000;
 const day = 24 * 60 * minute;
@@ -12,13 +13,8 @@ function browserTab(id) {
   return { id, history: [monitor], index: 0, loaded: false };
 }
 
-export function compile(source, propertySource, policySource) {
-  const sources = [
-    { name: 'reminders.scxml', text: source },
-    { name: 'reminder-property.scxml', text: propertySource },
-  ];
-  if (policySource) sources.push({ name: 'delivery-policy.scxml', text: policySource });
-  return compileCharts(sources, { warningsAsErrors: true });
+export function compile(sources) {
+  return compileCharts(Object.entries(sources).map(([name, text]) => ({ name: `${name}.scxml`, text })), { warningsAsErrors: true });
 }
 
 export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
@@ -34,6 +30,7 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
     notices: { staff: [], shared: [] },
     sent: { staff: null, shared: null },
     activity: [],
+    messages: [],
     deliveryDecisions: [],
     property: { status: 'waiting' },
   };
@@ -48,19 +45,32 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
     return event;
   }
 
+  function exchange(event, data) {
+    const transfer = { ...message(event, data), time: clock.now };
+    state.messages.push(transfer);
+    return transfer;
+  }
+
+  function forward(event, data, actorEvent = event) {
+    const transfer = exchange(event, data);
+    actors[transfer.to].send(actorEvent, Object.keys(transfer.data).length ? transfer.data : undefined);
+  }
+
   function deliver(recipient, run) {
     const address = mailboxName[recipient];
     state.notices[recipient].push({ time: clock.now, run });
     record('Mail', `Delivered a reminder to ${address} from run #${run}.`, run);
-    property.send('notice.delivered', { recipient: address, day: Math.floor(clock.now / day), run });
+    const data = { recipient: address, day: Math.floor(clock.now / day), run };
+    forward('notice.delivered', data);
   }
 
   const host = new Host(compiled, {
     system: 'reminder-investigation',
     clock,
     ioProcessors: {
-      'urn:reminders:report': {
+      [processors.report]: {
         receive(send) {
+          exchange(send.event, send.data ?? {});
           switch (send.event) {
             case 'report.started': {
               const run = { id: state.runs.length + 1, origin: send.data.origin, start: clock.now, finish: null };
@@ -82,37 +92,56 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
           }
         },
       },
-      'urn:reminders:mail': {
+      [processors.schedule]: {
         receive(send) {
-          const { recipient, staffID } = send.data;
-          const address = mailboxName[recipient];
-          const today = Math.floor(clock.now / day);
-          const run = state.runs.at(-1).id;
-          if (policy) {
-            policy.send('delivery.requested', { recipient, day: today, run });
-            return;
+          if (send.event === 'schedule.started') {
+            forward('schedule.requested', {}, 'report.scheduled');
+          } else {
+            exchange(send.event, send.data ?? {});
           }
-          const hasStaffRecord = staffID || state.sharedStaffRecord && recipient === 'shared';
-          if (hasStaffRecord && state.sent[recipient] === today) {
+        },
+      },
+      [processors.recipients]: {
+        receive(send) {
+          exchange(send.event, send.data);
+          const { recipient, staffID } = send.data;
+          const data = {
+            recipient, run: state.runs.at(-1).id, day: Math.floor(clock.now / day),
+            previousDay: state.sent[recipient],
+            hasStaffRecord: Boolean(staffID || state.sharedStaffRecord && recipient === 'shared'),
+          };
+          forward('delivery.requested', data);
+        },
+      },
+      [processors.staffDelivery]: {
+        receive(send) {
+          exchange(send.event, send.data);
+          const { recipient, run, hasStaffRecord, day: requestDay } = send.data;
+          const address = mailboxName[recipient];
+          if (send.event === 'delivery.skipped') {
             record('Recipients', `${address} already received a reminder today.`, run);
             return;
           }
           record('Recipients', hasStaffRecord ? `${address} has no reminder today.` : `${address} has no staff record.`, run);
-          if (hasStaffRecord) state.sent[recipient] = today;
+          if (hasStaffRecord) state.sent[recipient] = requestDay;
           deliver(recipient, run);
         },
       },
-      'urn:reminders:delivery': {
+      [processors.inbox]: {
         receive(send) {
+          exchange(send.event, send.data);
           const { recipient, run, day: requestDay, previousDay } = send.data;
           const approved = send.event === 'delivery.approved';
-          state.deliveryDecisions.push({ recipient, run, day: requestDay, previousDay, approved });
+          const decision = { recipient, run, day: requestDay, previousDay, approved };
+          exchange('delivery.decided', decision);
+          state.deliveryDecisions.push(decision);
           if (approved) deliver(recipient, run);
           else record('Mail', `Skipped delivery to ${mailboxName[recipient]}. A reminder was already sent today.`, run);
         },
       },
-      'urn:reminders:property': {
+      [processors.property]: {
         receive(send) {
+          exchange(send.event, send.data ?? {});
           if (send.event === 'property.holding') {
             state.property = { status: 'holding' };
             return;
@@ -124,29 +153,30 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
       },
     },
   });
-  const property = host.spawn('reminder-property');
-  const policy = useMailboxPolicy ? host.spawn('delivery-policy') : null;
-  const actor = host.spawn('reminders');
-
-  async function send(event) {
-    actor.send(event);
-    await host.idle();
-  }
+  const actors = Object.fromEntries(Object.entries(components).filter(([, part]) => part.chart).map(([id, part]) => {
+    const chart = id === 'delivery' && useMailboxPolicy ? 'delivery-policy' : part.chart;
+    return [id, host.spawn(chart, { name: id })];
+  }));
+  const { scheduler } = actors;
 
   async function load(tab) {
     tab.loaded = true;
     const path = tab.history[tab.index];
     const request = record('HTTP', `GET ${path}`);
     if (path === rerun) {
-      await send('report.reopened');
+      forward('http.request', { path }, 'report.reopened');
+      await host.idle();
       request.run = state.job.run;
+    } else {
+      exchange('http.request', { path });
     }
   }
 
   async function triggerSchedule(message) {
     const trigger = record('Scheduler', message);
-    await send('report.scheduled');
-    trigger.run = state.job.run;
+    forward(message === 'Daily report due.' ? 'schedule.tick' : 'schedule.manual');
+    await host.idle();
+    trigger.run = state.job?.run;
   }
 
   async function advance(minutes) {
@@ -156,11 +186,17 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
       const next = Math.min(finish, state.nextSchedule);
       if (next > until) break;
       clock.increment(next - clock.now);
-      if (finish === next) await send('report.finished');
+      if (finish === next) {
+        forward('report.finished');
+        await host.idle();
+      }
       if (state.nextSchedule === next) {
         state.nextSchedule += day;
-        if (state.schedulerPaused) record('Scheduler', 'Daily report skipped while paused.');
-        else await triggerSchedule('Daily report due.');
+        if (state.schedulerPaused) {
+          forward('schedule.tick');
+          await host.idle();
+          record('Scheduler', 'Daily report skipped while paused.');
+        } else await triggerSchedule('Daily report due.');
       }
     }
     clock.increment(until - clock.now);
@@ -169,6 +205,10 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
   await host.idle();
   await load(activeTab());
   return {
+    async inspect() {
+      const pairs = await Promise.all(Object.entries(actors).map(async ([id, handle]) => [id, (await handle.state()).value]));
+      return Object.fromEntries(pairs);
+    },
     snapshot() {
       const tab = activeTab();
       return structuredClone({
@@ -238,8 +278,10 @@ export async function createWorld(compiled, { useMailboxPolicy = false } = {}) {
       browser.open = true;
       await load(activeTab());
     },
-    toggleScheduler() {
-      state.schedulerPaused = !state.schedulerPaused;
+    async toggleScheduler() {
+      forward('schedule.toggle');
+      await host.idle();
+      state.schedulerPaused = (await scheduler.state()).value === 'paused';
       record('Scheduler', state.schedulerPaused ? 'Daily schedule paused.' : 'Daily schedule resumed.');
     },
     runSchedule: () => triggerSchedule('Manual run requested.'),

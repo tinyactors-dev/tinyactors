@@ -1815,3 +1815,57 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   border-bottom: 1px solid var(--border-1);
 }
 .reminder-fix__result li span { color: var(--fg-2); }
+.reminder-canvas {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border-1);
+}
+.reminder-canvas__surface {
+  position: relative;
+  padding: var(--space-3);
+  border: 1px solid var(--border-1);
+  background: var(--bg-app);
+  background-image: var(--bg-grid);
+}
+.reminder-canvas__grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-areas: "browser monitor recipients inbox" "scheduler worker delivery property";
+  gap: var(--space-6) var(--space-5);
+}
+.reminder-canvas__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.reminder-canvas__card {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: var(--space-1);
+  min-height: 3.6rem;
+  padding: var(--space-2);
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+  color: var(--fg-1);
+  text-align: left;
+  font: var(--type-ui);
+}
+.reminder-canvas__card[aria-pressed="true"] { border-color: var(--accent); background: var(--state-running-bg); }
+.reminder-canvas__card[data-failed="true"] { color: var(--state-error); border-color: var(--state-error); }
+.reminder-canvas__state { font-size: .75rem; color: var(--fg-2); overflow-wrap: anywhere; }
+.reminder-canvas__message { min-height: 1.2em; color: var(--fg-2); overflow-wrap: anywhere; }
+.reminder-canvas__inspector { margin-top: var(--space-2); }
+.reminder-canvas__inspector summary { cursor: pointer; }
+.reminder-canvas__inspector pre { overflow: auto; max-width: 100%; }
+.reminder-demo [data-canvas-selected] { outline: 1px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .reminder-canvas__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "browser scheduler" "monitor worker" "recipients delivery" "inbox property";
+    gap: var(--space-5);
+  }
+}

@@ -1,3 +1,5 @@
+import { mountCanvas } from './canvas.mjs';
+import { readCharts } from './system.mjs';
 import { compile, createWorld, monitor, report, rerun } from './simulation.mjs';
 
 const day = 86_400_000;
@@ -16,13 +18,14 @@ function textNode(tag, text) {
 }
 
 export async function mount(element) {
-  const sources = await Promise.all(['reminders.scxml', 'reminder-property.scxml'].map(async name => {
+  const sources = await readCharts(async name => {
     const response = await fetch(new URL(name, import.meta.url));
     if (!response.ok) throw new Error(`Could not load ${name}`);
     return response.text();
-  }));
-  const chart = compile(...sources);
+  });
+  const chart = compile(sources);
   let world = await createWorld(chart);
+  let actorStates = await world.inspect();
   let mailbox = 'shared';
   let selectedRun = '';
   let running = false;
@@ -43,6 +46,7 @@ export async function mount(element) {
       <h3>At most one reminder per inbox per day</h3>
       <div role="status" aria-atomic="true"><strong data-check-label></strong><span data-check-details></span></div>
     </section>
+    <section class="reminder-canvas" aria-label="System map"></section>
     <div class="reminder-demo__layout">
       <div class="reminder-demo__workspace">
         <div class="reminder-demo__tabs" role="tablist" aria-label="System view">
@@ -141,6 +145,19 @@ export async function mount(element) {
 
   const tabStrip = select('.reminder-demo__browser-tabs');
   const runFilter = select('[data-run-filter]');
+  const showCanvas = mountCanvas(select('.reminder-canvas'), sources, part => {
+    if (part === 'browser') selectTab(tabs[0]);
+    else if (part !== 'inbox' && part !== 'property') selectTab(tabs[1]);
+    const destinations = {
+      inbox: '.reminder-demo__inbox', property: '[data-check]', scheduler: '[data-run-now]',
+      recipients: '[data-toggle-record]', monitor: '.reminder-demo__activity', worker: '[data-job]',
+      delivery: '[data-delivery]', browser: '.reminder-demo__workspace',
+    };
+    select(destinations[part]).dataset.canvasSelected = 'true';
+    for (const previous of panel.querySelectorAll('[data-canvas-selected]')) {
+      if (previous !== select(destinations[part])) delete previous.dataset.canvasSelected;
+    }
+  });
   let shownTabs;
   let shownNotices;
 
@@ -185,6 +202,7 @@ export async function mount(element) {
     const latest = state.runs.findLast(run => run.finish !== null);
     const notices = state.notices[mailbox];
     showProperty(state.property);
+    showCanvas(state, actorStates);
     showBrowserTabs(browser);
     select('[data-back]').disabled = !browser.canBack;
     select('[data-forward]').disabled = !browser.canForward;
@@ -255,6 +273,7 @@ export async function mount(element) {
   function apply(action) {
     pending = pending.then(async () => {
       await action();
+      actorStates = await world.inspect();
       show();
     });
     return pending;

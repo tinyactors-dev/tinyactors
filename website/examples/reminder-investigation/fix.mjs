@@ -1,3 +1,4 @@
+import { readCharts } from './system.mjs';
 import { replayReminders } from './replay.mjs';
 import { compile } from './simulation.mjs';
 
@@ -52,17 +53,17 @@ export async function mount(element) {
 
   let compiled;
   try {
-    const sources = await Promise.all(['reminders.scxml', 'reminder-property.scxml', 'delivery-policy.scxml'].map(async name => {
+    const sources = await readCharts(async name => {
       const response = await fetch(new URL(name, import.meta.url));
       if (!response.ok) throw new Error(`Could not load ${name}`);
       return response.text();
-    }));
-    const source = sources[2];
+    });
+    const source = sources['delivery-policy'];
     const chart = new DOMParser().parseFromString(source, 'application/xml');
     const guard = chart.querySelector('transition[cond]').getAttribute('cond');
     panel.querySelector('[data-guard]').textContent = 'Skip if ' + guard;
     panel.querySelector('[data-source]').textContent = source.trim();
-    compiled = compile(...sources);
+    compiled = compile(sources);
     replay.disabled = false;
   } catch (error) {
     status.dataset.outcome = 'error';

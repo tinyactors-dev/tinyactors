@@ -2,13 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile, createWorld, report, rerun } from './simulation.mjs';
 import { replayReminders } from './replay.mjs';
+import { connections, message, readCharts } from './system.mjs';
 
-const chartSource = name => readFileSync(new URL(name, import.meta.url), 'utf8');
-const compiled = compile(
-  chartSource('./reminders.scxml'),
-  chartSource('./reminder-property.scxml'),
-  chartSource('./delivery-policy.scxml'),
-);
+const sources = await readCharts(name => readFileSync(new URL(name, import.meta.url), 'utf8'));
+const compiled = compile(sources);
 
 async function run(actions) {
   const world = await createWorld(compiled);
@@ -23,6 +20,22 @@ async function run(actions) {
 try {
   const initial = await run(async () => {});
   assert.deepEqual(initial.property, { status: 'waiting' });
+  assert.throws(() => message('notice.delivered', { recipient: 'Support Staff', day: 0 }), /requires run/);
+  const observed = await createWorld(compiled);
+  try {
+    assert.deepEqual(await observed.inspect(), { scheduler: 'enabled', monitor: 'idle', delivery: 'ready', property: 'waiting' });
+    await observed.advance(1);
+    assert.equal((await observed.inspect()).monitor, 'running');
+    await observed.advance(2);
+    assert.equal((await observed.inspect()).property, 'holding');
+    await observed.toggleScheduler();
+    assert.equal((await observed.inspect()).scheduler, 'paused');
+    for (const event of observed.snapshot().messages.filter(event => event.from !== event.to)) {
+      assert.ok(connections.some(([from, to]) => from === event.from && to === event.to));
+    }
+  } finally {
+    observed.close();
+  }
 
   const normal = await run(async world => {
     await world.advance(3);
@@ -110,13 +123,13 @@ try {
   assert.equal(tabs.browser.tabs.length, 2);
 
   const linked = await run(async world => {
-    world.toggleScheduler();
+    await world.toggleScheduler();
     world.toggleSharedStaffRecord();
     await world.advance(3);
     assert.equal(world.snapshot().runs.length, 0);
     await world.runSchedule();
     await world.advance(2);
-    world.toggleScheduler();
+    await world.toggleScheduler();
     await world.runSchedule();
     await world.advance(2);
   });

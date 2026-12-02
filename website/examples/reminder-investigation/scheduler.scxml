@@ -1,0 +1,21 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="scheduler" initial="enabled">
+  <state id="enabled">
+    <transition event="schedule.toggle" target="paused"/>
+    <transition event="schedule.tick">
+      <send type="urn:reminders:schedule" event="schedule.started"/>
+    </transition>
+    <transition event="schedule.manual">
+      <send type="urn:reminders:schedule" event="schedule.started"/>
+    </transition>
+  </state>
+  <state id="paused">
+    <transition event="schedule.toggle" target="enabled"/>
+    <transition event="schedule.tick">
+      <send type="urn:reminders:schedule" event="schedule.skipped"/>
+    </transition>
+    <transition event="schedule.manual">
+      <send type="urn:reminders:schedule" event="schedule.started"/>
+    </transition>
+  </state>
+</scxml>
