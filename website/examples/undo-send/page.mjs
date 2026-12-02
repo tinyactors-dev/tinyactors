@@ -1,6 +1,6 @@
 import { compile, simulate } from './outbox.mjs';
 
-const names = { composer: 'Composer', outbox: 'Outbox', inbox: 'Inbox' };
+const names = { composer: 'Composer', outbox: 'Outbox', inbox: 'Mail handler' };
 const descriptions = {
   'mail.send': 'Send requested',
   'outbox.held': 'Held for Undo',
@@ -45,6 +45,7 @@ export async function mount(element) {
       <div class="undo-mail__clock" aria-label="Simulation controls">
         <button type="button" class="undo-mail__text-button" data-pause disabled>Pause time</button>
         <button type="button" class="undo-mail__text-button" data-step disabled>+1 s</button>
+        <button type="button" class="undo-mail__text-button" data-near hidden>Pause at 1 s left</button>
         <button type="button" class="undo-mail__text-button" data-reset>Reset</button>
       </div>
     </div>
@@ -53,9 +54,9 @@ export async function mount(element) {
         <div class="undo-mail__map" aria-label="Mail system" data-map>
           <form class="undo-mail__card undo-mail__compose">
             <h3>New message</h3>
-            <div class="undo-mail__address"><span>To</span><strong>Alex</strong></div>
-            <label class="undo-mail__subject"><span>Subject</span><input name="subject" required value="Lunch tomorrow?"></label>
-            <textarea name="body" aria-label="Message body" rows="3">Want to meet at noon?</textarea>
+            <div class="undo-mail__address"><span>To</span><strong>You</strong></div>
+            <label class="undo-mail__subject"><span>Subject</span><input name="subject" required value="Test email"></label>
+            <textarea name="body" aria-label="Message body" rows="3">This is a test message.</textarea>
             <footer>
               <button type="submit" class="ta-btn ta-btn--primary" data-send>Send</button>
               <button type="button" class="ta-btn ta-btn--secondary" data-undo hidden>Undo</button>
@@ -67,8 +68,8 @@ export async function mount(element) {
             <span data-outbox-status>Empty</span>
             <progress aria-label="Time left to undo" max="1" value="0" hidden></progress>
           </button>
-          <section class="undo-mail__card undo-mail__inbox" aria-label="Alex’s inbox">
-            <header><span class="undo-mail__avatar" aria-hidden="true">A</span><div><h3>Alex’s inbox</h3><span data-inbox-count>0 messages</span></div></header>
+          <section class="undo-mail__card undo-mail__inbox" aria-label="Your test inbox">
+            <header><span class="undo-mail__avatar" aria-hidden="true">Y</span><div><h3>Your test inbox</h3><span data-inbox-count>0 messages</span></div></header>
             <p data-empty>No mail yet.</p>
             <article data-letter hidden>
               <span class="undo-mail__sender">You</span>
@@ -96,6 +97,13 @@ export async function mount(element) {
         <ol aria-label="Message sequence" tabindex="-1"></ol>
       </section>
     </div>
+    <section class="undo-mail__check" aria-label="Undo rule">
+      <div>
+        <h3>Once Undo succeeds, the app must never request delivery for that send</h3>
+        <p data-check-status role="status" aria-atomic="true">Undo a send to check this rule.</p>
+      </div>
+      <button type="button" class="ta-btn ta-btn--secondary" data-check-deadline hidden>Check at deadline</button>
+    </section>
   `;
   element.replaceChildren(panel);
 
@@ -105,6 +113,9 @@ export async function mount(element) {
   const body = compose.elements.body;
   const pause = get('[data-pause]');
   const step = get('[data-step]');
+  const near = get('[data-near]');
+  const checkButton = get('[data-check-deadline]');
+  const checkStatus = get('[data-check-status]');
   const messages = get('.undo-mail__messages ol');
   const outbox = get('[data-open-outbox]');
   const progress = outbox.querySelector('progress');
@@ -152,7 +163,7 @@ export async function mount(element) {
   });
 
   function render(snapshot) {
-    const { state, remaining, inbox, messages: events } = snapshot;
+    const { state, remaining, inbox, messages: events, check } = snapshot;
     const holding = state === 'holding';
     panel.dataset.mailState = state;
     subject.readOnly = state !== 'draft';
@@ -164,6 +175,15 @@ export async function mount(element) {
     pause.disabled = !holding;
     pause.textContent = paused ? 'Resume time' : 'Pause time';
     step.disabled = !holding;
+    near.hidden = !holding;
+    checkButton.hidden = check?.status !== 'waiting';
+    const result = check ? {
+      waiting: `Undo confirmed for send #${check.attempt}. Check when its timer would have expired.`,
+      passed: `Passed. Send #${check.attempt} made zero delivery requests through its original deadline.`,
+      failed: `Failed. The outbox requested delivery for send #${check.attempt} even though Undo succeeded.`,
+    }[check.status] : 'Undo a send to check this rule.';
+    if (checkStatus.textContent !== result) checkStatus.textContent = result;
+    checkStatus.dataset.result = check?.status ?? '';
     const seconds = Math.ceil(remaining / 1000);
     const outboxStatus = holding ? `${seconds}s to undo` : { draft: 'Empty', delivering: 'Delivering', sent: 'Delivered' }[state];
     get('[data-outbox-status]').textContent = outboxStatus;
@@ -178,7 +198,7 @@ export async function mount(element) {
     if (shownState !== state) {
       const latest = events.at(-1)?.event;
       get('[data-compose-status]').textContent = state === 'holding' ? 'Waiting in outbox'
-        : state === 'sent' ? 'Sent to Alex'
+        : state === 'sent' ? 'Delivered to your test inbox'
         : latest === 'outbox.restored' ? 'Draft restored' : '';
       shownState = state;
     }
@@ -206,7 +226,8 @@ export async function mount(element) {
         summary.append(
           textNode('time', `${(event.time / 1000).toFixed(1)}s`),
           textNode('strong', descriptions[event.event]),
-          textNode('small', `${names[event.from]} → ${names[event.to]}`),
+          textNode('small', `${names[event.from]} → ${names[event.to]}`
+            + (event.data?.attempt ? ` · Send #${event.data.attempt}` : '')),
         );
         details.append(summary, textNode('code', event.event + (event.data ? ` ${JSON.stringify(event.data)}` : '')));
         row.append(details);
@@ -249,6 +270,22 @@ export async function mount(element) {
     apply(() => { paused = !paused; });
   });
   step.addEventListener('click', () => apply(() => world.advance(1000)));
+  near.addEventListener('click', () => {
+    clearTimeout(timer);
+    apply(async () => {
+      paused = true;
+      const { remaining } = await world.snapshot();
+      await world.advance(Math.max(0, remaining - 1000));
+    });
+  });
+  checkButton.addEventListener('click', async () => {
+    await apply(async () => {
+      const { check, time } = await world.snapshot();
+      if (check?.status === 'waiting') await world.advance(check.deadline - time + 1);
+    });
+    checkStatus.tabIndex = -1;
+    checkStatus.focus({ preventScroll: true });
+  });
   get('[data-reset]').addEventListener('click', () => {
     clearTimeout(timer);
     apply(async () => {

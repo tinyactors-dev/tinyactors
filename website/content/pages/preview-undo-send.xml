@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="preview-undo-send" path="/preview/undo-send/" preview="true">
   <title>tinyactors · Undo Send preview</title>
-  <description>Send a message, undo it while it is in the outbox, and follow what happens across the app.</description>
+  <description>See what Send does in a simulated email app, then check whether an undone send reaches the mail handler.</description>
   <purpose kind="pitch" for="workflow-tester agent-platform tech-lead"/>
 
   <hero>
@@ -13,8 +13,9 @@
   </hero>
 
   <section id="investigation">
-    <heading>What happens when you click Send?</heading>
-    <p>Send the message to Alex. Try Undo while it is still in the outbox, or wait and watch Alex’s inbox. The Messages panel follows each step.</p>
+    <heading>Check what happens after Send</heading>
+    <p>This is a simulated email app with a draft and a test inbox. Everything stays on this page. Click Send and follow the message in the outbox.</p>
+    <p>To check Undo just before delivery, choose <strong>Pause at 1 s left</strong>, then <strong>Undo</strong> and <strong>Check at deadline</strong>.</p>
     <playground src="../../examples/undo-send/page.mjs">
       <description>The outbox holds the message for eight seconds. Undo restores the draft. When the timer runs out, the outbox asks the mail handler to deliver the message.</description>
     </playground>
@@ -22,8 +23,8 @@
 
   <section id="simulation">
     <heading>Run the same chart in production</heading>
-    <p>Click Outbox to see the statechart. It decides when Undo can restore the draft and when to hand the message to the mail handler.</p>
-    <p>This simulator gives the chart a clock you can control and a mail handler that fills Alex’s inbox. In production, the same chart can use a real-time clock and your email provider.</p>
+    <p>Click Outbox to see the statechart. It decides when Undo can restore the draft and when to hand the message to the mail handler. The check above looks for that delivery request in the actual message trail.</p>
+    <p>This simulator gives the chart a clock you can control and a mail handler that fills your test inbox. In production, the same chart can use a real-time clock and your email provider.</p>
     <actions>
       <action to="guide-io-processors">Connect your own services</action>
       <action to="guide-testing">Build your first simulation test</action>

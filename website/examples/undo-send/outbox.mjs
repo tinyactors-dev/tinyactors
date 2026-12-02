@@ -1,6 +1,6 @@
 import { compileCharts, Host, SimulatedClock } from '@tinyactors/wasm';
 
-export const recipient = 'alex@example.test';
+export const recipient = 'you@example.test';
 
 export function compile(source) {
   return compileCharts([{ name: 'outbox.scxml', text: source }], { warningsAsErrors: true });
@@ -13,7 +13,7 @@ export async function createOutbox(compiled, { clock, deliver, observe = () => {
     ioProcessors: {
       'urn:undo-send:compose': {
         receive(send) {
-          observe('outbox', 'composer', send.event);
+          observe('outbox', 'composer', send.event, send.data);
         },
       },
       'urn:undo-send:mail': {
@@ -23,11 +23,11 @@ export async function createOutbox(compiled, { clock, deliver, observe = () => {
           try {
             await deliver(message);
           } catch {
-            observe('inbox', 'outbox', 'delivery.rejected');
+            observe('inbox', 'outbox', 'delivery.rejected', { attempt: message.attempt });
             send.answer('delivery.rejected');
             return;
           }
-          observe('inbox', 'outbox', 'delivery.accepted');
+          observe('inbox', 'outbox', 'delivery.accepted', { attempt: message.attempt });
           send.answer('delivery.accepted');
         },
       },
@@ -42,9 +42,12 @@ export async function createOutbox(compiled, { clock, deliver, observe = () => {
     await host.idle();
   }
 
+  let nextAttempt = 0;
   return {
-    send(subject, body) {
-      return handle('mail.send', { to: recipient, subject, body });
+    async send(subject, body) {
+      const attempt = ++nextAttempt;
+      await handle('mail.send', { attempt, to: recipient, subject, body });
+      return attempt;
     },
     undo: () => handle('mail.undo'),
     async state() {
@@ -56,10 +59,20 @@ export async function createOutbox(compiled, { clock, deliver, observe = () => {
   };
 }
 
+export function verifyCancellation(messages, deadlines, time) {
+  const restored = messages.findLast(message => message.event === 'outbox.restored');
+  if (!restored) return null;
+  const { attempt } = restored.data;
+  const deadline = deadlines.get(attempt);
+  const requests = messages.filter(message => message.event === 'mail.deliver' && message.data.attempt === attempt).length;
+  return { attempt, deadline, requests, status: requests ? 'failed' : time >= deadline ? 'passed' : 'waiting' };
+}
+
 export async function simulate(compiled) {
   const clock = new SimulatedClock();
   const messages = [];
   const inbox = [];
+  const deadlines = new Map();
   const outbox = await createOutbox(compiled, {
     clock,
     deliver(message) {
@@ -74,13 +87,23 @@ export async function simulate(compiled) {
   // state also gives us the same view that the UI's inspector uses.
   return {
     ...outbox,
+    async send(subject, body) {
+      const firstNewMessage = messages.length;
+      const attempt = await outbox.send(subject, body);
+      if (messages.slice(firstNewMessage).some(message => message.event === 'outbox.held' && message.data.attempt === attempt)) {
+        deadlines.set(attempt, clock.now + outbox.timeLeft());
+      }
+    },
     async advance(milliseconds) {
       clock.increment(milliseconds);
       await outbox.state();
     },
     async snapshot() {
       const state = await outbox.state();
-      return structuredClone({ state, time: clock.now, remaining: outbox.timeLeft(), messages, inbox });
+      return structuredClone({
+        state, time: clock.now, remaining: outbox.timeLeft(), messages, inbox,
+        check: verifyCancellation(messages, deadlines, clock.now),
+      });
     },
   };
 }

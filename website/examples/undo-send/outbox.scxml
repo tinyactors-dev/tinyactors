@@ -11,11 +11,15 @@
   <state id="holding">
     <onentry>
       <send event="hold.elapsed" delay="8s" id="undo-window"/>
-      <send type="urn:undo-send:compose" event="outbox.held"/>
+      <send type="urn:undo-send:compose" event="outbox.held">
+        <param name="attempt" expr="letter.attempt"/>
+      </send>
     </onentry>
     <transition event="mail.undo" target="draft">
       <cancel sendid="undo-window"/>
-      <send type="urn:undo-send:compose" event="outbox.restored"/>
+      <send type="urn:undo-send:compose" event="outbox.restored">
+        <param name="attempt" expr="letter.attempt"/>
+      </send>
     </transition>
     <transition event="hold.elapsed" target="delivering">
       <send type="urn:undo-send:mail" event="mail.deliver">
@@ -26,7 +30,9 @@
   <state id="delivering">
     <transition event="delivery.accepted" target="sent"/>
     <transition event="delivery.rejected" target="draft">
-      <send type="urn:undo-send:compose" event="outbox.rejected"/>
+      <send type="urn:undo-send:compose" event="outbox.rejected">
+        <param name="attempt" expr="letter.attempt"/>
+      </send>
     </transition>
   </state>
   <state id="sent"/>

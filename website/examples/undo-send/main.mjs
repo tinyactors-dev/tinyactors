@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SimulatedClock } from '@tinyactors/wasm';
-import { compile, createOutbox, recipient, simulate } from './outbox.mjs';
+import { compile, createOutbox, recipient, simulate, verifyCancellation } from './outbox.mjs';
 
 const compiled = compile(readFileSync(new URL('./outbox.scxml', import.meta.url), 'utf8'));
 
@@ -13,9 +13,14 @@ try {
     await world.advance(7_999);
     assert.deepEqual((await world.snapshot()).inbox, []);
     await world.undo();
+    assert.deepEqual((await world.snapshot()).check, { attempt: 1, deadline: 8_000, requests: 0, status: 'waiting' });
     await world.advance(1);
     const undone = await world.snapshot();
     assert.equal(undone.state, 'draft');
+    assert.deepEqual(undone.check, { attempt: 1, deadline: 8_000, requests: 0, status: 'passed' });
+    assert.equal(verifyCancellation([
+      ...undone.messages, { event: 'mail.deliver', data: { attempt: 1 } },
+    ], new Map([[1, 8_000]]), 8_001).status, 'failed');
     assert.deepEqual(undone.inbox, []);
     assert.deepEqual(undone.messages.map(message => message.event),
       ['mail.send', 'outbox.held', 'mail.undo', 'outbox.restored']);
@@ -24,8 +29,9 @@ try {
     await world.advance(8_000);
     const delivered = await world.snapshot();
     assert.equal(delivered.state, 'sent');
+    assert.deepEqual(delivered.check, undone.check);
     assert.deepEqual(delivered.inbox, [
-      { to: recipient, subject: 'Lunch tomorrow?', body: 'How about 12:30?', time: 16_000 },
+      { attempt: 2, to: recipient, subject: 'Lunch tomorrow?', body: 'How about 12:30?', time: 16_000 },
     ]);
     await world.undo();
     assert.deepEqual((await world.snapshot()).inbox, delivered.inbox);
