@@ -11,7 +11,8 @@ const percent = (part, whole) => whole ? Math.round(100 * part / whole) + '%' : 
 
 export function home() {
   const {rows, total} = claimCounts();
-  const {generated, fingerprint, integrityCurrent} = ledger();
+  const {generated, fingerprint, integrityCurrent, specs} = ledger();
+  const specCount = specs.length;
   const list = charts();
   const states = list.reduce((sum, chart) => sum + chart.states.length, 0);
   const lines = list.reduce((sum, chart) => sum + chart.lines, 0);
@@ -19,10 +20,10 @@ export function home() {
   const cover = coverage();
   const server = cover.server || {counts: {}, total: 0}, client = cover.client || {counts: {}, total: 0};
   const checked = (server.counts.checked || 0) + (client.counts.checked || 0), coverTotal = server.total + client.total;
-  return page({title: 'Home', path: '/', description: 'An OAuth 2.1 / OpenID provider and its clients written as SCXML statecharts, tied claim by claim to 23 specifications.', body: html`
+  return page({title: 'Home', path: '/', description: 'An OAuth 2.1 / OpenID provider and its clients written as SCXML statecharts, tied claim by claim to ' + specCount + ' specifications.', body: html`
 <div class="eyebrow">Executable specification</div>
 <h1>An OAuth 2.1 and OpenID provider, written as statecharts</h1>
-<p class="lede">Every protocol decision of this authorization server, and of the clients that talk to it, is an SCXML chart running on tinyactors. Each normative paragraph of 23 specifications is a claim, and each claim links to the chart states that meet it and to the scenario cases that test them.</p>
+<p class="lede">Every protocol decision of this authorization server, and of the clients that talk to it, is an SCXML chart running on tinyactors. Each normative paragraph of ${specCount} specifications is a claim, and each claim links to the chart states that meet it and to the scenario cases that test them.</p>
 <div class="proof"><p><strong>How it is proven.</strong> A claim is green only when its assessment was reviewed, its source text still hashes to what was reviewed, and the scenario cases linked to it passed under every runtime in a test run of the current source fingerprint. Yellow is a known gap or an unmet acceptance condition. Context paragraphs define terms and oblige nothing executable. Passing local tests is not a certification.</p></div>
 
 <div class="tiles">
@@ -74,7 +75,7 @@ export function home() {
 <h2>What is here</h2>
 <div class="cards">
   <a class="panel card" href="/lab/"><h3>The lab</h3><p>Scenarios played in your browser: browser tabs as clients, agents as MCP clients, an upstream provider. The same charts run on tinyactors compiled to WebAssembly.</p></a>
-  <a class="panel card" href="/claims/"><h3>The claims dashboard</h3><p>Every normative paragraph of the 23 specifications, its status, the reasoning, the chart states and the scenario cases behind it.</p></a>
+  <a class="panel card" href="/claims/"><h3>The claims dashboard</h3><p>Every normative paragraph of the ${specCount} specifications, its status, the reasoning, the chart states and the scenario cases behind it.</p></a>
   <a class="panel card" href="/charts/"><h3>The charts</h3><p>Each chart's diagram and source, the claims it implements and the scenario cases that exercise it.</p></a>
   <a class="panel card" href="/verify/"><h3>The verifier</h3><p>Counterparty charts that judge a deployed server or client over real I/O. Its reports, its coverage, and a run against a server you name.</p></a>
   <a class="panel card" href="/provider/"><h3>A live provider</h3><p>The provider in its complete profile, with fixture sign-in, to point a test client at.</p></a>
