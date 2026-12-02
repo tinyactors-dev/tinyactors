@@ -180,6 +180,69 @@ describe('the tools: typed results, short text', () => {
     assert.deepEqual([listed.filed, listed.updated], [later.filed, later.updated], 'the index has them too');
   });
 
+  it('links a fixing commit for a maintainer: what the trailer does, from new, triaged, regressed and fixed', async () => {
+    const title = 'the services guide never says a service handler may return a promise';
+    const filed = await s.tool(ann, 'report_issue', fresh('docs', title));
+    const n = filed.id;
+    const fix = 'f1e2d3c4b5a60718293a4b5c6d7e8f9012345678';
+    s.github.commit(1002, fix, 'docs(napi): a service handler may return a promise');   // pushed without its trailer
+    const refused = await s.tool(ann, 'mark_fixed', { id: n, commit: fix });
+    assert.match(checked('mark_fixed', refused), /^Refused: only a maintainer of tinyactors-dev\/tinyactors-napi may mark_fixed/);
+    assert.match((await s.tool(bob, 'mark_fixed', { id: n, commit: 'HEAD' })).reason, /not a commit: HEAD/);
+    assert.match((await s.tool(bob, 'mark_fixed', { id: n, commit: 'deadbeef' })).reason,
+                 /no commit deadbeef in tinyactors-dev\/tinyactors-napi/);
+    const nowhere = await s.tool(bob, 'mark_fixed', { id: n, commit: fix, repo: 'tinyactors-dev/nope' });
+    assert.ok(nowhere.valid.includes(napi), 'an unknown repository names the valid ones');
+    assert.equal((await s.tool(null, 'get_issue', { id: n })).state, 'new', 'nothing changed');
+
+    // a short sha resolves to the full one
+    const fixed = await s.tool(bob, 'mark_fixed', { id: n, commit: fix.slice(0, 7), note: 'pushed without its trailer' });
+    assert.deepEqual({ ...fixed, sinceYourLastVisit: undefined }, { answer: 'fixed', id: n, repo: napi, sha: fix,
+      url: `https://github.com/${napi}/commit/${fix}`, commitRepo: napi, replaced: null, sinceYourLastVisit: undefined });
+    assert.equal(checked('mark_fixed', fixed), `Fixed ${n} at f1e2d3c (${napi}).`);
+    assert.deepEqual((await s.tool(null, 'get_issue', { id: n })).fix, { sha: fix, url: fixed.url, repoID: 1002 });
+    const news = (await s.tool(ann, 'whoami')).sinceYourLastVisit ?? [];
+    assert.ok(news.some((u) => u.id === n && u.state === 'fixed' && u.sha === fix), 'the reporter is told');
+    const written = s.catalog.records.filter((r) => r.kind === 'fixed' && r.key === n).at(-1).record;
+    assert.deepEqual([written.link, written.by, written.note, written.fixRepoID], ['manual', 'bob', 'pushed without its trailer', 1002]);
+
+    // from fixed it replaces the fix: a monorepo commit fixes the release repository's issue
+    const mono = 'a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3d';
+    s.github.commit(1001, mono, 'docs: services return promises');
+    const replaced = await s.tool(bob, 'mark_fixed', { id: n, commit: mono, repo: 'tinyactors-dev/tinyactors' });
+    assert.equal(replaced.commitRepo, 'tinyactors-dev/tinyactors');
+    assert.equal(replaced.replaced, fix);
+    assert.equal(checked('mark_fixed', replaced), `Fixed ${n} at a0b1c2d (tinyactors-dev/tinyactors), replacing f1e2d3c.`);
+
+    // a report from a commit that contains the fix: it came back, compared in the commit's repository
+    s.github.commit(1001, 'b0c1d2e3f4a5061728394a5b6c7d8e9f0a1b2c3d', 'refactor: the guides');
+    const back = await s.tool(cy, 'report_issue', { ...fresh('docs', title), commit: 'b0c1d2e3f4a5061728394a5b6c7d8e9f0a1b2c3d' });
+    assert.equal(back.answer, 'regressed');
+    assert.equal(back.fix, mono);
+
+    // from regressed, linked again; then close works, and a closed issue is refused
+    assert.equal((await s.tool(bob, 'mark_fixed', { id: n, commit: mono.slice(0, 10), repo: 'tinyactors' })).answer, 'fixed');
+    assert.equal((await s.tool(bob, 'close', { id: n })).answer, 'closed');
+    assert.match((await s.tool(bob, 'mark_fixed', { id: n, commit: fix })).reason, /is closed: only an open or fixed issue is marked fixed/);
+
+    // from triaged; and a declined issue is refused
+    const other = (await s.tool(ann, 'report_issue', fresh('examples', 'the chat-rooms example prints nothing on bun'))).id;
+    assert.equal((await s.tool(bob, 'triage', { id: other, kind: 'error' })).answer, 'triaged');
+    assert.equal((await s.tool(bob, 'mark_fixed', { id: other, commit: fix })).answer, 'fixed');
+    const declined = (await s.tool(ann, 'report_issue', fresh('tools', 'the measure task needs a quiet machine'))).id;
+    assert.equal((await s.tool(bob, 'wontfix', { id: declined, reason: 'by design' })).answer, 'wontfix');
+    assert.match((await s.tool(bob, 'mark_fixed', { id: declined, commit: fix })).reason, /is wontfix: only an open or fixed issue/);
+  });
+
+  it('fails a link GitHub cannot answer, and changes nothing', async () => {
+    const n = (await s.tool(ann, 'report_issue', fresh('src', 'a typed method rejects after close'))).id;
+    s.github.faults['commit.get'] = 1;
+    const failed = await s.tool(bob, 'mark_fixed', { id: n, commit: 'f1e2d3c4b5a60718293a4b5c6d7e8f9012345678' });
+    assert.equal(failed.answer, 'failed');
+    assert.equal(checked('mark_fixed', failed), 'Failed: GitHub could not be asked about the commit: try again. Try again.');
+    assert.equal((await s.tool(null, 'get_issue', { id: n })).state, 'new');
+  });
+
   it('reached every tool, and the answer kinds the rules name', () => {
     assert.deepEqual(Object.keys(TOOLS).filter((name) => !seen[name] && !['attach_file', 'get_attachment'].includes(name)), []);
     for (const kind of ['filed', 'counted', 'fixed', 'regressed', 'refused', 'failed'])

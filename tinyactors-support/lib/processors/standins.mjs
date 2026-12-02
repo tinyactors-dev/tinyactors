@@ -58,6 +58,12 @@ export class FakeGitHub {
         if (base < 0 || head < 0) return null;       // 404: a commit GitHub does not have
         return { event: 'compared', data: { status: head > base ? 'ahead' : head === base ? 'identical' : 'behind' } };
       }
+      case 'commit.get': {   // GET /repos/{o}/{r}/commits/{sha}: a short sha resolves when it names one commit
+        const found = this.commits[data.repoID].filter((c) => c.sha.startsWith(data.sha));
+        if (found.length !== 1) return { event: 'commit.unknown', data: { sha: data.sha, repo: this.name(data.repoID) } };
+        return { event: 'commit.found', data: { sha: found[0].sha, url: `https://github.com/${this.name(data.repoID)}/commit/${found[0].sha}`,
+                                          repo: this.name(data.repoID) } };
+      }
       case 'user.exchange': {   // POST /login/oauth/access_token, then GET /user; the token is dropped
         const user = this.users[data.code];
         return user ? { event: 'user.identified', data: user } : null;

@@ -27,20 +27,27 @@ XQuery, XSLT, XSD) in portable C.
 - **A repository's maintainers** (from GitHub's permissions, asked again
   on every `whoami`) attach without that limit, the daily quota or the
   ten-file cap, and their files are kept. They can `triage`, `close`,
-  `wontfix` and `delete_issue`.
+  `wontfix`, `mark_fixed` and `delete_issue`.
 
 Every tool answers with structured content that its output schema
 describes, and a line of text. Where the host renders MCP Apps (Claude,
 ChatGPT, VS Code), `known_issues` and `get_issue` open the issue list:
 filter by repository, component and state, open an issue, report one,
-attach a workaround, and, for a maintainer, triage, decline, close and
-delete.
+attach a workaround, and, for a maintainer, triage, mark fixed, decline,
+close and delete.
 
 Reports of the same problem are one issue: an exact match by component
 and title, otherwise Jev (a decision model) picks among the open issues
 it could be, and the chart accepts its pick only when it is confident. A
-commit with `Fixes-issue: tinyactors:<project>:<n>` fixes an issue; a
-later report from a commit that contains the fix reopens it as regressed.
+commit on main with the git trailer `Fixes-issue: tinyactors:<project>:<n>`
+fixes an issue, one line per issue, in whichever repository the commit is
+(a monorepo commit fixes a release repository's issue): its reporters are
+told, it closes after 14 days with no report, and a later report from a
+commit that contains the fix reopens it as regressed. A commit pushed
+without the trailer is linked by a maintainer of the issue's repository
+with `mark_fixed {id, commit, repo?, note?}` (a sha, full or at least 7
+characters; `repo` the commit's repository when it is not the issue's),
+which GitHub confirms, and which does what the trailer does.
 
 ## Run it here
 

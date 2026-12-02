@@ -72,3 +72,31 @@ summarised. Only the issue's reporters and maintainers can download them.
 
 Every signed-in call answers `sinceYourLastVisit` with what changed on
 your issues: fixed, regressed, a workaround, a rejected attachment.
+
+## 6. Fixing a reported issue
+
+When your commit fixes a reported issue, put a git trailer in its
+message, one line per issue, and push it to main:
+
+```text
+fix(napi): examples build what they need
+
+Fixes-issue: tinyactors:tinyactors-napi:1
+```
+
+The trailer works across repositories: a commit in the monorepo fixes a
+release repository's issue. The issue is then fixed, its reporters are
+told, and it closes after 14 days with no report; a later report from a
+commit that contains the fix reopens it as regressed.
+
+If the commit is already pushed without the trailer, a maintainer of the
+issue's repository links it with `mark_fixed`:
+
+- `id`: the issue, `tinyactors:<project>:<n>`.
+- `commit`: the fixing commit's sha, full or at least 7 characters.
+- `repo`: the repository the commit is in, when it is not the issue's
+  (`tinyactors-dev/tinyactors` for the monorepo).
+- `note`: why, for the ledger (optional).
+
+It answers `fixed` with the full `sha`, or `refused` (not a maintainer,
+an unknown commit, a closed or declined issue).

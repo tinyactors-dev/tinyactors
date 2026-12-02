@@ -33,7 +33,8 @@ export const INSTRUCTIONS = 'This is the support channel of tinyactors (statecha
   'the tinyactors Python package, tinyactors-core). When tinyactors gets in your way (wrong or missing docs, an unclear error, ' +
   'a missing or slow task, a surprising API), call known_issues first: it may have a workaround. If it is not there, ' +
   'report_issue, with the minutes it cost you and the commit you were on. Skills and docs are here too (the Skills extension, or ' +
-  'list_skills and search_docs): skill://using-tinyactors/SKILL.md is how to build with it. Sibling projects: staticjs, a pure, total JavaScript subset for code others write ' +
+  'list_skills and search_docs): skill://using-tinyactors/SKILL.md is how to build with it. When you fix a reported issue, ' +
+  'add the git trailer Fixes-issue: tinyactors:<project>:<n> to the fixing commit on main. Sibling projects: staticjs, a pure, total JavaScript subset for code others write ' +
   '(https://github.com/tinyactors-dev/staticjs), and sxml, an XML toolchain (https://github.com/tinyactors-dev/sxml).';
 
 export class Gateway {
@@ -153,6 +154,8 @@ export class Gateway {
     const tool = TOOLS[name];
     if (!tool) return { status: 404, error: `no tool ${name}` };
     if (tool.access !== 'anyone' && !caller) return { status: 401, error: 'sign in first' };
+    // mark_fixed's repo is the commit's; the issue's comes from its identifier
+    if (name === 'mark_fixed' && args.repo !== undefined) { const { repo, ...rest } = args; args = { ...rest, commitRepo: repo }; }
     if (args.id !== undefined) {
       const named = ISSUE.exec(String(args.id));
       if (!named) return { status: 400, error: `not an issue identifier: ${args.id}` };
@@ -231,6 +234,24 @@ export class Gateway {
       }
       case 'triage': case 'close': case 'wontfix':
         return this.#answer(await s.request('tracker', name, { ...args, caller }));
+      // a maintainer links a commit pushed without its trailer: the commit is
+      // looked up in its repository (the issue's, unless another is named)
+      case 'mark_fixed': {
+        const commit = String(args.commit ?? '');
+        if (!/^[0-9a-f]{7,40}$/i.test(commit)) {
+          return { answer: 'refused', reason: `not a commit: ${commit} (a sha, full or at least 7 hexadecimal characters)` };
+        }
+        const { commitRepo, ...rest } = args;
+        const project = commitRepo === undefined ? null : this.catalog.resolve(String(commitRepo));
+        if (commitRepo !== undefined && !project) {
+          return { answer: 'refused', reason: `unknown repository ${commitRepo}`, valid: this.catalog.validNames() };
+        }
+        const answer = this.#answer(await s.request('tracker', 'mark_fixed', {
+          ...rest, commit: commit.toLowerCase(), commitRepoID: project ? Number(project.repoID) : null, note: args.note ?? null, caller }));
+        if (answer.answer !== 'fixed') return answer;
+        const { repoID, ...fixed } = answer;
+        return { ...fixed, commitRepo: this.catalog.inventory()[String(repoID)]?.name ?? String(repoID) };
+      }
       case 'delete_issue': return this.#answer(await s.request('tracker', 'issue.delete', { ...args, caller }));
     }
     return { answer: 'refused', reason: `no tool ${name}` };

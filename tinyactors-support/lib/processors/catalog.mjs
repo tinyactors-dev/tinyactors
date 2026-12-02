@@ -134,7 +134,7 @@ export class Catalog {
         set({ kind: r.kind || row.kind, title: r.title || row.title, state: 'triaged', ...touched });
         break;
       }
-      case 'fixed': set({ fixSha: r.sha ?? null, fixURL: r.url ?? null, fixRepoID: r.repoID ?? null, state: 'fixed', ...touched }); break;
+      case 'fixed': set({ fixSha: r.sha ?? null, fixURL: r.url ?? null, fixRepoID: r.fixRepoID ?? r.repoID ?? null, state: 'fixed', ...touched }); break;
       case 'wontfix': set({ reason: r.reason ?? null, state: 'wontfix', ...touched }); break;
       case 'closed': set({ state: 'closed', ...touched }); break;
       case 'workaround': set({ workaround: r.text ?? null, workaroundBy: r.by ?? null, ...touched }); break;

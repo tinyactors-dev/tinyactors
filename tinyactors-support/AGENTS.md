@@ -226,7 +226,12 @@ The maintainer's rules (2026-11-27), and what they rest on:
   `Date` (the native datamodel's is the process's clock, not the host's).
 - **Identifiers:** an issue is `tinyactors:<project>:<n>`, `<project>`
   the slug the tracker gave the repository when it first saw it, for good.
-  A commit fixes one with the trailer `Fixes-issue: <identifier>`.
+  A commit fixes one with the trailer `Fixes-issue: <identifier>`; a
+  maintainer links one pushed without it with `mark_fixed`, which the
+  issue turns into the trailer's `fixed` event once GitHub confirms the
+  commit (`commit.get`), so both have one effect. The ledger's `fixed`
+  record says how (`link`: `trailer` or `manual`, `by`, `note`) and keeps
+  the commit's repository as `fixRepoID`, apart from the issue's.
 - **Durability: the catalog is the truth** (the maintainer, 2026-11-29;
   the `using-tinyactors` skill, principles 1 to 3). `catalog.sqlite`
   holds every issue, report and project and the ledger of every change,

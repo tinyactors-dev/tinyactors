@@ -21,6 +21,22 @@ function record(kind, repoID, slug, n, data) {
   return { kind: kind, key: issueID(slug, n), record: clean };
 }
 
+// A fix: the commit, and the repository it is in (a monorepo commit fixes a release repository's issue).
+function fixFrom(d) { return { sha: d.sha, url: d.url, repoID: d.repoID }; }
+
+// A fix, for the ledger: how it was linked (a commit's trailer, or a maintainer's mark_fixed),
+// by whom, why, and the fix it replaced. `fixRepoID` keeps the commit's repository apart from
+// the issue's (record() writes the issue's as repoID).
+function fixRecord(f, d, previous) {
+  return { sha: f.sha, url: f.url, fixRepoID: f.repoID, link: d.link || 'trailer', by: d.by || null,
+           note: d.note || null, replaced: previous };
+}
+
+// mark_fixed's answer.
+function fixAnswer(slug, n, f, previous) {
+  return { id: issueID(slug, n), sha: f.sha, url: f.url, repoID: f.repoID, replaced: previous };
+}
+
 function answer(ev, event, data) { return { to: replyTo(ev), event: event, data: data }; }
 
 // Who may read an issue's attachments, and attach to it: its reporters and its maintainers.

@@ -42,6 +42,7 @@
     <data id="reason" expr="null"/>      <!-- why it was declined, for the answers -->
     <data id="fix" expr="null"/>         <!-- {sha, url, repoID}: the commit, in the repository it is in -->
     <data id="pending" expr="null"/>     <!-- the report a compare is checking -->
+    <data id="linking" expr="({})"/>     <!-- commit.get sendid -> {to, repoID, by, note}: a maintainer's mark_fixed -->
     <data id="answers" expr="({})"/>     <!-- ledger sendid -> {to, event, data} -->
     <data id="lsid"/>
     <data id="item"/>
@@ -128,9 +129,15 @@
         <assign location="answers" expr="put(answers, lsid, answer(_event, 'counted',
                  { id: issueID(slug, n), n: n, count: count, workaround: null, matchedBy: _event.data.matchedBy || null }))"/>
       </transition>
+      <!-- a commit fixes it: its trailer, or a maintainer's mark_fixed (which is answered, once written) -->
       <transition event="fixed" target="fixed">
-        <assign location="fix" expr="({ sha: _event.data.sha, url: _event.data.url, repoID: _event.data.repoID })"/>
-        <send type="catalog" event="ledger.append"><content expr="record('fixed', repoID, slug, n, fix)"/></send>
+        <assign location="fix" expr="fixFrom(_event.data)"/>
+        <send type="catalog" event="ledger.append" idlocation="lsid">
+          <content expr="record('fixed', repoID, slug, n, fixRecord(fix, _event.data, null))"/>
+        </send>
+        <if cond="_event.data.replyTo">
+          <assign location="answers" expr="put(answers, lsid, answer(_event, 'fixed', fixAnswer(slug, n, fix, null)))"/>
+        </if>
         <foreach array="reporters" item="item">
           <send targetexpr="addr('user.' + item)" event="user.update">
             <content expr="({ id: issueID(slug, n), n: n, title: title, state: 'fixed', sha: fix.sha })"/>
@@ -205,9 +212,14 @@
           </send>
         </transition>
       </state>
-      <transition event="fixed">  <!-- a second commit mentioning it: the newest fix counts -->
-        <assign location="fix" expr="({ sha: _event.data.sha, url: _event.data.url, repoID: _event.data.repoID })"/>
-        <send type="catalog" event="ledger.append"><content expr="record('fixed', repoID, slug, n, fix)"/></send>
+      <transition event="fixed">  <!-- a second commit mentioning it, or a maintainer's link: the newest fix counts -->
+        <send type="catalog" event="ledger.append" idlocation="lsid">
+          <content expr="record('fixed', repoID, slug, n, fixRecord(fixFrom(_event.data), _event.data, fix.sha))"/>
+        </send>
+        <if cond="_event.data.replyTo">
+          <assign location="answers" expr="put(answers, lsid, answer(_event, 'fixed', fixAnswer(slug, n, fixFrom(_event.data), fix.sha)))"/>
+        </if>
+        <assign location="fix" expr="fixFrom(_event.data)"/>
       </transition>
       <transition event="close" target="closed">
         <send type="catalog" event="ledger.append" idlocation="lsid">
@@ -274,6 +286,53 @@
     <transition event="wontfix">
       <send targetexpr="replyTo(_event)" event="refused">
         <param name="reason" expr="issueID(slug, n) + ' is ' + state + ': only an open issue is declined'"/>
+      </send>
+    </transition>
+    <!-- a maintainer links the commit that fixed it, when the commit has no trailer: GitHub says
+         the commit exists (a short sha resolved), then it is fixed as a trailer fixes it -->
+    <transition event="mark_fixed" cond="In('open') || In('fixed')">
+      <send type="github" event="commit.get" idlocation="lsid">
+        <param name="repoID" expr="_event.data.commitRepoID || repoID"/>
+        <param name="sha" expr="_event.data.commit"/>
+      </send>
+      <assign location="linking" expr="put(linking, lsid, { to: replyTo(_event), repoID: _event.data.commitRepoID || repoID,
+               by: _event.data.caller.login, note: _event.data.note || null })"/>
+      <send event="link.timeout" delay="15s"><param name="sid" expr="lsid"/></send>
+    </transition>
+    <transition event="mark_fixed">
+      <send targetexpr="replyTo(_event)" event="refused">
+        <param name="reason" expr="issueID(slug, n) + ' is ' + state + ': only an open or fixed issue is marked fixed'"/>
+      </send>
+    </transition>
+    <transition event="commit.found" cond="has(linking, _event.sendid)">
+      <send target="#_internal" event="fixed">
+        <content expr="({ sha: _event.data.sha, url: _event.data.url, repoID: linking[_event.sendid].repoID, link: 'manual',
+                          by: linking[_event.sendid].by, note: linking[_event.sendid].note, replyTo: linking[_event.sendid].to })"/>
+      </send>
+      <assign location="linking" expr="drop(linking, _event.sendid)"/>
+    </transition>
+    <transition event="commit.unknown" cond="has(linking, _event.sendid)">
+      <send targetexpr="linking[_event.sendid].to" event="refused">
+        <param name="reason" expr="'no commit ' + _event.data.sha + ' in ' + _event.data.repo"/>
+      </send>
+      <assign location="linking" expr="drop(linking, _event.sendid)"/>
+    </transition>
+    <transition event="github.unavailable error.communication" cond="has(linking, _event.sendid)">
+      <send targetexpr="linking[_event.sendid].to" event="failed">
+        <param name="reason" expr="'GitHub could not be asked about the commit: try again'"/>
+      </send>
+      <assign location="linking" expr="drop(linking, _event.sendid)"/>
+    </transition>
+    <transition event="link.timeout" cond="has(linking, _event.data.sid)">
+      <send targetexpr="linking[_event.data.sid].to" event="failed">
+        <param name="reason" expr="'GitHub did not answer about the commit: try again'"/>
+      </send>
+      <assign location="linking" expr="drop(linking, _event.data.sid)"/>
+    </transition>
+    <!-- a link that came back after the issue was closed or declined -->
+    <transition event="fixed" cond="_event.data.replyTo">
+      <send targetexpr="replyTo(_event)" event="refused">
+        <param name="reason" expr="issueID(slug, n) + ' is ' + state + ': only an open or fixed issue is marked fixed'"/>
       </send>
     </transition>
     <!-- attachments: a slot for anyone signed in, the bytes by the gateway, the check by the upload.

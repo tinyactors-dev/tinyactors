@@ -208,7 +208,10 @@ describe('the support channel', () => {
     s.github.commit(1001, 'm2', 'fix(napi): examples build what they need\n\nFixes-issue: tinyactors:tinyactors-napi:1\n' +
       'Fixes-issue: tinyactors:tinyactors-napi:99');
     await s.advance(600_000);
-    assert.equal((await s.tool(null, 'get_issue', { id: issue1 })).fix.sha, 'm2');
+    assert.deepEqual((await s.tool(null, 'get_issue', { id: issue1 })).fix,
+                     { sha: 'm2', url: 'https://github.com/tinyactors-dev/tinyactors/commit/m2', repoID: 1001 }, 'the commit\'s repository, not the issue\'s');
+    const written = s.catalog.records.filter((r) => r.kind === 'fixed' && r.key === issue1).at(-1).record;
+    assert.deepEqual([written.link, written.by, written.fixRepoID], ['trailer', null, 1001]);
     assert.equal((await toolAnn('whoami')).sinceYourLastVisit.at(-1).state, 'fixed');
     const older = await s.tool(cy, 'report_issue', { ...report, commit: 'a1' });
     assert.equal(older.answer, 'fixed');
@@ -266,5 +269,20 @@ describe('the support channel', () => {
     assert.equal((await s.tool(null, 'get_issue', { id: issue1 })).attachments, 1);
     assert.ok(catalog.records.some((r) => r.kind === 'filed' && r.key === filed.id));
     assert.deepEqual(s.faults, []);
+  });
+
+  it('lets a maintainer link a commit pushed without its trailer: fixed as a trailer fixes it, the reporter told', async () => {
+    const commit = '5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b';
+    s.github.commit(1001, commit, 'fix(napi): the examples task builds once');   // no trailer
+    await s.advance(600_000);   // the pull reads it: nothing is fixed
+    const filed = (await s.tool(null, 'known_issues', { query: 'examples task slow' })).issues[0].id;
+    assert.equal((await s.tool(null, 'get_issue', { id: filed })).state, 'new');
+    const linked = await s.tool(bob, 'mark_fixed', { id: filed, commit: commit.slice(0, 7), repo: 'tinyactors',
+                                                     note: 'released in 0.4.1 without its trailer' });
+    assert.deepEqual([linked.answer, linked.sha, linked.commitRepo], ['fixed', commit, 'tinyactors-dev/tinyactors']);
+    assert.equal((await s.tool(null, 'get_issue', { id: filed })).state, 'fixed');
+    assert.ok((await toolAnn('whoami')).sinceYourLastVisit.some((u) => u.id === filed && u.state === 'fixed'));
+    await s.advance(14 * 86_400_000);
+    assert.equal((await s.tool(null, 'get_issue', { id: filed })).state, 'closed', 'closed after a fortnight, as a trailer\'s fix');
   });
 });

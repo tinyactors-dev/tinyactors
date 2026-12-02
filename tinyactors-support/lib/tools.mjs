@@ -138,6 +138,9 @@ const OUTPUT = {
   triage: output({ id: issueID, repo: text('owner/name'), ...refusal }, ['triaged', 'refused', 'failed']),
   close: output({ id: issueID, repo: text('owner/name'), ...refusal }, ['closed', 'refused', 'failed']),
   wontfix: output({ id: issueID, repo: text('owner/name'), ...refusal }, ['wontfix', 'refused', 'failed']),
+  mark_fixed: output({ id: issueID, repo: text('the issue\'s repository, owner/name'), sha: text('the fixing commit, its full sha'),
+    url: text('the commit on GitHub'), commitRepo: text('the repository the commit is in, owner/name'),
+    replaced: nullable(text('the fix it replaced, when the issue was fixed already')), ...refusal }, ['fixed', 'refused', 'failed']),
   delete_issue: output({ id: issueID, repo: text('owner/name'), ...refusal }, ['deleted', 'refused', 'failed']),
 };
 
@@ -193,6 +196,12 @@ export const TOOLS = {
   close: { access: 'maintainer', description: 'Close a fixed issue', input: object({ id: issueID }, ['id']) },
   wontfix: { access: 'maintainer', description: 'Decline an open issue, with the reason agents will see',
     input: object({ id: issueID, reason: text('why') }, ['id', 'reason']) },
+  mark_fixed: { access: 'maintainer',
+    description: 'Link the commit that fixed an issue, for a commit pushed without its Fixes-issue trailer: the issue is fixed as the trailer ' +
+      'fixes it (its reporters are told, it closes after 14 days, a later report from a commit containing the fix reopens it)',
+    input: object({ id: issueID, commit: text('the fixing commit: its sha, full or at least 7 hexadecimal characters'),
+      repo: text('the repository the commit is in, owner/name or a project\'s slug; the issue\'s own when left out (a monorepo commit can fix a release repository\'s issue)'),
+      note: text('why, for the ledger') }, ['id', 'commit']) },
   delete_issue: { access: 'maintainer',
     description: 'Delete an issue outright (spam, a test report): it leaves every list, its files are deleted, its number is not reused, the ledger records who and why',
     input: object({ id: issueID, reason: text('why, for the ledger') }, ['id']) },
@@ -256,6 +265,8 @@ export function summarize(name, r) {
       case 'triage': return `Triaged ${r.id}.`;
       case 'close': return `Closed ${r.id}.`;
       case 'wontfix': return `Declined ${r.id}.`;
+      case 'mark_fixed': return `Fixed ${r.id} at ${r.sha.slice(0, 7)} (${r.commitRepo})` +
+        (r.replaced ? `, replacing ${r.replaced.slice(0, 7)}` : '') + '.';
       case 'delete_issue': return `Deleted ${r.id}.`;
     }
     return 'Done.';

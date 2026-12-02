@@ -348,6 +348,34 @@ describe('the issue list app', { skip: chromium ? false : 'Playwright is not ins
     await page.close();
   });
 
+  it('links a commit pushed without its trailer from the peek, in another repository; then it can be closed', async () => {
+    const linked = (await s.tool(ann, 'report_issue', fresh(napi, 'test', 'the services gate leaves a socket open'))).id;
+    const commit = '7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d';
+    s.github.commit(1001, commit, 'fix(napi): the services gate closes its socket');   // no trailer
+    const { page, app } = await open({ tool: 'get_issue', args: { id: linked } });
+    await app.locator('.peek .state-label[data-state="new"]').waitFor();
+    assert.equal(await app.getByRole('button', { name: 'Close', exact: true }).count(), 0, 'not fixed: no Close');
+    await app.getByRole('button', { name: 'Mark fixed…' }).click();
+    await app.getByLabel('Commit', { exact: true }).fill('deadbeef');
+    await app.getByLabel('Repository the commit is in').selectOption(mono);
+    await app.getByLabel('Note, for the ledger (optional)').fill('pushed without its trailer');
+    await shoot(page, 'mark-fixed');
+    await app.getByRole('button', { name: 'Mark fixed', exact: true }).click();
+    await app.locator('.toast[data-tone="error"]', { hasText: `no commit deadbeef in ${mono}` }).waitFor();
+    assert.equal(await app.getByLabel('Repository the commit is in').inputValue(), mono, 'what was typed stays after the refusal');
+    await app.getByLabel('Commit', { exact: true }).fill(commit.slice(0, 8));
+    await app.getByRole('button', { name: 'Mark fixed', exact: true }).click();
+    await app.locator('.toast', { hasText: `Fixed ${linked} at ${commit.slice(0, 7)} (${mono}).` }).waitFor();
+    await app.locator('.peek .state-label[data-state="fixed"]').waitFor();
+    assert.equal(await app.locator('form[aria-label="Mark fixed"]').count(), 0, 'the form closes');
+    const calls = await page.evaluate(() => window.calls.filter((c) => c.name === 'mark_fixed').map((c) => c.arguments));
+    assert.deepEqual(calls.at(-1), { id: linked, commit: commit.slice(0, 8), repo: mono, note: 'pushed without its trailer' });
+    await app.getByRole('button', { name: 'Close', exact: true }).click();
+    await app.locator('.toast', { hasText: `Closed ${linked}.` }).waitFor();
+    assert.equal((await s.tool(null, 'get_issue', { id: linked })).state, 'closed');
+    await page.close();
+  });
+
   it('offers a reporter no maintainer\'s actions, and anyone signed in the report form', async () => {
     const { page, app } = await open({ token: ann, width: 700 });
     await row(app, 'fresh').click();

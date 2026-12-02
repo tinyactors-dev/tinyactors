@@ -246,7 +246,7 @@
           <param name="archived" expr="In('archived')"/>
         </send>
       </transition>
-      <transition event="triage close wontfix issue.delete" cond="!maintains(_event.data.caller, repoID)">
+      <transition event="triage close wontfix mark_fixed issue.delete" cond="!maintains(_event.data.caller, repoID)">
         <send targetexpr="replyTo(_event)" event="refused">
           <param name="reason" expr="'only a maintainer of ' + name + ' may ' + _event.name"/>
         </send>
@@ -277,12 +277,12 @@
         </if>
         <assign location="deleting" expr="drop(deleting, _event.data.n)"/>
       </transition>
-      <transition event="workaround triage close wontfix attach.open attachment.get issue.delete" cond="!has(index, _event.data.n)">
+      <transition event="workaround triage close wontfix mark_fixed attach.open attachment.get issue.delete" cond="!has(index, _event.data.n)">
         <send targetexpr="replyTo(_event)" event="refused">
           <param name="reason" expr="gone(deleted, deleting, slug, _event.data.n, name)"/>
         </send>
       </transition>
-      <transition event="workaround triage close wontfix attach.open attachment.get">
+      <transition event="workaround triage close wontfix mark_fixed attach.open attachment.get">
         <send targetexpr="addr('issue.' + repoID + '.' + _event.data.n)" eventexpr="_event.name">
           <content expr="forwarded(_event)"/>
         </send>

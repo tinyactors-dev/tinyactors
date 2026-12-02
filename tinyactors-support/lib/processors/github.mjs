@@ -117,6 +117,17 @@ export class GitHubApp {
           if (!response.ok) return GitHubApp.#unavailable(response);
           return { event: 'compared', data: { status: (await response.json()).status } };
         }
+        // One commit, by a full or short sha: the full sha and its page. A
+        // sha GitHub does not know (404), or cannot resolve (422: unknown or
+        // ambiguous), is commit.unknown; any other failure is unavailable.
+        case 'commit.get': {
+          const name = await this.#name(data.repoID);
+          const response = await this.#get(`/repos/${name}/commits/${encodeURIComponent(data.sha)}`);
+          if (response.status === 404 || response.status === 422) return { event: 'commit.unknown', data: { sha: data.sha, repo: name } };
+          if (!response.ok) return GitHubApp.#unavailable(response);
+          const commit = await response.json();
+          return { event: 'commit.found', data: { sha: commit.sha, url: commit.html_url, repo: name } };
+        }
         // Which of the installation's repositories the user maintains. The
         // repositories are listed first when this process has not listed them
         // yet (a restart restores the tracker, whose next pull may be minutes

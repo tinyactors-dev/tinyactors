@@ -457,7 +457,8 @@ html[data-size="phone"] .bulk .spacer { display: none; }
     filters: { state: new Set(OPEN), component: new Set(), kind: new Set(), repo: new Set(), workaround: false, duplicate: false },
     search: '', group: 'state', order: 'cost', collapsed: new Set(),
     selected: new Set(), cursor: null, anchor: null,
-    peek: null, detail: null, panel: null,   // panel: null | 'report' | 'decline' | 'delete'
+    peek: null, detail: null, panel: null,   // panel: null | 'report' | 'decline' | 'delete' | 'mark-fixed'
+    fixDraft: null,       // mark-fixed's fields as typed: {id, commit, repo, note}
     menu: null, context: {}, bulk: null, searching: false,
     message: null,        // the one message line: {text, tone, form}: form, the panel an error came from
     filterField: null, filterQuery: '',   // the phone's filter menu: the property shown, and its search
@@ -573,10 +574,14 @@ html[data-size="phone"] .bulk .spacer { display: none; }
     close: (i) => mutate(i.id, 'close', {}, { state: 'closed' }),
     wontfix: (i, reason) => mutate(i.id, 'wontfix', { reason }, { state: 'wontfix' }),
     remove: (i, reason) => mutate(i.id, 'delete_issue', { reason: reason || undefined }, 'remove'),
+    // a commit pushed without its Fixes-issue trailer, linked by hand: the repository only when it is not the issue's
+    markFixed: (i, { commit, repo, note }) => mutate(i.id, 'mark_fixed',
+      { commit, repo: repo && repo !== i.repo ? repo : undefined, note: note || undefined }, { state: 'fixed' }),
   };
   // what a maintainer may do to an issue in its state, as the tools allow it
   const allowed = (i) => maintains(i.repo) ? {
-    triage: i.state === 'new', close: i.state === 'fixed', wontfix: OPEN.includes(i.state), remove: true } : {};
+    triage: i.state === 'new', close: i.state === 'fixed', wontfix: OPEN.includes(i.state),
+    markFixed: OPEN.includes(i.state) || i.state === 'fixed', remove: true } : {};
 
   async function bulk(kind, reason) {
     acted();
@@ -1024,12 +1029,14 @@ html[data-size="phone"] .bulk .spacer { display: none; }
     const actionRow = h('div', { class: 'actions' });
     if (editable) actionRow.append(button('Triage', 'primary', () => actions.triage(i, { title: app.querySelector('#title-edit')?.value.trim(), kind: kindValue() })));
     if (can.close) actionRow.append(button('Close', 'primary', () => actions.close(i)));
+    if (can.markFixed) actionRow.append(button('Mark fixed…', 'secondary', () => { S.panel = 'mark-fixed'; render(); app.querySelector('#fix-commit')?.focus(); }));
     if (can.wontfix) actionRow.append(button('Decline…', 'secondary', () => { S.panel = 'decline'; render(); app.querySelector('#decline-reason')?.focus(); }));
     if (can.remove) actionRow.append(h('span', { class: 'spacer before-danger' }), button('Delete…', 'danger', () => { S.panel = 'delete'; render(); app.querySelector('#delete-reason')?.focus(); }));
     const sections = [head, title, props];
     if (actionRow.childNodes.length) sections.push(actionRow);
     if (S.panel === 'decline' && can.wontfix) sections.push(confirmBox('Decline', 'decline-reason', 'Why it will not be fixed: agents read this', 'secondary',
       (reason) => reason ? actions.wontfix(i, reason).then(() => { S.panel = null; render(); }) : toast('A decline needs a reason agents will read.', 'error')));
+    if (S.panel === 'mark-fixed' && can.markFixed) sections.push(markFixedBox(i));
     if (S.panel === 'delete' && can.remove) sections.push(confirmBox('Delete for good', 'delete-reason', 'Reason, for the ledger (optional)', 'danger',
       (reason) => actions.remove(i, reason), `Delete ${i.id}? It leaves every list, its files are deleted, and its number is not reused.`));
     if (i.body) sections.push(h('div', { class: 'section' }, h('h3', {}, 'Report'), h('p', { class: 'prose' }, i.body)));
@@ -1063,6 +1070,30 @@ html[data-size="phone"] .bulk .spacer { display: none; }
       warning ? h('p', {}, warning) : null, h('label', { class: 'ta-control' }, input),
       h('div', { class: 'actions' }, button(label, variant, () => go(input.value.trim())),
         button('Cancel', 'ghost', () => { S.panel = null; render(); })));
+  }
+  // the commit that fixed it, in the issue's repository or another (a monorepo commit fixes a release repository's issue)
+  function markFixedBox(i) {
+    // what was typed outlives a render (a refusal reads the issue again), until it is done or cancelled
+    const draft = S.fixDraft?.id === i.id ? S.fixDraft : (S.fixDraft = { id: i.id, commit: '', repo: i.repo, note: '' });
+    const typed = (field) => (e) => { draft[field] = e.target.value; };
+    const commit = h('input', { id: 'fix-commit', class: 'mono', 'aria-label': 'Commit', placeholder: 'Commit sha (7 or more characters)',
+                                autocomplete: 'off', spellcheck: 'false', value: draft.commit, oninput: typed('commit') });
+    const repo = h('select', { id: 'fix-repo', 'aria-label': 'Repository the commit is in', onchange: typed('repo') },
+      S.projects.map((p) => h('option', { value: p.repo, selected: p.repo === draft.repo }, p.repo)));
+    const note = h('input', { id: 'fix-note', 'aria-label': 'Note, for the ledger (optional)', placeholder: 'Note, for the ledger (optional)',
+                              value: draft.note, oninput: typed('note') });
+    const done = () => { S.panel = null; S.fixDraft = null; render(); };
+    const go = () => {
+      const sha = commit.value.trim();
+      if (!/^[0-9a-f]{7,40}$/i.test(sha)) return toast('A commit is a sha of 7 to 40 hexadecimal characters.', 'error');
+      return actions.markFixed(i, { commit: sha, repo: repo.value, note: note.value.trim() })
+        .then((outcome) => { if (outcome.ok) done(); });
+    };
+    return h('form', { class: 'confirm', role: 'group', 'aria-label': 'Mark fixed', onsubmit: (e) => { e.preventDefault(); go(); } },
+      h('p', {}, 'For a commit pushed without its Fixes-issue trailer: its reporters are told, and it can be closed.'),
+      h('label', { class: 'ta-control' }, commit), chooser(repo), h('label', { class: 'ta-control' }, note),
+      h('div', { class: 'actions' }, h('button', { class: 'btn btn--primary', type: 'submit' }, 'Mark fixed'),
+        button('Cancel', 'ghost', done)));
   }
   function when(iso) {
     const ms = Date.now() - Date.parse(iso);
