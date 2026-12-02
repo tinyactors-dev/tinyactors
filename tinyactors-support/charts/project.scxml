@@ -357,6 +357,13 @@
             </if>
           </foreach>
           <assign location="lastSha" expr="newest(_event.data.commits, lastSha)"/>
+          <!-- main's newest ten, every pull (a restart included): the app's choices for "Mark fixed" -->
+          <if cond="_event.data.recent">
+            <send type="catalog" event="catalog.commits">
+              <param name="repoID" expr="repoID"/>
+              <param name="recent" expr="_event.data.recent"/>
+            </send>
+          </if>
         </transition>
         <transition event="github.unavailable" target="waiting">
           <assign location="backoff" expr="_event.data.retryAfter + 's'"/>

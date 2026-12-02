@@ -35,6 +35,8 @@ export class FakeGitHub {
   }
 
   commit(repoID, sha, message) { this.commits[repoID].push({ sha, message }); }
+  // a commit's time: an hour after the one before it, from 2026-11-01
+  static at(index) { return new Date(Date.UTC(2026, 10, 1) + index * 3600e3).toISOString(); }
   etag() { return createHash('sha256').update(JSON.stringify(this.repos)).digest('hex').slice(0, 12); }
 
   processor = (event, data) => {
@@ -50,7 +52,9 @@ export class FakeGitHub {
         const all = this.commits[data.repoID];
         const from = data.sha === null ? 0 : all.findIndex((c) => c.sha === data.sha) + 1;
         const commits = all.slice(from).map((c) => ({ ...c, url: `https://github.com/${this.name(data.repoID)}/commit/${c.sha}` }));
-        return { event: 'commits', data: { commits } };
+        const recent = all.map((c, i) => ({ sha: c.sha, message: c.message.split('\n')[0],
+          url: `https://github.com/${this.name(data.repoID)}/commit/${c.sha}`, at: FakeGitHub.at(i) })).reverse().slice(0, 10);
+        return { event: 'commits', data: { commits, recent } };
       }
       case 'compare': {   // GET /repos/{o}/{r}/compare/{base}...{head}: where head is relative to base
         const shas = this.commits[data.repoID].map((c) => c.sha);

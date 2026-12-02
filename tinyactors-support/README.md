@@ -47,7 +47,9 @@ commit that contains the fix reopens it as regressed. A commit pushed
 without the trailer is linked by a maintainer of the issue's repository
 with `mark_fixed {id, commit, repo?, note?}` (a sha, full or at least 7
 characters; `repo` the commit's repository when it is not the issue's),
-which GitHub confirms, and which does what the trailer does.
+which GitHub confirms, and which does what the trailer does. The issue
+list app offers the repository's newest commits on main for it
+(`list_projects`' `recentCommits`), the newest chosen.
 
 ## Run it here
 

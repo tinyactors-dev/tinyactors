@@ -109,7 +109,12 @@ export class GitHubApp {
             if (c.sha === data.sha) break;
             commits.push({ sha: c.sha, message: c.commit.message, url: c.html_url });
           }
-          return { event: 'commits', data: { commits: commits.reverse() } };
+          // main's newest ten, whatever the last pull saw: the catalog keeps them for
+          // the app's "Mark fixed" form, so a project with no new commit since a
+          // restart still has its list
+          const recent = newestFirst.slice(0, 10).map((c) => ({ sha: c.sha, message: c.commit.message.split('\n')[0],
+            url: c.html_url, at: c.commit.committer?.date ?? c.commit.author?.date ?? null }));
+          return { event: 'commits', data: { commits: commits.reverse(), recent } };
         }
         case 'compare': {
           const response = await this.#get(`/repos/${await this.#name(data.repoID)}/compare/${data.base}...${data.head}`);

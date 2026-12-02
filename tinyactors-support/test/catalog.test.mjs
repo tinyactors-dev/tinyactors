@@ -175,4 +175,24 @@ describe('the catalog', () => {
     assert.equal(snapshot(), first);
     catalog.close();
   });
+  it('keeps each repository\'s newest ten commits on main, refilled at every pull, a restart with no new commit included', async () => {
+    let s = await stack();
+    for (let k = 3; k <= 13; k++) s.github.commit(1002, `c${k}`, `fix(napi): change ${k}\n\nwith a body`);
+    await s.advance(600_000);                       // the next pull
+    let napiCommits = s.catalog.recentCommits('1002');
+    assert.deepEqual(napiCommits.map((c) => c.sha), ['c13', 'c12', 'c11', 'c10', 'c9', 'c8', 'c7', 'c6', 'c5', 'c4']);
+    assert.equal(napiCommits[0].message, 'fix(napi): change 13', 'the first line only');
+    assert.deepEqual(s.catalog.recentCommits('1003').map((c) => c.sha), ['s1']);
+    // a deploy over a catalog that kept none (a release before the table), with no commit since:
+    // the restored projects' next pull fills it, since every pull answers main's newest ten
+    s.catalog.database.exec('DELETE FROM commits');
+    const { github, jev, catalog, blobs, scanner } = s;
+    await s.support.close();
+    s = await stack({ data: s.data, shared: { github, jev, catalog, blobs, scanner } });
+    await s.advance(600_000);
+    napiCommits = (await s.tool(null, 'list_projects')).projects.find((p) => p.repo === napi).recentCommits;
+    assert.equal(napiCommits.length, 10);
+    assert.equal(napiCommits[0].sha, 'c13');
+    await s.support.close();
+  });
 });

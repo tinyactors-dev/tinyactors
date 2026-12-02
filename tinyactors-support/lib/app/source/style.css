@@ -262,3 +262,9 @@ html[data-size="phone"] .list.selecting .row .meta { grid-column: 5; }
 html[data-size="phone"] .bulk { flex-wrap: wrap; }
 html[data-size="phone"] .bulk .btn { flex: 1 1 auto; }
 html[data-size="phone"] .bulk .spacer { display: none; }
+/* mark fixed: the chosen commit, whole (a select's text is cut on a phone) */
+.fix-commit { display: flex; align-items: center; gap: var(--space-2); color: var(--fg-2); font-size: var(--fs-12); overflow-wrap: anywhere; }
+.fix-commit a { flex: none; }
+.fix-commit a { color: var(--text-link); text-underline-offset: 3px; }
+.fix-commit .muted { color: var(--fg-3); white-space: nowrap; }
+html[data-touch="true"] .fix-commit a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }

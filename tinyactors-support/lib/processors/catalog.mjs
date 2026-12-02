@@ -42,6 +42,8 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS reports_by_issue ON reports (id, seq);
   CREATE TABLE IF NOT EXISTS attachments (upload TEXT PRIMARY KEY, id TEXT NOT NULL, name TEXT, type TEXT,
     kind TEXT, size INTEGER, sha256 TEXT, key TEXT, by TEXT, byID INTEGER, scan TEXT, expires TEXT);
+  CREATE TABLE IF NOT EXISTS commits (repoID TEXT NOT NULL, sha TEXT NOT NULL, message TEXT NOT NULL,
+    url TEXT, at TEXT, PRIMARY KEY (repoID, sha));
   CREATE VIRTUAL TABLE IF NOT EXISTS issues_fts USING fts5(id UNINDEXED, title, body, workaround,
     tokenize = 'porter unicode61');
 `;
@@ -202,6 +204,16 @@ export class Catalog {
     });
   }
 
+  // A repository's newest commits on main, as its project's sync saw them:
+  // they replace what was kept, at most ten (the app's "Mark fixed" choices).
+  commits(repoID, recent) {
+    this.#transaction(() => {
+      this.database.prepare('DELETE FROM commits WHERE repoID = ?').run(String(repoID));
+      const insert = this.database.prepare('INSERT OR REPLACE INTO commits (repoID, sha, message, url, at) VALUES (?, ?, ?, ?, ?)');
+      for (const c of recent.slice(0, 10)) insert.run(String(repoID), c.sha, String(c.message ?? '').split('\n')[0], c.url ?? null, c.at ?? null);
+    });
+  }
+
   // --- the processor --------------------------------------------------------------
 
   processor = (event, data) => {
@@ -213,6 +225,7 @@ export class Catalog {
       case 'catalog.candidates': return { event: 'candidates', data: { issues: this.candidates(data) } };
       case 'catalog.project': return { event: 'project.loaded', data: this.project(data.repoID) };
       case 'catalog.projects': this.projects(data.projects ?? []); return { event: 'projects.noted', data: {} };
+      case 'catalog.commits': this.commits(data.repoID, data.recent ?? []); return { event: 'commits.noted', data: {} };
       case 'catalog.inventory': return { event: 'inventory', data: { repos: this.inventory() } };
     }
     return null;
@@ -223,6 +236,12 @@ export class Catalog {
   get records() {
     return this.database.prepare('SELECT seq, at, kind, key, record FROM ledger ORDER BY seq').all()
       .map((r) => ({ ...r, record: JSON.parse(r.record) }));
+  }
+
+  // A repository's newest commits on main, newest first, at most ten.
+  recentCommits(repoID) {
+    return this.database.prepare('SELECT sha, message, url, at FROM commits WHERE repoID = ? ORDER BY at DESC, rowid DESC LIMIT 10')
+      .all(String(repoID)).map((c) => ({ ...c }));
   }
 
   // slug -> the repository's current name

@@ -81,7 +81,11 @@ const OUTPUT = {
   list_projects: output({ projects: array(object({ repoID: text('its GitHub id, as whoami\'s maintainerOf lists it'),
                                                    repo: text('owner/name'), slug: text('the <project> of its identifiers'),
                                                    archived: boolean('archived on GitHub: no new reports'),
-                                                   components: array({ type: 'string' }, 'its top-level directories') }),
+                                                   components: array({ type: 'string' }, 'its top-level directories'),
+                                                   recentCommits: array(object({ sha: text('the full sha'), message: text('its message\'s first line'),
+                                                                                 url: text('the commit on GitHub'),
+                                                                                 at: nullable(text('when it was committed (ISO 8601)')) }),
+                                                                        'its newest commits on main, newest first, at most 10: the commits mark_fixed usually names') }),
                                           'every repository the tracker knows') }),
   known_issues: output({ issues: array(summary, 'the issues, costliest first (reports times minutes), or best match first for a query') }),
   get_issue: output({

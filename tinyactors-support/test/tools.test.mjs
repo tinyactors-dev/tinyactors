@@ -48,7 +48,12 @@ describe('the tools: typed results, short text', () => {
     const projects = (await s.tool(null, 'list_projects')).projects;
     const napiProject = projects.find((p) => p.repo === napi);
     assert.deepEqual(napiProject, { repoID: '1002', repo: napi, slug: 'tinyactors-napi', archived: false,
-                                    components: napiProject.components });
+                                    components: napiProject.components, recentCommits: napiProject.recentCommits });
+    // main's newest commits, newest first: the app's choices for mark_fixed
+    assert.deepEqual(napiProject.recentCommits.map((c) => [c.sha, c.message]),
+                     [['c2', 'docs(napi): the services guide'], ['c1', 'feat(napi): the application API']]);
+    assert.equal(napiProject.recentCommits[0].url, `https://github.com/${napi}/commit/c2`);
+    assert.ok(napiProject.recentCommits[0].at > napiProject.recentCommits[1].at);
     assert.ok(napiProject.components.includes('examples'));
     assert.deepEqual((await s.tool(null, 'known_issues', { state: 'all' })).issues, []);
     assert.equal((await s.tool(null, 'get_issue', { id: id(1) })).answer, 'refused');

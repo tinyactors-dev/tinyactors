@@ -232,6 +232,11 @@ The maintainer's rules (2026-11-27), and what they rest on:
   commit (`commit.get`), so both have one effect. The ledger's `fixed`
   record says how (`link`: `trailer` or `manual`, `by`, `note`) and keeps
   the commit's repository as `fixRepoID`, apart from the issue's.
+  `mark_fixed`'s commit stays required (the maintainer, 2026-12-02); the
+  app's "Mark fixed…" form chooses it from `list_projects`'
+  `recentCommits` (each repository's newest ten on main, the newest
+  chosen), so linking is usually one click, and "Another commit…" takes a
+  sha typed by hand.
 - **Durability: the catalog is the truth** (the maintainer, 2026-11-29;
   the `using-tinyactors` skill, principles 1 to 3). `catalog.sqlite`
   holds every issue, report and project and the ledger of every change,
@@ -273,7 +278,11 @@ issue catalog is in one DB so we can use sqlite3 full text search").
 - **One database, one transaction.** `catalog.sqlite` holds the ledger
   (every change, with the wall clock's time) and the catalog's rows
   (`issues`, `reports`, `attachments`, `projects`, and `issues_fts`, FTS5
-  over title, body and workaround with porter stemming). The `catalog`
+  over title, body and workaround with porter stemming). `commits` is no
+  projection: each repository's newest ten on main, a copy of GitHub's
+  that every project pull replaces (`catalog.commits`; `commits.since`
+  answers them whatever the last pull saw, so a deploy fills them at each
+  project's next pull, within ten minutes). The `catalog`
   processor appends a change and applies it in one `BEGIN IMMEDIATE`
   transaction, and the issue answers only at `ledger.written`, so a
   reader never sees an answer the catalog does not hold, and the rows are

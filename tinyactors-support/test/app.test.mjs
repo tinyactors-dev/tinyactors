@@ -348,28 +348,59 @@ describe('the issue list app', { skip: chromium ? false : 'Playwright is not ins
     await page.close();
   });
 
+  it('marks fixed in one click: the newest commit on main of the issue\'s repository is chosen', async () => {
+    const quick = (await s.tool(ann, 'report_issue', fresh(napi, 'lib', 'the convenience layer drops a rejection'))).id;
+    const sha = 'b0b1b2b3b4b5b6b7b8b9c0c1c2c3c4c5c6c7c8c9';
+    s.github.commit(1002, sha, 'fix(napi): the convenience layer keeps a rejection\n\nwith a body');   // no trailer
+    await s.advance(600_000);   // the project's next pull keeps it among main's newest
+    const { page, app } = await open({ tool: 'get_issue', args: { id: quick } });
+    await app.getByRole('button', { name: 'Mark fixed…' }).click();
+    const choice = app.getByLabel('Commit', { exact: true });
+    assert.equal(await choice.inputValue(), sha, 'the newest is chosen');
+    const options = await choice.evaluate((select) => [...select.options].map((o) => o.textContent));
+    assert.match(options[0], /^b0b1b2b · fix\(napi\): the convenience layer keeps a rejection · /, 'short sha, first line, when');
+    assert.equal(options.at(-1), 'Another commit…');
+    assert.equal(await app.getByLabel('Commit sha').count(), 0, 'no field to type into until asked');
+    assert.equal(await app.locator('.fix-commit a').getAttribute('href'), `https://github.com/${napi}/commit/${sha}`);
+    await shoot(page, 'mark-fixed-desktop');
+    await app.getByRole('button', { name: 'Mark fixed', exact: true }).click();
+    await app.locator('.toast', { hasText: `Fixed ${quick} at ${sha.slice(0, 7)}` }).waitFor();
+    const calls = await page.evaluate(() => window.calls.filter((c) => c.name === 'mark_fixed').map((c) => c.arguments));
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), { id: quick, commit: sha }, 'the issue\'s repository: none named');
+    await page.close();
+  });
+
   it('links a commit pushed without its trailer from the peek, in another repository; then it can be closed', async () => {
     const linked = (await s.tool(ann, 'report_issue', fresh(napi, 'test', 'the services gate leaves a socket open'))).id;
     const commit = '7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d';
+    // the app read its projects before this commit: opening the form a minute later reads them again
+    const { page, app } = await open({ tool: 'get_issue', args: { id: linked }, clock: true });
     s.github.commit(1001, commit, 'fix(napi): the services gate closes its socket');   // no trailer
-    const { page, app } = await open({ tool: 'get_issue', args: { id: linked } });
+    await s.advance(600_000);
+    await page.clock.fastForward(61_000);
     await app.locator('.peek .state-label[data-state="new"]').waitFor();
     assert.equal(await app.getByRole('button', { name: 'Close', exact: true }).count(), 0, 'not fixed: no Close');
     await app.getByRole('button', { name: 'Mark fixed…' }).click();
-    await app.getByLabel('Commit', { exact: true }).fill('deadbeef');
+    // the repository picker switches the choices to that repository's commits
     await app.getByLabel('Repository the commit is in').selectOption(mono);
+    await app.locator('#fix-choice option', { hasText: 'the services gate closes its socket' }).first().waitFor({ state: 'attached' });
+    assert.equal(await app.getByLabel('Commit', { exact: true }).inputValue(), commit, 'the newest of that repository, read again');
+    // another commit, typed
+    await app.getByLabel('Commit', { exact: true }).selectOption('');
+    await app.getByLabel('Commit sha').fill('deadbeef');
     await app.getByLabel('Note, for the ledger (optional)').fill('pushed without its trailer');
     await shoot(page, 'mark-fixed');
     await app.getByRole('button', { name: 'Mark fixed', exact: true }).click();
     await app.locator('.toast[data-tone="error"]', { hasText: `no commit deadbeef in ${mono}` }).waitFor();
-    assert.equal(await app.getByLabel('Repository the commit is in').inputValue(), mono, 'what was typed stays after the refusal');
-    await app.getByLabel('Commit', { exact: true }).fill(commit.slice(0, 8));
+    assert.equal(await app.getByLabel('Repository the commit is in').inputValue(), mono, 'what was chosen stays after the refusal');
+    assert.equal(await app.getByLabel('Commit sha').inputValue(), 'deadbeef', 'and what was typed');
+    await app.getByLabel('Commit', { exact: true }).selectOption(commit);
     await app.getByRole('button', { name: 'Mark fixed', exact: true }).click();
     await app.locator('.toast', { hasText: `Fixed ${linked} at ${commit.slice(0, 7)} (${mono}).` }).waitFor();
     await app.locator('.peek .state-label[data-state="fixed"]').waitFor();
     assert.equal(await app.locator('form[aria-label="Mark fixed"]').count(), 0, 'the form closes');
     const calls = await page.evaluate(() => window.calls.filter((c) => c.name === 'mark_fixed').map((c) => c.arguments));
-    assert.deepEqual(calls.at(-1), { id: linked, commit: commit.slice(0, 8), repo: mono, note: 'pushed without its trailer' });
+    assert.deepEqual(calls.at(-1), { id: linked, commit, repo: mono, note: 'pushed without its trailer' });
     await app.getByRole('button', { name: 'Close', exact: true }).click();
     await app.locator('.toast', { hasText: `Closed ${linked}.` }).waitFor();
     assert.equal((await s.tool(null, 'get_issue', { id: linked })).state, 'closed');
@@ -408,12 +439,12 @@ describe('the issue list app', { skip: chromium ? false : 'Playwright is not ins
   // close) on one unbreakable row made the view 339 px wide in a 320 px frame, so a swipe scrolled the whole
   // view sideways and cut its edges. Below 600 px the view has a phone layout; on touch every control is 44 px.
   const overflow = (frame) => frame.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  // every visible control smaller than 44 × 44 px (a menu's checkbox counts by its whole option row)
+  // every visible control smaller than 44 × 44 px (a menu's checkbox counts by its whole option row, a field or a choice by its control)
   const small = (frame) => frame.evaluate(() => [...document.querySelectorAll(
     'button, a[href], select, input:not([type=checkbox]):not([type=radio]), [role=option], .option')]
     .filter((e) => e.checkVisibility())
     .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.width < 43.5 || r.height < 43.5); })
-    .filter((e) => !(e.tagName === 'INPUT' && e.closest('.ta-control')) || e.closest('.ta-control').getBoundingClientRect().height < 43.5)
+    .filter((e) => !(['INPUT', 'SELECT'].includes(e.tagName) && e.closest('.ta-control')) || e.closest('.ta-control').getBoundingClientRect().height < 43.5)
     .map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join('.')} "${(e.getAttribute('aria-label') ?? e.textContent).trim().slice(0, 24)}" `
       + `${Math.round(e.getBoundingClientRect().width)}×${Math.round(e.getBoundingClientRect().height)}`));
   // text cut off: an element whose content is wider than its box (the identifier is ellipsized on purpose, its whole in its title)
@@ -514,6 +545,27 @@ describe('the issue list app', { skip: chromium ? false : 'Playwright is not ins
       }
     });
   }
+
+  it('on a phone: the mark-fixed form fills the sheet, its controls 44 px, the newest commit chosen', async () => {
+    const quick = (await s.tool(ann, 'report_issue', fresh(napi, 'src', 'a phone-sized problem of the host'))).id;
+    const context = { deviceCapabilities: { touch: true, hover: false }, platform: 'mobile' };
+    for (const theme of ['light', 'dark']) {
+      const { page, app, frame } = await open({ theme, width: 360, height: 740, phone: true, scale: 2, context });
+      await app.locator(`.row[data-id="${quick}"]`).tap();
+      await app.getByRole('button', { name: 'Mark fixed…' }).tap();
+      const form = app.locator('form[aria-label="Mark fixed"]');
+      await form.waitFor();
+      assert.ok((await app.getByLabel('Commit', { exact: true }).inputValue()).length >= 7, 'a commit is chosen');
+      assert.equal(await overflow(frame), 0, 'nothing wider than the view');
+      assert.deepEqual(await small(frame), [], 'every target 44 px');
+      const [formWidth, selectWidth] = await Promise.all([form.evaluate((f) => f.getBoundingClientRect().width),
+        app.locator('.chooser', { has: app.getByLabel('Commit', { exact: true }) }).evaluate((c) => c.getBoundingClientRect().width)]);
+      assert.ok(selectWidth >= formWidth - 2 * 16, `the choice is the form's width: ${selectWidth} of ${formWidth}`);
+      await form.scrollIntoViewIfNeeded();
+      await shot(page, `mark-fixed-phone-${theme}`);
+      await page.close();
+    }
+  });
 
   it('on a phone: a change the server refuses from the sheet shows the server\'s state; select mode selects with taps', async () => {
     const extra = (await s.tool(ann, 'report_issue', fresh(napi, 'src', 'the scale gate needs a fixed seed', 4))).id;

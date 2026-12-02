@@ -209,7 +209,8 @@ export class Gateway {
         const { data } = await s.request('tracker', 'projects.list', {});
         const answers = await Promise.all((data?.projects ?? []).map((p) => s.request('tracker', 'project.get', { repo: p.name })));
         return { projects: answers.filter((a) => a.event === 'project')
-          .map(({ data: p }) => ({ repoID: p.repoID, repo: p.repo, slug: p.slug, archived: !!p.archived, components: p.components ?? [] })) };
+          .map(({ data: p }) => ({ repoID: p.repoID, repo: p.repo, slug: p.slug, archived: !!p.archived, components: p.components ?? [],
+                    recentCommits: this.catalog.recentCommits(p.repoID) })) };
       }
       // reads of the catalog: no actor is woken
       case 'known_issues':

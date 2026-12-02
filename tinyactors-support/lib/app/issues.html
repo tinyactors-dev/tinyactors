@@ -380,6 +380,12 @@ html[data-size="phone"] .list.selecting .row .meta { grid-column: 5; }
 html[data-size="phone"] .bulk { flex-wrap: wrap; }
 html[data-size="phone"] .bulk .btn { flex: 1 1 auto; }
 html[data-size="phone"] .bulk .spacer { display: none; }
+/* mark fixed: the chosen commit, whole (a select's text is cut on a phone) */
+.fix-commit { display: flex; align-items: center; gap: var(--space-2); color: var(--fg-2); font-size: var(--fs-12); overflow-wrap: anywhere; }
+.fix-commit a { flex: none; }
+.fix-commit a { color: var(--text-link); text-underline-offset: 3px; }
+.fix-commit .muted { color: var(--fg-3); white-space: nowrap; }
+html[data-touch="true"] .fix-commit a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 
 </style>
 </head>
@@ -458,7 +464,8 @@ html[data-size="phone"] .bulk .spacer { display: none; }
     search: '', group: 'state', order: 'cost', collapsed: new Set(),
     selected: new Set(), cursor: null, anchor: null,
     peek: null, detail: null, panel: null,   // panel: null | 'report' | 'decline' | 'delete' | 'mark-fixed'
-    fixDraft: null,       // mark-fixed's fields as typed: {id, commit, repo, note}
+    fixDraft: null,       // mark-fixed's fields: {id, repo, choice (a sha of recentCommits, or '' for one typed), typed, note}
+    projectsAt: 0,        // when list_projects was read: the form reads it again past a minute
     menu: null, context: {}, bulk: null, searching: false,
     message: null,        // the one message line: {text, tone, form}: form, the panel an error came from
     filterField: null, filterQuery: '',   // the phone's filter menu: the property shown, and its search
@@ -1029,7 +1036,8 @@ html[data-size="phone"] .bulk .spacer { display: none; }
     const actionRow = h('div', { class: 'actions' });
     if (editable) actionRow.append(button('Triage', 'primary', () => actions.triage(i, { title: app.querySelector('#title-edit')?.value.trim(), kind: kindValue() })));
     if (can.close) actionRow.append(button('Close', 'primary', () => actions.close(i)));
-    if (can.markFixed) actionRow.append(button('Mark fixed…', 'secondary', () => { S.panel = 'mark-fixed'; render(); app.querySelector('#fix-commit')?.focus(); }));
+    if (can.markFixed) actionRow.append(button('Mark fixed…', 'secondary', () => {
+      S.panel = 'mark-fixed'; render(); app.querySelector('#fix-submit')?.focus(); freshProjects(); }));
     if (can.wontfix) actionRow.append(button('Decline…', 'secondary', () => { S.panel = 'decline'; render(); app.querySelector('#decline-reason')?.focus(); }));
     if (can.remove) actionRow.append(h('span', { class: 'spacer before-danger' }), button('Delete…', 'danger', () => { S.panel = 'delete'; render(); app.querySelector('#delete-reason')?.focus(); }));
     const sections = [head, title, props];
@@ -1071,29 +1079,59 @@ html[data-size="phone"] .bulk .spacer { display: none; }
       h('div', { class: 'actions' }, button(label, variant, () => go(input.value.trim())),
         button('Cancel', 'ghost', () => { S.panel = null; render(); })));
   }
-  // the commit that fixed it, in the issue's repository or another (a monorepo commit fixes a release repository's issue)
+  // the commit that fixed it, in the issue's repository or another (a monorepo commit fixes a release repository's issue):
+  // a choice of the repository's newest commits on main (list_projects' recentCommits), the newest chosen, so marking
+  // fixed is usually one click; "Another commit…" takes a sha typed by hand
+  const recent = (repo) => project(repo)?.recentCommits ?? [];
+  const OTHER = '';
+  function fixDraft(i) {
+    if (S.fixDraft?.id === i.id) return S.fixDraft;
+    return (S.fixDraft = { id: i.id, repo: i.repo, choice: recent(i.repo)[0]?.sha ?? OTHER, typed: '', note: '' });
+  }
   function markFixedBox(i) {
-    // what was typed outlives a render (a refusal reads the issue again), until it is done or cancelled
-    const draft = S.fixDraft?.id === i.id ? S.fixDraft : (S.fixDraft = { id: i.id, commit: '', repo: i.repo, note: '' });
-    const typed = (field) => (e) => { draft[field] = e.target.value; };
-    const commit = h('input', { id: 'fix-commit', class: 'mono', 'aria-label': 'Commit', placeholder: 'Commit sha (7 or more characters)',
-                                autocomplete: 'off', spellcheck: 'false', value: draft.commit, oninput: typed('commit') });
-    const repo = h('select', { id: 'fix-repo', 'aria-label': 'Repository the commit is in', onchange: typed('repo') },
+    // what was chosen or typed outlives a render (a refusal reads the issue again), until it is done or cancelled
+    const draft = fixDraft(i);
+    const commits = recent(draft.repo);
+    if (draft.choice !== OTHER && !commits.some((c) => c.sha === draft.choice)) draft.choice = commits[0]?.sha ?? OTHER;
+    const choice = commits.length ? h('select', { id: 'fix-choice', 'aria-label': 'Commit',
+        onchange: (e) => { draft.choice = e.target.value; render(); app.querySelector(draft.choice === OTHER ? '#fix-commit' : '#fix-choice')?.focus(); } },
+      commits.map((c) => h('option', { value: c.sha, selected: c.sha === draft.choice },
+        `${c.sha.slice(0, 7)} · ${c.message}${c.at ? ` · ${when(c.at)}` : ''}`)),
+      h('option', { value: OTHER, selected: draft.choice === OTHER }, 'Another commit…')) : null;
+    const commit = draft.choice === OTHER ? h('input', { id: 'fix-commit', class: 'mono', 'aria-label': 'Commit sha',
+      placeholder: 'Commit sha (7 or more characters)', autocomplete: 'off', spellcheck: 'false', value: draft.typed,
+      oninput: (e) => { draft.typed = e.target.value; } }) : null;
+    const repo = h('select', { id: 'fix-repo', 'aria-label': 'Repository the commit is in',
+        onchange: (e) => { draft.repo = e.target.value; draft.choice = recent(draft.repo)[0]?.sha ?? OTHER; render(); } },
       S.projects.map((p) => h('option', { value: p.repo, selected: p.repo === draft.repo }, p.repo)));
     const note = h('input', { id: 'fix-note', 'aria-label': 'Note, for the ledger (optional)', placeholder: 'Note, for the ledger (optional)',
-                              value: draft.note, oninput: typed('note') });
+                              value: draft.note, oninput: (e) => { draft.note = e.target.value; } });
+    const chosen = commits.find((c) => c.sha === draft.choice);
     const done = () => { S.panel = null; S.fixDraft = null; render(); };
     const go = () => {
-      const sha = commit.value.trim();
+      const sha = draft.choice === OTHER ? draft.typed.trim() : draft.choice;
       if (!/^[0-9a-f]{7,40}$/i.test(sha)) return toast('A commit is a sha of 7 to 40 hexadecimal characters.', 'error');
-      return actions.markFixed(i, { commit: sha, repo: repo.value, note: note.value.trim() })
+      return actions.markFixed(i, { commit: sha, repo: draft.repo, note: draft.note.trim() })
         .then((outcome) => { if (outcome.ok) done(); });
     };
-    return h('form', { class: 'confirm', role: 'group', 'aria-label': 'Mark fixed', onsubmit: (e) => { e.preventDefault(); go(); } },
+    return h('form', { class: 'confirm fix', role: 'group', 'aria-label': 'Mark fixed', onsubmit: (e) => { e.preventDefault(); go(); } },
       h('p', {}, 'For a commit pushed without its Fixes-issue trailer: its reporters are told, and it can be closed.'),
-      h('label', { class: 'ta-control' }, commit), chooser(repo), h('label', { class: 'ta-control' }, note),
-      h('div', { class: 'actions' }, h('button', { class: 'btn btn--primary', type: 'submit' }, 'Mark fixed'),
+      field('Repository', chooser(repo)), commit
+        ? h('div', { class: 'field' }, h('span', { class: 'label' }, 'Commit'), choice ? chooser(choice) : null, h('label', { class: 'ta-control' }, commit))
+        : field('Commit', chooser(choice)),
+      chosen ? h('p', { class: 'fix-commit' }, h('a', { href: chosen.url, target: '_blank', rel: 'noopener', class: 'mono' }, chosen.sha.slice(0, 7)),
+        ' ', chosen.message, chosen.at ? h('span', { class: 'muted' }, ` · ${when(chosen.at)}`) : null) : null,
+      h('label', { class: 'ta-control' }, note),
+      h('div', { class: 'actions' }, h('button', { class: 'btn btn--primary', type: 'submit', id: 'fix-submit' }, 'Mark fixed'),
         button('Cancel', 'ghost', done)));
+  }
+  // the projects' newest commits, read again when the form opens and they are more than a minute old
+  async function freshProjects() {
+    if (Date.now() - S.projectsAt < 60_000) return;
+    const projects = await call('list_projects');
+    if (projects.refused) return;
+    S.projects = projects.data.projects ?? []; S.projectsAt = Date.now();
+    if (S.panel === 'mark-fixed') render();
   }
   function when(iso) {
     const ms = Date.now() - Date.parse(iso);
@@ -1118,11 +1156,11 @@ html[data-size="phone"] .bulk .spacer { display: none; }
 
   // --- reporting --------------------------------------------------------------------
   // a select that looks like one: the control with a caret, so it does not read as a text field
+  const field = (label, control) => h('label', { class: 'field' }, h('span', { class: 'label' }, label), control);
   const chooser = (select) => h('span', { class: 'ta-control chooser' }, select, h('span', { class: 'caret-down', 'aria-hidden': 'true' }, '▾'));
   function openReport() { if (!S.me) return; S.menu = null; acted(); S.panel = 'report'; render(); app.querySelector('#report-title')?.focus(); }
   function reportForm() {
     const chosen = project([...S.filters.repo][0]) ?? S.projects.find((p) => !p.archived);
-    const field = (label, control) => h('label', { class: 'field' }, h('span', { class: 'label' }, label), control);
     const repo = h('select', { name: 'repo', 'aria-label': 'Repository', onchange: (e) => {
       const p = project(e.target.value); component.replaceChildren(...(p?.components ?? []).map((c) => h('option', { value: c }, c))); } },
       S.projects.filter((p) => !p.archived).map((p) => h('option', { value: p.repo, selected: p.repo === chosen?.repo }, p.repo)));
@@ -1261,7 +1299,7 @@ html[data-size="phone"] .bulk .spacer { display: none; }
       notify('ui/notifications/initialized', {});
     } catch (error) { S.loading = false; S.error = `The host did not start the app: ${error.message}`; render(); return; }
     const [projects, me] = await Promise.all([call('list_projects'), call('whoami')]);
-    S.projects = projects.data.projects ?? [];
+    S.projects = projects.data.projects ?? []; S.projectsAt = Date.now();
     S.me = me.refused || !me.data.login ? null : me.data;
     await load();
   })();
