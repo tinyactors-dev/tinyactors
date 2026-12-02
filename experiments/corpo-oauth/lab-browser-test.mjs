@@ -15,7 +15,7 @@ import {chromium} from '@playwright/test';
 if(process.env.LAB_STAGED!=='1')execFileSync(process.execPath,['site/stage-lab.mjs'],{stdio:'inherit'});
 const root=resolve('build/site-lab');
 if(!existsSync(join(root,'lab.html')))throw Error('build/site-lab is missing: run node site/stage-lab.mjs');
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.wasm':'application/wasm','.woff2':'font/woff2','.svg':'image/svg+xml'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.wasm':'application/wasm','.woff2':'font/woff2','.svg':'image/svg+xml','.txt':'text/plain'};
 // The page as the site serves it: wrapped in a document, with the lab's policy.
 const csp="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:";
 const server=createServer((req,res)=>{
@@ -62,7 +62,7 @@ const runToEnd=async page=>{
 try{
   const {context,page,errors,startup}=await open();
   assert.equal(await page.evaluate(()=>window.labEngine),'worker','the engine runs in a Worker');
-  // The charts arrive compiled (lab-image.tai): compiling them in the page took most of a minute.
+  // The charts arrive compiled (lab-image.txt): compiling them in the page took most of a minute.
   console.log('lab in Chromium: ready to step '+startup+' ms after the page was opened');
   assert.ok(startup<10000,'the lab took '+startup+' ms to be ready');
   const files=await page.evaluate(()=>window.labState.scenarios.map(s=>s.file));
