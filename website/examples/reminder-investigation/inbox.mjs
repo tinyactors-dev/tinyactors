@@ -1,5 +1,6 @@
 import { mountMessages } from './messages.mjs';
 import { mountCanvas } from './canvas.mjs';
+import { mountZoom } from './zoom.mjs';
 import { readCharts } from './system.mjs';
 import { compile, createWorld, monitor, report, rerun } from './simulation.mjs';
 
@@ -46,14 +47,16 @@ export async function mount(element) {
       <button class="ta-btn ta-btn--secondary" type="button" data-reset>Reset</button>
     </div>
     <div class="reminder-demo__scene">
-    <section class="reminder-canvas" aria-label="System map">
+    <div class="reminder-zoom">
+    <nav class="reminder-zoom__path" aria-label="Canvas location"></nav>
+    <section class="reminder-canvas" aria-label="System map" data-view="system">
       <section class="reminder-canvas__node reminder-canvas__schedule" aria-label="Daily schedule" data-node="scheduler">
         <time data-schedule-clock></time>
         <div><h3>Daily schedule</h3><span data-schedule-state></span></div>
-        <button type="button" class="reminder-canvas__action" data-inspect-scheduler aria-label="Inspect scheduler">Inspect</button>
+        <button type="button" class="reminder-canvas__action" data-open-view="scheduler" aria-label="Open scheduler">Open</button>
       </section>
       <section class="reminder-canvas__node reminder-canvas__browser" aria-label="Staff browser" data-node="browser">
-        <header><h3>Staff browser</h3></header>
+        <header><h3><button class="reminder-canvas__node-link" type="button" data-open-view="browser">Staff browser</button></h3></header>
           <div class="reminder-demo__desktop" hidden>
             <button type="button" class="ta-btn ta-btn--primary" data-open>Open browser</button>
           </div>
@@ -84,12 +87,12 @@ export async function mount(element) {
           </div>
       </section>
       <section class="reminder-canvas__node reminder-canvas__server" aria-label="Monitor server" data-node="monitor">
-        <header><h3>Monitor</h3><span>Report server</span></header>
-        <p data-server-status></p>
-        <button class="reminder-canvas__action" type="button" data-inspect-server aria-controls="reminder-backend-view" aria-expanded="false">Inspect server</button>
+        <button class="reminder-canvas__entry" type="button" data-open-view="server">
+          <strong>Monitor</strong><span>Report server</span><span data-server-status></span>
+        </button>
       </section>
       <section class="reminder-demo__inbox reminder-canvas__node" aria-label="Mail inbox" data-node="inbox">
-        <header><h3>Mail inbox</h3><span data-inbox-count></span></header>
+        <header><h3><button class="reminder-canvas__node-link" type="button" data-open-view="inbox">Mail inbox</button></h3><span data-inbox-count></span></header>
         <div class="reminder-demo__mailboxes" aria-label="Mailboxes" role="group">
           <button type="button" aria-pressed="true" data-mailbox="shared">Support Staff</button>
           <button type="button" aria-pressed="false" data-mailbox="staff">Staff</button>
@@ -98,6 +101,47 @@ export async function mount(element) {
         <ol aria-label="Reminders" aria-live="polite"></ol>
       </section>
     </section>
+    <section data-view="server" class="reminder-zoom__room" aria-label="Inside Monitor" hidden>
+      <h3>Inside Monitor</h3>
+      <div class="reminder-zoom__network" data-server-network></div>
+      <details class="reminder-demo__activity" aria-label="Backend activity">
+        <summary>Report activity</summary>
+        <div class="reminder-demo__activity-heading">
+          <label>Report run <select data-run-filter><option value="">All runs</option></select></label>
+        </div>
+        <ol></ol>
+      </details>
+    </section>
+    <section data-view="scheduler" class="reminder-zoom__room reminder-zoom__focused" aria-label="Scheduler" hidden>
+      <h3>Daily schedule</h3><p data-schedule></p>
+      <div class="reminder-demo__service-actions">
+        <button class="ta-btn ta-btn--secondary" type="button" data-run-now>Run now</button>
+        <button class="ta-btn ta-btn--secondary" type="button" data-toggle-scheduler></button>
+      </div>
+      <div data-chart-room="scheduler"></div>
+    </section>
+    <section data-view="browser" class="reminder-zoom__room reminder-zoom__focused" aria-label="Inside the staff browser" hidden></section>
+    <section data-view="inbox" class="reminder-zoom__room reminder-zoom__focused" aria-label="Inside the mail inbox" hidden>
+      <button class="reminder-canvas__action" type="button" data-open-view="property">Property check</button>
+    </section>
+    <section data-view="worker" class="reminder-zoom__room reminder-zoom__focused" aria-label="Report worker" hidden>
+      <h3>Report worker</h3><p data-job></p>
+    </section>
+    <section data-view="recipients" class="reminder-zoom__room reminder-zoom__focused" aria-label="Recipient records" hidden>
+      <h3>Recipient records</h3>
+      <dl><dt>Staff</dt><dd data-staff></dd><dt>Support Staff</dt><dd data-shared-record></dd></dl>
+      <button class="ta-btn ta-btn--secondary" type="button" data-toggle-record></button>
+    </section>
+    <section data-view="monitor" class="reminder-zoom__room reminder-zoom__focused" aria-label="Report workflow" hidden>
+      <h3>Report workflow</h3><div data-chart-room="monitor"></div>
+    </section>
+    <section data-view="delivery" class="reminder-zoom__room reminder-zoom__focused" aria-label="Delivery rule" hidden>
+      <h3>Delivery rule</h3><p data-delivery></p><div data-chart-room="delivery"></div>
+    </section>
+    <section data-view="property" class="reminder-zoom__room reminder-zoom__focused" aria-label="Reminder property check" hidden>
+      <h3>At most one reminder per inbox per day</h3><div data-chart-room="property"></div>
+    </section>
+    </div>
     <section class="reminder-demo__messages" aria-label="Messages">
       <header><h3>Messages</h3><span data-message-run></span></header>
       <p data-message-empty>Run a report to see where each request goes.</p>
@@ -108,45 +152,6 @@ export async function mount(element) {
     <section class="reminder-demo__property" hidden aria-label="Property check" data-check>
       <h3>At most one reminder per inbox per day</h3>
       <div role="status" aria-atomic="true"><strong data-check-label></strong><span data-check-details></span></div>
-    </section>
-    <section id="reminder-backend-view" class="reminder-demo__backend" aria-label="Monitor backend" hidden>
-      <header class="reminder-demo__backend-header">
-        <h3>Inside Monitor</h3>
-        <button type="button" class="reminder-canvas__action" data-close-backend>Close inspector</button>
-      </header>
-      <div class="reminder-demo__backend-layout">
-        <div>
-          <details class="reminder-demo__controls">
-            <summary>Scheduler and recipient controls</summary>
-          <div class="reminder-demo__services">
-            <section aria-label="Scheduler">
-              <h3>Scheduler</h3><p data-schedule></p>
-              <div class="reminder-demo__service-actions">
-                <button class="ta-btn ta-btn--secondary" type="button" data-run-now>Run now</button>
-                <button class="ta-btn ta-btn--secondary" type="button" data-toggle-scheduler></button>
-              </div>
-            </section>
-            <section aria-label="Report job"><h3>Report job</h3><p data-job></p></section>
-            <section aria-label="Recipient records">
-              <h3>Recipient records</h3>
-              <dl><dt>Staff</dt><dd data-staff></dd><dt>Support Staff</dt><dd data-shared-record></dd></dl>
-              <div class="reminder-demo__service-actions">
-                <button class="ta-btn ta-btn--secondary" type="button" data-toggle-record></button>
-              </div>
-            </section>
-            <section aria-label="Mail delivery"><h3>Mail delivery</h3><p data-delivery></p></section>
-          </div>
-          </details>
-          <div class="reminder-demo__actors" aria-label="Running actors"></div>
-        </div>
-        <section class="reminder-demo__activity" aria-label="Backend activity">
-          <div class="reminder-demo__activity-heading">
-            <h3>Activity</h3>
-            <label>Report run <select data-run-filter><option value="">All runs</option></select></label>
-          </div>
-          <details><summary>Open the run log</summary><ol></ol></details>
-        </section>
-      </div>
     </section>
   `;
 
@@ -173,16 +178,9 @@ export async function mount(element) {
 
   const tabStrip = select('.reminder-demo__browser-tabs');
   const runFilter = select('[data-run-filter]');
-  const inspector = select('#reminder-backend-view');
-  const inspectServer = select('[data-inspect-server]');
-  const showCanvas = mountCanvas(select('.reminder-canvas'), select('.reminder-demo__actors'), sources);
+  const zoom = mountZoom(select('.reminder-zoom'));
+  const showCanvas = mountCanvas(select('.reminder-zoom'), sources);
   const showMessages = mountMessages(select('.reminder-demo__messages'), timeLabel);
-
-  function openInspector(focus) {
-    inspector.hidden = false;
-    inspectServer.setAttribute('aria-expanded', 'true');
-    focus.focus();
-  }
 
   let shownTabs;
   let shownNotices;
@@ -320,23 +318,12 @@ export async function mount(element) {
     return pending;
   }
 
-  inspectServer.addEventListener('click', () => openInspector(select('[data-close-backend]')));
-  select('[data-inspect-scheduler]').addEventListener('click', () => {
-    select('.reminder-demo__controls').open = true;
-    openInspector(select('[data-run-now]'));
-  });
   select('[data-jump-messages]').addEventListener('click', () => select('.reminder-demo__messages ol').focus());
   select('[data-all-messages]').addEventListener('click', () => {
     selectedRun = '';
     show();
     select('.reminder-demo__messages ol').focus();
   });
-  select('[data-close-backend]').addEventListener('click', () => {
-    inspector.hidden = true;
-    inspectServer.setAttribute('aria-expanded', 'false');
-    inspectServer.focus();
-  });
-
   function tick() {
     timer = setTimeout(async () => {
       await apply(async () => {
@@ -378,8 +365,7 @@ export async function mount(element) {
       world = await createWorld(chart, { startMinute });
       mailbox = 'shared';
       selectedRun = '';
-      inspector.hidden = true;
-      inspectServer.setAttribute('aria-expanded', 'false');
+      zoom('system', null, false);
     });
   });
 

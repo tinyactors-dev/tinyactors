@@ -12,54 +12,35 @@ function node(tag, className, text) {
   return element;
 }
 
-function route(from, to) {
-  return `${groups[from]}:${groups[to]}`;
-}
-
-export function mountCanvas(element, inspector, sources) {
+function mountWires(element, map, isOverview = false) {
   const lines = node('canvas', 'reminder-canvas__lines');
   lines.setAttribute('aria-hidden', 'true');
   element.prepend(lines);
   const anchors = new Map(Array.from(element.querySelectorAll('[data-node]')).map(card => [card.dataset.node, card]));
+  const route = (from, to) => `${map[from]}:${map[to]}`;
   const routes = [...new Set(connections.map(([from, to]) => route(from, to)))]
-    .map(pair => pair.split(':')).filter(([from, to]) => from !== to);
-  const actorRows = Object.entries(components).filter(([, part]) => part.chart).map(([id, part]) => {
-    const details = node('details', 'reminder-canvas__actor');
-    details.name = 'reminder-actors';
-    const heading = node('summary', '', '');
-    heading.append(node('strong', '', part.label));
-    const status = node('span', 'reminder-canvas__state');
-    heading.append(status);
-    const events = Object.entries(contracts).filter(([, [from, to]]) => from === id || to === id)
-      .map(([event, [, , fields]]) => `${event}(${Object.keys(fields).join(', ')})`);
-    const source = node('pre', '', '');
-    source.append(node('code', '', sources[part.chart].trim()));
-    const definition = node('details', 'reminder-canvas__definition');
-    definition.append(node('summary', '', 'Chart source and message contracts'), node('p', '', events.join(' · ')), source);
-    details.append(heading, definition);
-    inspector.append(details);
-    return [id, status];
-  });
+    .map(pair => pair.split(':')).filter(([from, to]) => from !== to && anchors.has(from) && anchors.has(to));
 
-  let seen = 0;
   let active = new Set();
   const theme = new MutationObserver(draw);
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   new ResizeObserver(draw).observe(element);
 
   function draw() {
-    const bounds = element.getBoundingClientRect();
+    const width = element.clientWidth;
+    const height = element.clientHeight;
+    if (width === 0 || height === 0) return;
     const dpr = devicePixelRatio;
-    lines.width = Math.round(bounds.width * dpr);
-    lines.height = Math.round(bounds.height * dpr);
+    lines.width = Math.round(width * dpr);
+    lines.height = Math.round(height * dpr);
     const context = lines.getContext('2d');
     context.scale(dpr, dpr);
     const style = getComputedStyle(element);
     const base = style.getPropertyValue('--fg-2').trim();
     const accent = style.getPropertyValue('--accent').trim();
     const point = id => {
-      const box = anchors.get(id).getBoundingClientRect();
-      return { x: box.x - bounds.x, y: box.y - bounds.y, w: box.width, h: box.height };
+      const card = anchors.get(id);
+      return { x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight };
     };
 
     for (const [from, to] of routes) {
@@ -67,7 +48,7 @@ export function mountCanvas(element, inspector, sources) {
       const b = point(to);
       const ac = [a.x + a.w / 2, a.y + a.h / 2];
       const bc = [b.x + b.w / 2, b.y + b.h / 2];
-      const stackedSchedule = from === 'scheduler' && matchMedia('(max-width: 560px)').matches;
+      const stackedSchedule = isOverview && from === 'scheduler' && matchMedia('(max-width: 560px)').matches;
       const horizontal = stackedSchedule || Math.abs(ac[0] - bc[0]) > 12;
       const direction = stackedSchedule ? 1 : Math.sign(bc[horizontal ? 0 : 1] - ac[horizontal ? 0 : 1]);
       const start = stackedSchedule ? [a.x, ac[1]]
@@ -102,16 +83,79 @@ export function mountCanvas(element, inspector, sources) {
     }
   }
 
-  return function show(state, actors) {
-    for (const [id, status] of actorRows) status.textContent = actors[id];
-    if (seen > state.messages.length) seen = 0;
-    const batch = state.messages.slice(seen).filter(entry => groups[entry.from] !== groups[entry.to]);
-    seen = state.messages.length;
-    if (batch.length > 0) {
-      active = new Set(batch.map(entry => route(entry.from, entry.to)));
-
-    }
-    element.dataset.running = String(actors.monitor === 'running');
+  return batch => {
+    if (batch.length > 0) active = new Set(batch.map(entry => route(entry.from, entry.to)));
     draw();
+  };
+}
+
+const serverParts = {
+  monitor: 'Report workflow',
+  worker: 'Report worker',
+  recipients: 'Recipient records',
+  delivery: 'Delivery rule',
+};
+
+export function mountCanvas(stage, sources) {
+  const overview = stage.querySelector('[data-view="system"]');
+  const network = stage.querySelector('[data-server-network]');
+  const cards = Object.entries(serverParts).map(([id, label]) => {
+    const button = node('button', 'reminder-canvas__node reminder-canvas__entry');
+    button.type = 'button';
+    button.dataset.openView = id;
+    button.dataset.node = id;
+    const status = node('span', 'reminder-canvas__state');
+    button.append(node('strong', '', label), status);
+    network.append(button);
+    return [id, status];
+  });
+  const showOverview = mountWires(overview, groups, true);
+  const showServer = mountWires(network, Object.fromEntries(Object.keys(serverParts).map(id => [id, id])));
+  const charts = Object.entries(components).filter(([, part]) => part.chart).map(([id, part]) => {
+    const room = stage.querySelector(`[data-chart-room="${id}"]`);
+    const sourceXML = sources[part.chart].trim();
+    const chart = new DOMParser().parseFromString(sourceXML, 'application/xml');
+    const strip = node('div', 'reminder-zoom__states');
+    strip.setAttribute('aria-label', 'Statechart states');
+    const states = Array.from(chart.documentElement.children)
+      .filter(state => state.localName === 'state')
+      .map(state => {
+        const name = state.getAttribute('id');
+        const chip = node('span', '', name);
+        strip.append(chip);
+        return [name, chip];
+      });
+    const details = node('details', 'reminder-canvas__definition');
+    const pre = node('pre', '', '');
+    pre.append(node('code', '', sourceXML));
+    const events = Object.entries(contracts).filter(([, [from, to]]) => from === id || to === id)
+      .map(([event, [, , fields]]) => `${event}(${Object.keys(fields).join(', ')})`);
+    details.append(node('summary', '', 'Chart source and message contracts'), node('p', '', events.join(' · ')), pre);
+    room.append(strip, details);
+    return [id, states];
+  });
+
+  let seen = 0;
+  let previousState;
+  return (state, actors) => {
+    const values = {
+      ...actors,
+      worker: state.job ? `Run #${state.job.run} in progress` : 'Idle',
+      recipients: state.sharedStaffRecord ? 'Support Staff linked' : 'Support Staff unlinked',
+    };
+    for (const [id, status] of cards) status.textContent = values[id];
+    for (const [id, states] of charts) {
+      for (const [name, chip] of states) {
+        if (name === actors[id]) chip.setAttribute('aria-current', 'true');
+        else chip.removeAttribute('aria-current');
+      }
+    }
+    if (seen > state.messages.length || state.time < previousState) seen = 0;
+    const batch = state.messages.slice(seen);
+    seen = state.messages.length;
+    previousState = state.time;
+    overview.dataset.running = String(actors.monitor === 'running');
+    showOverview(batch.filter(entry => groups[entry.from] !== groups[entry.to]));
+    showServer(batch.filter(entry => serverParts[entry.from] && serverParts[entry.to]));
   };
 }
