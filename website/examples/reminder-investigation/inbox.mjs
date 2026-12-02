@@ -42,18 +42,14 @@ export async function mount(element) {
       <button class="ta-btn ta-btn--secondary" type="button" data-advance="60">+1 hr</button>
       <button class="ta-btn ta-btn--secondary" type="button" data-reset>Reset</button>
     </div>
-    <section class="reminder-demo__property" aria-label="Property check" data-check>
-      <h3>At most one reminder per inbox per day</h3>
-      <div role="status" aria-atomic="true"><strong data-check-label></strong><span data-check-details></span></div>
-    </section>
-    <section class="reminder-canvas" aria-label="System map"></section>
-    <div class="reminder-demo__layout">
-      <div class="reminder-demo__workspace">
-        <div class="reminder-demo__tabs" role="tablist" aria-label="System view">
-          <button type="button" role="tab" id="reminder-browser-tab" aria-controls="reminder-browser-view" aria-selected="true">Browser</button>
-          <button type="button" role="tab" id="reminder-backend-tab" aria-controls="reminder-backend-view" aria-selected="false" tabindex="-1">Backend</button>
-        </div>
-        <div id="reminder-browser-view" role="tabpanel" aria-labelledby="reminder-browser-tab">
+    <section class="reminder-canvas" aria-label="System map">
+      <section class="reminder-canvas__node reminder-canvas__schedule" aria-label="Daily schedule" data-node="scheduler">
+        <time data-schedule-clock></time>
+        <div><h3>Daily schedule</h3><span data-schedule-state></span></div>
+        <button type="button" class="reminder-canvas__action" data-inspect-scheduler aria-label="Inspect scheduler">Inspect</button>
+      </section>
+      <section class="reminder-canvas__node reminder-canvas__browser" aria-label="Staff browser" data-node="browser">
+        <header><h3>Staff browser</h3></header>
           <div class="reminder-demo__desktop" hidden>
             <button type="button" class="ta-btn ta-btn--primary" data-open>Open browser</button>
           </div>
@@ -81,8 +77,33 @@ export async function mount(element) {
               <button type="button" data-rerun>Run again &amp; view report</button>
             </div>
           </div>
+      </section>
+      <section class="reminder-canvas__node reminder-canvas__server" aria-label="Monitor server" data-node="monitor">
+        <header><h3>Monitor</h3><span>Report server</span></header>
+        <p data-server-status></p>
+        <button class="reminder-canvas__action" type="button" data-inspect-server aria-controls="reminder-backend-view" aria-expanded="false">Inspect server</button>
+      </section>
+      <section class="reminder-demo__inbox reminder-canvas__node" aria-label="Mail inbox" data-node="inbox">
+        <header><h3>Mail inbox</h3><span data-inbox-count></span></header>
+        <div class="reminder-demo__mailboxes" aria-label="Mailboxes" role="group">
+          <button type="button" aria-pressed="true" data-mailbox="shared">Support Staff</button>
+          <button type="button" aria-pressed="false" data-mailbox="staff">Staff</button>
         </div>
-        <div id="reminder-backend-view" role="tabpanel" aria-labelledby="reminder-backend-tab" hidden>
+        <p data-empty>This inbox is empty.</p>
+        <ol aria-label="Reminders" aria-live="polite"></ol>
+      </section>
+    </section>
+    <section class="reminder-demo__property" aria-label="Property check" data-check>
+      <h3>At most one reminder per inbox per day</h3>
+      <div role="status" aria-atomic="true"><strong data-check-label></strong><span data-check-details></span></div>
+    </section>
+    <section id="reminder-backend-view" class="reminder-demo__backend" aria-label="Monitor backend" hidden>
+      <header class="reminder-demo__backend-header">
+        <h3>Inside Monitor</h3>
+        <button type="button" class="reminder-canvas__action" data-close-backend>Close inspector</button>
+      </header>
+      <div class="reminder-demo__backend-layout">
+        <div>
           <div class="reminder-demo__services">
             <section aria-label="Scheduler">
               <h3>Scheduler</h3><p data-schedule></p>
@@ -101,29 +122,20 @@ export async function mount(element) {
             </section>
             <section aria-label="Mail delivery"><h3>Mail delivery</h3><p data-delivery></p></section>
           </div>
-          <section class="reminder-demo__activity" aria-label="Backend activity">
-            <div class="reminder-demo__activity-heading">
-              <h3>Activity</h3>
-              <label>Report run <select data-run-filter><option value="">All runs</option></select></label>
-            </div>
-            <ol></ol>
-          </section>
+          <div class="reminder-demo__actors" aria-label="Running actors"></div>
         </div>
+        <section class="reminder-demo__activity" aria-label="Backend activity">
+          <div class="reminder-demo__activity-heading">
+            <h3>Activity</h3>
+            <label>Report run <select data-run-filter><option value="">All runs</option></select></label>
+          </div>
+          <ol></ol>
+        </section>
       </div>
-      <section class="reminder-demo__inbox" aria-label="Mail inbox">
-        <h3>Mail inbox</h3>
-        <div class="reminder-demo__mailboxes" aria-label="Mailboxes" role="group">
-          <button type="button" aria-pressed="true" data-mailbox="shared">Support Staff</button>
-          <button type="button" aria-pressed="false" data-mailbox="staff">Staff</button>
-        </div>
-        <p data-empty>This inbox is empty.</p>
-        <ol aria-label="Reminders" aria-live="polite"></ol>
-      </section>
-    </div>
+    </section>
   `;
 
   const select = selector => panel.querySelector(selector);
-  const tabs = Array.from(panel.querySelectorAll('[role="tab"]'));
   const mailboxButtons = Array.from(panel.querySelectorAll('[data-mailbox]'));
 
   const propertyPanel = select('[data-check]');
@@ -145,19 +157,16 @@ export async function mount(element) {
 
   const tabStrip = select('.reminder-demo__browser-tabs');
   const runFilter = select('[data-run-filter]');
-  const showCanvas = mountCanvas(select('.reminder-canvas'), sources, part => {
-    if (part === 'browser') selectTab(tabs[0]);
-    else if (part !== 'inbox' && part !== 'property') selectTab(tabs[1]);
-    const destinations = {
-      inbox: '.reminder-demo__inbox', property: '[data-check]', scheduler: '[data-run-now]',
-      recipients: '[data-toggle-record]', monitor: '.reminder-demo__activity', worker: '[data-job]',
-      delivery: '[data-delivery]', browser: '.reminder-demo__workspace',
-    };
-    select(destinations[part]).dataset.canvasSelected = 'true';
-    for (const previous of panel.querySelectorAll('[data-canvas-selected]')) {
-      if (previous !== select(destinations[part])) delete previous.dataset.canvasSelected;
-    }
-  });
+  const inspector = select('#reminder-backend-view');
+  const inspectServer = select('[data-inspect-server]');
+  const showCanvas = mountCanvas(select('.reminder-canvas'), select('.reminder-demo__actors'), sources);
+
+  function openInspector(focus) {
+    inspector.hidden = false;
+    inspectServer.setAttribute('aria-expanded', 'true');
+    focus.focus();
+  }
+
   let shownTabs;
   let shownNotices;
 
@@ -203,6 +212,13 @@ export async function mount(element) {
     const notices = state.notices[mailbox];
     showProperty(state.property);
     showCanvas(state, actorStates);
+    const count = notices.length;
+    select('[data-inbox-count]').textContent = `${count} ${count === 1 ? 'message' : 'messages'}`;
+    select('[data-schedule-clock]').textContent = timeLabel(state.nextSchedule);
+    select('[data-schedule-state]').textContent = state.schedulerPaused ? 'Paused' : 'Next report';
+    select('[data-server-status]').textContent = state.job
+      ? `Running report #${state.job.run}`
+      : latest ? `Report #${latest.id} finished at ${timeLabel(latest.finish)}` : 'Waiting for a report';
     showBrowserTabs(browser);
     select('[data-back]').disabled = !browser.canBack;
     select('[data-forward]').disabled = !browser.canForward;
@@ -259,11 +275,15 @@ export async function mount(element) {
         trace.type = 'button';
         trace.addEventListener('click', () => {
           selectedRun = String(notice.run);
-          selectTab(tabs[1]);
           show();
-          runFilter.focus();
+          openInspector(runFilter);
         });
         row.append(textNode('strong', 'Verify last month'), textNode('time', timeLabel(notice.time)), trace);
+        if (state.property.status === 'failed' && state.property.recipient === (mailbox === 'shared' ? 'Support Staff' : 'Staff')
+            && state.property.run === notice.run) {
+          row.dataset.duplicate = 'true';
+          row.append(textNode('small', 'Duplicate reminder'));
+        }
         return row;
       });
       select('.reminder-demo__inbox ol').replaceChildren(...mail.reverse());
@@ -279,26 +299,13 @@ export async function mount(element) {
     return pending;
   }
 
-  function selectTab(selected) {
-    for (const tab of tabs) {
-      const active = tab === selected;
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-      select(`#${tab.getAttribute('aria-controls')}`).hidden = !active;
-    }
-  }
-
-  for (const tab of tabs) {
-    tab.addEventListener('click', () => selectTab(tab));
-    tab.addEventListener('keydown', event => {
-      const target = { ArrowLeft: tabs.find(other => other !== tab), ArrowRight: tabs.find(other => other !== tab),
-        Home: tabs[0], End: tabs.at(-1) }[event.key];
-      if (!target) return;
-      event.preventDefault();
-      selectTab(target);
-      target.focus();
-    });
-  }
+  inspectServer.addEventListener('click', () => openInspector(select('[data-close-backend]')));
+  select('[data-inspect-scheduler]').addEventListener('click', () => openInspector(select('[data-run-now]')));
+  select('[data-close-backend]').addEventListener('click', () => {
+    inspector.hidden = true;
+    inspectServer.setAttribute('aria-expanded', 'false');
+    inspectServer.focus();
+  });
 
   function tick() {
     timer = setTimeout(async () => {
@@ -337,7 +344,8 @@ export async function mount(element) {
       world = await createWorld(chart);
       mailbox = 'shared';
       selectedRun = '';
-      selectTab(tabs[0]);
+      inspector.hidden = true;
+      inspectServer.setAttribute('aria-expanded', 'false');
     });
   });
 
@@ -372,6 +380,6 @@ export async function mount(element) {
   });
   select('[data-rerun]').addEventListener('click', () => apply(() => world.navigate(rerun)));
 
-  show();
   element.replaceChildren(panel);
+  show();
 }

@@ -15,9 +15,9 @@
   <section id="investigation">
     <heading>Reproduce a bug without affecting users</heading>
     <p>A user reports a bug. How do you make it happen again without affecting real users? With tinyactors, you can run your app’s logic against simulated services.</p>
-    <p>Monitor runs a daily report and emails a reminder. Advance the clock or use the staff browser. Select a component on the map to inspect it.</p>
+    <p>Monitor runs a daily report and emails a reminder. Advance the clock three minutes to see the first reminder arrive. Open the Monitor server to inspect the actors and messages behind a report.</p>
     <playground src="../../examples/reminder-investigation/inbox.mjs">
-      <description>The map shows the participants in the running simulation and the messages they exchange. In the shared inbox, select a reminder’s Report run link to trace what sent it.</description>
+      <description>The browser and inbox are part of the map. The connections show where the running simulation sends messages. In the shared inbox, select a reminder’s Report run link to trace what sent it.</description>
     </playground>
     <p>This simulation adapts a <link href="https://dxdev.com/blog/leftover-browser-tab-duplicate-emails/">real duplicate-email investigation</link>. The team expected one reminder. Their shared inbox received three copies.</p>
   </section>
