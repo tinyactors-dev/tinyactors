@@ -1,0 +1,33 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="outbox" initial="draft">
+  <datamodel>
+    <data id="letter" expr="null"/>
+  </datamodel>
+  <state id="draft">
+    <transition event="mail.send" target="holding">
+      <assign location="letter" expr="_event.data"/>
+    </transition>
+  </state>
+  <state id="holding">
+    <onentry>
+      <send event="hold.elapsed" delay="8s" id="undo-window"/>
+      <send type="urn:undo-send:compose" event="outbox.held"/>
+    </onentry>
+    <transition event="mail.undo" target="draft">
+      <cancel sendid="undo-window"/>
+      <send type="urn:undo-send:compose" event="outbox.restored"/>
+    </transition>
+    <transition event="hold.elapsed" target="delivering">
+      <send type="urn:undo-send:mail" event="mail.deliver">
+        <param name="message" expr="letter"/>
+      </send>
+    </transition>
+  </state>
+  <state id="delivering">
+    <transition event="delivery.accepted" target="sent"/>
+    <transition event="delivery.rejected" target="draft">
+      <send type="urn:undo-send:compose" event="outbox.rejected"/>
+    </transition>
+  </state>
+  <state id="sent"/>
+</scxml>

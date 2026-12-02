@@ -2023,3 +2023,195 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
 .reminder-canvas__definition { padding: var(--space-2); background: var(--surface-1); }
 .reminder-canvas__definition p { overflow-wrap: anywhere; }
 .reminder-canvas__definition pre { max-width: 100%; overflow: auto; }
+
+.undo-mail {
+  --mail-gap: 22px;
+  min-width: 0;
+  overflow: clip;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+  color: var(--fg-1);
+  font: var(--type-body-sm);
+}
+.undo-mail [hidden] { display: none; }
+.undo-mail h3, .undo-mail h4, .undo-mail p { margin: 0; }
+.undo-mail h3 { font: var(--type-h3); }
+.undo-mail__toolbar, .undo-mail__clock, .undo-mail__path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.undo-mail__toolbar {
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-1);
+}
+.undo-mail__toolbar [aria-current] { font-weight: var(--fw-semibold); }
+.undo-mail__text-button {
+  min-height: 2rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--bg-app);
+  color: var(--fg-1);
+  cursor: pointer;
+  font: var(--type-ui);
+}
+.undo-mail__text-button:disabled { opacity: .46; cursor: default; }
+.undo-mail__layout { display: grid; grid-template-columns: minmax(0, 3.25fr) minmax(14rem, 1fr); }
+.undo-mail__stage {
+  min-width: 0;
+  background-color: var(--bg-app);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--fg-2) 28%, transparent) 1px, transparent 1px);
+  background-size: 15px 15px;
+}
+.undo-mail__map {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.38fr) minmax(6.6rem, .62fr) minmax(0, 1fr);
+  gap: var(--mail-gap);
+  padding: clamp(14px, 2.8vw, 36px);
+}
+.undo-mail__card {
+  min-width: 0;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+.undo-mail__compose { border-top: 2px solid var(--accent); }
+.undo-mail__compose h3 { padding: var(--space-3); }
+.undo-mail__address, .undo-mail__subject {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: 3.05rem minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-1);
+}
+.undo-mail__address > span, .undo-mail__subject > span { color: var(--fg-2); }
+.undo-mail__subject input, .undo-mail__compose textarea {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg-1);
+  font: inherit;
+}
+.undo-mail__subject input { padding: 0; }
+.undo-mail__compose textarea {
+  display: block;
+  padding: var(--space-3);
+  resize: vertical;
+  border-top: 1px solid var(--border-1);
+}
+.undo-mail__compose footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-1);
+}
+.undo-mail__compose footer > span { color: var(--fg-2); }
+.undo-mail__outbox {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: var(--space-1);
+  min-height: 5.5rem;
+  padding: var(--space-2);
+  color: var(--fg-1);
+  text-align: left;
+  cursor: pointer;
+  font: var(--type-ui);
+}
+.undo-mail__outbox strong { font: var(--type-h3); }
+.undo-mail__outbox span { color: var(--fg-2); }
+.undo-mail__outbox progress { width: 100%; height: 5px; accent-color: var(--accent); }
+.undo-mail__outbox::before, .undo-mail__outbox::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: var(--mail-gap);
+  border-top: 1px solid var(--border-2);
+  pointer-events: none;
+}
+.undo-mail__outbox::before { right: 100%; }
+.undo-mail__outbox::after { left: 100%; }
+.undo-mail[data-mail-state="holding"] .undo-mail__outbox,
+.undo-mail[data-mail-state="holding"] .undo-mail__outbox::before,
+.undo-mail[data-mail-state="sent"] .undo-mail__outbox::after { border-color: var(--accent); }
+.undo-mail__outbox:hover { background: var(--state-running-bg); }
+.undo-mail__inbox header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+.undo-mail__avatar {
+  display: grid;
+  flex: 0 0 1.8rem;
+  place-items: center;
+  height: 1.8rem;
+  border-radius: 50%;
+  background: var(--state-running-bg);
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
+}
+.undo-mail__inbox header div span, .undo-mail__inbox > p { color: var(--fg-2); }
+.undo-mail__inbox > p, .undo-mail__inbox article {
+  padding: var(--space-3);
+  border-top: 1px solid var(--border-1);
+}
+.undo-mail__inbox article { box-shadow: inset 2px 0 var(--accent); overflow-wrap: anywhere; }
+.undo-mail__inbox article p { white-space: pre-wrap; }
+.undo-mail__sender { color: var(--accent); font-weight: var(--fw-semibold); }
+.undo-mail__inbox h4 { margin: var(--space-1) 0; font: var(--type-h3); }
+.undo-mail__focused { min-height: 18rem; padding: clamp(14px, 3vw, 36px); }
+.undo-mail__focused-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-2); }
+.undo-mail__focused pre { max-height: 18rem; overflow: auto; }
+.undo-mail__focused summary { cursor: pointer; }
+.undo-mail__states { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.undo-mail__states span {
+  padding: var(--space-2);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+}
+.undo-mail__states [aria-current] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--state-running-bg);
+}
+.undo-mail__messages { min-width: 0; padding: var(--space-3); border-left: 1px solid var(--border-1); }
+.undo-mail__messages > p { margin-top: var(--space-2); color: var(--fg-2); }
+.undo-mail__messages ol { max-height: 22rem; overflow: auto; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.undo-mail__messages li { padding: var(--space-2) 0; border-top: 1px solid var(--border-1); }
+.undo-mail__messages summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px var(--space-2);
+  cursor: pointer;
+}
+.undo-mail__messages summary time, .undo-mail__messages summary small { color: var(--fg-2); }
+.undo-mail__messages summary small { grid-column: 2; }
+.undo-mail__messages li code { display: block; margin-top: var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 960px) {
+  .undo-mail__layout { grid-template-columns: minmax(0, 1fr); }
+  .undo-mail__messages { border-left: 0; border-top: 1px solid var(--border-1); }
+}
+@media (max-width: 580px) {
+  .undo-mail__map { grid-template-columns: minmax(0, 1fr); }
+  .undo-mail__outbox { min-height: 4rem; }
+  .undo-mail__outbox::before, .undo-mail__outbox::after {
+    left: 50%;
+    top: auto;
+    width: 0;
+    height: var(--mail-gap);
+    border-top: 0;
+    border-left: 1px solid var(--border-2);
+  }
+  .undo-mail__outbox::before { bottom: 100%; }
+  .undo-mail__outbox::after { top: 100%; }
+}

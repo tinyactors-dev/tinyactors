@@ -1,0 +1,3 @@
+Undo before the deadline restores the draft without delivering it.
+At the deadline, the same statechart asks the mail handler to deliver the message.
+A failed delivery returns to the draft.
