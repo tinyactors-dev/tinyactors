@@ -1954,11 +1954,7 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
   background: var(--surface-1);
   font: var(--type-ui);
 }
-.reminder-zoom__path > :not(:first-child)::before {
-  content: "›";
-  margin-inline-end: var(--space-2);
-  color: var(--fg-2);
-}
+.reminder-zoom__separator { color: var(--fg-2); }
 .reminder-zoom__path button,
 .reminder-canvas__node-link {
   border: 0;

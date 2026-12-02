@@ -38,7 +38,7 @@ export function mountZoom(stage) {
 
     const trail = [];
     for (let next = id; next; next = places[next].parent) trail.unshift(next);
-    path.replaceChildren(...trail.map(view => {
+    path.replaceChildren(...trail.flatMap((view, index) => {
       const current = view === active;
       const crumb = document.createElement(current ? 'span' : 'button');
       crumb.textContent = places[view].label;
@@ -49,7 +49,12 @@ export function mountZoom(stage) {
         crumb.type = 'button';
         crumb.dataset.openView = view;
       }
-      return crumb;
+      if (index === 0) return [crumb];
+      const separator = document.createElement('span');
+      separator.className = 'reminder-zoom__separator';
+      separator.setAttribute('aria-hidden', 'true');
+      separator.textContent = '›';
+      return [separator, crumb];
     }));
 
     const room = rooms.get(id);
