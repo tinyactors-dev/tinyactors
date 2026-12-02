@@ -19,9 +19,10 @@ const leaves=state=>typeof state==='string'?[state]:state&&typeof state==='objec
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 export class LabEngine {
-  /** {tinyactors, sources: [[path, text]], post(message), datamodel} */
-  constructor({tinyactors,sources,post,datamodel='quickjs'}) {
-    this.tinyactors=tinyactors;this.sources=new Map(sources);this.post=post;this.datamodel=datamodel;
+  /** {tinyactors, sources: [[path, text]], post(message), datamodel, image}: image, the
+   *  charts compiled ahead (site/stage-lab.mjs), or none to compile them here. */
+  constructor({tinyactors,sources,post,datamodel='quickjs',image}) {
+    this.tinyactors=tinyactors;this.image=image;this.sources=new Map(sources);this.post=post;this.datamodel=datamodel;
     this.scenarios=[...this.sources.keys()].filter(path=>path.startsWith('lab/scenarios/')).map(path=>({file:path.slice('lab/scenarios/'.length),...readScenario(this.sources.get(path))}));
     this.queue=Promise.resolve();this.world=null;this.scenario=null;this.next=0;this.running=false;this.generation=0;
   }
@@ -50,7 +51,7 @@ export class LabEngine {
     finally{this.busy=false;await this.inspectAll();this.browserState(browser);this.progress()}
   }
   async ready() {
-    this.image=await compileImage(this.tinyactors,[...this.sources.keys()].filter(p=>p.startsWith('charts/')).map(p=>p.slice('charts/'.length)),async path=>{const text=this.sources.get(path);if(text===undefined)throw Error('No source '+path);return text});
+    if(!this.image)this.image=await compileImage(this.tinyactors,[...this.sources.keys()].filter(p=>p.startsWith('charts/')).map(p=>p.slice('charts/'.length)),async path=>{const text=this.sources.get(path);if(text===undefined)throw Error('No source '+path);return text});
     this.emit('ready',{scenarios:this.scenarios.map(s=>({file:s.file,title:s.title,description:s.description}))});
   }
   label(person){return this.scenario?.cast.find(m=>m.kind==='person'&&m.name===person)?.label?.split(' and ')[0]||person}

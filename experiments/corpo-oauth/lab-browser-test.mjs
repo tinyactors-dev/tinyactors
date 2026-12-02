@@ -2,7 +2,7 @@
 // every scenario runs to its end with the engine in its Worker, the page
 // logs no console error, no task on the main thread takes longer than 50 ms
 // while a scenario runs, and <scxml-view> shows a party's active states after
-// a named step. With LAB_SCREENSHOTS=dir it also saves the page in light,
+// a named step, and the page is ready to step within ten seconds. With LAB_SCREENSHOTS=dir it also saves the page in light,
 // dark and at phone width.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -43,9 +43,10 @@ async function open({width=1440,height=1000,scheme='light'}={}) {
     window.longTasks=[];window.measuring=false;
     new PerformanceObserver(list=>{for(const entry of list.getEntries())window.longTasks.push({duration:entry.duration,start:entry.startTime,during:window.measuring})}).observe({type:'longtask',buffered:true});
   });
+  const started=Date.now();
   await page.goto(base);
   await page.waitForFunction(()=>window.labState?.scenarios?.length>0&&document.body.dataset.state==='idle',null,{timeout:600000});
-  return {context,page,errors};
+  return {context,page,errors,startup:Date.now()-started};
 }
 const select=async(page,file)=>{
   await page.selectOption('#scenario',file);
@@ -59,8 +60,11 @@ const runToEnd=async page=>{
 };
 
 try{
-  const {context,page,errors}=await open();
+  const {context,page,errors,startup}=await open();
   assert.equal(await page.evaluate(()=>window.labEngine),'worker','the engine runs in a Worker');
+  // The charts arrive compiled (lab-image.tai): compiling them in the page took most of a minute.
+  console.log('lab in Chromium: ready to step '+startup+' ms after the page was opened');
+  assert.ok(startup<10000,'the lab took '+startup+' ms to be ready');
   const files=await page.evaluate(()=>window.labState.scenarios.map(s=>s.file));
   assert.ok(files.includes('upstream-login.xml')&&files.length>=3,files.join());
   for(const file of files){
