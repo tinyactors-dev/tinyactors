@@ -20,8 +20,17 @@ run `share set-public` for this VM.
 Needs Ubuntu 24.04 with Node 24, Python 3, `openssl`, `curl` and outbound
 network to GitHub releases and npm (exe.dev's default image has them).
 
+The VM runs a git checkout of the pushed commit, never a copy of a working
+tree: the claims are green only when their evidence was recorded at the
+current source fingerprint, a hash of every source file, and a copy that keeps
+a file the repository deleted has another fingerprint, so every claim on it
+reads stale (it happened: decision 15's and 17's deleted files left the VM at 0
+green).
+
 ```sh
-# copy the project (without node_modules, build/, .tools/) to ~/corpo-oauth, then:
+git clone --filter=blob:none --sparse https://github.com/tinyactors-dev/tinyactors.git ~/tinyactors
+git -C ~/tinyactors sparse-checkout set experiments/corpo-oauth
+ln -s ~/tinyactors/experiments/corpo-oauth ~/corpo-oauth
 cd ~/corpo-oauth
 bash site/setup-vm.sh                       # PUBLIC_HOST defaults to $(hostname).exe.xyz
 OWNER_EMAIL=you@example.com bash site/setup-vm.sh   # optional: owner pages require this email
@@ -38,6 +47,21 @@ verifier tests when `build/verify/` has no report (several minutes;
 outside the project; the two systemd units; and a check, including
 `site/provider-smoke.mjs` (a whole authorization code flow through the
 fixture sign-in). It is safe to run again.
+
+## Updating
+
+```sh
+cd ~/tinyactors && git fetch -q origin main && git reset -q --hard origin/main
+cd ~/corpo-oauth && npm install && for c in profiles parameters compatibility contracts xstate; do node compile-$c.mjs; done
+python3 fingerprint.py      # must equal the fingerprint the evidence was recorded at
+```
+
+Evidence (`evidence/`) is not in git: copy the directory from the machine
+that ran `scripts/check.sh` at the same commit, or run it here. Then
+`python3 build-progress.py`, `node site/stage-lab.mjs`,
+`python3 scripts/stage-dashboard.py`, and restart the services. A pilot's
+evidence about another company's service (`evidence/verify-pilot-*.xml`) goes
+to the private VM only.
 
 ## Restart, logs, status
 
