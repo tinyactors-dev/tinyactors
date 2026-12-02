@@ -378,9 +378,13 @@ it, not in it.
 - A step function in C, or the host API with a cheaper state copy?
 - The manifest's relation to the `<system>` manifest core's command
   compiles: one document, or the manifest names the system.
-- The schema language for event data, which is JSON-like values, not XML:
-  XML Schema, JSON Schema, or a small vocabulary of our own that sxml can
-  still validate.
+- The schema language for event data, which is JSON-like values, not XML.
+  No new dependency for it (sxml is not one, decided 2026-12-02): either
+  the checker validates the manifest and a small schema vocabulary of our
+  own itself, reading XML with the reader core's tools already have
+  (txml), and reports errors at their line as the compiler does; or the
+  first version has no message schemas, and the drivers' messages are
+  their own test.
 - The choice processor's type name, and whether core's command and every
   binding ship its seeded implementation, so that charts using it run
   anywhere.
