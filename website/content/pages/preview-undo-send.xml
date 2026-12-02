@@ -1,33 +1,120 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="preview-undo-send" path="/preview/undo-send/" preview="true">
-  <title>tinyactors · Undo Send preview</title>
-  <description>See what Send does in a simulated email app, then check whether an undone send reaches the mail handler.</description>
+  <title>tinyactors · Verifiable logic for live systems</title>
+  <description>An open-source runtime for statecharts that you can simulate, inspect and update inside your application.</description>
   <purpose kind="pitch" for="workflow-tester agent-platform tech-lead"/>
 
   <hero>
     <headline>Verifiable logic for live systems</headline>
-    <lede>tinyactors runs the rules that tell your application how to respond to events. Run those same rules in a simulation. Give them a clock you control and services you can inspect.</lede>
+    <lede>tinyactors runs the rules that tell your application how to respond to events. Run those same rules in tests with a clock you control, then inspect the decisions they make in production.</lede>
+    <stats>
+      <stat to="performance" section="actors"><value>532 B</value><label>Per started counter actor in Node.js</label></stat>
+      <stat to="performance" section="actors"><value>4 million</value><label>Counter actors measured in one process</label></stat>
+      <stat to="performance" section="correctness"><value>191</value><label>Automated tests for the statechart standard</label></stat>
+    </stats>
     <actions>
-      <action to="preview-undo-send" section="investigation">Try Undo Send</action>
+      <action to="docs-quickstart">Start building</action>
+      <action to="docs-agents">Build with a coding agent</action>
     </actions>
   </hero>
 
-  <section id="investigation">
-    <heading>Check what happens after Send</heading>
-    <p>This is a simulated email app with a draft and a test inbox. Everything stays on this page. Click Send and follow the message in the outbox.</p>
-    <p>To check Undo just before delivery, choose <strong>Pause at 1 s left</strong>, then <strong>Undo</strong> and <strong>Check at deadline</strong>.</p>
-    <playground src="../../examples/undo-send/page.mjs">
-      <description>The outbox holds the message for eight seconds. Undo restores the draft. When the timer runs out, the outbox asks the mail handler to deliver the message.</description>
-    </playground>
+  <section id="use-cases">
+    <heading>What to build with tinyactors</heading>
+    <features>
+      <feature to="recipes" section="workflows"><name>Background jobs</name><text>Put retries, timeouts and cancellation in the job’s statechart.</text></feature>
+      <feature to="recipes" section="sessions"><name>Sessions and connections</name><text>Give each session its own state, limits and timers.</text></feature>
+      <feature to="recipes" section="realtime"><name>Real-time applications</name><text>Track subscriptions and connection state as clients join, leave and reconnect.</text></feature>
+      <feature to="recipes" section="workflows"><name>Multi-step workflows</name><text>Coordinate approvals, deadlines and work waiting on other services.</text></feature>
+    </features>
+  </section>
+
+  <section id="capacity">
+    <heading>Run millions of actors in one process</heading>
+    <p>One process can host statecharts for individual jobs, connections and sessions. Each running chart is an actor with its own state, mailbox and timers.</p>
+    <p>The <link to="performance" section="actors">memory benchmark</link> measures a one-variable counter with tracing enabled, using Node.js and the native datamodel. The 532-byte figure is for a population of one million.</p>
+    <actions>
+      <action to="performance" section="scale">Read the scaling results</action>
+      <action to="performance" section="lab">Measure on your device</action>
+    </actions>
   </section>
 
   <section id="simulation">
-    <heading>Run the same chart in production</heading>
-    <p>Click Outbox to see the statechart. It decides when Undo can restore the draft and when to hand the message to the mail handler. The check above looks for that delivery request in the actual message trail.</p>
-    <p>This simulator gives the chart a clock you can control and a mail handler that fills your test inbox. In production, the same chart can use a real-time clock and your email provider.</p>
+    <heading>Test the logic you run in production</heading>
+    <p>Start from the same state and repeat the same events, clock advances and service replies to reproduce a run. The rules are stored in a statechart, which describes how events move an actor from one state to another.</p>
+    <features>
+      <feature to="guide-testing"><name>Control time and service replies</name><text>Step through timeouts and retries with a simulated clock and handlers your tests supply.</text></feature>
+      <feature to="property-testing"><name>Check a rule across many runs</name><text>Generate sequences in your tests and assert what must hold after each run.</text></feature>
+    </features>
+  </section>
+
+  <section id="updates">
+    <heading>Update charts while your application runs</heading>
+    <p>Load a new version of a compiled chart into the running host. New actors start on it. Existing actors can finish on the old version or move to the new one at a stable point.</p>
+    <table>
+      <head><cell>Actor</cell><cell>What happens when you load a new chart</cell></head>
+      <row><cell>New</cell><cell>Starts on the new version.</cell></row>
+      <row><cell>Already running</cell><cell>Continues on the version it started on.</cell></row>
+      <row><cell>Explicitly migrated</cell><cell>Moves to the new version and keeps its session ID.</cell></row>
+    </table>
     <actions>
-      <action to="guide-io-processors">Connect your own services</action>
-      <action to="guide-testing">Build your first simulation test</action>
+      <action to="guide-migration">Read the migration guide</action>
+    </actions>
+  </section>
+
+  <section id="runtimes">
+    <heading>Use the runtime you already have</heading>
+    <p>The same C engine powers the Node.js and Python bindings and the WebAssembly package. You can also embed it directly in a C application.</p>
+    <features>
+      <feature to="docs-node"><name>Node.js and Bun</name><text>Install the native binding for JavaScript and TypeScript.</text></feature>
+      <feature to="docs-python"><name>Python</name><text>Run a host through the Python binding.</text></feature>
+      <feature to="guide-browser"><name>Browser</name><text>Run charts in the browser with WebAssembly.</text></feature>
+      <feature to="docs-quickstart" section="run"><name>C</name><text>Embed the core in a native application.</text></feature>
+    </features>
+  </section>
+
+  <section id="tools">
+    <heading>Tools for development and production</heading>
+    <features>
+      <feature to="guide-inspection"><name>Live inspection</name><text>Read an actor’s active states, variables, mailbox and delayed sends.</text></feature>
+      <feature to="telemetry"><name>OpenTelemetry</name><text>Follow events and transitions across actors with traces, logs and metrics.</text></feature>
+      <feature to="cli-ci"><name>Chart checks in CI</name><text>Compile charts, check them for warnings and compare versions before deploying.</text></feature>
+      <feature to="inspector"><name>Snapshot inspector</name><text>Open a captured host in the browser and inspect the state it held at capture time.</text></feature>
+      <feature to="guide-hibernation"><name>Actor hibernation</name><text>Move idle actors out of memory through a store your application provides.</text></feature>
+      <feature to="docs-agents"><name>Coding agent support</name><text>Give your agent the docs and the skill for writing and testing charts.</text></feature>
+    </features>
+  </section>
+
+  <section id="deployment">
+    <heading>Embed tinyactors in your application</heading>
+    <p>The host runs inside your process. Statecharts request outside work by sending events to handlers you supply. Those handlers connect to the services and storage your application already uses.</p>
+    <install>
+      <command package="node" guide="https://github.com/tinyactors-dev/tinyactors-napi#readme">npm install @tinyactors/node</command>
+      <command package="python" guide="https://github.com/tinyactors-dev/tinyactors-cpython#readme">pip install tinyactors</command>
+      <command package="wasm" guide="https://tinyactors.dev/guides/browser/">npm install @tinyactors/wasm</command>
+      <command package="c" guide="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-core/docs/embedding.md">curl -L https://github.com/tinyactors-dev/tinyactors-core/releases/download/v{version}/tinyactors-{version}-src.tar.gz | tar xz</command>
+    </install>
+    <actions>
+      <action to="architecture">Read the architecture</action>
+      <action to="guide-io-processors">Connect your services</action>
+    </actions>
+  </section>
+
+  <section id="questions">
+    <heading>Frequently asked questions</heading>
+    <list as="questions">
+      <item><term>What is a statechart?</term><text>A statechart describes the states a part of your application can be in, the events it responds to and the transitions those events cause. tinyactors uses the <link to="docs-statecharts">W3C SCXML standard</link>.</text></item>
+      <item><term>What happens if the process stops?</term><text>Actors live in process memory. Save the records your application needs to rebuild them, including any deadlines it must honor after a restart. Read the <link to="when-to-use" section="crash">recovery options</link>.</text></item>
+      <item><term>How do I run actors across machines?</term><text>Run a host in each process and provide a <link to="guide-other-systems">transport between hosts</link>. Your application handles actor placement and failover.</text></item>
+      <item><term>Is tinyactors open source?</term><text>Yes. The <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/LICENSE">source is MIT-licensed</link>. The packages are at version 0.x and the APIs can still change.</text></item>
+    </list>
+  </section>
+
+  <section id="start" layout="closing">
+    <heading>Build with verifiable logic</heading>
+    <p>Start with one part of your application. Put its rules in a statechart and test what happens as events arrive.</p>
+    <actions>
+      <action to="docs-quickstart">Start building</action>
+      <action to="docs-agents">Build with a coding agent</action>
     </actions>
   </section>
 </page>

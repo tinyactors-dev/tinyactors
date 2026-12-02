@@ -178,6 +178,7 @@ p code, li code, h1 code, h2 code, h3 code, figcaption code {
 .hero__sheet { padding: 0; background: transparent; }
 .hero__body { padding: var(--space-16) var(--space-12) var(--space-12); }
 .hero__headline { font: var(--type-display); letter-spacing: var(--tracking-display); max-width: 14em; }
+.hero__body:has(> .stats) > .hero__headline { max-width: none; text-wrap: balance; }
 .hero__lede { font: var(--type-prose); font-size: 20px; color: var(--fg-2); max-width: 36em; margin-top: var(--space-6); }
 
 .install { display: grid; gap: var(--space-2); max-width: 36em; margin-top: var(--space-8); }
@@ -233,7 +234,7 @@ summary.changelog__title { cursor: pointer; }
 .platform__icon { width: 1.15em; height: 1.15em; flex: none; }
 .ta-tab .platform__icon { width: 18px; height: 18px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.section__head { max-width: var(--prose-max); margin-bottom: var(--space-6); }
+.section__head { margin-bottom: var(--space-6); }
 .section__head h2 { font: var(--type-h1); letter-spacing: var(--tracking-display); }
 /* A section's heading links to itself: a mark appears beside it on hover and focus. */
 .section__anchor { color: inherit; text-decoration: none; }
@@ -1421,7 +1422,6 @@ h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-ser
 .feature__name { margin: 0; font: var(--type-h3); color: var(--fg-1); }
 .feature__link { color: inherit; text-decoration: none; }
 .feature__link::before { content: ""; position: absolute; inset: 0; }
-.feature__link::after { content: " →"; color: var(--fg-3); }
 .feature__link:focus-visible { outline: none; }
 .feature:has(.feature__link:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .feature__text { margin: 0; font: var(--type-body); color: var(--fg-2); }
