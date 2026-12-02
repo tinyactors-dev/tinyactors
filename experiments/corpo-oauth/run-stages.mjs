@@ -61,11 +61,24 @@ function run([name, file, extra = {}]) {
   });
 }
 
+// A stage that builds a lab world (lab/world.mjs, directly or through the client
+// verifier's kit) holds several gigabytes at its peak; two of them side by side
+// overrun a container's memory and the kernel kills both. They take one heavy
+// slot, one at a time, while the other stages run beside them.
+const heavy = ([, file]) => file.endsWith('.mjs') && /lab\/world\.mjs|client-test-kit\.mjs/.test(readFileSync(file, 'utf8'));
+let heavySlot = Promise.resolve();
+function runStage(stage) {
+  if (!heavy(stage)) return run(stage);
+  const turn = heavySlot.then(() => run(stage));
+  heavySlot = turn.catch(() => {});
+  return turn;
+}
+
 const queue = [...selected];
 const results = [];
 await Promise.all(Array.from({length: Math.min(availableParallelism(), queue.length)}, async () => {
   while (queue.length) {
-    const result = await run(queue.shift());
+    const result = await runStage(queue.shift());
     results.push(result);
     console.log(`${{passed: 'pass', skipped: 'skip'}[result.status] ?? 'FAIL'} ${result.name} (${result.elapsedMs} ms)`);
   }
