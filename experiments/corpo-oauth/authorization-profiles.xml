@@ -14,7 +14,7 @@
  </p:profile>
  <p:profile xml:id="complete" oidc="true" code-pkce="required" implicit="true" request-objects="true" refresh="true">
   <p:response-type>code</p:response-type><p:response-type>id_token</p:response-type><p:response-type>id_token token</p:response-type><p:response-type>code id_token</p:response-type><p:response-type>code token</p:response-type><p:response-type>code id_token token</p:response-type>
-  <p:grant>authorization_code</p:grant><p:grant>refresh_token</p:grant><p:grant>implicit</p:grant><p:grant>client_credentials</p:grant><p:grant>urn:ietf:params:oauth:grant-type:device_code</p:grant>
+  <p:grant>authorization_code</p:grant><p:grant>refresh_token</p:grant><p:grant>implicit</p:grant><p:grant>client_credentials</p:grant><p:grant>urn:ietf:params:oauth:grant-type:device_code</p:grant><p:grant>urn:ietf:params:oauth:grant-type:jwt-bearer</p:grant>
   <p:scope>openid</p:scope><p:scope>mcp:read</p:scope><p:scope>offline_access</p:scope><p:scope>profile</p:scope><p:scope>email</p:scope><p:scope>address</p:scope><p:scope>phone</p:scope>
   <p:feature>claims-parameter</p:feature>
   <p:feature>aggregated-claims</p:feature>
@@ -65,6 +65,11 @@
   <p:feature>es256-signing</p:feature>
   <p:feature>dpop-access-binding</p:feature>
   <p:feature>client-attestation</p:feature>
+  <p:feature>jwt-bearer-grant</p:feature>
+  <p:feature>dpop-nonce</p:feature>
+  <p:feature>dpop-code-binding</p:feature>
+  <p:feature>jwt-secured-authorization-request</p:feature>
+  <p:feature>resource-client-attestation</p:feature>
   <h:p>Every optional feature of the specifications, switched on: the reference configuration that shows each optional feature working beside the others. An issuer takes the features it wants by listing them in its own profile; a profile that lists none offers none.</h:p>
  </p:profile>
 </p:profiles>

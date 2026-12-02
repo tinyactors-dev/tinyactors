@@ -204,7 +204,7 @@ export class EncryptionKeyring {
     return jwk?decrypt({jwk},jwe):{valid:false};
   }
 }
-/** The crypto processor's JWE messages (contracts/messages.xml: encrypt, decrypt,
+/** The crypto processor's JWE messages (contracts/messages.xsd: encrypt, decrypt,
     public-key), shared by every processor implementation. */
 export async function joseEffect(event,d,keyring,publicKeys={},options={}) {
   if(event==='encrypt'&&d.keyRef!==undefined){

@@ -1,0 +1,37 @@
+{
+  "name": "oauth-verify",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Verify a deployed OAuth 2.1 / OpenID Connect server or client against its specifications, claim by claim, with statecharts that play the counterparty",
+  "type": "module",
+  "bin": {
+    "oauth-verify": "./cli.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@tinyactors/node": "0.4.0",
+    "@tinyactors/sxml": "0.4.0"
+  },
+  "files": [
+    "cli.mjs",
+    "init.mjs",
+    "junit.mjs",
+    "run.mjs",
+    "run-client.mjs",
+    "contract.mjs",
+    "documents.mjs",
+    "probes.mjs",
+    "client-probes.mjs",
+    "certificates.mjs",
+    "charts/",
+    "contracts/",
+    "schemas/",
+    "pilot/network.mjs",
+    "pilot/contracts/",
+    "pilot/charts/",
+    "bindings/pilot-manual-sign-in.mjs",
+    "README.md"
+  ]
+}

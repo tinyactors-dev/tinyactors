@@ -21,5 +21,5 @@ function inspect(name){
  }
 }
 inspect('provider.mjs');
-for(const path of ['messages.schema.json','authorization-profiles.xml','compatibility.xml'])assert.ok(paths.has(path),'Missing runtime data: '+path);
+for(const path of ['contracts/messages.xsd','contracts/json.xsd','authorization-profiles.xml','compatibility.xml'])assert.ok(paths.has(path),'Missing runtime data: '+path);
 console.log('Runtime package import closure and private-state exclusions passed: '+seen.size+' modules/data files');

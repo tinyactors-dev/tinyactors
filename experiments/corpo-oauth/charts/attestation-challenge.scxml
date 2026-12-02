@@ -1,0 +1,100 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The challenge endpoint of draft-ietf-oauth-attestation-based-client-auth-12
+     (section 7.3; feature client-attestation): a POST answers a fresh, random
+     Challenge for the Client Attestation PoP JWT, kept five minutes and used once
+     (client-auth.scxml#challengeLoad), in an uncacheable JSON response. Where the
+     deployment requires DPoP nonces (RFC 9449 8, cfg.dpopNonce), the response also
+     carries a fresh DPoP nonce in the DPoP-Nonce header, so a client in DPoP
+     combined mode need not first be refused for want of one. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="attestation-challenge" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="currentTime" expr="0" />
+    <data id="challenge" expr="''" />
+    <data id="nonce" expr="''" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="offered">
+    <onentry>
+      <send event="request.deadline" id="requestDeadline" delay="10s" />
+    </onentry>
+    <onexit>
+      <cancel sendid="requestDeadline" />
+    </onexit>
+    <transition event="request.deadline" target="failure" />
+    <transition event="error.communication error.execution" target="failure" />
+    <state id="offered">
+      <transition cond="!offers(cfg,'client-attestation')" target="notFound" />
+      <transition target="clock" />
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="random">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="random">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="random">
+          <content expr="({count:2})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="saveChallenge">
+        <assign location="challenge" expr="_event.data.values[0]" />
+        <assign location="nonce" expr="dpopNonceRequired(cfg)?_event.data.values[1]:''" />
+      </transition>
+    </state>
+    <state id="saveChallenge">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="saveChallenge">
+          <content expr="({namespace:'attestation-challenges',key:challenge,value:{expires:currentTime+300,used:false}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted &amp;&amp; nonce!==''" target="saveNonce" />
+      <transition event="insert.ok" cond="_event.data.inserted" target="answered" />
+      <transition event="insert.ok" target="failure" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0092">client-attestation-12-b0092</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0104">client-attestation-12-b0104</h:a></h:p></h:aside>
+    </state>
+    <!-- A nonce from the challenge endpoint is not yet any client's: the token
+         endpoint accepts it from the first client that proves with it. -->
+    <state id="saveNonce">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="saveNonce">
+          <content expr="({namespace:'dpop-nonces',key:nonce,value:{client_id:null,expires:currentTime+300}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="answered" />
+      <transition event="insert.ok" target="failure" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0105">client-attestation-12-b0105</h:a></h:p></h:aside>
+    </state>
+    <final id="answered">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:200,headers:Object.assign({'Cache-Control':'no-store'},nonce?{'DPoP-Nonce':nonce}:{}),body:{attestation_challenge:challenge}})" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0107">client-attestation-12-b0107</h:a></h:p></h:aside>
+    </final>
+    <final id="notFound">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:404,headers:{'Cache-Control':'no-store'},body:{error:'not_found'}})" />
+        </send>
+      </onentry>
+    </final>
+    <transition event="done.state.active" target="completed" />
+  </state>
+  <final id="completed" />
+  <final id="failure">
+    <onentry>
+      <send type="urn:corpo:http" event="http.response" id="http.response">
+        <content expr="({requestId:req.requestId,status:503,headers:{'Cache-Control':'no-store'},body:{error:'temporarily_unavailable'}})" />
+      </send>
+    </onentry>
+  </final>
+</scxml>

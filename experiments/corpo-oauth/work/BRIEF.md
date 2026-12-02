@@ -64,7 +64,8 @@ agents, assert, write evidence the same way.
 
 Run a test with `node <name>-test.mjs`. Compile check of all charts:
 `.tools/tinyactors graph -f json charts/*.scxml >/dev/null` (or the test).
-After changing `contracts/messages.xml` run `node compile-contracts.mjs`;
+After changing `contracts/messages.xsd` run `node compile-contracts.mjs`
+(it compiles the contracts; `docs/CONTRACTS.md` says how to write one);
 after `policy.js` run `node compile-xstate.mjs`; after profiles
 `node compile-profiles.mjs`.
 
@@ -85,7 +86,7 @@ claims. Some files are shared.
   The coordinator merges these.
 - **Charts you own** (listed in your prompt) you may change freely. A chart you
   do not own, and the shared files `protocol/policy.js`, `gateway.mjs`,
-  `contracts/messages.xml`, `authorization-profiles.xml`,
+  `contracts/messages.xsd`, `authorization-profiles.xml`,
   `schemas/profiles.xsd`, `testing/*`, `lab/*`, `adapters.mjs`: make small,
   additive edits with the Edit tool (it fails if the file changed since you
   read it: re-read and retry), never rewrite them whole, and keep existing

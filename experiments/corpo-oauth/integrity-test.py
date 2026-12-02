@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as temp:
   assert (specs/(id+'.xml')).read_bytes()==(root/'specs/xml'/(id+'.xml')).read_bytes(),id+' normalized source differs from raw import'
  subprocess.run([sxml,'xquery','--collection='+str(specs),'queries/extract-claims.xq','-o',str(generated/'registry.xml')],cwd=root,check=True,capture_output=True)
  assert (generated/'registry.xml').read_bytes()==(root/'claims/registry.xml').read_bytes(),'Claim registry differs from the pinned source extraction'
-for schema,file in [('claims','claims/registry.xml'),('compatibility','compatibility.xml'),('scenarios','scenarios/oauth21.xml'),('contracts','contracts/messages.xml'),('features','scenarios/oidc-features.xml'),('external-scenarios','scenarios/oidf.xml'),('profiles','authorization-profiles.xml'),('parameters','protocol/parameters.xml')]:subprocess.run([sxml,'validate','--schema','schemas/'+schema+'.xsd',file],cwd=root,check=True)
+for schema,file in [('claims','claims/registry.xml'),('compatibility','compatibility.xml'),('scenarios','scenarios/oauth21.xml'),('features','scenarios/oidc-features.xml'),('external-scenarios','scenarios/oidf.xml'),('profiles','authorization-profiles.xml'),('parameters','protocol/parameters.xml')]:subprocess.run([sxml,'validate','--schema','schemas/'+schema+'.xsd',file],cwd=root,check=True)
 scenarios={n.get(X) for p in (root/'scenarios').glob('*.xml') for n in E.parse(p).iter() if n.tag in ['{urn:corpo:tests}scenario','{urn:corpo:tests}case']}
 def review_source(href):
  file,separator,fragment=href.partition('#');source=(root/'claims'/file).resolve()
@@ -25,7 +25,7 @@ def review_source(href):
  return source,fragment
 def implementation_link(href):
  source,fragment=review_source(href)
- if source.suffix in {'.scxml','.xml'}:
+ if source.suffix in {'.scxml','.xml','.xsd'}:
   document=E.parse(source)
   if source.suffix=='.scxml':assert document.getroot().tag=='{'+SC+'}scxml',href
   if fragment:assert fragment in {n.get('id') or n.get(X) for n in document.iter()},href
@@ -52,4 +52,4 @@ for assessment in assessments:
 for p in (root/'charts').glob('*.scxml'):
  for a in E.parse(p).iter('{'+H+'}a'):
   if a.get('rel')=='specification':assert a.get('href').split('#')[-1] in claims
-print('Integrity: 23 pinned raw sources, deterministic XML/claim extraction, XSD validation and chart/scenario links passed')
+print('Integrity: '+str(len(E.parse(root/'specs/catalog.xml').getroot()))+' pinned raw sources, deterministic XML/claim extraction, XSD validation and chart/scenario links passed')

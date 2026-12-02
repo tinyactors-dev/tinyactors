@@ -24,6 +24,9 @@
     <data id="appliedProfiles" expr="[]" />
     <data id="dpopProof" expr="null" />
     <data id="dpopJkt" expr="''" />
+    <data id="nextNonce" expr="''" />
+    <data id="instanceKey" expr="''" />
+    <data id="attestationChallenge" expr="''" />
     <data id="encodedGrant" expr="''" />
     <data id="refreshExpires" expr="0" />
     <data id="attributes" expr="({})" />
@@ -46,9 +49,25 @@
       <transition event="done.invoke.authenticate" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
       <transition event="done.invoke.authenticate" cond="_event.data.ok" target="dpopPolicy">
         <assign location="client" expr="_event.data.client" />
+        <assign location="instanceKey" expr="typeof _event.data.instanceKey==='string'?_event.data.instanceKey:''" />
+      </transition>
+      <!-- draft-ietf-oauth-attestation-based-client-auth 8: an attestation too old,
+           or a PoP without the challenge the deployment requires, is answered with
+           400 and its own error code (with a fresh challenge). -->
+      <transition event="done.invoke.authenticate" cond="_event.data.error==='use_fresh_attestation' || _event.data.error==='use_attestation_challenge'" target="attestationRetry">
+        <assign location="error" expr="_event.data.error" />
+        <assign location="attestationChallenge" expr="typeof _event.data.challenge==='string'?_event.data.challenge:''" />
       </transition>
       <transition event="done.invoke.authenticate" target="invalidClient" />
     </state>
+    <final id="attestationRetry">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:Object.assign({'Cache-Control':'no-store'},attestationChallenge?{'OAuth-Client-Attestation-Challenge':attestationChallenge}:{}),body:{error:error}})" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0095">client-attestation-12-b0095</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0140">client-attestation-12-b0140</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0141">client-attestation-12-b0141</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0143">client-attestation-12-b0143</h:a></h:p></h:aside>
+    </final>
     <!-- RFC 9449 (DPoP), as the sender constraint of refresh tokens that OAuth 2.1
          4.3.1 and RFC 9700 4.14.2 offer beside rotation: a proof sent with a token
          request is checked here (its shape, its signature by the key in its header,
@@ -92,11 +111,76 @@
           <content expr="({})" />
         </send>
       </onentry>
-      <transition event="now.ok" cond="Math.abs(_event.data.seconds-dpopProof.claims.iat)&lt;=60" target="dpopThumbprint">
+      <transition event="now.ok" cond="Math.abs(_event.data.seconds-dpopProof.claims.iat)&lt;=60" target="dpopNonceCheck">
         <assign location="currentTime" expr="_event.data.seconds" />
       </transition>
       <transition event="now.ok" target="invalidDpopProof" />
     </state>
+    <!-- RFC 9449 8 (feature dpop-nonce): a deployment that requires nonces
+         (cfg.dpopNonce) answers a proof without one, or with one it did not supply
+         to this client in the last five minutes, with use_dpop_nonce and a fresh,
+         unpredictable nonce in a single DPoP-Nonce header; a proof with a valid
+         nonce goes on, and the response supplies the next nonce. -->
+    <state id="dpopNonceCheck">
+      <transition cond="!dpopNonceRequired(cfg)" target="dpopThumbprint" />
+      <transition cond="typeof dpopProof.claims.nonce!=='string'" target="dpopNonceIssue" />
+      <transition target="dpopNonceLoad" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9449-b0100">rfc9449-b0100</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0114">rfc9449-b0114</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0175">rfc9449-b0175</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0180">rfc9449-b0180</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0210">rfc9449-b0210</h:a></h:p></h:aside>
+    </state>
+    <state id="dpopNonceLoad">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="dpopNonceLoad">
+          <content expr="({namespace:'dpop-nonces',key:dpopProof.claims.nonce})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; (_event.data.value.client_id===client.client_id || _event.data.value.client_id===null) &amp;&amp; _event.data.value.expires&gt;currentTime" target="dpopNonceRenew" />
+      <transition event="get.ok" target="dpopNonceIssue" />
+    </state>
+    <state id="dpopNonceIssue">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="dpopNonceIssue">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="dpopNonceSave">
+        <assign location="nextNonce" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <state id="dpopNonceSave">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="dpopNonceSave">
+          <content expr="({namespace:'dpop-nonces',key:nextNonce,value:{client_id:client.client_id,expires:currentTime+300}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="useDpopNonce" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <state id="dpopNonceRenew">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="dpopNonceRenew">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="dpopNonceRenewSave">
+        <assign location="nextNonce" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <state id="dpopNonceRenewSave">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="dpopNonceRenewSave">
+          <content expr="({namespace:'dpop-nonces',key:nextNonce,value:{client_id:client.client_id,expires:currentTime+300}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="dpopThumbprint" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <final id="useDpopNonce">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:{'Cache-Control':'no-store','DPoP-Nonce':nextNonce},body:{error:'use_dpop_nonce',error_description:'Authorization server requires nonce in DPoP proof'}})" />
+        </send>
+      </onentry>
+    </final>
     <state id="dpopThumbprint">
       <onentry>
         <send type="urn:corpo:crypto" event="hash" id="dpopThumbprint">
@@ -131,6 +215,10 @@
       <transition cond="req.grant_type===deviceGrantType() &amp;&amp; deviceGrantOffered(cfg) &amp;&amp; client.grant_types.indexOf(deviceGrantType())&lt;0" target="unauthorizedClient" />
       <transition cond="req.grant_type===deviceGrantType() &amp;&amp; deviceGrantOffered(cfg) &amp;&amp; (typeof req.device_code!=='string' || !req.device_code)" target="invalidRequest" />
       <transition cond="req.grant_type===deviceGrantType() &amp;&amp; deviceGrantOffered(cfg)" target="deviceGrant" />
+      <!-- RFC 7523 2.1: a JWT as an authorization grant (feature jwt-bearer-grant). -->
+      <transition cond="req.grant_type===jwtBearerGrantType() &amp;&amp; jwtBearerGrantOffered(cfg) &amp;&amp; client.grant_types.indexOf(jwtBearerGrantType())&lt;0" target="unauthorizedClient" />
+      <transition cond="req.grant_type===jwtBearerGrantType() &amp;&amp; jwtBearerGrantOffered(cfg) &amp;&amp; (typeof req.assertion!=='string' || !req.assertion)" target="invalidRequest" />
+      <transition cond="req.grant_type===jwtBearerGrantType() &amp;&amp; jwtBearerGrantOffered(cfg)" target="jwtBearerGrant" />
       <transition cond="['authorization_code','refresh_token'].indexOf(req.grant_type)&lt;0" target="unsupported" />
       <transition target="invalid" />
       <h:aside class="specification-links">
@@ -198,6 +286,9 @@
     <!-- OAuth 2.1, 4.1.3: the code was issued to this client, is valid, and is
          redeemed for the redirect and resource it was issued for; PKCE follows. -->
     <state id="codeValidate">
+      <!-- RFC 9449 10.1: a code bound with dpop_jkt is redeemed only with a proof by
+           that key ("If they do not match, it MUST reject the request"). -->
+      <transition cond="typeof grant.dpop_jkt==='string' &amp;&amp; grant.dpop_jkt!==dpopJkt" target="invalid" />
       <!-- The stored grant must still be one this server and this client may hold. -->
       <transition cond="typeof grant.scope!=='string' || !grant.scope || !subset(grant.scope,cfg.scopes) || !subset(grant.scope,client.scope)" target="invalid" />
       <!-- OIDC Registration 2 (require_auth_time): no verified auth_time, no ID token. -->
@@ -398,6 +489,12 @@
       <transition cond="encodedGrant!=='' &amp;&amp; grant.family!==encodedGrant" target="invalid" />
       <!-- A sender-constrained refresh token (RFC 9449 5): only a proof by its key refreshes it. -->
       <transition cond="grant.cnf &amp;&amp; typeof grant.cnf.jkt==='string' &amp;&amp; grant.cnf.jkt!==dpopJkt" target="invalid" />
+      <!-- RFC 8705 4: a public client's refresh token bound to its certificate
+           refreshes only over a connection that presents the same certificate. -->
+      <transition cond="grant.cnf &amp;&amp; typeof grant.cnf['x5t#S256']==='string' &amp;&amp; !(req.clientCertificate &amp;&amp; req.clientCertificate.thumbprint===grant.cnf['x5t#S256'])" target="invalid" />
+      <!-- Attestation draft 9.1: a refresh token issued to an attested Client
+           Instance refreshes only with an attestation of the same instance key. -->
+      <transition cond="typeof grant.instance_jkt==='string' &amp;&amp; grant.instance_jkt!==instanceKey" target="invalid" />
       <!-- The stored grant must still be one this server and this client may hold. -->
       <transition cond="typeof grant.scope!=='string' || !grant.scope || !subset(grant.scope,cfg.scopes) || !subset(grant.scope,client.scope)" target="invalid">
         <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0445">oauth21-17-b0445</h:a></h:p></h:aside>
@@ -515,7 +612,7 @@
     <state id="saveRefresh">
       <onentry>
         <send type="urn:corpo:store" event="insert" id="insert">
-          <content expr="({namespace:'refresh',key:refreshHash,value:Object.assign({},grant,{scope:refreshScope || grant.scope,family:family,expires:refreshExpires,consumed:false,refresh:true},dpopJkt?{cnf:{jkt:dpopJkt}}:{})})" />
+          <content expr="({namespace:'refresh',key:refreshHash,value:Object.assign({},grant,{scope:refreshScope || grant.scope,family:family,expires:refreshExpires,consumed:false,refresh:true},refreshConfirmation(cfg,client,req,dpopJkt,grant),instanceKey?{instance_jkt:instanceKey}:{})})" />
         </send>
       </onentry>
       <transition event="insert.ok" cond="_event.data.inserted" target="clock" />
@@ -763,7 +860,7 @@
     <final id="issued">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:({'Cache-Control':'no-store','Pragma':'no-cache'}),body:Object.assign({access_token:access,token_type:accessTokenType(cfg,client,dpopJkt),expires_in:300,scope:grant.scope},idToken?{id_token:idToken}:{},refresh?{refresh_token:refresh}:{})}))" />
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:Object.assign({'Cache-Control':'no-store','Pragma':'no-cache'},nextNonce?{'DPoP-Nonce':nextNonce}:{}),body:Object.assign({access_token:access,token_type:accessTokenType(cfg,client,dpopJkt),expires_in:300,scope:grant.scope},idToken?{id_token:idToken}:{},refresh?{refresh_token:refresh}:{})}))" />
         </send>
       </onentry>
       <h:aside class="specification-links">
@@ -822,6 +919,23 @@
         <assign location="error" expr="_event.data.error" />
       </transition>
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a></h:p></h:aside>
+    </state>
+    <!-- RFC 7523 2.1, 3 and 3.1: the assertion is checked by jwt-bearer-grant.scxml;
+         a valid one becomes a grant for its subject, issued as an access token
+         without a refresh token; an invalid one is invalid_grant. -->
+    <state id="jwtBearerGrant">
+      <invoke id="jwtBearerGrant" src="jwt-bearer-grant.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+        <param name="client" expr="client" />
+      </invoke>
+      <transition event="done.invoke.jwtBearerGrant" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.jwtBearerGrant" cond="_event.data.ok" target="clientCredentialsFamily">
+        <assign location="grant" expr="_event.data.grant" />
+      </transition>
+      <transition event="done.invoke.jwtBearerGrant" cond="_event.data.error==='invalid_scope'" target="invalidScope" />
+      <transition event="done.invoke.jwtBearerGrant" target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7523-b0087">rfc7523-b0087</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0088">rfc7523-b0088</h:a></h:p></h:aside>
     </state>
     <final id="deviceError">
       <onentry>

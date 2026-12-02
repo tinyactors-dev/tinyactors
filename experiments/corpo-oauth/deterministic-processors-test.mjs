@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
+import {compileContracts} from './verify/contract.mjs';
 import {DeterministicAdapters,deterministicEffects,MissingFixtureError,NOW,hash} from './testing/deterministic-adapters.mjs';
 const started=performance.now();
 const saved={fetch:globalThis.fetch,now:Date.now,random:Math.random};
@@ -90,8 +91,8 @@ try{
  const failed=new DeterministicAdapters({onAudit:async()=>{throw Error('sink failed')}});await assert.rejects(failed.perform('urn:corpo:audit','compatibility.applied',{},1),/sink failed/);assert.equal(failed.audit.length,0);
 }finally{globalThis.fetch=saved.fetch;Date.now=saved.now;Math.random=saved.random}
 // Compare the stand-in manifest with every canonical request, not a duplicated list.
-const contract=readFileSync('contracts/messages.xml','utf8');
-const messages=[...contract.matchAll(/<c:message\s[^>]*processor="([^"]+)"\s+event="([^"]+)"/g)].map(m=>({type:m[1],event:m[2]}));
+// The messages the canonical contracts declare (contracts/messages.xsd, compiled with sxml).
+const messages=compileContracts(['contracts/messages.xsd']).messages.map(m=>({type:m.processor,event:m.event}));
 const requests=messages.filter(m=>// Lab-only processors (a client's HTTP, a native client's device platform) have no deterministic adapter.
 !['urn:corpo:client','urn:corpo:platform'].includes(m.type)&&!m.event.endsWith('.ok')&&m.event!=='error.communication'&&!['http.fetched','http.documented','authentication.started','authentication.completed','client.response'].includes(m.event));
 assert.deepEqual(requests.map(m=>m.type+':'+m.event).sort(),Object.entries(deterministicEffects).flatMap(([t,events])=>events.map(e=>t+':'+e)).sort());

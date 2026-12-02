@@ -73,6 +73,8 @@
       <transition cond="!claims.cnf &amp;&amp; req.scheme!=='DPoP'" target="family" />
       <transition cond="!!claims.cnf &amp;&amp; claims.cnf['x5t#S256']!==undefined &amp;&amp; !(req.clientCertificate &amp;&amp; typeof req.clientCertificate.thumbprint==='string' &amp;&amp; req.clientCertificate.thumbprint===claims.cnf['x5t#S256'])" target="invalid" />
       <transition cond="!!claims.cnf &amp;&amp; typeof claims.cnf.jkt==='string' &amp;&amp; req.scheme==='DPoP' &amp;&amp; typeof req.dpop==='string'" target="dpopDecode" />
+      <!-- RFC 9449 7.1: a DPoP-bound token with the DPoP scheme but no proof. -->
+      <transition cond="!!claims.cnf &amp;&amp; typeof claims.cnf.jkt==='string' &amp;&amp; req.scheme==='DPoP'" target="invalidProof" />
       <transition cond="!!claims.cnf &amp;&amp; claims.cnf.jkt!==undefined || req.scheme==='DPoP'" target="invalid" />
       <transition target="family" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0079">oauth21-13-b0079</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0081">oauth21-17-b0081</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0101">rfc9728-b0101</h:a></h:p></h:aside>
@@ -86,7 +88,7 @@
       <transition event="jwt-decode.ok" cond="resourceDpopProofShape(_event.data,cfg,'POST')" target="dpopSignature">
         <assign location="proof" expr="_event.data" />
       </transition>
-      <transition event="jwt-decode.ok" target="invalid" />
+      <transition event="jwt-decode.ok" target="invalidProof" />
     </state>
     <state id="dpopSignature">
       <onentry>
@@ -95,7 +97,7 @@
         </send>
       </onentry>
       <transition event="request-signature.ok" cond="_event.data.valid===true" target="dpopKey" />
-      <transition event="request-signature.ok" target="invalid" />
+      <transition event="request-signature.ok" target="invalidProof" />
     </state>
     <!-- RFC 9449 7.1: the proof's key is the key the token is bound to. -->
     <state id="dpopKey">
@@ -115,7 +117,7 @@
         </send>
       </onentry>
       <transition event="hash.ok" cond="_event.data.digest===proof.claims.ath" target="dpopTime" />
-      <transition event="hash.ok" target="invalid" />
+      <transition event="hash.ok" target="invalidProof" />
     </state>
     <state id="dpopTime">
       <onentry>
@@ -124,7 +126,7 @@
         </send>
       </onentry>
       <transition event="now.ok" cond="Math.abs(_event.data.seconds-proof.claims.iat)&lt;=60" target="dpopReplay" />
-      <transition event="now.ok" target="invalid" />
+      <transition event="now.ok" target="invalidProof" />
     </state>
     <!-- RFC 9449 11.1: a proof is used once. -->
     <state id="dpopReplay">
@@ -134,7 +136,7 @@
         </send>
       </onentry>
       <transition event="insert.ok" cond="_event.data.inserted" target="family" />
-      <transition event="insert.ok" target="invalid" />
+      <transition event="insert.ok" target="invalidProof" />
     </state>
     <state id="family">
       <onentry>
@@ -163,6 +165,15 @@
       <donedata>
         <content expr="({ok:false})" />
       </donedata>
+    </final>
+    <!-- RFC 9449 7.1: the proof itself failed a check of RFC 9449 4.3 (its form,
+         signature, ath, time or single use): the challenge says invalid_dpop_proof.
+         A proof by a key the token is not bound to is an invalid token. -->
+    <final id="invalidProof">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_dpop_proof'})" />
+      </donedata>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9449-b0154">rfc9449-b0154</h:a></h:p></h:aside>
     </final>
     <transition event="error.communication error.execution" target="failure" />
     <transition event="done.state.active" target="completed">

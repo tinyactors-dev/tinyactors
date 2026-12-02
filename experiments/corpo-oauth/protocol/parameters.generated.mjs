@@ -1,4 +1,4 @@
-export const sourceSHA256="e30410ed1204f69b7e4c8976611380fab58ddc46251138d98a7ea25cb8263562";
+export const sourceSHA256="6aee2f05c5da307b0c83467c286dcc393a792c75e7df1911e6b6e1d3ac0faeb1";
 export const endpoints={
   "/authorize": {
     "client_id": {
@@ -66,6 +66,9 @@ export const endpoints={
     },
     "registration": {
       "repeat": false
+    },
+    "dpop_jkt": {
+      "repeat": false
     }
   },
   "/token": {
@@ -103,6 +106,9 @@ export const endpoints={
       "repeat": false
     },
     "device_code": {
+      "repeat": false
+    },
+    "assertion": {
       "repeat": false
     }
   },

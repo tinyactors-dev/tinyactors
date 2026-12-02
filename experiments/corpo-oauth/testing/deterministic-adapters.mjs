@@ -135,7 +135,7 @@ export class DeterministicAdapters {
   if(type==='urn:corpo:store'){
    const key=JSON.stringify([d.namespace,d.key]),record=this.records.get(key);
    const secretCollision=()=>d.namespace==='clients'&&typeof d.value?.client_secret_hash==='string'&&[...this.records].some(([other,r])=>other!==key&&JSON.parse(other)[0]==='clients'&&r.value?.client_secret_hash===d.value.client_secret_hash);
-   if(event==='collect-budget'){let removed=0;for(const[k,v]of this.records)if(JSON.parse(k)[0]==='auth-budget'&&v.value.expires<=d.now){this.records.delete(k);removed++}return['collect-budget.ok',{removed}]}
+   if(event==='collect-budget'){let removed=0;for(const[k,v]of this.records)if(['auth-budget','client-assertions','dpop-proofs','grant-assertions','attestation-challenges','dpop-nonces'].includes(JSON.parse(k)[0])&&v.value.expires<=d.now){this.records.delete(k);removed++}return['collect-budget.ok',{removed}]}
    if(event==='list'){
     if(d.namespace!=='families'||typeof d.subject!=='string'||!d.subject||!Number.isInteger(d.limit)||d.limit<1||d.limit>1000||(d.cursor!==undefined&&typeof d.cursor!=='string'))throw Error('Invalid subject-scoped grant list');
     const rows=[...this.records].filter(([key,record])=>JSON.parse(key)[0]==='families'&&record.value.subject===d.subject&&Buffer.compare(Buffer.from(JSON.parse(key)[1]),Buffer.from(d.cursor??''))>0).map(([key,record])=>({key:JSON.parse(key)[1],version:record.version,value:copy(record.value)})).sort((a,b)=>Buffer.compare(Buffer.from(a.key),Buffer.from(b.key)));

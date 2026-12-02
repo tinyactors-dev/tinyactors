@@ -1,4 +1,4 @@
-// The verifier's probes (verify/contracts/processors.xml, kind="probe"): generic
+// The verifier's probes (verify/contracts/processors.xsd, kind="probe"): generic
 // I/O processors that perform real I/O and report what they observed. They never
 // judge: the charts do. Shared by the server and the client verifier.
 //
@@ -243,7 +243,7 @@ function thumbprint(jwk) {
 
 const LISTENER_MAX_BODY=65536;
 
-/** The listener probe (verify/contracts/processors.xml, listener), for client
+/** The listener probe (verify/contracts/processors.xsd, listener), for client
     verification: each listener.open serves a new endpoint at a host name of
     its own, with the certificate the chart chose (trusted: from the test CA
     the client under test trusts; untrusted: self-signed; wrong-host: from the

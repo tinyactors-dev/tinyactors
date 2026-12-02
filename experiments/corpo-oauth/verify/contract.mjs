@@ -1,73 +1,97 @@
-// The verifier's processor contracts (verify/contracts/processors.xml) and a
-// validator for the JSON Schema subset they use. Every message a verifier chart
-// sends to a processor, and every reply or event a processor gives, is checked
-// against its message's schema; a message outside the contract is refused.
-import {execFileSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
-import {sxmlPath} from '../toolchain.mjs';
+// Processor contracts as XSD 1.1 (docs/CONTRACTS.md), checked with sxml in
+// process (@tinyactors/sxml). A message is validated as the fn:json-to-xml
+// form of {type, event, data} against the named type its processor and event
+// select; a browser input as {event, data}; a definition (the provider's
+// configuration, a token request) as the object itself. The verifier's own
+// contracts are verify/contracts/processors.xsd; the provider's are
+// contracts/messages.xsd, which the provider's tests check with this module
+// too. Every schema is compiled once per process.
+import {load} from '@tinyactors/sxml';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
+const FN = 'http://www.w3.org/2005/xpath-functions';
+const sxml = await load();
+// Schema documents (a contract file and the json.xsd it includes) are read from disk.
+const processor = sxml.createProcessor({
+  resolver: ({kind, absoluteUri}) => kind === 'schema-document' && absoluteUri.startsWith('file:') ? readFileSync(fileURLToPath(absoluteUri), 'utf8') : null,
+});
+const toXML = processor.compile('json-to-xml($json)', {variables: ['json']});
+// The selection table every contract file carries in its annotations.
+const table = processor.compile(`
+  map {
+    'processors': array { //xs:annotation/xs:appinfo/c:processor ! map { 'name': string(@name), 'uri': string(@uri), 'kind': string(@kind) } },
+    'messages': array { //xs:complexType[xs:annotation/xs:appinfo/c:message] ! (let $m := xs:annotation/xs:appinfo/c:message return
+      map { 'id': string(@name), 'processor': string($m/@processor), 'event': string($m/@event), 'direction': string($m/@direction) }) },
+    'inputs': array { //xs:complexType[xs:annotation/xs:appinfo/c:input] ! map { 'id': string(@name), 'event': string(xs:annotation/xs:appinfo/c:input/@event) } },
+    'definitions': array { //xs:complexType[xs:annotation/xs:appinfo/c:definition] ! string(@name) }
+  }`, {namespaces: {xs: 'http://www.w3.org/2001/XMLSchema', c: 'urn:corpo:contracts'}});
 
-export function loadContracts() {
-  const json = execFileSync(sxmlPath(), [
-    'xquery', '--context-item=' + here + 'contracts/processors.xml', '--method=json',
-    here + 'contracts/processors-json.xq',
-  ], {encoding: 'utf8'});
-  const contracts = JSON.parse(json);
-  for (const message of contracts.messages) checkKeywords(message.schema, message.id);
+const compiled = new Map();
+
+/** The contracts of these XSD files (paths), compiled together once per
+    process: {processors: [{name, uri, kind}], messages: [{id, processor,
+    event, direction, schema}], inputs: [{id, event, schema}], definitions:
+    {name: schema}}. A schema is what validate() takes. */
+export function compileContracts(files) {
+  const paths = files.map(file => resolve(file));
+  const key = paths.join('\n');
+  if (compiled.has(key)) return compiled.get(key);
+  const schema = processor.compileSchema(paths.map(path => ({uri: pathToFileURL(path).href})));
+  const contracts = {processors: [], messages: [], inputs: [], definitions: {}};
+  const handle = id => ({id, type: `Q{${FN}}${id}`, compiled: schema});
+  for (const path of paths) {
+    const found = JSON.parse(table.evaluate({context: processor.parse(readFileSync(path, 'utf8'), {uri: pathToFileURL(path).href})}).serialize({method: 'json'}));
+    contracts.processors.push(...found.processors.filter(p => !contracts.processors.some(known => known.uri === p.uri)));
+    for (const message of found.messages) contracts.messages.push({...message, schema: handle(message.id)});
+    for (const input of found.inputs) contracts.inputs.push({...input, schema: handle(input.id)});
+    for (const name of found.definitions) contracts.definitions[name] = handle(name);
+  }
+  compiled.set(key, contracts);
   return contracts;
 }
 
-// The keywords the contracts may use. A schema with another keyword is refused
-// when the contracts load, so the validator below never silently ignores one.
-const KEYWORDS = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties',
-  'items', 'const', 'enum', 'minimum', 'maximum', 'minLength']);
-
-function checkKeywords(schema, where) {
-  if (typeof schema !== 'object' || schema === null) return;
-  for (const [key, value] of Object.entries(schema)) {
-    if (!KEYWORDS.has(key)) throw Error(`${where}: unsupported schema keyword ${key}`);
-    if (key === 'properties') for (const [name, sub] of Object.entries(value)) checkKeywords(sub, where + '.' + name);
-    if (key === 'items' || (key === 'additionalProperties' && typeof value === 'object')) checkKeywords(value, where + '[]');
+/** The violations of value against a schema of compileContracts (empty when
+    valid), each as sxml reports it: the XSD constraint and its description. */
+export function validate(schema, value) {
+  let json;
+  try { json = JSON.stringify(value); } catch (error) { return [`$: not JSON: ${error.message}`]; }
+  if (json === undefined) return ['$: not JSON'];
+  // The XML and the validated copy live in sxml's memory until disposed: a
+  // process validates many thousands of messages.
+  const document = toXML.evaluate({variables: {json}});
+  try {
+    const result = schema.compiled.validate(document, {type: schema.type});
+    result.document?.dispose();
+    return result.validity === 'valid' ? [] : result.reports.map(report => `${report.code}: ${report.description}`);
+  } finally {
+    document.dispose();
   }
 }
 
-function typeOf(value) {
-  if (value === null) return 'null';
-  if (Array.isArray(value)) return 'array';
-  if (typeof value === 'number') return Number.isInteger(value) ? 'integer' : 'number';
-  return typeof value;
+/** The schema of one message, by processor URI, event and direction. */
+export function messageSchema(contracts, processorURI, event, directions) {
+  return contracts.messages.find(message => message.processor === processorURI && message.event === event && (!directions || directions.includes(message.direction)));
 }
 
-// Returns the list of violations (empty when the value is valid).
-export function validate(schema, value, path = '$') {
-  const errors = [];
-  if ('const' in schema && JSON.stringify(schema.const) !== JSON.stringify(value)) errors.push(`${path}: must be ${JSON.stringify(schema.const)}`);
-  if (schema.enum && !schema.enum.some(candidate => JSON.stringify(candidate) === JSON.stringify(value))) errors.push(`${path}: must be one of ${schema.enum.join(', ')}`);
-  if (schema.type) {
-    const actual = typeOf(value);
-    const ok = actual === schema.type || (schema.type === 'number' && actual === 'integer');
-    if (!ok) { errors.push(`${path}: must be ${schema.type}, is ${actual}`); return errors; }
-  }
-  if (typeof value === 'string' && schema.minLength !== undefined && value.length < schema.minLength) errors.push(`${path}: too short`);
-  if (typeof value === 'number') {
-    if (schema.minimum !== undefined && value < schema.minimum) errors.push(`${path}: below ${schema.minimum}`);
-    if (schema.maximum !== undefined && value > schema.maximum) errors.push(`${path}: above ${schema.maximum}`);
-  }
-  if (Array.isArray(value) && schema.items) value.forEach((item, index) => errors.push(...validate(schema.items, item, `${path}[${index}]`)));
-  if (typeOf(value) === 'object') {
-    const properties = schema.properties || {};
-    for (const name of schema.required || []) if (!(name in value)) errors.push(`${path}: missing ${name}`);
-    for (const [name, item] of Object.entries(value)) {
-      if (properties[name]) errors.push(...validate(properties[name], item, `${path}.${name}`));
-      else if (schema.additionalProperties === false) errors.push(`${path}: unexpected ${name}`);
-      else if (typeof schema.additionalProperties === 'object') errors.push(...validate(schema.additionalProperties, item, `${path}.${name}`));
-    }
-  }
-  return errors;
+/** Throws unless {type, event, data} is a declared message of its processor. */
+export function checkMessage(contracts, type, event, data) {
+  const message = messageSchema(contracts, type, event);
+  if (!message) throw Error(`Undeclared ${type} message ${event}`);
+  const errors = validate(message.schema, {type, event, data});
+  if (errors.length) throw Error(`${type} ${event}: ${errors.join('; ')}`);
 }
 
-// The schema of one message, by processor URI, event and direction.
-export function messageSchema(contracts, processor, event, directions) {
-  return contracts.messages.find(message => message.processor === processor && message.event === event && directions.includes(message.direction));
+/** The schema of a browser input, by its event (undefined for none). */
+export function inputSchema(contracts, event) {
+  return contracts.inputs.find(input => input.event === event)?.schema;
+}
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+
+/** The verifier's contracts (contracts/processors.xsd), with any further
+    contract files in its format. */
+export function loadContracts(files = []) {
+  return compileContracts([resolve(here, 'contracts/processors.xsd'), ...files]);
 }

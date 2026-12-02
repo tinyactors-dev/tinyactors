@@ -20,6 +20,7 @@
     <v:feature name="dynamic-registration"/>
     <v:feature name="multiple-issuers"/>
   </v:features>
+  <v:conduct kind="test"/>
   <v:bindings>
     <v:binding name="client-driver" module="../bindings/client-lab.mjs"/>
   </v:bindings>

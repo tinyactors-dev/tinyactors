@@ -40,10 +40,39 @@
       <transition cond="normalizeUserCode(req.user_code)===''" target="entry">
         <assign location="pageError" expr="'invalid_user_code'" />
       </transition>
-      <transition target="loadUserCode">
+      <transition target="codeBudget">
         <assign location="userCode" expr="normalizeUserCode(req.user_code)" />
       </transition>
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-13-b0161">oauth21-13-b0161</h:a> <h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0173">oauth21-17-b0173</h:a></h:p></h:aside>
+    </state>
+    <!-- RFC 8628 5.1: the user code's 34.5 bits are enough only with rate
+         limiting. Each browser may try five codes a minute and the endpoint as a
+         whole cfg.userCodeAttemptsPerMinute (600 by default); past either the page
+         asks the person to wait, and no code is looked up. -->
+    <state id="codeBudget">
+      <invoke id="codeBudget" src="authentication-budget.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="key" expr="'user-code|'+req.browserBinding" />
+        <param name="limit" expr="cfg.userCodeAttemptsPerBrowser || 5" />
+      </invoke>
+      <transition event="done.invoke.codeBudget" cond="_event.data.ok" target="globalCodeBudget" />
+      <transition event="done.invoke.codeBudget" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.codeBudget" target="entry">
+        <assign location="pageError" expr="'slow_down'" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc8628-b0160">rfc8628-b0160</h:a></h:p></h:aside>
+    </state>
+    <state id="globalCodeBudget">
+      <invoke id="globalCodeBudget" src="authentication-budget.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="key" expr="'user-code'" />
+        <param name="limit" expr="cfg.userCodeAttemptsPerMinute || 600" />
+      </invoke>
+      <transition event="done.invoke.globalCodeBudget" cond="_event.data.ok" target="loadUserCode" />
+      <transition event="done.invoke.globalCodeBudget" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.globalCodeBudget" target="entry">
+        <assign location="pageError" expr="'slow_down'" />
+      </transition>
     </state>
     <state id="loadUserCode">
       <onentry>
@@ -227,7 +256,7 @@
     <final id="entry">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="({requestId:req.requestId,status:pageError?400:200,headers:{'Cache-Control':'no-store'},body:Object.assign({view:'device_code'},pageError?{error:pageError}:{})})" />
+          <content expr="({requestId:req.requestId,status:pageError==='slow_down'?429:pageError?400:200,headers:{'Cache-Control':'no-store'},body:Object.assign({view:'device_code'},pageError?{error:pageError}:{})})" />
         </send>
       </onentry>
     </final>

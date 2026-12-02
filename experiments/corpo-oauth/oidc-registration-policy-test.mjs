@@ -1,5 +1,5 @@
 import {actorRuntimes} from './testing/test-tools.mjs';
-import {authorizationURL,isAuthorizationNavigation} from './testing/authorization-navigation.mjs';
+import {authorizationURL,isAuthorizationNavigation,signInFirst,startAfterSignIn} from './testing/authorization-navigation.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
@@ -46,9 +46,10 @@ for(const [engine,Type]of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactors
   const signed=await register({request_object_signing_alg:'RS256',jwks:{keys:[jwk]},token_endpoint_auth_method:'none'});assert.equal(signed.status,201);
   const req=request(signed.body),claims={client_id:signed.body.client_id,response_type:'code',scope:'openid mcp:read',aud:d.cfg.issuer,iss:signed.body.client_id};
   const content=b64(JSON.stringify({alg:'RS256',kid:jwk.kid}))+'.'+b64(JSON.stringify(claims)),jwt=content+'.'+sign('RSA-SHA256',Buffer.from(content),privateKey).toString('base64url');
-  const accepted=await d.start('authorize',{...req,request:jwt});check('Registered Request Object algorithm accepts a matching RS256 signature',isAuthorizationNavigation(accepted.response)&&authorizationURL(accepted.response).origin==='https://accounts.google.com');
+  const accepted=await d.start('authorize',{...req,request:jwt});check('Registered Request Object algorithm accepts a matching RS256 signature',isAuthorizationNavigation(accepted.response)&&authorizationURL(accepted.response).origin==='https://accounts.google.com'&&(await signInFirst(d,a,accepted,{...req,request:jwt})).body?.view==='consent');
   const unsigned=b64(JSON.stringify({alg:'none'}))+'.'+b64(JSON.stringify(claims))+'.';
-  const rejected=await d.start('authorize',{...request(signed.body),request:unsigned});check('Registered Request Object algorithm rejects an unsigned downgrade',isAuthorizationNavigation(rejected.response)&&authorizationURL(rejected.response).searchParams.get('error')==='invalid_request_object');
+  // Its error goes back to the client after the sign-in (docs/PLAN.md decision 12).
+  const rejected=await startAfterSignIn(d,a,{...request(signed.body),request:unsigned});check('Registered Request Object algorithm rejects an unsigned downgrade',isAuthorizationNavigation(rejected.response)&&authorizationURL(rejected.response).searchParams.get('error')==='invalid_request_object');
   for(const c of cases)for(const name of c.checks)assert.ok(checks.includes(name),'Undischarged XML check '+name);
   for(const name of checks)assert.ok(cases.some(c=>c.checks.includes(name)),'Undeclared assertion '+name);
   results.push({engine,checks});console.log(engine+': '+checks.length+' deterministic OIDC registration policy checks passed');

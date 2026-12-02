@@ -7,9 +7,12 @@
     <data id="outcome" expr="null" />
     <data id="cacheKey" expr="''" />
     <data id="currentTime" expr="0" />
+    <data id="challengeError" expr="'invalid_token'" />
+    <data id="attestedSub" expr="''" />
+    <data id="attestationRefusal" expr="null" />
   </datamodel>
   <script src="../protocol/policy.js" />
-  <state id="active" initial="check">
+  <state id="active" initial="attestationGate">
     <onentry>
       <send event="request.deadline" id="requestDeadline" delay="10s" />
     </onentry>
@@ -17,6 +20,37 @@
       <cancel sendid="requestDeadline" />
     </onexit>
     <transition event="request.deadline" target="failure" />
+    <!-- draft-ietf-oauth-attestation-based-client-auth-12 (feature
+         resource-client-attestation): a Client Attestation sent to the resource,
+         or one the resource requires, is checked first (resource-attestation.scxml);
+         its subject must be the client the access token was issued to. -->
+    <state id="attestationGate">
+      <transition cond="resourceAttestationApplies(cfg,req)" target="attestation" />
+      <transition target="check" />
+    </state>
+    <state id="attestation">
+      <invoke id="attestation" src="resource-attestation.scxml">
+        <param name="cfg" expr="cfg" />
+        <param name="req" expr="req" />
+      </invoke>
+      <transition event="done.invoke.attestation" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
+      <transition event="done.invoke.attestation" cond="_event.data.ok" target="check">
+        <assign location="attestedSub" expr="_event.data.sub" />
+      </transition>
+      <transition event="done.invoke.attestation" target="attestationRefused">
+        <assign location="attestationRefusal" expr="_event.data" />
+      </transition>
+    </state>
+    <!-- Draft 7.1 and 8: 401, the error in the WWW-Authenticate header, and with
+         use_attestation_challenge a fresh challenge in its own header. -->
+    <final id="attestationRefused">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:401,headers:Object.assign({'Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata=&quot;'+cfg.resourceMetadata+'&quot;, error=&quot;'+attestationRefusal.error+'&quot;'},typeof attestationRefusal.challenge==='string'?{'OAuth-Client-Attestation-Challenge':attestationRefusal.challenge}:{}),body:{error:attestationRefusal.error}})" />
+        </send>
+      </onentry>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0096">client-attestation-12-b0096</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0143">client-attestation-12-b0143</h:a></h:p></h:aside>
+    </final>
     <state id="check">
       <transition cond="typeof req.bearer === 'string' &amp;&amp; req.bearer.length &gt; 0 &amp;&amp; offers(cfg,'resource-introspection-cache')" target="cacheKey" />
       <transition cond="typeof req.bearer === 'string' &amp;&amp; req.bearer.length &gt; 0" target="verify" />
@@ -34,7 +68,9 @@
       <transition event="done.invoke.access" cond="_event.data.ok" target="scope">
         <assign location="claims" expr="_event.data.claims" />
       </transition>
-      <transition event="done.invoke.access" target="unauthorized" />
+      <transition event="done.invoke.access" target="unauthorized">
+        <assign location="challengeError" expr="_event.data.error==='invalid_dpop_proof'?'invalid_dpop_proof':'invalid_token'" />
+      </transition>
     </state>
     <!-- RFC 7662 2.2: "The response MAY be cached by the protected resource ... at
          the cost of liveness". The resource keeps the token state it obtained
@@ -84,6 +120,9 @@
       <transition event="put.ok" target="scope" />
     </state>
     <state id="scope">
+      <transition cond="attestedSub!=='' &amp;&amp; attestedSub!==claims.client_id" target="attestationRefused">
+        <assign location="attestationRefusal" expr="({error:'invalid_client_attestation'})" />
+      </transition>
       <transition cond="typeof claims.scope === 'string' &amp;&amp; claims.scope.split(' ').indexOf('mcp:read') &gt;= 0" target="allowed" />
       <transition target="forbidden" />
     </state>
@@ -173,7 +212,7 @@
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9728-b0101">rfc9728-b0101</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9728-b0107">rfc9728-b0107</h:a></h:p></h:aside>
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:401,headers:({'WWW-Authenticate':'Bearer resource_metadata=&quot;' + cfg.resourceMetadata + '&quot;, scope=&quot;mcp:read&quot;' + (typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0?', error=&quot;invalid_token&quot;':'') + dpopChallenge(cfg,typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0?'invalid_token':'')}),body:(typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0?{error:'invalid_token'}:{})}))" />
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:401,headers:({'WWW-Authenticate':'Bearer resource_metadata=&quot;' + cfg.resourceMetadata + '&quot;, scope=&quot;mcp:read&quot;' + (typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0 &amp;&amp; req.scheme!=='DPoP'?', error=&quot;invalid_token&quot;':'') + dpopChallenge(cfg,typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0 &amp;&amp; req.scheme==='DPoP'?challengeError:'')}),body:(typeof req.bearer==='string' &amp;&amp; req.bearer.length&gt;0?{error:req.scheme==='DPoP'?challengeError:'invalid_token'}:{})}))" />
         </send>
       </onentry>
     </final>

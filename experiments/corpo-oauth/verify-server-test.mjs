@@ -26,6 +26,8 @@ const source = 'scenarios/verify-server.xml';
 execFileSync(sxmlPath(), ['validate', '--schema', 'schemas/features.xsd', source]);
 const cases = JSON.parse(execFileSync(sxmlPath(), ['xquery', '--context-item=' + source, '--method=json', 'queries/features-json.xq'], {encoding: 'utf8'}));
 const fingerprint = execFileSync('python3', ['fingerprint.py'], {encoding: 'utf8'}).trim();
+// The verifier stamps its evidence with this project's source fingerprint only when given it.
+process.env.OAUTH_VERIFY_FINGERPRINT = fingerprint;
 const checks = [], skipped = new Map();
 const check = (name, condition, detail = '') => { assert.ok(condition, name + (detail ? ': ' + detail : '')); checks.push(name); };
 const counts = report => Object.values(report.verdicts).reduce((all, status) => ({...all, [status]: (all[status] || 0) + 1}), {});
@@ -36,8 +38,8 @@ const log = message => console.log(`[${((Date.now() - started) / 1000).toFixed(1
 
 // --- The contracts and descriptors ------------------------------------------
 const contracts = loadContracts();
-check('Every verifier processor message has a JSON Schema the runner validates against, in the supported keywords only',
-  contracts.messages.length >= 30 && contracts.processors.length === 9 && contracts.messages.every(message => message.schema.type === 'object' && contracts.processors.some(processor => processor.uri === message.processor)));
+check('Every verifier processor message has an XSD type the runner validates against with sxml',
+  contracts.messages.length >= 30 && contracts.processors.length === 9 && contracts.messages.every(message => message.schema.id === message.id && contracts.processors.some(processor => processor.uri === message.processor)));
 const targets = ['corpo-strict', 'corpo-dynamic', 'oidc-provider'].map(name => readTarget(`verify/targets/${name}.xml`));
 check('Every target descriptor validates against target.xsd', targets.every(target => target.roles.length && target.issuer.startsWith('https://')));
 const pkce = messageSchema(contracts, 'urn:verify:crypto', 'crypto.pkce.ok', ['reply']);
@@ -200,8 +202,8 @@ try {
     const report = await verify('verify/targets/oidc-provider.xml', {ca: [ca.ca], connect: {'localhost:9443': '127.0.0.1:' + provider.port}});
     log('oidc-provider ' + JSON.stringify(counts(report)) + ': failed ' + failed(report).join(' '));
     check('oidc-provider is verified with no contract violation', report.violations.length === 0 && (counts(report).passed || 0) >= 100, JSON.stringify(report.violations));
-    check('oidc-provider fails only what its defaults leave off or allow: frame protection on its development sign-in pages, POST at its authorization endpoint, no nonce in refreshed ID tokens, and http redirect and jwks URIs refused at registration',
-      JSON.stringify(failed(report)) === JSON.stringify(['mcp-security-b0015', 'oauth21-13-b0078', 'oauth21-13-b0455', 'oauth21-13-b0476', 'oauth21-13-b0477', 'oauth21-13-b0479', 'oauth21-17-b0080', 'oauth21-17-b0501', 'oauth21-17-b0502', 'oauth21-17-b0504', 'oidc-core-b0106', 'oidc-core-b0162', 'oidc-core-b0715', 'oidc-registration-b0050', 'rfc9700-b0108', 'rfc9700-b0141', 'rfc9700-b0375', 'rfc9700-b0409', 'rfc9700-b0410', 'rfc9700-b0412']), failures(report));
+    check('oidc-provider fails only what its defaults leave off or allow: frame protection on its development sign-in pages, POST at its authorization endpoint, no nonce in refreshed ID tokens, http redirect and jwks URIs refused at registration, and authorization errors redirected before the user signed in',
+      JSON.stringify(failed(report)) === JSON.stringify(['mcp-security-b0015', 'oauth21-13-b0078', 'oauth21-13-b0455', 'oauth21-13-b0476', 'oauth21-13-b0477', 'oauth21-13-b0479', 'oauth21-17-b0080', 'oauth21-17-b0501', 'oauth21-17-b0502', 'oauth21-17-b0504', 'oauth21-17-b0517', 'oidc-core-b0106', 'oidc-core-b0162', 'oidc-core-b0715', 'oidc-registration-b0050', 'rfc9700-b0108', 'rfc9700-b0141', 'rfc9700-b0375', 'rfc9700-b0409', 'rfc9700-b0410', 'rfc9700-b0412']), failures(report));
   }
 } finally {
   for (const frontend of frontends) await frontend.close();

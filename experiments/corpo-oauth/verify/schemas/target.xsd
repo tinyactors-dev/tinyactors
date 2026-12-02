@@ -155,7 +155,7 @@
                         <xs:enumeration value="sign-in"/>
                         <xs:enumeration value="client-driver"/>
                         <xs:enumeration value="provisioning"/>
-                        <!-- A person signs in on their own device (verify/pilot/PHASES.md; contract in verify/pilot/contracts/manual-sign-in.xml). -->
+                        <!-- A person signs in on their own device (verify/pilot/PHASES.md; contract in verify/contracts/processors.xsd, manual-sign-in). -->
                         <xs:enumeration value="manual-sign-in"/>
                       </xs:restriction>
                     </xs:simpleType>

@@ -10,7 +10,7 @@
     <h:section>
       <h:p>Canonical actors with deterministic I/O processors; exact payload replay is checked separately per profile and engine.</h:p>
     </h:section>
-    <t:check name="unsupported scope is rejected before upstream login" />
+    <t:check name="unsupported scope is rejected after sign-in" />
   </t:scenario>
   <t:scenario xml:id="det-pkce-required">
     <h:section>

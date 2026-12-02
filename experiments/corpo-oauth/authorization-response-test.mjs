@@ -29,6 +29,9 @@ for(const profile of ['oauth21','oidc-dynamic'])for(const[engine,Type]of actorRu
   if(first.response.status!==302||!first.response.headers.Location?.startsWith(d.cfg.googleAuthorization))return{response:first.response,verifier,req};
   const upstream=authorizationURL(first.response),code=a.issueGoogleCode(upstream.searchParams.get('nonce'),{},upstream.searchParams.get('code_challenge'),{authorization:upstream});
   const consent=await d.input(first.actor,'google.callback',{state:upstream.searchParams.get('state'),code,browserBinding});
+  // An erroneous request's error comes back to the client after the sign-in
+  // (docs/PLAN.md decision 12), instead of the consent page.
+  if(consent.status===302&&consent.headers.Location?.startsWith(redirect.split('?')[0])||consent.body?.view==='form_post'&&consent.body.action===redirect)return{response:consent,verifier,req};
   assert.equal(consent.body.view,'consent');
   const response=await d.input(first.actor,'consent.submit',{csrf:consent.body.csrf,approve:!deny,browserBinding});
   return{response,verifier,req};

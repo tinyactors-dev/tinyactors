@@ -1,0 +1,1243 @@
+<s:spec xmlns:s="urn:corpo:specs" xml:id="rfc8705" title="Mutual TLS Client Authentication" source="https://www.rfc-editor.org/rfc/rfc8705.xml" sha256="bbe1d44be0bb90bd49bba391992c653a758b000115564c5d103cc3b5ec135db0" format="rfcxml"><s:block xml:id="rfc8705-b0001" source-fragment="section-abstract-1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  This document describes OAuth client authentication and certificate-bound
+  access and refresh tokens using mutual Transport Layer Security (TLS)
+  authentication with X.509 certificates.  OAuth clients are provided a
+  mechanism for authentication to the authorization server using mutual TLS,
+  based on either self-signed certificates or public key infrastructure (PKI).
+  OAuth authorization servers are provided a mechanism for binding access
+  tokens to a client's mutual-TLS certificate, and OAuth protected resources
+  are provided a method for ensuring that such an access token presented to it
+  was issued to the client presenting the token.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-abstract-1">
+  This document describes OAuth client authentication and certificate-bound
+  access and refresh tokens using mutual Transport Layer Security (TLS)
+  authentication with X.509 certificates.  OAuth clients are provided a
+  mechanism for authentication to the authorization server using mutual TLS,
+  based on either self-signed certificates or public key infrastructure (PKI).
+  OAuth authorization servers are provided a mechanism for binding access
+  tokens to a client's mutual-TLS certificate, and OAuth protected resources
+  are provided a method for ensuring that such an access token presented to it
+  was issued to the client presenting the token.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0002" source-fragment="section-boilerplate.1-1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[1]/Q{}t[1]" heading="Status of This Memo" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            This is an Internet Standards Track document.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-boilerplate.1-1">
+            This is an Internet Standards Track document.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0003" source-fragment="section-boilerplate.1-2" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[1]/Q{}t[2]" heading="Status of This Memo" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            This document is a product of the Internet Engineering Task Force
+            (IETF).  It represents the consensus of the IETF community.  It has
+            received public review and has been approved for publication by
+            the Internet Engineering Steering Group (IESG).  Further
+            information on Internet Standards is available in Section 2 of 
+            RFC 7841.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-boilerplate.1-2">
+            This document is a product of the Internet Engineering Task Force
+            (IETF).  It represents the consensus of the IETF community.  It has
+            received public review and has been approved for publication by
+            the Internet Engineering Steering Group (IESG).  Further
+            information on Internet Standards is available in Section 2 of 
+            RFC 7841.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0004" source-fragment="section-boilerplate.1-3" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[1]/Q{}t[3]" heading="Status of This Memo" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            Information about the current status of this document, any
+            errata, and how to provide feedback on it may be obtained at
+            <h:a href="https://www.rfc-editor.org/info/rfc8705">[https://www.rfc-editor.org/info/rfc8705]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-boilerplate.1-3">
+            Information about the current status of this document, any
+            errata, and how to provide feedback on it may be obtained at
+            <eref target="https://www.rfc-editor.org/info/rfc8705" brackets="none"/>.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0005" source-fragment="section-boilerplate.2-1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[2]/Q{}t[1]" heading="Copyright Notice" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            Copyright (c) 2020 IETF Trust and the persons identified as the
+            document authors. All rights reserved.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-boilerplate.2-1">
+            Copyright (c) 2020 IETF Trust and the persons identified as the
+            document authors. All rights reserved.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0006" source-fragment="section-boilerplate.2-2" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}boilerplate[1]/Q{}section[2]/Q{}t[2]" heading="Copyright Notice" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+            This document is subject to BCP 78 and the IETF Trust's Legal
+            Provisions Relating to IETF Documents
+            (<h:a href="https://trustee.ietf.org/license-info">[https://trustee.ietf.org/license-info]</h:a>) in effect on the date of
+            publication of this document. Please review these documents
+            carefully, as they describe your rights and restrictions with
+            respect to this document. Code Components extracted from this
+            document must include Simplified BSD License text as described in
+            Section 4.e of the Trust Legal Provisions and are provided without
+            warranty as described in the Simplified BSD License.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-boilerplate.2-2">
+            This document is subject to BCP 78 and the IETF Trust's Legal
+            Provisions Relating to IETF Documents
+            (<eref target="https://trustee.ietf.org/license-info" brackets="none"/>) in effect on the date of
+            publication of this document. Please review these documents
+            carefully, as they describe your rights and restrictions with
+            respect to this document. Code Components extracted from this
+            document must include Simplified BSD License text as described in
+            Section 4.e of the Trust Legal Provisions and are provided without
+            warranty as described in the Simplified BSD License.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0007" source-fragment="section-toc.1-1.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-1">[section-1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-introduction">Introduction</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.1.1"><xref derivedContent="1" format="counter" sectionFormat="of" target="section-1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-introduction">Introduction</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0008" source-fragment="section-toc.1-1.1.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[1]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-1.1">[section-1.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-requirements-notation-and-c">Requirements Notation and Conventions</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.1.2.1.1"><xref derivedContent="1.1" format="counter" sectionFormat="of" target="section-1.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-requirements-notation-and-c">Requirements Notation and Conventions</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0009" source-fragment="section-toc.1-1.1.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[1]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-1.2">[section-1.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-terminology">Terminology</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.1.2.2.1"><xref derivedContent="1.2" format="counter" sectionFormat="of" target="section-1.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-terminology">Terminology</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0010" source-fragment="section-toc.1-1.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-2">[section-2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-mutual-tls-for-oauth-client">Mutual TLS for OAuth Client Authentication</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.2.1"><xref derivedContent="2" format="counter" sectionFormat="of" target="section-2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-mutual-tls-for-oauth-client">Mutual TLS for OAuth Client Authentication</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0011" source-fragment="section-toc.1-1.2.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-2.1">[section-2.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-pki-mutual-tls-method">PKI Mutual-TLS Method</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.2.2.1.1"><xref derivedContent="2.1" format="counter" sectionFormat="of" target="section-2.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-pki-mutual-tls-method">PKI Mutual-TLS Method</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0012" source-fragment="section-toc.1-1.2.2.1.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[1]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-2.1.1">[section-2.1.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-pki-method-metadata-value">PKI Method Metadata Value</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.2.2.1.2.1.1"><xref derivedContent="2.1.1" format="counter" sectionFormat="of" target="section-2.1.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-pki-method-metadata-value">PKI Method Metadata Value</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0013" source-fragment="section-toc.1-1.2.2.1.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[1]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-2.1.2">[section-2.1.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-client-registration-metadat">Client Registration Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.2.2.1.2.2.1"><xref derivedContent="2.1.2" format="counter" sectionFormat="of" target="section-2.1.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-client-registration-metadat">Client Registration Metadata</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0014" source-fragment="section-toc.1-1.2.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-2.2">[section-2.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-self-signed-certificate-mut">Self-Signed Certificate Mutual-TLS Method</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.2.2.2.1"><xref derivedContent="2.2" format="counter" sectionFormat="of" target="section-2.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-self-signed-certificate-mut">Self-Signed Certificate Mutual-TLS Method</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0015" source-fragment="section-toc.1-1.2.2.2.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-2.2.1">[section-2.2.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-self-signed-method-metadata">Self-Signed Method Metadata Value</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.2.2.2.2.1.1"><xref derivedContent="2.2.1" format="counter" sectionFormat="of" target="section-2.2.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-self-signed-method-metadata">Self-Signed Method Metadata Value</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0016" source-fragment="section-toc.1-1.2.2.2.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[2]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-2.2.2">[section-2.2.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-client-registration-metadata">Client Registration Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.2.2.2.2.2.1"><xref derivedContent="2.2.2" format="counter" sectionFormat="of" target="section-2.2.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-client-registration-metadata">Client Registration Metadata</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0017" source-fragment="section-toc.1-1.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-3">[section-3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-mutual-tls-client-certifica">Mutual-TLS Client Certificate-Bound Access Tokens</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.3.1"><xref derivedContent="3" format="counter" sectionFormat="of" target="section-3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-mutual-tls-client-certifica">Mutual-TLS Client Certificate-Bound Access Tokens</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0018" source-fragment="section-toc.1-1.3.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-3.1">[section-3.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-jwt-certificate-thumbprint-">JWT Certificate Thumbprint Confirmation Method</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.3.2.1.1"><xref derivedContent="3.1" format="counter" sectionFormat="of" target="section-3.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-jwt-certificate-thumbprint-">JWT Certificate Thumbprint Confirmation Method</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0019" source-fragment="section-toc.1-1.3.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-3.2">[section-3.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-confirmation-method-for-tok">Confirmation Method for Token Introspection</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.3.2.2.1"><xref derivedContent="3.2" format="counter" sectionFormat="of" target="section-3.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-confirmation-method-for-tok">Confirmation Method for Token Introspection</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0020" source-fragment="section-toc.1-1.3.2.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-3.3">[section-3.3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-authorization-server-metada">Authorization Server Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.3.2.3.1"><xref derivedContent="3.3" format="counter" sectionFormat="of" target="section-3.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-authorization-server-metada">Authorization Server Metadata</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0021" source-fragment="section-toc.1-1.3.2.4.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[3]/Q{}ul[1]/Q{}li[4]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-3.4">[section-3.4]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-client-registration-metadata-2">Client Registration Metadata</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.3.2.4.1"><xref derivedContent="3.4" format="counter" sectionFormat="of" target="section-3.4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-client-registration-metadata-2">Client Registration Metadata</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0022" source-fragment="section-toc.1-1.4.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[4]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-4">[section-4]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-public-clients-and-certific">Public Clients and Certificate-Bound Tokens</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.4.1"><xref derivedContent="4" format="counter" sectionFormat="of" target="section-4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-public-clients-and-certific">Public Clients and Certificate-Bound Tokens</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0023" source-fragment="section-toc.1-1.5.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[5]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-5">[section-5]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-metadata-for-mutual-tls-end">Metadata for Mutual-TLS Endpoint Aliases</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.5.1"><xref derivedContent="5" format="counter" sectionFormat="of" target="section-5"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-metadata-for-mutual-tls-end">Metadata for Mutual-TLS Endpoint Aliases</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0024" source-fragment="section-toc.1-1.6.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[6]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-6">[section-6]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-implementation-consideratio">Implementation Considerations</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.6.1"><xref derivedContent="6" format="counter" sectionFormat="of" target="section-6"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-implementation-consideratio">Implementation Considerations</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0025" source-fragment="section-toc.1-1.6.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[6]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-6.1">[section-6.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-authorization-server">Authorization Server</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.6.2.1.1"><xref derivedContent="6.1" format="counter" sectionFormat="of" target="section-6.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-authorization-server">Authorization Server</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0026" source-fragment="section-toc.1-1.6.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[6]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-6.2">[section-6.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-resource-server">Resource Server</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.6.2.2.1"><xref derivedContent="6.2" format="counter" sectionFormat="of" target="section-6.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-resource-server">Resource Server</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0027" source-fragment="section-toc.1-1.6.2.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[6]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-6.3">[section-6.3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-certificate-expiration-and-">Certificate Expiration and Bound Access Tokens</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.6.2.3.1"><xref derivedContent="6.3" format="counter" sectionFormat="of" target="section-6.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-certificate-expiration-and-">Certificate Expiration and Bound Access Tokens</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0028" source-fragment="section-toc.1-1.6.2.4.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[6]/Q{}ul[1]/Q{}li[4]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-6.4">[section-6.4]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-implicit-grant-unsupported">Implicit Grant Unsupported</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.6.2.4.1"><xref derivedContent="6.4" format="counter" sectionFormat="of" target="section-6.4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-implicit-grant-unsupported">Implicit Grant Unsupported</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0029" source-fragment="section-toc.1-1.6.2.5.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[6]/Q{}ul[1]/Q{}li[5]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-6.5">[section-6.5]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-tls-termination">TLS Termination</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.6.2.5.1"><xref derivedContent="6.5" format="counter" sectionFormat="of" target="section-6.5"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-tls-termination">TLS Termination</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0030" source-fragment="section-toc.1-1.7.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-7">[section-7]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-security-considerations">Security Considerations</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.7.1"><xref derivedContent="7" format="counter" sectionFormat="of" target="section-7"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-security-considerations">Security Considerations</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0031" source-fragment="section-toc.1-1.7.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-7.1">[section-7.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-certificate-bound-refresh-t">Certificate-Bound Refresh Tokens</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.7.2.1.1"><xref derivedContent="7.1" format="counter" sectionFormat="of" target="section-7.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-certificate-bound-refresh-t">Certificate-Bound Refresh Tokens</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0032" source-fragment="section-toc.1-1.7.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-7.2">[section-7.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-certificate-thumbprint-bind">Certificate Thumbprint Binding</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.7.2.2.1"><xref derivedContent="7.2" format="counter" sectionFormat="of" target="section-7.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-certificate-thumbprint-bind">Certificate Thumbprint Binding</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0033" source-fragment="section-toc.1-1.7.2.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-7.3">[section-7.3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-tls-versions-and-best-pract">TLS Versions and Best Practices</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.7.2.3.1"><xref derivedContent="7.3" format="counter" sectionFormat="of" target="section-7.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-tls-versions-and-best-pract">TLS Versions and Best Practices</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0034" source-fragment="section-toc.1-1.7.2.4.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[4]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-7.4">[section-7.4]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-x509-certificate-spoofing">X.509 Certificate Spoofing</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.7.2.4.1"><xref derivedContent="7.4" format="counter" sectionFormat="of" target="section-7.4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-x509-certificate-spoofing">X.509 Certificate Spoofing</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0035" source-fragment="section-toc.1-1.7.2.5.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[7]/Q{}ul[1]/Q{}li[5]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-7.5">[section-7.5]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-x509-certificate-parsing-an">X.509 Certificate Parsing and Validation Complexity</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.7.2.5.1"><xref derivedContent="7.5" format="counter" sectionFormat="of" target="section-7.5"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-x509-certificate-parsing-an">X.509 Certificate Parsing and Validation Complexity</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0036" source-fragment="section-toc.1-1.8.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[8]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-8">[section-8]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-privacy-considerations">Privacy Considerations</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.8.1"><xref derivedContent="8" format="counter" sectionFormat="of" target="section-8"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-privacy-considerations">Privacy Considerations</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0037" source-fragment="section-toc.1-1.9.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-9">[section-9]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-iana-considerations">IANA Considerations</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.9.1"><xref derivedContent="9" format="counter" sectionFormat="of" target="section-9"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-iana-considerations">IANA Considerations</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0038" source-fragment="section-toc.1-1.9.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-9.1">[section-9.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-jwt-confirmation-methods-re">JWT Confirmation Methods Registration</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.9.2.1.1"><xref derivedContent="9.1" format="counter" sectionFormat="of" target="section-9.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-jwt-confirmation-methods-re">JWT Confirmation Methods Registration</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0039" source-fragment="section-toc.1-1.9.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-9.2">[section-9.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-authorization-server-metadat">Authorization Server Metadata Registration</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.9.2.2.1"><xref derivedContent="9.2" format="counter" sectionFormat="of" target="section-9.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-authorization-server-metadat">Authorization Server Metadata Registration</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0040" source-fragment="section-toc.1-1.9.2.3.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}ul[1]/Q{}li[3]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-9.3">[section-9.3]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-token-endpoint-authenticati">Token Endpoint Authentication Method Registration</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.9.2.3.1"><xref derivedContent="9.3" format="counter" sectionFormat="of" target="section-9.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-token-endpoint-authenticati">Token Endpoint Authentication Method Registration</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0041" source-fragment="section-toc.1-1.9.2.4.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}ul[1]/Q{}li[4]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-9.4">[section-9.4]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-token-introspection-respons">Token Introspection Response Registration</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.9.2.4.1"><xref derivedContent="9.4" format="counter" sectionFormat="of" target="section-9.4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-token-introspection-respons">Token Introspection Response Registration</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0042" source-fragment="section-toc.1-1.9.2.5.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[9]/Q{}ul[1]/Q{}li[5]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-9.5">[section-9.5]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-dynamic-client-registration">Dynamic Client Registration Metadata Registration</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.9.2.5.1"><xref derivedContent="9.5" format="counter" sectionFormat="of" target="section-9.5"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-dynamic-client-registration">Dynamic Client Registration Metadata Registration</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0043" source-fragment="section-toc.1-1.10.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[10]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-10">[section-10]</h:a>. <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-references">References</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.10.1"><xref derivedContent="10" format="counter" sectionFormat="of" target="section-10"/>. <xref derivedContent="" format="title" sectionFormat="of" target="name-references">References</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0044" source-fragment="section-toc.1-1.10.2.1.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[10]/Q{}ul[1]/Q{}li[1]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-10.1">[section-10.1]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-normative-references">Normative References</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.10.2.1.1"><xref derivedContent="10.1" format="counter" sectionFormat="of" target="section-10.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-normative-references">Normative References</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0045" source-fragment="section-toc.1-1.10.2.2.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[10]/Q{}ul[1]/Q{}li[2]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-10.2">[section-10.2]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-informative-references">Informative References</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.10.2.2.1"><xref derivedContent="10.2" format="counter" sectionFormat="of" target="section-10.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-informative-references">Informative References</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0046" source-fragment="section-toc.1-1.11.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[11]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-appendix.a">[section-appendix.a]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-example-cnf-claim-certifica">Example "cnf" Claim, Certificate, and JWK</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.11.1"><xref derivedContent="Appendix A" format="default" sectionFormat="of" target="section-appendix.a"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-example-cnf-claim-certifica">Example "cnf" Claim, Certificate, and JWK</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0047" source-fragment="section-toc.1-1.12.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[12]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-appendix.b">[section-appendix.b]</h:a>.  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-relationship-to-token-bindi">Relationship to Token Binding</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.12.1"><xref derivedContent="Appendix B" format="default" sectionFormat="of" target="section-appendix.b"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-relationship-to-token-bindi">Relationship to Token Binding</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0048" source-fragment="section-toc.1-1.13.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[13]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-appendix.c">[section-appendix.c]</h:a><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-acknowledgements">Acknowledgements</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.13.1"><xref derivedContent="" format="none" sectionFormat="of" target="section-appendix.c"/><xref derivedContent="" format="title" sectionFormat="of" target="name-acknowledgements">Acknowledgements</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0049" source-fragment="section-toc.1-1.14.1" source-path="/Q{}rfc[1]/Q{}front[1]/Q{}toc[1]/Q{}section[1]/Q{}ul[1]/Q{}li[14]/Q{}t[1]" heading="Table of Contents" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml"><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#section-appendix.d">[section-appendix.d]</h:a><h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#name-authors-addresses">Authors' Addresses</h:a></h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" keepWithNext="true" pn="section-toc.1-1.14.1"><xref derivedContent="" format="none" sectionFormat="of" target="section-appendix.d"/><xref derivedContent="" format="title" sectionFormat="of" target="name-authors-addresses">Authors' Addresses</xref></t></s:original></s:block><s:block xml:id="rfc8705-b0050" source-fragment="section-1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[1]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  The OAuth 2.0 Authorization Framework <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6749">[RFC6749]</h:a> enables third-party
+  client applications to obtain delegated access to protected resources.
+  In the prototypical abstract OAuth flow, illustrated in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#protocol-flow-figure">[protocol-flow-figure]</h:a>,
+  the client obtains an access token from an entity known as an
+  authorization server and then uses that token when accessing protected resources,
+  such as HTTPS APIs.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-1">
+  The OAuth 2.0 Authorization Framework <xref target="RFC6749" format="default" sectionFormat="of" derivedContent="RFC6749"/> enables third-party
+  client applications to obtain delegated access to protected resources.
+  In the prototypical abstract OAuth flow, illustrated in <xref target="protocol-flow-figure" format="default" sectionFormat="of" derivedContent="Figure 1"/>,
+  the client obtains an access token from an entity known as an
+  authorization server and then uses that token when accessing protected resources,
+  such as HTTPS APIs.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0051" source-fragment="section-1-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[2]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  The flow illustrated in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#protocol-flow-figure">[protocol-flow-figure]</h:a> includes the following steps:
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-3">
+  The flow illustrated in <xref target="protocol-flow-figure" format="default" sectionFormat="of" derivedContent="Figure 1"/> includes the following steps:
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0052" source-fragment="section-1-4.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}ol[1]/Q{}li[1]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      The client makes an HTTPS <h:code>POST</h:code> request to
+      the authorization server and presents
+      a credential representing the authorization grant. For
+      certain types of clients (those that have been issued or otherwise established
+      a set of client credentials) the request must be authenticated.
+      In the response, the authorization server issues an access token to the client.
+    </h:blockquote><s:original><li xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-4.1" derivedCounter="(A)">
+      The client makes an HTTPS <tt>POST</tt> request to
+      the authorization server and presents
+      a credential representing the authorization grant. For
+      certain types of clients (those that have been issued or otherwise established
+      a set of client credentials) the request must be authenticated.
+      In the response, the authorization server issues an access token to the client.
+    </li></s:original></s:block><s:block xml:id="rfc8705-b0053" source-fragment="section-1-4.2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}ol[1]/Q{}li[2]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      The client includes the access token when making a request to access a protected resource.
+    </h:blockquote><s:original><li xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-4.2" derivedCounter="(B)">
+      The client includes the access token when making a request to access a protected resource.
+    </li></s:original></s:block><s:block xml:id="rfc8705-b0054" source-fragment="section-1-4.3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}ol[1]/Q{}li[3]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      The protected resource validates the access token in order to authorize the request.
+      In some cases, such as when the token is self-contained and cryptographically secured,
+      the validation can be done locally by the protected resource.  Other cases require
+      that the protected resource call out to the authorization server to determine the state
+      of the token and obtain metainformation about it.
+    </h:blockquote><s:original><li xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-4.3" derivedCounter="(C)">
+      The protected resource validates the access token in order to authorize the request.
+      In some cases, such as when the token is self-contained and cryptographically secured,
+      the validation can be done locally by the protected resource.  Other cases require
+      that the protected resource call out to the authorization server to determine the state
+      of the token and obtain metainformation about it.
+    </li></s:original></s:block><s:block xml:id="rfc8705-b0055" source-fragment="section-1-5" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[3]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  Layering on the abstract flow above, this document standardizes enhanced
+  security options for OAuth 2.0 utilizing client-certificate-based mutual
+  TLS. <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#mtlsca">[mtlsca]</h:a> provides options for
+  authenticating the request in Step
+  (A). Step (C) is supported with semantics
+  to express the binding of the token to the client certificate for both local
+  and remote processing in Sections <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#x5t">[x5t]</h:a> and
+  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#introspect">[introspect]</h:a>, respectively. This ensures
+  that, as described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#CertificateBoundAccessTokens">[CertificateBoundAccessTokens]</h:a>, protected resource access in Step
+  (B) is only possible by the legitimate client using a
+  certificate-bound token and holding the private key corresponding to the
+  certificate.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-5">
+  Layering on the abstract flow above, this document standardizes enhanced
+  security options for OAuth 2.0 utilizing client-certificate-based mutual
+  TLS. <xref target="mtlsca" format="default" sectionFormat="of" derivedContent="Section 2"/> provides options for
+  authenticating the request in Step
+  (A). Step (C) is supported with semantics
+  to express the binding of the token to the client certificate for both local
+  and remote processing in Sections <xref target="x5t" format="counter" sectionFormat="of" derivedContent="3.1"/> and
+  <xref target="introspect" format="counter" sectionFormat="of" derivedContent="3.2"/>, respectively. This ensures
+  that, as described in <xref target="CertificateBoundAccessTokens" format="default" sectionFormat="of" derivedContent="Section 3"/>, protected resource access in Step
+  (B) is only possible by the legitimate client using a
+  certificate-bound token and holding the private key corresponding to the
+  certificate.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0056" source-fragment="section-1-6" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[4]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  OAuth 2.0
+  defines a shared-secret method of client authentication but also
+  allows for defining and using additional client authentication mechanisms
+  when interacting directly with the authorization server.
+  This document describes an additional mechanism of client authentication utilizing
+  mutual-TLS certificate-based authentication that provides
+  better security characteristics than shared secrets.
+  While <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6749">[RFC6749]</h:a> documents client authentication for requests to the token endpoint,
+  extensions to OAuth 2.0 (such as Introspection <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7662">[RFC7662]</h:a>,
+  Revocation <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7009">[RFC7009]</h:a>, and the Backchannel Authentication Endpoint
+  in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#OpenID.CIBA">[OpenID.CIBA]</h:a>) define endpoints that also utilize client authentication,
+  and the mutual-TLS methods defined herein are applicable to those endpoints as well.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-6">
+  OAuth 2.0
+  defines a shared-secret method of client authentication but also
+  allows for defining and using additional client authentication mechanisms
+  when interacting directly with the authorization server.
+  This document describes an additional mechanism of client authentication utilizing
+  mutual-TLS certificate-based authentication that provides
+  better security characteristics than shared secrets.
+  While <xref target="RFC6749" format="default" sectionFormat="of" derivedContent="RFC6749"/> documents client authentication for requests to the token endpoint,
+  extensions to OAuth 2.0 (such as Introspection <xref target="RFC7662" format="default" sectionFormat="of" derivedContent="RFC7662"/>,
+  Revocation <xref target="RFC7009" format="default" sectionFormat="of" derivedContent="RFC7009"/>, and the Backchannel Authentication Endpoint
+  in <xref target="OpenID.CIBA" format="default" sectionFormat="of" derivedContent="OpenID.CIBA"/>) define endpoints that also utilize client authentication,
+  and the mutual-TLS methods defined herein are applicable to those endpoints as well.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0057" source-fragment="section-1-7" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[5]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  Mutual-TLS certificate-bound access tokens ensure that
+  only the party in possession of the
+  private key corresponding to the certificate can utilize the token to
+  access the associated resources. Such a constraint is
+  sometimes referred to as key confirmation, proof-of-possession, or holder-of-key
+  and is unlike the case of the
+  bearer token described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6750">[RFC6750]</h:a>, where any party in
+  possession of the access token can use it to access the associated resources.
+  Binding an access token to the client's certificate
+  prevents the use of stolen access tokens or replay of access tokens
+  by unauthorized parties.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-7">
+  Mutual-TLS certificate-bound access tokens ensure that
+  only the party in possession of the
+  private key corresponding to the certificate can utilize the token to
+  access the associated resources. Such a constraint is
+  sometimes referred to as key confirmation, proof-of-possession, or holder-of-key
+  and is unlike the case of the
+  bearer token described in <xref target="RFC6750" format="default" sectionFormat="of" derivedContent="RFC6750"/>, where any party in
+  possession of the access token can use it to access the associated resources.
+  Binding an access token to the client's certificate
+  prevents the use of stolen access tokens or replay of access tokens
+  by unauthorized parties.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0058" source-fragment="section-1-8" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[6]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  Mutual-TLS certificate-bound access tokens and mutual-TLS client authentication
+  are distinct mechanisms that are complementary but don't necessarily need to be deployed or used together.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-8">
+  Mutual-TLS certificate-bound access tokens and mutual-TLS client authentication
+  are distinct mechanisms that are complementary but don't necessarily need to be deployed or used together.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0059" source-fragment="section-1-9" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}t[7]" heading="Introduction" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  Additional client metadata parameters are introduced by this document in support of
+  certificate-bound access tokens and mutual-TLS client authentication.
+  The authorization server can obtain client metadata via the
+  Dynamic Client Registration Protocol <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7591">[RFC7591]</h:a>, which defines mechanisms for dynamically registering
+  OAuth 2.0 client metadata with authorization servers.
+  Also the metadata defined by <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7591">[RFC7591]</h:a>, and registered extensions to
+  it, imply a general data model for clients that is useful for
+  authorization server implementations, even when the Dynamic Client
+  Registration Protocol isn't in play. Such implementations will typically have
+  some sort of user interface available for managing client configuration.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1-9">
+  Additional client metadata parameters are introduced by this document in support of
+  certificate-bound access tokens and mutual-TLS client authentication.
+  The authorization server can obtain client metadata via the
+  Dynamic Client Registration Protocol <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/>, which defines mechanisms for dynamically registering
+  OAuth 2.0 client metadata with authorization servers.
+  Also the metadata defined by <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/>, and registered extensions to
+  it, imply a general data model for clients that is useful for
+  authorization server implementations, even when the Dynamic Client
+  Registration Protocol isn't in play. Such implementations will typically have
+  some sort of user interface available for managing client configuration.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0060" source-fragment="section-1.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}section[1]/Q{}t[1]" heading="Requirements Notation and Conventions" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+    The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED",
+    "MAY", and "OPTIONAL" in this document are to be interpreted as
+    described in BCP 14 <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC2119">[RFC2119]</h:a> <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC8174">[RFC8174]</h:a> 
+    when, and only when, they appear in all capitals, as shown here.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1.1-1">
+    The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>NOT RECOMMENDED</bcp14>",
+    "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as
+    described in BCP 14 <xref target="RFC2119" format="default" sectionFormat="of" derivedContent="RFC2119"/> <xref target="RFC8174" format="default" sectionFormat="of" derivedContent="RFC8174"/> 
+    when, and only when, they appear in all capitals, as shown here.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0061" source-fragment="section-1.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[1]/Q{}section[2]/Q{}t[1]" heading="Terminology" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  Throughout this document the term "mutual TLS" refers to the process whereby, in addition to the normal TLS
+  server authentication with a certificate, a client presents its X.509 certificate
+  and proves possession of the corresponding private key to a server when negotiating a TLS session.
+
+  In contemporary versions of TLS <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC5246">[RFC5246]</h:a> <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC8446">[RFC8446]</h:a>, this requires that the client send
+  the Certificate and CertificateVerify messages during the handshake and
+  for the server to verify the CertificateVerify and Finished messages.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-1.2-1">
+  Throughout this document the term "mutual TLS" refers to the process whereby, in addition to the normal TLS
+  server authentication with a certificate, a client presents its X.509 certificate
+  and proves possession of the corresponding private key to a server when negotiating a TLS session.
+
+  In contemporary versions of TLS <xref target="RFC5246" format="default" sectionFormat="of" derivedContent="RFC5246"/> <xref target="RFC8446" format="default" sectionFormat="of" derivedContent="RFC8446"/>, this requires that the client send
+  the Certificate and CertificateVerify messages during the handshake and
+  for the server to verify the CertificateVerify and Finished messages.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0062" source-fragment="section-2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}t[1]" heading="Mutual TLS for OAuth Client Authentication" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  This section defines, as an extension of 
+  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6749">OAuth 2.0</h:a>, two distinct methods of using
+  mutual-TLS X.509 client certificates as client credentials.
+  The requirement of mutual TLS for client authentication is determined by the authorization server,
+  based on policy or configuration for the given client (regardless of whether the client was dynamically
+  registered, statically configured, or otherwise established).
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2-1">
+  This section defines, as an extension of 
+  <xref target="RFC6749" sectionFormat="of" section="2.3" format="default" derivedLink="https://rfc-editor.org/rfc/rfc6749#section-2.3" derivedContent="RFC6749">OAuth 2.0</xref>, two distinct methods of using
+  mutual-TLS X.509 client certificates as client credentials.
+  The requirement of mutual TLS for client authentication is determined by the authorization server,
+  based on policy or configuration for the given client (regardless of whether the client was dynamically
+  registered, statically configured, or otherwise established).
+</t></s:original></s:block><s:block xml:id="rfc8705-b0063" source-fragment="section-2-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}t[2]" heading="Mutual TLS for OAuth Client Authentication" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  In order to utilize TLS for OAuth client authentication, the TLS
+  connection between the client and the authorization server MUST have been established or re-established
+  with mutual-TLS X.509 certificate authentication
+  (i.e., the client Certificate and CertificateVerify messages are sent during
+  the TLS handshake).
+
+
+
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2-2">
+  In order to utilize TLS for OAuth client authentication, the TLS
+  connection between the client and the authorization server <bcp14>MUST</bcp14> have been established or re-established
+  with mutual-TLS X.509 certificate authentication
+  (i.e., the client Certificate and CertificateVerify messages are sent during
+  the TLS handshake).
+
+
+
+</t></s:original></s:block><s:block xml:id="rfc8705-b0064" source-fragment="section-2-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}t[3]" heading="Mutual TLS for OAuth Client Authentication" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  For all requests to the authorization server utilizing mutual-TLS client
+  authentication, the client MUST include the
+  <h:code>client_id</h:code> parameter described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6749">OAuth 2.0</h:a>.  The presence of the
+  <h:code>client_id</h:code> parameter enables the authorization server to easily
+  identify the client independently from the content of the certificate. The
+  authorization server can locate the client configuration using the client
+  identifier and check the certificate presented in the TLS handshake against
+  the expected credentials for that client.  The authorization server
+  MUST enforce the binding between client and certificate, as
+  described in either Section <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#pki_method">[pki_method]</h:a> or <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#self_signed_method">[self_signed_method]</h:a> below.  If no certificate is
+  presented, or that which is presented doesn't match that which is expected
+  for the given <h:code>client_id</h:code>, the authorization server returns a normal
+  OAuth 2.0 error response per <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6749">[RFC6749]</h:a> with the <h:code>invalid_client</h:code> error code to
+  indicate failed client authentication.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2-3">
+  For all requests to the authorization server utilizing mutual-TLS client
+  authentication, the client <bcp14>MUST</bcp14> include the
+  <tt>client_id</tt> parameter described in <xref target="RFC6749" sectionFormat="of" section="2.2" format="default" derivedLink="https://rfc-editor.org/rfc/rfc6749#section-2.2" derivedContent="RFC6749">OAuth 2.0</xref>.  The presence of the
+  <tt>client_id</tt> parameter enables the authorization server to easily
+  identify the client independently from the content of the certificate. The
+  authorization server can locate the client configuration using the client
+  identifier and check the certificate presented in the TLS handshake against
+  the expected credentials for that client.  The authorization server
+  <bcp14>MUST</bcp14> enforce the binding between client and certificate, as
+  described in either Section <xref target="pki_method" format="counter" sectionFormat="of" derivedContent="2.1"/> or <xref target="self_signed_method" format="counter" sectionFormat="of" derivedContent="2.2"/> below.  If no certificate is
+  presented, or that which is presented doesn't match that which is expected
+  for the given <tt>client_id</tt>, the authorization server returns a normal
+  OAuth 2.0 error response per <xref target="RFC6749" sectionFormat="of" section="5.2" format="default" derivedLink="https://rfc-editor.org/rfc/rfc6749#section-5.2" derivedContent="RFC6749"/> with the <tt>invalid_client</tt> error code to
+  indicate failed client authentication.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0065" source-fragment="section-2.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[1]/Q{}t[1]" heading="PKI Mutual-TLS Method" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        The PKI (public key infrastructure) method of mutual-TLS OAuth client authentication
+        adheres to the way in which X.509 certificates are traditionally used
+        for authentication. It relies on a validated certificate chain <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC5280">[RFC5280]</h:a>
+        and a single subject distinguished name (DN) or a single
+        subject alternative name (SAN) to authenticate the client.
+        Only one subject name value of any type is used for each client.
+        The TLS handshake is utilized to validate the client's possession
+        of the private key corresponding to the public key in the certificate and to
+        validate the corresponding certificate chain. The client is successfully authenticated
+        if the subject information in the certificate matches the single expected subject configured or
+        registered for that particular client
+        (note that a predictable treatment of DN values, such as the distinguishedNameMatch
+        rule from <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC4517">[RFC4517]</h:a>, is needed in comparing the
+        certificate's subject DN to the client's registered DN).
+        Revocation checking is possible with the PKI method but if and how to check a certificate's
+        revocation status is a deployment decision at the discretion of the authorization server.
+        Clients can rotate their X.509 certificates
+        without the need to modify the respective authentication data at the authorization
+        server by obtaining a new certificate with the same subject from a trusted certificate authority (CA).
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2.1-1">
+        The PKI (public key infrastructure) method of mutual-TLS OAuth client authentication
+        adheres to the way in which X.509 certificates are traditionally used
+        for authentication. It relies on a validated certificate chain <xref target="RFC5280" format="default" sectionFormat="of" derivedContent="RFC5280"/>
+        and a single subject distinguished name (DN) or a single
+        subject alternative name (SAN) to authenticate the client.
+        Only one subject name value of any type is used for each client.
+        The TLS handshake is utilized to validate the client's possession
+        of the private key corresponding to the public key in the certificate and to
+        validate the corresponding certificate chain. The client is successfully authenticated
+        if the subject information in the certificate matches the single expected subject configured or
+        registered for that particular client
+        (note that a predictable treatment of DN values, such as the distinguishedNameMatch
+        rule from <xref target="RFC4517" format="default" sectionFormat="of" derivedContent="RFC4517"/>, is needed in comparing the
+        certificate's subject DN to the client's registered DN).
+        Revocation checking is possible with the PKI method but if and how to check a certificate's
+        revocation status is a deployment decision at the discretion of the authorization server.
+        Clients can rotate their X.509 certificates
+        without the need to modify the respective authentication data at the authorization
+        server by obtaining a new certificate with the same subject from a trusted certificate authority (CA).
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0066" source-fragment="section-2.1.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[1]/Q{}section[1]/Q{}t[1]" heading="PKI Method Metadata Value" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          For the PKI method of mutual-TLS client authentication, this specification
+          defines and registers the following authentication method metadata
+          value into the "OAuth Token Endpoint Authentication Methods" registry
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#IANA.OAuth.Parameters">[IANA.OAuth.Parameters]</h:a>.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2.1.1-1">
+          For the PKI method of mutual-TLS client authentication, this specification
+          defines and registers the following authentication method metadata
+          value into the "OAuth Token Endpoint Authentication Methods" registry
+          <xref target="IANA.OAuth.Parameters" format="default" sectionFormat="of" derivedContent="IANA.OAuth.Parameters"/>.
+          </t></s:original></s:block><s:block xml:id="rfc8705-b0067" source-fragment="section-2.1.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[1]/Q{}section[2]/Q{}t[1]" heading="Client Registration Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          In order to convey the expected subject of the certificate,
+          the following metadata
+          parameters are introduced for the
+          OAuth 2.0 Dynamic Client Registration Protocol <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7591">[RFC7591]</h:a> in support of
+          the PKI method of mutual-TLS client authentication.
+          A client using the <h:code>tls_client_auth</h:code> authentication method MUST use
+          exactly one of the below metadata parameters to indicate the certificate subject value that
+          the authorization server is to expect when authenticating the respective client.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2.1.2-1">
+          In order to convey the expected subject of the certificate,
+          the following metadata
+          parameters are introduced for the
+          OAuth 2.0 Dynamic Client Registration Protocol <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/> in support of
+          the PKI method of mutual-TLS client authentication.
+          A client using the <tt>tls_client_auth</tt> authentication method <bcp14>MUST</bcp14> use
+          exactly one of the below metadata parameters to indicate the certificate subject value that
+          the authorization server is to expect when authenticating the respective client.
+          </t></s:original></s:block><s:block xml:id="rfc8705-b0068" source-fragment="section-2.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[2]/Q{}t[1]" heading="Self-Signed Certificate Mutual-TLS Method" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        This method of mutual-TLS OAuth client authentication
+        is intended to support client authentication using self-signed certificates.
+        As a prerequisite, the client registers its X.509 certificates
+        (using <h:code>jwks</h:code> defined in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7591">[RFC7591]</h:a>) or a reference to a trusted source
+        for its X.509 certificates (using <h:code>jwks_uri</h:code> from <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7591">[RFC7591]</h:a>)
+        with the authorization server. During authentication,
+        TLS is utilized to validate the client's possession of the private key
+        corresponding to the public key presented within the certificate in the respective TLS handshake. In
+        contrast to the PKI method, the client's certificate chain is not validated by the server in this case.
+        The client is successfully authenticated if the
+        certificate that it presented during the handshake matches one of the certificates
+        configured or registered for that particular client.
+        The Self-Signed Certificate method allows the use of mutual TLS to authenticate clients without
+        the need to maintain a PKI. When used in conjunction with a <h:code>jwks_uri</h:code> for the
+        client, it also allows the client to rotate its X.509 certificates without the
+        need to change its respective authentication data directly with the authorization server.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2.2-1">
+        This method of mutual-TLS OAuth client authentication
+        is intended to support client authentication using self-signed certificates.
+        As a prerequisite, the client registers its X.509 certificates
+        (using <tt>jwks</tt> defined in <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/>) or a reference to a trusted source
+        for its X.509 certificates (using <tt>jwks_uri</tt> from <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/>)
+        with the authorization server. During authentication,
+        TLS is utilized to validate the client's possession of the private key
+        corresponding to the public key presented within the certificate in the respective TLS handshake. In
+        contrast to the PKI method, the client's certificate chain is not validated by the server in this case.
+        The client is successfully authenticated if the
+        certificate that it presented during the handshake matches one of the certificates
+        configured or registered for that particular client.
+        The Self-Signed Certificate method allows the use of mutual TLS to authenticate clients without
+        the need to maintain a PKI. When used in conjunction with a <tt>jwks_uri</tt> for the
+        client, it also allows the client to rotate its X.509 certificates without the
+        need to change its respective authentication data directly with the authorization server.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0069" source-fragment="section-2.2.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[2]/Q{}section[1]/Q{}t[1]" heading="Self-Signed Method Metadata Value" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          For the Self-Signed Certificate method of mutual-TLS client authentication, this specification
+          defines and registers the following authentication method metadata
+          value into the "OAuth Token Endpoint Authentication Methods" registry
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#IANA.OAuth.Parameters">[IANA.OAuth.Parameters]</h:a>.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2.2.1-1">
+          For the Self-Signed Certificate method of mutual-TLS client authentication, this specification
+          defines and registers the following authentication method metadata
+          value into the "OAuth Token Endpoint Authentication Methods" registry
+          <xref target="IANA.OAuth.Parameters" format="default" sectionFormat="of" derivedContent="IANA.OAuth.Parameters"/>.
+          </t></s:original></s:block><s:block xml:id="rfc8705-b0070" source-fragment="section-2.2.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[2]/Q{}section[2]/Q{}section[2]/Q{}t[1]" heading="Client Registration Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          For the Self-Signed Certificate method of binding a certificate with
+          a client using mutual-TLS client authentication, the existing
+          <h:code>jwks_uri</h:code> or <h:code>jwks</h:code> metadata parameters from <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7591">[RFC7591]</h:a> are used to convey the client's
+          certificates via JSON Web Key (JWK) in a JWK Set <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7517">[RFC7517]</h:a>. The <h:code>jwks</h:code> metadata
+          parameter is a JWK Set containing the client's public keys as an
+          array of JWKs, while the <h:code>jwks_uri</h:code> parameter is a URL that
+          references a client's JWK Set. A certificate is represented with
+          the <h:code>x5c</h:code> parameter of an individual JWK within the set.
+          Note that the members of the JWK representing the public key
+          (e.g., "n" and "e" for RSA, "x" and "y" for Elliptic Curve (EC)) are required
+          parameters per <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7518">[RFC7518]</h:a> so will be
+          present even though they are not utilized in this context. Also note
+          that <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7517">[RFC7517]</h:a> requires that the key in the first certificate of
+          the <h:code>x5c</h:code> parameter match the public key represented by those
+          other members of the JWK.
+          </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-2.2.2-1">
+          For the Self-Signed Certificate method of binding a certificate with
+          a client using mutual-TLS client authentication, the existing
+          <tt>jwks_uri</tt> or <tt>jwks</tt> metadata parameters from <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/> are used to convey the client's
+          certificates via JSON Web Key (JWK) in a JWK Set <xref target="RFC7517" format="default" sectionFormat="of" derivedContent="RFC7517"/>. The <tt>jwks</tt> metadata
+          parameter is a JWK Set containing the client's public keys as an
+          array of JWKs, while the <tt>jwks_uri</tt> parameter is a URL that
+          references a client's JWK Set. A certificate is represented with
+          the <tt>x5c</tt> parameter of an individual JWK within the set.
+          Note that the members of the JWK representing the public key
+          (e.g., "n" and "e" for RSA, "x" and "y" for Elliptic Curve (EC)) are required
+          parameters per <xref target="RFC7518" format="default" sectionFormat="of" derivedContent="RFC7518"/> so will be
+          present even though they are not utilized in this context. Also note
+          that <xref target="RFC7517" sectionFormat="of" section="4.7" format="default" derivedLink="https://rfc-editor.org/rfc/rfc7517#section-4.7" derivedContent="RFC7517"/> requires that the key in the first certificate of
+          the <tt>x5c</tt> parameter match the public key represented by those
+          other members of the JWK.
+          </t></s:original></s:block><s:block xml:id="rfc8705-b0071" source-fragment="section-3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[1]" heading="Mutual-TLS Client Certificate-Bound Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  When mutual TLS is used by the client on the connection to the token endpoint,
+  the authorization server is able to bind the issued access token to the client certificate.
+  Such a binding is accomplished by associating the certificate with the token in
+  a way that can be accessed by the protected resource, such as embedding the certificate
+  hash in the issued access token directly, using the syntax described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#x5t">[x5t]</h:a>,
+  or through token introspection as described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#introspect">[introspect]</h:a>.
+  Binding the access token to the client certificate in that fashion has the benefit of
+  decoupling that binding from the client's authentication with the
+  authorization server, which enables mutual TLS during protected resource access to
+  serve purely as a proof-of-possession mechanism.
+  Other methods of associating a certificate with an access token are possible,
+  per agreement by the authorization server and the protected resource, but are
+  beyond the scope of this specification.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3-1">
+  When mutual TLS is used by the client on the connection to the token endpoint,
+  the authorization server is able to bind the issued access token to the client certificate.
+  Such a binding is accomplished by associating the certificate with the token in
+  a way that can be accessed by the protected resource, such as embedding the certificate
+  hash in the issued access token directly, using the syntax described in <xref target="x5t" format="default" sectionFormat="of" derivedContent="Section 3.1"/>,
+  or through token introspection as described in <xref target="introspect" format="default" sectionFormat="of" derivedContent="Section 3.2"/>.
+  Binding the access token to the client certificate in that fashion has the benefit of
+  decoupling that binding from the client's authentication with the
+  authorization server, which enables mutual TLS during protected resource access to
+  serve purely as a proof-of-possession mechanism.
+  Other methods of associating a certificate with an access token are possible,
+  per agreement by the authorization server and the protected resource, but are
+  beyond the scope of this specification.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0072" source-fragment="section-3-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[2]" heading="Mutual-TLS Client Certificate-Bound Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  In order for a resource server to use certificate-bound access tokens, it
+  must have advance knowledge that mutual TLS is to be used for some or all
+  resource accesses.  
+
+   In particular, the access token
+   itself cannot be used as input to the decision of whether or not to
+   request mutual TLS because (from the TLS perspective) it is
+   "Application Data", only exchanged after the TLS handshake has been
+   completed, and the initial CertificateRequest occurs during the
+   handshake, before the Application Data is available.
+
+   Although subsequent opportunities for a TLS client to
+  present a certificate may be available, e.g., via TLS 1.2 renegotiation
+  <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC5246">[RFC5246]</h:a> or TLS 1.3 post-handshake authentication <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC8446">[RFC8446]</h:a>, this document
+  makes no provision for their usage.  It is expected to be common that a
+  mutual-TLS-using resource server will require mutual TLS for all resources hosted
+  thereupon or will serve mutual-TLS-protected and regular resources on separate
+  hostname and port combinations, though other workflows are possible. 
+
+How
+  resource server policy is synchronized with the authorization server (AS) is out of scope for this
+  document.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3-2">
+  In order for a resource server to use certificate-bound access tokens, it
+  must have advance knowledge that mutual TLS is to be used for some or all
+  resource accesses.  
+
+   In particular, the access token
+   itself cannot be used as input to the decision of whether or not to
+   request mutual TLS because (from the TLS perspective) it is
+   "Application Data", only exchanged after the TLS handshake has been
+   completed, and the initial CertificateRequest occurs during the
+   handshake, before the Application Data is available.
+
+   Although subsequent opportunities for a TLS client to
+  present a certificate may be available, e.g., via TLS 1.2 renegotiation
+  <xref target="RFC5246" format="default" sectionFormat="of" derivedContent="RFC5246"/> or TLS 1.3 post-handshake authentication <xref target="RFC8446" format="default" sectionFormat="of" derivedContent="RFC8446"/>, this document
+  makes no provision for their usage.  It is expected to be common that a
+  mutual-TLS-using resource server will require mutual TLS for all resources hosted
+  thereupon or will serve mutual-TLS-protected and regular resources on separate
+  hostname and port combinations, though other workflows are possible. 
+
+How
+  resource server policy is synchronized with the authorization server (AS) is out of scope for this
+  document.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0073" source-fragment="section-3-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[3]" heading="Mutual-TLS Client Certificate-Bound Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  Within the scope of a mutual-TLS-protected resource-access flow,
+  the client makes protected resource requests, as described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6750">[RFC6750]</h:a>,
+  however, those requests MUST be made over a mutually authenticated TLS connection
+  using the same certificate that was used for mutual TLS at the token endpoint.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3-3">
+  Within the scope of a mutual-TLS-protected resource-access flow,
+  the client makes protected resource requests, as described in <xref target="RFC6750" format="default" sectionFormat="of" derivedContent="RFC6750"/>,
+  however, those requests <bcp14>MUST</bcp14> be made over a mutually authenticated TLS connection
+  using the same certificate that was used for mutual TLS at the token endpoint.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0074" source-fragment="section-3-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[4]" heading="Mutual-TLS Client Certificate-Bound Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  The protected resource MUST obtain, from its TLS implementation layer, the client certificate
+  used for mutual TLS
+  and MUST verify that the certificate matches the
+  certificate associated with the access token. If they do not match,
+  the resource access attempt MUST be rejected with an error, per <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6750">[RFC6750]</h:a>,
+  using an HTTP 401 status code and the <h:code>invalid_token</h:code> error code.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3-4">
+  The protected resource <bcp14>MUST</bcp14> obtain, from its TLS implementation layer, the client certificate
+  used for mutual TLS
+  and <bcp14>MUST</bcp14> verify that the certificate matches the
+  certificate associated with the access token. If they do not match,
+  the resource access attempt <bcp14>MUST</bcp14> be rejected with an error, per <xref target="RFC6750" format="default" sectionFormat="of" derivedContent="RFC6750"/>,
+  using an HTTP 401 status code and the <tt>invalid_token</tt> error code.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0075" source-fragment="section-3-5" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}t[5]" heading="Mutual-TLS Client Certificate-Bound Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+  Metadata to convey server and client capabilities for mutual-TLS client certificate-bound access tokens
+  is defined in Sections <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#server_metadata_at">[server_metadata_at]</h:a> and <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#client_metadata_at">[client_metadata_at]</h:a>, respectively.
+</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3-5">
+  Metadata to convey server and client capabilities for mutual-TLS client certificate-bound access tokens
+  is defined in Sections <xref target="server_metadata_at" format="counter" sectionFormat="of" derivedContent="3.3"/> and <xref target="client_metadata_at" format="counter" sectionFormat="of" derivedContent="3.4"/>, respectively.
+</t></s:original></s:block><s:block xml:id="rfc8705-b0076" source-fragment="section-3.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[1]/Q{}t[1]" heading="JWT Certificate Thumbprint Confirmation Method" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+    When access tokens are represented as JSON Web Tokens (JWT) <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7519">[RFC7519]</h:a>,
+    the certificate hash information SHOULD be represented using
+    the <h:code>x5t#S256</h:code> confirmation method member defined herein.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.1-1">
+    When access tokens are represented as JSON Web Tokens (JWT) <xref target="RFC7519" format="default" sectionFormat="of" derivedContent="RFC7519"/>,
+    the certificate hash information <bcp14>SHOULD</bcp14> be represented using
+    the <tt>x5t#S256</tt> confirmation method member defined herein.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0077" source-fragment="section-3.1-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[1]/Q{}t[2]" heading="JWT Certificate Thumbprint Confirmation Method" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+    To represent the hash of a certificate in a JWT, this specification
+    defines the new JWT Confirmation Method <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7800">[RFC7800]</h:a> member <h:code>x5t#S256</h:code> for the X.509
+    Certificate SHA-256 Thumbprint. The value of the <h:code>x5t#S256</h:code> member
+    is a base64url-encoded <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC4648">[RFC4648]</h:a> SHA-256
+    <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#SHS">[SHS]</h:a> hash (a.k.a., thumbprint, fingerprint,
+    or digest) of the DER encoding <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#X690">[X690]</h:a> of
+    the X.509 certificate <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC5280">[RFC5280]</h:a>. The
+    base64url-encoded value MUST omit all trailing pad '='
+    characters and MUST NOT include any line breaks,
+    whitespace, or other additional characters.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.1-2">
+    To represent the hash of a certificate in a JWT, this specification
+    defines the new JWT Confirmation Method <xref target="RFC7800" format="default" sectionFormat="of" derivedContent="RFC7800"/> member <tt>x5t#S256</tt> for the X.509
+    Certificate SHA-256 Thumbprint. The value of the <tt>x5t#S256</tt> member
+    is a base64url-encoded <xref target="RFC4648" format="default" sectionFormat="of" derivedContent="RFC4648"/> SHA-256
+    <xref target="SHS" format="default" sectionFormat="of" derivedContent="SHS"/> hash (a.k.a., thumbprint, fingerprint,
+    or digest) of the DER encoding <xref target="X690" format="default" sectionFormat="of" derivedContent="X690"/> of
+    the X.509 certificate <xref target="RFC5280" format="default" sectionFormat="of" derivedContent="RFC5280"/>. The
+    base64url-encoded value <bcp14>MUST</bcp14> omit all trailing pad '='
+    characters and <bcp14>MUST NOT</bcp14> include any line breaks,
+    whitespace, or other additional characters.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0078" source-fragment="section-3.1-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[1]/Q{}t[3]" heading="JWT Certificate Thumbprint Confirmation Method" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+    The following is an example of a JWT payload containing an <h:code>x5t#S256</h:code> certificate thumbprint
+    confirmation method. The new JWT content introduced by this specification is the <h:code>cnf</h:code>
+    confirmation method claim at the bottom of the example that has
+    the <h:code>x5t#S256</h:code> confirmation method member containing the value that is the hash
+    of the client certificate to which the access token is bound.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.1-3">
+    The following is an example of a JWT payload containing an <tt>x5t#S256</tt> certificate thumbprint
+    confirmation method. The new JWT content introduced by this specification is the <tt>cnf</tt>
+    confirmation method claim at the bottom of the example that has
+    the <tt>x5t#S256</tt> confirmation method member containing the value that is the hash
+    of the client certificate to which the access token is bound.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0079" source-fragment="section-3.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[2]/Q{}t[1]" heading="Confirmation Method for Token Introspection" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          OAuth 2.0 Token Introspection <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7662">[RFC7662]</h:a> defines a
+          method for a protected resource to query
+          an authorization server about the active state of an
+          access token as well as to determine metainformation about the token.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.2-1">
+          OAuth 2.0 Token Introspection <xref target="RFC7662" format="default" sectionFormat="of" derivedContent="RFC7662"/> defines a
+          method for a protected resource to query
+          an authorization server about the active state of an
+          access token as well as to determine metainformation about the token.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0080" source-fragment="section-3.2-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[2]/Q{}t[2]" heading="Confirmation Method for Token Introspection" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          For a mutual-TLS client certificate-bound access token, the hash of the
+          certificate to which the token is bound
+          is conveyed to the protected resource as metainformation
+          in a token introspection response. The hash is conveyed using the same
+          <h:code>cnf</h:code> with <h:code>x5t#S256</h:code> member structure as the
+          certificate SHA-256 thumbprint confirmation method, described in
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#x5t">[x5t]</h:a>, as a top-level member of the introspection response JSON.
+          The protected resource compares
+          that certificate hash to a hash of the client certificate used for
+          mutual-TLS authentication
+          and rejects the request if they do not match.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.2-2">
+          For a mutual-TLS client certificate-bound access token, the hash of the
+          certificate to which the token is bound
+          is conveyed to the protected resource as metainformation
+          in a token introspection response. The hash is conveyed using the same
+          <tt>cnf</tt> with <tt>x5t#S256</tt> member structure as the
+          certificate SHA-256 thumbprint confirmation method, described in
+          <xref target="x5t" format="default" sectionFormat="of" derivedContent="Section 3.1"/>, as a top-level member of the introspection response JSON.
+          The protected resource compares
+          that certificate hash to a hash of the client certificate used for
+          mutual-TLS authentication
+          and rejects the request if they do not match.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0081" source-fragment="section-3.2-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[2]/Q{}t[3]" heading="Confirmation Method for Token Introspection" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          The following is an example of an introspection response for an active token with
+          an <h:code>x5t#S256</h:code> certificate thumbprint
+          confirmation method. The new introspection response content introduced by this specification is the <h:code>cnf</h:code>
+          confirmation method at the bottom of the example that has
+          the <h:code>x5t#S256</h:code> confirmation method member containing the value that is the hash
+          of the client certificate to which the access token is bound.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.2-3">
+          The following is an example of an introspection response for an active token with
+          an <tt>x5t#S256</tt> certificate thumbprint
+          confirmation method. The new introspection response content introduced by this specification is the <tt>cnf</tt>
+          confirmation method at the bottom of the example that has
+          the <tt>x5t#S256</tt> confirmation method member containing the value that is the hash
+          of the client certificate to which the access token is bound.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0082" source-fragment="section-3.3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[3]/Q{}t[1]" heading="Authorization Server Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document introduces the following new authorization server
+            metadata <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC8414">[RFC8414]</h:a> parameter to signal the server's capability to issue certificate-bound access tokens:
+
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.3-1">This document introduces the following new authorization server
+            metadata <xref target="RFC8414" format="default" sectionFormat="of" derivedContent="RFC8414"/> parameter to signal the server's capability to issue certificate-bound access tokens:
+
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0083" source-fragment="section-3.4-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[4]/Q{}t[1]" heading="Client Registration Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The following new client
+          metadata parameter is introduced to convey the client's intention to use certificate-bound access tokens:
+
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.4-1">The following new client
+          metadata parameter is introduced to convey the client's intention to use certificate-bound access tokens:
+
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0084" source-fragment="section-3.4-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[3]/Q{}section[4]/Q{}t[2]" heading="Client Registration Metadata" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+
+          Note that if a client that has indicated the intention to use mutual-TLS client certificate-bound tokens
+          makes a request to the token endpoint over a non-mutual-TLS connection,
+          it is at the authorization server's discretion as to whether to return an error or issue an unbound token.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-3.4-3">
+
+          Note that if a client that has indicated the intention to use mutual-TLS client certificate-bound tokens
+          makes a request to the token endpoint over a non-mutual-TLS connection,
+          it is at the authorization server's discretion as to whether to return an error or issue an unbound token.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0085" source-fragment="section-4-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[4]/Q{}t[1]" heading="Public Clients and Certificate-Bound Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        Mutual-TLS OAuth client authentication and certificate-bound access tokens
+        can be used independently of each other.
+        Use of certificate-bound access tokens without mutual-TLS OAuth client authentication, for example,
+        is possible in support of binding access tokens to a TLS client certificate for public clients (those without
+        authentication credentials associated with the <h:code>client_id</h:code>).
+        The authorization server would configure the TLS stack in the same manner as for the Self-Signed Certificate method
+        such that it does not verify that the certificate presented by the client during the handshake is
+        signed by a trusted CA. Individual instances of a client would create a self-signed
+        certificate for mutual TLS with both the authorization server and resource server. The authorization
+        server would not use the mutual-TLS certificate to authenticate the client at the OAuth layer
+        but would bind the issued access token
+        to the certificate for which the client has proven possession of the corresponding private key.
+        The access token is then bound to the certificate and can only be used by the client
+        possessing the certificate and corresponding private key and utilizing them to negotiate mutual TLS on
+        connections to the resource server.
+        When the authorization server issues a refresh token to such a client, it SHOULD also bind the refresh token
+        to the respective certificate and check the binding when the refresh token is presented to get new
+        access tokens.
+        The implementation details of the binding of the refresh token are at the discretion of the authorization
+        server.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-4-1">
+        Mutual-TLS OAuth client authentication and certificate-bound access tokens
+        can be used independently of each other.
+        Use of certificate-bound access tokens without mutual-TLS OAuth client authentication, for example,
+        is possible in support of binding access tokens to a TLS client certificate for public clients (those without
+        authentication credentials associated with the <tt>client_id</tt>).
+        The authorization server would configure the TLS stack in the same manner as for the Self-Signed Certificate method
+        such that it does not verify that the certificate presented by the client during the handshake is
+        signed by a trusted CA. Individual instances of a client would create a self-signed
+        certificate for mutual TLS with both the authorization server and resource server. The authorization
+        server would not use the mutual-TLS certificate to authenticate the client at the OAuth layer
+        but would bind the issued access token
+        to the certificate for which the client has proven possession of the corresponding private key.
+        The access token is then bound to the certificate and can only be used by the client
+        possessing the certificate and corresponding private key and utilizing them to negotiate mutual TLS on
+        connections to the resource server.
+        When the authorization server issues a refresh token to such a client, it <bcp14>SHOULD</bcp14> also bind the refresh token
+        to the respective certificate and check the binding when the refresh token is presented to get new
+        access tokens.
+        The implementation details of the binding of the refresh token are at the discretion of the authorization
+        server.
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0086" source-fragment="section-5-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}t[1]" heading="Metadata for Mutual-TLS Endpoint Aliases" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        The process of negotiating client certificate-based mutual TLS involves a TLS server requesting a certificate
+        from the TLS client (the client does not provide one unsolicited). Although a server can be configured
+        such that client certificates are optional, meaning that the connection is allowed to continue when the client
+        does not provide a certificate, the act of a server requesting a certificate can result in undesirable
+        behavior from some clients. This is particularly true of web browsers as TLS clients, which will typically
+        present the end user with an intrusive certificate selection interface when the server requests a certificate.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-5-1">
+        The process of negotiating client certificate-based mutual TLS involves a TLS server requesting a certificate
+        from the TLS client (the client does not provide one unsolicited). Although a server can be configured
+        such that client certificates are optional, meaning that the connection is allowed to continue when the client
+        does not provide a certificate, the act of a server requesting a certificate can result in undesirable
+        behavior from some clients. This is particularly true of web browsers as TLS clients, which will typically
+        present the end user with an intrusive certificate selection interface when the server requests a certificate.
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0087" source-fragment="section-5-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}t[2]" heading="Metadata for Mutual-TLS Endpoint Aliases" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        Authorization servers supporting both clients using mutual TLS and conventional clients MAY chose to
+        isolate the server side mutual-TLS behavior to only clients intending to do mutual TLS, thus
+        avoiding any undesirable effects it might have on conventional clients. The following authorization server
+        metadata parameter is introduced to facilitate such separation:
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-5-2">
+        Authorization servers supporting both clients using mutual TLS and conventional clients <bcp14>MAY</bcp14> chose to
+        isolate the server side mutual-TLS behavior to only clients intending to do mutual TLS, thus
+        avoiding any undesirable effects it might have on conventional clients. The following authorization server
+        metadata parameter is introduced to facilitate such separation:
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0088" source-fragment="section-5-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[5]/Q{}t[3]" heading="Metadata for Mutual-TLS Endpoint Aliases" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        Below is an example of an authorization server metadata document with the
+        <h:code>mtls_endpoint_aliases</h:code> parameter, which indicates aliases for the
+        token, revocation, and introspection endpoints that an OAuth client intending to do mutual TLS
+        would use in preference to the conventional token, revocation, and
+	introspection endpoints.
+        Note that the endpoints in <h:code>mtls_endpoint_aliases</h:code> use a different
+        host than their conventional counterparts, which allows the authorization server
+        (via TLS <h:code>server_name</h:code> extension <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6066">[RFC6066]</h:a> or actual distinct hosts) to differentiate its TLS behavior as appropriate.
+
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-5-4">
+        Below is an example of an authorization server metadata document with the
+        <tt>mtls_endpoint_aliases</tt> parameter, which indicates aliases for the
+        token, revocation, and introspection endpoints that an OAuth client intending to do mutual TLS
+        would use in preference to the conventional token, revocation, and
+	introspection endpoints.
+        Note that the endpoints in <tt>mtls_endpoint_aliases</tt> use a different
+        host than their conventional counterparts, which allows the authorization server
+        (via TLS <tt>server_name</tt> extension <xref target="RFC6066" format="default" sectionFormat="of" derivedContent="RFC6066"/> or actual distinct hosts) to differentiate its TLS behavior as appropriate.
+
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0089" source-fragment="section-6.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[1]/Q{}t[1]" heading="Authorization Server" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The authorization server needs to set up its TLS configuration appropriately
+    for the OAuth client authentication methods it supports.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.1-1">The authorization server needs to set up its TLS configuration appropriately
+    for the OAuth client authentication methods it supports.</t></s:original></s:block><s:block xml:id="rfc8705-b0090" source-fragment="section-6.1-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[1]/Q{}t[2]" heading="Authorization Server" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">An authorization server that supports mutual-TLS client authentication
+    and other client authentication methods or public clients in parallel would make mutual TLS
+    optional (i.e., allowing a handshake to continue after the server requests a client certificate
+    but the client does not send one).</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.1-2">An authorization server that supports mutual-TLS client authentication
+    and other client authentication methods or public clients in parallel would make mutual TLS
+    optional (i.e., allowing a handshake to continue after the server requests a client certificate
+    but the client does not send one).</t></s:original></s:block><s:block xml:id="rfc8705-b0091" source-fragment="section-6.1-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[1]/Q{}t[3]" heading="Authorization Server" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">In order to support the Self-Signed Certificate method alone, the authorization server
+    would configure the TLS stack in such a way that it does not verify whether the
+    certificate presented by the client during the handshake is signed by a trusted CA 
+    certificate.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.1-3">In order to support the Self-Signed Certificate method alone, the authorization server
+    would configure the TLS stack in such a way that it does not verify whether the
+    certificate presented by the client during the handshake is signed by a trusted CA 
+    certificate.</t></s:original></s:block><s:block xml:id="rfc8705-b0092" source-fragment="section-6.1-4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[1]/Q{}t[4]" heading="Authorization Server" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">As described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#CertificateBoundAccessTokens">[CertificateBoundAccessTokens]</h:a>, the authorization server
+    binds the issued access token to the TLS client certificate, which means that it
+    will only issue certificate-bound tokens for a
+    certificate that the client has proven possession of the corresponding private key.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.1-4">As described in <xref target="CertificateBoundAccessTokens" format="default" sectionFormat="of" derivedContent="Section 3"/>, the authorization server
+    binds the issued access token to the TLS client certificate, which means that it
+    will only issue certificate-bound tokens for a
+    certificate that the client has proven possession of the corresponding private key.</t></s:original></s:block><s:block xml:id="rfc8705-b0093" source-fragment="section-6.1-5" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[1]/Q{}t[5]" heading="Authorization Server" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The authorization server may also consider hosting the token endpoint
+    and other endpoints requiring client authentication on
+    a separate host name or port in order to prevent unintended impact on the TLS behavior of
+    its other endpoints, e.g., the authorization endpoint. As described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#endpointAliases">[endpointAliases]</h:a>,
+    it may further isolate any potential impact of the server requesting client certificates by
+    offering a distinct set of endpoints on a separate host or port, which are aliases for
+    the originals that a client intending to do mutual TLS will use in preference to the conventional endpoints.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.1-5">The authorization server may also consider hosting the token endpoint
+    and other endpoints requiring client authentication on
+    a separate host name or port in order to prevent unintended impact on the TLS behavior of
+    its other endpoints, e.g., the authorization endpoint. As described in <xref target="endpointAliases" format="default" sectionFormat="of" derivedContent="Section 5"/>,
+    it may further isolate any potential impact of the server requesting client certificates by
+    offering a distinct set of endpoints on a separate host or port, which are aliases for
+    the originals that a client intending to do mutual TLS will use in preference to the conventional endpoints.</t></s:original></s:block><s:block xml:id="rfc8705-b0094" source-fragment="section-6.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[2]/Q{}t[1]" heading="Resource Server" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      OAuth divides the roles and responsibilities such that the resource server relies
+      on the authorization server to perform client authentication and obtain resource-owner (end-user)
+      authorization. The resource server makes authorization decisions based on the access token
+      presented by the client but does not directly authenticate the client per se.
+      The manner in which an access token is bound to the client certificate and how a protected resource verifies the proof-of-possession
+      decouples that from the specific method that the client used to authenticate with the
+      authorization server. Mutual TLS during protected resource access can, therefore,
+      serve purely as a proof-of-possession mechanism.
+      As such, it is not necessary for the resource server to validate
+      the trust chain of the client's certificate in any of the methods
+      defined in this document.
+      The resource server would, therefore, configure the TLS stack
+      in a way that it does not verify whether the certificate presented by the client
+      during the handshake is signed by a trusted CA certificate.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.2-1">
+      OAuth divides the roles and responsibilities such that the resource server relies
+      on the authorization server to perform client authentication and obtain resource-owner (end-user)
+      authorization. The resource server makes authorization decisions based on the access token
+      presented by the client but does not directly authenticate the client per se.
+      The manner in which an access token is bound to the client certificate and how a protected resource verifies the proof-of-possession
+      decouples that from the specific method that the client used to authenticate with the
+      authorization server. Mutual TLS during protected resource access can, therefore,
+      serve purely as a proof-of-possession mechanism.
+      As such, it is not necessary for the resource server to validate
+      the trust chain of the client's certificate in any of the methods
+      defined in this document.
+      The resource server would, therefore, configure the TLS stack
+      in a way that it does not verify whether the certificate presented by the client
+      during the handshake is signed by a trusted CA certificate.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0095" source-fragment="section-6.3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[3]/Q{}t[1]" heading="Certificate Expiration and Bound Access Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        As described in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#CertificateBoundAccessTokens">[CertificateBoundAccessTokens]</h:a>,
+        an access token is bound to a specific client certificate, which means that
+        the same certificate must be used for mutual TLS on protected resource access.
+        It also implies that access tokens are invalidated when a client updates the certificate,
+        which can be handled similarly to expired access tokens where the client
+        requests a new access token (typically with a refresh token) and retries the protected resource
+        request.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.3-1">
+        As described in <xref target="CertificateBoundAccessTokens" format="default" sectionFormat="of" derivedContent="Section 3"/>,
+        an access token is bound to a specific client certificate, which means that
+        the same certificate must be used for mutual TLS on protected resource access.
+        It also implies that access tokens are invalidated when a client updates the certificate,
+        which can be handled similarly to expired access tokens where the client
+        requests a new access token (typically with a refresh token) and retries the protected resource
+        request.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0096" source-fragment="section-6.4-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[4]/Q{}t[1]" heading="Implicit Grant Unsupported" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      This document describes binding an access token to the
+      client certificate presented on the TLS connection from the client to the
+      authorization server's token endpoint,
+      however, such binding of access tokens issued directly from the authorization
+      endpoint via the implicit grant flow is explicitly out of scope.
+      End users interact directly with the authorization endpoint using a web browser,
+      and the use of client certificates in user's browsers bring operational and
+      usability issues that make it undesirable to support certificate-bound access
+      tokens issued in the implicit grant flow. Implementations wanting to employ
+      certificate-bound access tokens should utilize grant types
+      that involve the client making an access token request directly to the token endpoint
+      (e.g., the authorization code and refresh token grant types).
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.4-1">
+      This document describes binding an access token to the
+      client certificate presented on the TLS connection from the client to the
+      authorization server's token endpoint,
+      however, such binding of access tokens issued directly from the authorization
+      endpoint via the implicit grant flow is explicitly out of scope.
+      End users interact directly with the authorization endpoint using a web browser,
+      and the use of client certificates in user's browsers bring operational and
+      usability issues that make it undesirable to support certificate-bound access
+      tokens issued in the implicit grant flow. Implementations wanting to employ
+      certificate-bound access tokens should utilize grant types
+      that involve the client making an access token request directly to the token endpoint
+      (e.g., the authorization code and refresh token grant types).
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0097" source-fragment="section-6.5-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[6]/Q{}section[5]/Q{}t[1]" heading="TLS Termination" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+      An authorization server or resource server MAY choose to terminate TLS connections at a load balancer,
+      reverse proxy, or other network intermediary. How the client certificate metadata is securely
+      communicated between the intermediary and the application server, in this case, is out of scope of this specification.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-6.5-1">
+      An authorization server or resource server <bcp14>MAY</bcp14> choose to terminate TLS connections at a load balancer,
+      reverse proxy, or other network intermediary. How the client certificate metadata is securely
+      communicated between the intermediary and the application server, in this case, is out of scope of this specification.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0098" source-fragment="section-7.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[1]/Q{}t[1]" heading="Certificate-Bound Refresh Tokens" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The OAuth 2.0 Authorization Framework <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC6749">[RFC6749]</h:a> requires that an authorization server (AS)
+          bind refresh tokens to the client to which they were issued and that confidential clients
+          (those having established authentication credentials with the AS) authenticate to
+          the AS when presenting a refresh token. As a result, refresh tokens are indirectly certificate-bound by way of the
+          client ID and the associated requirement for (certificate-based) authentication to the AS when
+          issued to clients utilizing the <h:code>tls_client_auth</h:code> or
+          <h:code>self_signed_tls_client_auth</h:code> methods of client authentication.
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#PubClient">[PubClient]</h:a> describes certificate-bound refresh tokens issued to public clients (those without
+          authentication credentials associated with the <h:code>client_id</h:code>).
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.1-1">The OAuth 2.0 Authorization Framework <xref target="RFC6749" format="default" sectionFormat="of" derivedContent="RFC6749"/> requires that an authorization server (AS)
+          bind refresh tokens to the client to which they were issued and that confidential clients
+          (those having established authentication credentials with the AS) authenticate to
+          the AS when presenting a refresh token. As a result, refresh tokens are indirectly certificate-bound by way of the
+          client ID and the associated requirement for (certificate-based) authentication to the AS when
+          issued to clients utilizing the <tt>tls_client_auth</tt> or
+          <tt>self_signed_tls_client_auth</tt> methods of client authentication.
+          <xref target="PubClient" format="default" sectionFormat="of" derivedContent="Section 4"/> describes certificate-bound refresh tokens issued to public clients (those without
+          authentication credentials associated with the <tt>client_id</tt>).
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0099" source-fragment="section-7.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[2]/Q{}t[1]" heading="Certificate Thumbprint Binding" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          The binding between the certificate and access token specified in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#x5t">[x5t]</h:a> uses
+          a cryptographic hash of the certificate. It relies on the hash function having sufficient
+          second-preimage resistance so as to make it computationally infeasible to
+          find or create another certificate that produces to the same hash output value.
+          The SHA-256 hash function was used because it meets the aforementioned requirement while being widely available.
+          If, in the future, certificate thumbprints need to be computed using
+          hash function(s) other than SHA-256, it is suggested that, for additional
+          related JWT confirmation methods, members be defined for that purpose
+          and registered in the IANA "JWT Confirmation Methods" registry
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#IANA.JWT.Claims">[IANA.JWT.Claims]</h:a>
+          for JWT <h:code>cnf</h:code> member values.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.2-1">
+          The binding between the certificate and access token specified in <xref target="x5t" format="default" sectionFormat="of" derivedContent="Section 3.1"/> uses
+          a cryptographic hash of the certificate. It relies on the hash function having sufficient
+          second-preimage resistance so as to make it computationally infeasible to
+          find or create another certificate that produces to the same hash output value.
+          The SHA-256 hash function was used because it meets the aforementioned requirement while being widely available.
+          If, in the future, certificate thumbprints need to be computed using
+          hash function(s) other than SHA-256, it is suggested that, for additional
+          related JWT confirmation methods, members be defined for that purpose
+          and registered in the IANA "JWT Confirmation Methods" registry
+          <xref target="IANA.JWT.Claims" format="default" sectionFormat="of" derivedContent="IANA.JWT.Claims"/>
+          for JWT <tt>cnf</tt> member values.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0100" source-fragment="section-7.2-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[2]/Q{}t[2]" heading="Certificate Thumbprint Binding" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          Community knowledge about the strength of various algorithms and
+          feasible attacks can change suddenly, and experience shows that a
+          document about security is a point-in-time
+          statement. Readers are advised to seek out any errata or updates
+          that apply to this document.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.2-2">
+          Community knowledge about the strength of various algorithms and
+          feasible attacks can change suddenly, and experience shows that a
+          document about security is a point-in-time
+          statement. Readers are advised to seek out any errata or updates
+          that apply to this document.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0101" source-fragment="section-7.3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[3]/Q{}t[1]" heading="TLS Versions and Best Practices" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          This document is applicable with any TLS version supporting certificate-based client authentication.
+          Both <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC8446">TLS 1.3</h:a> and <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC5246">TLS 1.2</h:a> are cited herein, because,
+          at the time of writing, 1.3 is the newest version, while 1.2 is the most widely deployed.
+          General implementation and security considerations for TLS, including version recommendations,
+          can be found in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#BCP195">[BCP195]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.3-1">
+          This document is applicable with any TLS version supporting certificate-based client authentication.
+          Both <xref target="RFC8446" format="default" sectionFormat="of" derivedContent="RFC8446">TLS 1.3</xref> and <xref target="RFC5246" format="default" sectionFormat="of" derivedContent="RFC5246">TLS 1.2</xref> are cited herein, because,
+          at the time of writing, 1.3 is the newest version, while 1.2 is the most widely deployed.
+          General implementation and security considerations for TLS, including version recommendations,
+          can be found in <xref target="BCP195" format="default" sectionFormat="of" derivedContent="BCP195"/>.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0102" source-fragment="section-7.3-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[3]/Q{}t[2]" heading="TLS Versions and Best Practices" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          TLS certificate validation
+          (for both client and server certificates) requires a local database of
+          trusted certificate authorities (CAs). Decisions about what CAs to trust
+          and how to make such a determination of trust are out of scope for this
+          document.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.3-2">
+          TLS certificate validation
+          (for both client and server certificates) requires a local database of
+          trusted certificate authorities (CAs). Decisions about what CAs to trust
+          and how to make such a determination of trust are out of scope for this
+          document.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0103" source-fragment="section-7.4-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[4]/Q{}t[1]" heading="X.509 Certificate Spoofing" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          If the PKI method of client authentication is used, an attacker could try to impersonate a client using
+          a certificate with the same subject (DN or SAN) but issued by a
+	  different CA that the authorization server trusts.
+          To cope with that threat, the authorization server SHOULD only accept, as trust anchors,
+          a limited number of CAs whose certificate issuance policy meets its security requirements.
+          There is an assumption then that the client and server agree out of band on the set
+          of trust anchors that the server uses to create and validate the
+          certificate chain. Without this assumption the use of a subject
+          to identify the client certificate would open the server up to
+          certificate spoofing attacks.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.4-1">
+          If the PKI method of client authentication is used, an attacker could try to impersonate a client using
+          a certificate with the same subject (DN or SAN) but issued by a
+	  different CA that the authorization server trusts.
+          To cope with that threat, the authorization server <bcp14>SHOULD</bcp14> only accept, as trust anchors,
+          a limited number of CAs whose certificate issuance policy meets its security requirements.
+          There is an assumption then that the client and server agree out of band on the set
+          of trust anchors that the server uses to create and validate the
+          certificate chain. Without this assumption the use of a subject
+          to identify the client certificate would open the server up to
+          certificate spoofing attacks.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0104" source-fragment="section-7.5-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[5]/Q{}t[1]" heading="X.509 Certificate Parsing and Validation Complexity" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          Parsing and validation of X.509 certificates and certificate chains
+	  is complex, and implementation
+          mistakes have previously exposed security vulnerabilities.
+          Complexities of validation include (but are not limited to)
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#CX5P">[CX5P]</h:a> <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#DCW">[DCW]</h:a> <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC5280">[RFC5280]</h:a>:
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.5-1">
+          Parsing and validation of X.509 certificates and certificate chains
+	  is complex, and implementation
+          mistakes have previously exposed security vulnerabilities.
+          Complexities of validation include (but are not limited to)
+          <xref target="CX5P" format="default" sectionFormat="of" derivedContent="CX5P"/> <xref target="DCW" format="default" sectionFormat="of" derivedContent="DCW"/> <xref target="RFC5280" format="default" sectionFormat="of" derivedContent="RFC5280"/>:
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0105" source-fragment="section-7.5-2.1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[5]/Q{}ul[1]/Q{}li[1]" heading="X.509 Certificate Parsing and Validation Complexity" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">checking of basic constraints, basic and extended key usage constraints, validity periods, and critical extensions;</h:blockquote><s:original><li xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.5-2.1">checking of basic constraints, basic and extended key usage constraints, validity periods, and critical extensions;</li></s:original></s:block><s:block xml:id="rfc8705-b0106" source-fragment="section-7.5-2.2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[5]/Q{}ul[1]/Q{}li[2]" heading="X.509 Certificate Parsing and Validation Complexity" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">handling of embedded NUL bytes in ASN.1 counted-length strings and non-canonical or non-normalized string representations in subject names;</h:blockquote><s:original><li xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.5-2.2">handling of embedded NUL bytes in ASN.1 counted-length strings and non-canonical or non-normalized string representations in subject names;</li></s:original></s:block><s:block xml:id="rfc8705-b0107" source-fragment="section-7.5-2.3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[5]/Q{}ul[1]/Q{}li[3]" heading="X.509 Certificate Parsing and Validation Complexity" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">handling of wildcard patterns in subject names;</h:blockquote><s:original><li xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.5-2.3">handling of wildcard patterns in subject names;</li></s:original></s:block><s:block xml:id="rfc8705-b0108" source-fragment="section-7.5-2.4" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[5]/Q{}ul[1]/Q{}li[4]" heading="X.509 Certificate Parsing and Validation Complexity" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">recursive verification of certificate chains and checking certificate revocation.</h:blockquote><s:original><li xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.5-2.4">recursive verification of certificate chains and checking certificate revocation.</li></s:original></s:block><s:block xml:id="rfc8705-b0109" source-fragment="section-7.5-3" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[7]/Q{}section[5]/Q{}t[2]" heading="X.509 Certificate Parsing and Validation Complexity" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          For these reasons, implementors SHOULD use an established and well-tested X.509 library
+          (such as one used by an established TLS library) for validation of X.509 certificate chains
+          and SHOULD NOT attempt to write their own X.509 certificate validation procedures.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-7.5-3">
+          For these reasons, implementors <bcp14>SHOULD</bcp14> use an established and well-tested X.509 library
+          (such as one used by an established TLS library) for validation of X.509 certificate chains
+          and <bcp14>SHOULD NOT</bcp14> attempt to write their own X.509 certificate validation procedures.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0110" source-fragment="section-8-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[8]/Q{}t[1]" heading="Privacy Considerations" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        In TLS versions prior to 1.3, the client's certificate is sent unencrypted in the initial handshake and
+        can potentially be used by third parties to monitor, track, and correlate client activity.
+        This is likely of little concern for clients that act on behalf of a
+	significant number of end users because
+        individual user activity will not be discernible amidst the client activity as a whole.
+        However, clients that act on behalf of a single end user, such as a native application on a mobile device,
+        should use TLS version 1.3 whenever possible or consider the potential privacy implications of using mutual TLS on
+        earlier versions.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-8-1">
+        In TLS versions prior to 1.3, the client's certificate is sent unencrypted in the initial handshake and
+        can potentially be used by third parties to monitor, track, and correlate client activity.
+        This is likely of little concern for clients that act on behalf of a
+	significant number of end users because
+        individual user activity will not be discernible amidst the client activity as a whole.
+        However, clients that act on behalf of a single end user, such as a native application on a mobile device,
+        should use TLS version 1.3 whenever possible or consider the potential privacy implications of using mutual TLS on
+        earlier versions.
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0111" source-fragment="section-9.1-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[9]/Q{}section[1]/Q{}t[1]" heading="JWT Confirmation Methods Registration" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          Per this specification, the following value has been registered
+          in the IANA "JWT Confirmation Methods" registry
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#IANA.JWT.Claims">[IANA.JWT.Claims]</h:a>
+          for JWT <h:code>cnf</h:code> member values
+          established by <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7800">[RFC7800]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-9.1-1">
+          Per this specification, the following value has been registered
+          in the IANA "JWT Confirmation Methods" registry
+          <xref target="IANA.JWT.Claims" format="default" sectionFormat="of" derivedContent="IANA.JWT.Claims"/>
+          for JWT <tt>cnf</tt> member values
+          established by <xref target="RFC7800" format="default" sectionFormat="of" derivedContent="RFC7800"/>.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0112" source-fragment="section-9.2-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[9]/Q{}section[2]/Q{}t[1]" heading="Authorization Server Metadata Registration" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          Per this specification, the following values have been registered 
+          in the IANA "OAuth Authorization Server Metadata" registry
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#IANA.OAuth.Parameters">[IANA.OAuth.Parameters]</h:a> established by <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC8414">[RFC8414]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-9.2-1">
+          Per this specification, the following values have been registered 
+          in the IANA "OAuth Authorization Server Metadata" registry
+          <xref target="IANA.OAuth.Parameters" format="default" sectionFormat="of" derivedContent="IANA.OAuth.Parameters"/> established by <xref target="RFC8414" format="default" sectionFormat="of" derivedContent="RFC8414"/>.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0113" source-fragment="section-9.3-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[9]/Q{}section[3]/Q{}t[1]" heading="Token Endpoint Authentication Method Registration" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Per this specification, the following values have been registered 
+          in the IANA "OAuth Token Endpoint Authentication Methods" registry
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#IANA.OAuth.Parameters">[IANA.OAuth.Parameters]</h:a> established by <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7591">[RFC7591]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-9.3-1">
+	  Per this specification, the following values have been registered 
+          in the IANA "OAuth Token Endpoint Authentication Methods" registry
+          <xref target="IANA.OAuth.Parameters" format="default" sectionFormat="of" derivedContent="IANA.OAuth.Parameters"/> established by <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/>.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0114" source-fragment="section-9.4-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[9]/Q{}section[4]/Q{}t[1]" heading="Token Introspection Response Registration" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          "Proof-of-Possession Key Semantics for JSON Web Tokens (JWTs)" <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7800">[RFC7800]</h:a> defined the
+          <h:code>cnf</h:code> (confirmation) claim that enables
+          confirmation key information to be carried in a JWT.
+          However, the same proof-of-possession semantics are also useful for introspected access tokens
+          whereby the protected resource obtains the confirmation key data as metainformation
+          of a token introspection response and uses that information in verifying proof-of-possession.
+          Therefore, this specification defines and registers proof-of-possession semantics for
+          OAuth 2.0 Token Introspection <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7662">[RFC7662]</h:a> using the <h:code>cnf</h:code>
+          structure.
+          When included as a top-level member of an OAuth token introspection response, <h:code>cnf</h:code>
+          has the same semantics and format as the claim of the same name defined in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7800">[RFC7800]</h:a>.
+          While this specification only explicitly uses the <h:code>x5t#S256</h:code>
+          confirmation method member (see <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#introspect">[introspect]</h:a>), it needs to define and register
+          the higher-level <h:code>cnf</h:code>
+          structure as an introspection response member in order to define and use the more specific
+          certificate thumbprint confirmation method.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-9.4-1">
+          "Proof-of-Possession Key Semantics for JSON Web Tokens (JWTs)" <xref target="RFC7800" format="default" sectionFormat="of" derivedContent="RFC7800"/> defined the
+          <tt>cnf</tt> (confirmation) claim that enables
+          confirmation key information to be carried in a JWT.
+          However, the same proof-of-possession semantics are also useful for introspected access tokens
+          whereby the protected resource obtains the confirmation key data as metainformation
+          of a token introspection response and uses that information in verifying proof-of-possession.
+          Therefore, this specification defines and registers proof-of-possession semantics for
+          OAuth 2.0 Token Introspection <xref target="RFC7662" format="default" sectionFormat="of" derivedContent="RFC7662"/> using the <tt>cnf</tt>
+          structure.
+          When included as a top-level member of an OAuth token introspection response, <tt>cnf</tt>
+          has the same semantics and format as the claim of the same name defined in <xref target="RFC7800" format="default" sectionFormat="of" derivedContent="RFC7800"/>.
+          While this specification only explicitly uses the <tt>x5t#S256</tt>
+          confirmation method member (see <xref target="introspect" format="default" sectionFormat="of" derivedContent="Section 3.2"/>), it needs to define and register
+          the higher-level <tt>cnf</tt>
+          structure as an introspection response member in order to define and use the more specific
+          certificate thumbprint confirmation method.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0115" source-fragment="section-9.4-2" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[9]/Q{}section[4]/Q{}t[2]" heading="Token Introspection Response Registration" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+          As such, the following values have been registered 
+          in the IANA "OAuth Token Introspection Response" registry
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#IANA.OAuth.Parameters">[IANA.OAuth.Parameters]</h:a>
+          established by <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7662">[RFC7662]</h:a>.
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-9.4-2">
+          As such, the following values have been registered 
+          in the IANA "OAuth Token Introspection Response" registry
+          <xref target="IANA.OAuth.Parameters" format="default" sectionFormat="of" derivedContent="IANA.OAuth.Parameters"/>
+          established by <xref target="RFC7662" format="default" sectionFormat="of" derivedContent="RFC7662"/>.
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0116" source-fragment="section-9.5-1" source-path="/Q{}rfc[1]/Q{}middle[1]/Q{}section[9]/Q{}section[5]/Q{}t[1]" heading="Dynamic Client Registration Metadata Registration" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+	  Per this specification, the following client metadata definitions
+          have been registered in the IANA "OAuth Dynamic Client Registration Metadata" registry
+          <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#IANA.OAuth.Parameters">[IANA.OAuth.Parameters]</h:a>
+          established by <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#RFC7591">[RFC7591]</h:a>:
+        </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-9.5-1">
+	  Per this specification, the following client metadata definitions
+          have been registered in the IANA "OAuth Dynamic Client Registration Metadata" registry
+          <xref target="IANA.OAuth.Parameters" format="default" sectionFormat="of" derivedContent="IANA.OAuth.Parameters"/>
+          established by <xref target="RFC7591" format="default" sectionFormat="of" derivedContent="RFC7591"/>:
+        </t></s:original></s:block><s:block xml:id="rfc8705-b0117" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[2]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">In many standards track documents several words are used to signify the requirements in the specification.  These words are often capitalized. This document defines these words as they should be interpreted in IETF documents.  This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">In many standards track documents several words are used to signify the requirements in the specification.  These words are often capitalized. This document defines these words as they should be interpreted in IETF documents.  This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</t></s:original></s:block><s:block xml:id="rfc8705-b0118" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[3]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The X.500 Directory uses distinguished names (DNs) as primary keys to entries in the directory.  This document defines the string representation used in the Lightweight Directory Access Protocol (LDAP) to transfer distinguished names.  The string representation is designed to give a clean representation of commonly used distinguished names, while being able to represent any distinguished name.  [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">The X.500 Directory uses distinguished names (DNs) as primary keys to entries in the directory.  This document defines the string representation used in the Lightweight Directory Access Protocol (LDAP) to transfer distinguished names.  The string representation is designed to give a clean representation of commonly used distinguished names, while being able to represent any distinguished name.  [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0119" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[4]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document describes the commonly used base 64, base 32, and base 16 encoding schemes.  It also discusses the use of line-feeds in encoded data, use of padding in encoded data, use of non-alphabet characters in encoded data, use of different encoding alphabets, and canonical encodings.  [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This document describes the commonly used base 64, base 32, and base 16 encoding schemes.  It also discusses the use of line-feeds in encoded data, use of padding in encoded data, use of non-alphabet characters in encoded data, use of different encoding alphabets, and canonical encodings.  [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0120" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[5]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document specifies Version 1.2 of the Transport Layer Security (TLS) protocol.  The TLS protocol provides communications security over the Internet.  The protocol allows client/server applications to communicate in a way that is designed to prevent eavesdropping, tampering, or message forgery.  [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This document specifies Version 1.2 of the Transport Layer Security (TLS) protocol.  The TLS protocol provides communications security over the Internet.  The protocol allows client/server applications to communicate in a way that is designed to prevent eavesdropping, tampering, or message forgery.  [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0121" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[6]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This memo profiles the X.509 v3 certificate and X.509 v2 certificate revocation list (CRL) for use in the Internet.  An overview of this approach and model is provided as an introduction.  The X.509 v3 certificate format is described in detail, with additional information regarding the format and semantics of Internet name forms.  Standard certificate extensions are described and two Internet-specific extensions are defined.  A set of required certificate extensions is specified.  The X.509 v2 CRL format is described in detail along with standard and Internet-specific extensions.  An algorithm for X.509 certification path validation is described.  An ASN.1 module and examples are provided in the appendices.  [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This memo profiles the X.509 v3 certificate and X.509 v2 certificate revocation list (CRL) for use in the Internet.  An overview of this approach and model is provided as an introduction.  The X.509 v3 certificate format is described in detail, with additional information regarding the format and semantics of Internet name forms.  Standard certificate extensions are described and two Internet-specific extensions are defined.  A set of required certificate extensions is specified.  The X.509 v2 CRL format is described in detail along with standard and Internet-specific extensions.  An algorithm for X.509 certification path validation is described.  An ASN.1 module and examples are provided in the appendices.  [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0122" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[7]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">The OAuth 2.0 authorization framework enables a third-party application to obtain limited access to an HTTP service, either on behalf of a resource owner by orchestrating an approval interaction between the resource owner and the HTTP service, or by allowing the third-party application to obtain access on its own behalf.  This specification replaces and obsoletes the OAuth 1.0 protocol described in RFC 5849.  [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">The OAuth 2.0 authorization framework enables a third-party application to obtain limited access to an HTTP service, either on behalf of a resource owner by orchestrating an approval interaction between the resource owner and the HTTP service, or by allowing the third-party application to obtain access on its own behalf.  This specification replaces and obsoletes the OAuth 1.0 protocol described in RFC 5849.  [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0123" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[8]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification describes how to use bearer tokens in HTTP requests to access OAuth 2.0 protected resources.  Any party in possession of a bearer token (a "bearer") can use it to get access to the associated resources (without demonstrating possession of a cryptographic key).  To prevent misuse, bearer tokens need to be protected from disclosure in storage and in transport.   [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This specification describes how to use bearer tokens in HTTP requests to access OAuth 2.0 protected resources.  Any party in possession of a bearer token (a "bearer") can use it to get access to the associated resources (without demonstrating possession of a cryptographic key).  To prevent misuse, bearer tokens need to be protected from disclosure in storage and in transport.   [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0124" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[9]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">A JSON Web Key (JWK) is a JavaScript Object Notation (JSON) data structure that represents a cryptographic key.  This specification also defines a JWK Set JSON data structure that represents a set of JWKs.  Cryptographic algorithms and identifiers for use with this specification are described in the separate JSON Web Algorithms (JWA) specification and IANA registries established by that specification.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">A JSON Web Key (JWK) is a JavaScript Object Notation (JSON) data structure that represents a cryptographic key.  This specification also defines a JWK Set JSON data structure that represents a set of JWKs.  Cryptographic algorithms and identifiers for use with this specification are described in the separate JSON Web Algorithms (JWA) specification and IANA registries established by that specification.</t></s:original></s:block><s:block xml:id="rfc8705-b0125" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[10]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">JSON Web Token (JWT) is a compact, URL-safe means of representing claims to be transferred between two parties.  The claims in a JWT are encoded as a JSON object that is used as the payload of a JSON Web Signature (JWS) structure or as the plaintext of a JSON Web Encryption (JWE) structure, enabling the claims to be digitally signed or integrity protected with a Message Authentication Code (MAC) and/or encrypted.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">JSON Web Token (JWT) is a compact, URL-safe means of representing claims to be transferred between two parties.  The claims in a JWT are encoded as a JSON object that is used as the payload of a JSON Web Signature (JWS) structure or as the plaintext of a JSON Web Encryption (JWE) structure, enabling the claims to be digitally signed or integrity protected with a Message Authentication Code (MAC) and/or encrypted.</t></s:original></s:block><s:block xml:id="rfc8705-b0126" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[11]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification defines mechanisms for dynamically registering OAuth 2.0 clients with authorization servers.  Registration requests send a set of desired client metadata values to the authorization server.  The resulting registration responses return a client identifier to use at the authorization server and the client metadata values registered for the client.  The client can then use this registration information to communicate with the authorization server using the OAuth 2.0 protocol.  This specification also defines a set of common client metadata fields and values for clients to use during registration.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This specification defines mechanisms for dynamically registering OAuth 2.0 clients with authorization servers.  Registration requests send a set of desired client metadata values to the authorization server.  The resulting registration responses return a client identifier to use at the authorization server and the client metadata values registered for the client.  The client can then use this registration information to communicate with the authorization server using the OAuth 2.0 protocol.  This specification also defines a set of common client metadata fields and values for clients to use during registration.</t></s:original></s:block><s:block xml:id="rfc8705-b0127" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[12]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification defines a method for a protected resource to query an OAuth 2.0 authorization server to determine the active state of an OAuth 2.0 token and to determine meta-information about this token. OAuth 2.0 deployments can use this method to convey information about the authorization context of the token from the authorization server to the protected resource.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This specification defines a method for a protected resource to query an OAuth 2.0 authorization server to determine the active state of an OAuth 2.0 token and to determine meta-information about this token. OAuth 2.0 deployments can use this method to convey information about the authorization context of the token from the authorization server to the protected resource.</t></s:original></s:block><s:block xml:id="rfc8705-b0128" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[13]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification describes how to declare in a JSON Web Token (JWT) that the presenter of the JWT possesses a particular proof-of- possession key and how the recipient can cryptographically confirm proof of possession of the key by the presenter.  Being able to prove possession of a key is also sometimes described as the presenter being a holder-of-key.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This specification describes how to declare in a JSON Web Token (JWT) that the presenter of the JWT possesses a particular proof-of- possession key and how the recipient can cryptographically confirm proof of possession of the key by the presenter.  Being able to prove possession of a key is also sometimes described as the presenter being a holder-of-key.</t></s:original></s:block><s:block xml:id="rfc8705-b0129" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[14]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 2119 specifies common key words that may be used in protocol  specifications.  This document aims to reduce the ambiguity by clarifying that only UPPERCASE usage of the key words have the  defined special meanings.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">RFC 2119 specifies common key words that may be used in protocol  specifications.  This document aims to reduce the ambiguity by clarifying that only UPPERCASE usage of the key words have the  defined special meanings.</t></s:original></s:block><s:block xml:id="rfc8705-b0130" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[15]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification defines a metadata format that an OAuth 2.0 client can use to obtain the information needed to interact with an OAuth 2.0 authorization server, including its endpoint locations and authorization server capabilities.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This specification defines a metadata format that an OAuth 2.0 client can use to obtain the information needed to interact with an OAuth 2.0 authorization server, including its endpoint locations and authorization server capabilities.</t></s:original></s:block><s:block xml:id="rfc8705-b0131" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[16]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document specifies version 1.3 of the Transport Layer Security (TLS) protocol.  TLS allows client/server applications to communicate over the Internet in a way that is designed to prevent eavesdropping, tampering, and message forgery.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This document specifies version 1.3 of the Transport Layer Security (TLS) protocol.  TLS allows client/server applications to communicate over the Internet in a way that is designed to prevent eavesdropping, tampering, and message forgery.</t></s:original></s:block><s:block xml:id="rfc8705-b0132" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[1]/Q{}reference[16]/Q{}front[1]/Q{}abstract[1]/Q{}t[2]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document updates RFCs 5705 and 6066, and obsoletes RFCs 5077, 5246, and 6961.  This document also specifies new requirements for TLS 1.2 implementations.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This document updates RFCs 5705 and 6066, and obsoletes RFCs 5077, 5246, and 6961.  This document also specifies new requirements for TLS 1.2 implementations.</t></s:original></s:block><s:block xml:id="rfc8705-b0133" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[6]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Each attribute stored in a Lightweight Directory Access Protocol (LDAP) directory, whose values may be transferred in the LDAP protocol, has a defined syntax that constrains the structure and format of its values.  The comparison semantics for values of a syntax are not part of the syntax definition but are instead provided through separately defined matching rules.  Matching rules specify an argument, an assertion value, which also has a defined syntax.  This document defines a base set of syntaxes and matching rules for use in defining attributes for LDAP directories.  [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">Each attribute stored in a Lightweight Directory Access Protocol (LDAP) directory, whose values may be transferred in the LDAP protocol, has a defined syntax that constrains the structure and format of its values.  The comparison semantics for values of a syntax are not part of the syntax definition but are instead provided through separately defined matching rules.  Matching rules specify an argument, an assertion value, which also has a defined syntax.  This document defines a base set of syntaxes and matching rules for use in defining attributes for LDAP directories.  [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0134" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[7]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">As IPv6 deployment increases, there will be a dramatic increase in the need to use IPv6 addresses in text.  While the IPv6 address architecture in Section 2.2 of RFC 4291 describes a flexible model for text representation of an IPv6 address, this flexibility has been causing problems for operators, system engineers, and users.  This document defines a canonical textual representation format.  It does not define a format for internal storage, such as within an application or database.  It is expected that the canonical format will be followed by humans and systems when representing IPv6 addresses as text, but all implementations must accept and be able to handle any legitimate RFC 4291 format.  [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">As IPv6 deployment increases, there will be a dramatic increase in the need to use IPv6 addresses in text.  While the IPv6 address architecture in Section 2.2 of RFC 4291 describes a flexible model for text representation of an IPv6 address, this flexibility has been causing problems for operators, system engineers, and users.  This document defines a canonical textual representation format.  It does not define a format for internal storage, such as within an application or database.  It is expected that the canonical format will be followed by humans and systems when representing IPv6 addresses as text, but all implementations must accept and be able to handle any legitimate RFC 4291 format.  [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0135" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[8]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document provides specifications for existing TLS extensions.  It is a companion document for RFC 5246, "The Transport Layer Security (TLS) Protocol Version 1.2".  The extensions specified are server_name, max_fragment_length, client_certificate_url, trusted_ca_keys, truncated_hmac, and status_request.  [STANDARDS-TRACK]</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This document provides specifications for existing TLS extensions.  It is a companion document for RFC 5246, "The Transport Layer Security (TLS) Protocol Version 1.2".  The extensions specified are server_name, max_fragment_length, client_certificate_url, trusted_ca_keys, truncated_hmac, and status_request.  [STANDARDS-TRACK]</t></s:original></s:block><s:block xml:id="rfc8705-b0136" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[9]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This document proposes an additional endpoint for OAuth authorization servers, which allows clients to notify the authorization server that a previously obtained refresh or access token is no longer needed. This allows the authorization server to clean up security credentials.  A revocation request will invalidate the actual token and, if applicable, other tokens based on the same authorization grant.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This document proposes an additional endpoint for OAuth authorization servers, which allows clients to notify the authorization server that a previously obtained refresh or access token is no longer needed. This allows the authorization server to clean up security credentials.  A revocation request will invalidate the actual token and, if applicable, other tokens based on the same authorization grant.</t></s:original></s:block><s:block xml:id="rfc8705-b0137" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[10]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification registers cryptographic algorithms and identifiers to be used with the JSON Web Signature (JWS), JSON Web Encryption (JWE), and JSON Web Key (JWK) specifications.  It defines several IANA registries for these identifiers.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This specification registers cryptographic algorithms and identifiers to be used with the JSON Web Signature (JWS), JSON Web Encryption (JWE), and JSON Web Key (JWK) specifications.  It defines several IANA registries for these identifiers.</t></s:original></s:block><s:block xml:id="rfc8705-b0138" source-fragment="" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}references[1]/Q{}references[2]/Q{}reference[11]/Q{}front[1]/Q{}abstract[1]/Q{}t[1]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">This specification enables OAuth 2.0 implementations to apply Token Binding to Access Tokens, Authorization Codes, Refresh Tokens, JWT Authorization Grants, and JWT Client Authentication.  This cryptographically binds these tokens to a client's Token Binding key pair, possession of which is proven on the TLS connections over which the tokens are intended to be used.  This use of Token Binding protects these tokens from man-in-the-middle and token export and replay attacks.</h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude">This specification enables OAuth 2.0 implementations to apply Token Binding to Access Tokens, Authorization Codes, Refresh Tokens, JWT Authorization Grants, and JWT Client Authentication.  This cryptographically binds these tokens to a client's Token Binding key pair, possession of which is proven on the TLS connections over which the tokens are intended to be used.  This use of Token Binding protects these tokens from man-in-the-middle and token export and replay attacks.</t></s:original></s:block><s:block xml:id="rfc8705-b0139" source-fragment="section-appendix.a-1" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}section[1]/Q{}t[1]" heading="Example &quot;cnf&quot; Claim, Certificate, and JWK" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        For reference, an <h:code>x5t#S256</h:code> value and the X.509 certificate
+        from which it was calculated are provided in the following examples,
+        Figures <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#cnf">[cnf]</h:a> and <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#pem">[pem]</h:a>, respectively. A JWK representation of the
+        certificate's public key along with the <h:code>x5c</h:code> member is also
+        provided in <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#jwk">[jwk]</h:a>.
+
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-appendix.a-1">
+        For reference, an <tt>x5t#S256</tt> value and the X.509 certificate
+        from which it was calculated are provided in the following examples,
+        Figures <xref target="cnf" format="counter" sectionFormat="of" derivedContent="5"/> and <xref target="pem" format="counter" sectionFormat="of" derivedContent="6"/>, respectively. A JWK representation of the
+        certificate's public key along with the <tt>x5c</tt> member is also
+        provided in <xref target="jwk" format="default" sectionFormat="of" derivedContent="Figure 7"/>.
+
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0140" source-fragment="section-appendix.b-1" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}section[2]/Q{}t[1]" heading="Relationship to Token Binding" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        OAuth 2.0 Token Binding <h:a href="https://www.rfc-editor.org/rfc/rfc8705.xml#I-D.ietf-oauth-token-binding">[I-D.ietf-oauth-token-binding]</h:a>
+        enables the application of Token Binding to the various artifacts and tokens employed throughout OAuth.
+        That includes binding of an access token to a Token Binding key, which bears some similarities in motivation
+        and design to the mutual-TLS client certificate-bound access tokens defined in this document.
+        Both documents define what is often called a proof-of-possession security mechanism
+        for access tokens, whereby a client must demonstrate possession of cryptographic keying
+        material when accessing a protected resource. The details differ somewhat between the two documents but both
+        have the authorization server bind the access token that it issues to an asymmetric key pair
+        held by the client. The client then proves possession of the private key from that pair
+        with respect to the TLS connection over which the protected resource is accessed.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-appendix.b-1">
+        OAuth 2.0 Token Binding <xref target="I-D.ietf-oauth-token-binding" format="default" sectionFormat="of" derivedContent="TOKEN"/>
+        enables the application of Token Binding to the various artifacts and tokens employed throughout OAuth.
+        That includes binding of an access token to a Token Binding key, which bears some similarities in motivation
+        and design to the mutual-TLS client certificate-bound access tokens defined in this document.
+        Both documents define what is often called a proof-of-possession security mechanism
+        for access tokens, whereby a client must demonstrate possession of cryptographic keying
+        material when accessing a protected resource. The details differ somewhat between the two documents but both
+        have the authorization server bind the access token that it issues to an asymmetric key pair
+        held by the client. The client then proves possession of the private key from that pair
+        with respect to the TLS connection over which the protected resource is accessed.
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0141" source-fragment="section-appendix.b-2" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}section[2]/Q{}t[2]" heading="Relationship to Token Binding" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        Token Binding uses bare keys that are generated on the client,
+        which avoids many of the difficulties of creating, distributing, and managing certificates
+        used in this specification. However, at the time of
+        writing, Token Binding is fairly new, and there is relatively little support for it in available
+        application development platforms and tooling. Until better support for the underlying
+        core Token Binding specifications exists, practical implementations of OAuth 2.0 Token Binding
+        are infeasible. 
+        Mutual TLS, on the other hand, has been around for some time and enjoys
+        widespread support in web servers and development platforms. As a consequence, OAuth 2.0 Mutual-TLS
+        Client Authentication and Certificate-Bound Access Tokens can be
+        built and deployed now using existing platforms and tools.
+        In the future, the two specifications are likely to be
+        deployed in parallel for solving similar problems in different environments.
+        Authorization servers may even support both specifications simultaneously using different
+        proof-of-possession mechanisms for tokens issued to different clients.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-appendix.b-2">
+        Token Binding uses bare keys that are generated on the client,
+        which avoids many of the difficulties of creating, distributing, and managing certificates
+        used in this specification. However, at the time of
+        writing, Token Binding is fairly new, and there is relatively little support for it in available
+        application development platforms and tooling. Until better support for the underlying
+        core Token Binding specifications exists, practical implementations of OAuth 2.0 Token Binding
+        are infeasible. 
+        Mutual TLS, on the other hand, has been around for some time and enjoys
+        widespread support in web servers and development platforms. As a consequence, OAuth 2.0 Mutual-TLS
+        Client Authentication and Certificate-Bound Access Tokens can be
+        built and deployed now using existing platforms and tools.
+        In the future, the two specifications are likely to be
+        deployed in parallel for solving similar problems in different environments.
+        Authorization servers may even support both specifications simultaneously using different
+        proof-of-possession mechanisms for tokens issued to different clients.
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0142" source-fragment="section-appendix.c-1" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}section[3]/Q{}t[1]" heading="Acknowledgements" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        Scott "not Tomlinson" Tomilson and  were involved in
+        design and development work on a mutual-TLS OAuth client authentication
+        implementation that predates this document. Experience and learning from that work
+        informed some of the content of this document.
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-appendix.c-1">
+        Scott "not Tomlinson" Tomilson and <contact fullname="Matt Peterson"/> were involved in
+        design and development work on a mutual-TLS OAuth client authentication
+        implementation that predates this document. Experience and learning from that work
+        informed some of the content of this document.
+      </t></s:original></s:block><s:block xml:id="rfc8705-b0143" source-fragment="section-appendix.c-2" source-path="/Q{}rfc[1]/Q{}back[1]/Q{}section[3]/Q{}t[2]" heading="Acknowledgements" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+        This specification was developed within the OAuth Working Group
+        under the chairmanship of 
+        and  with ,
+	, and
+	
+        serving as Security Area Directors. Additionally, the following
+        individuals contributed ideas, feedback, and wording
+        that helped shape this specification:
+
+	,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        ,
+        and
+        .
+      </h:blockquote><s:original><t xmlns:xi="http://www.w3.org/2001/XInclude" pn="section-appendix.c-2">
+        This specification was developed within the OAuth Working Group
+        under the chairmanship of <contact fullname="Hannes Tschofenig"/>
+        and <contact fullname="Rifaat Shekh-Yusef"/> with <contact fullname="Eric Rescorla"/>,
+	<contact fullname="Benjamin Kaduk"/>, and
+	<contact fullname="Roman Danyliw"/>
+        serving as Security Area Directors. Additionally, the following
+        individuals contributed ideas, feedback, and wording
+        that helped shape this specification:
+
+	<contact fullname="Vittorio Bertocci"/>,
+        <contact fullname="Sergey Beryozkin"/>,
+        <contact fullname="Ralph Bragg"/>,
+        <contact fullname="Sophie Bremer"/>,
+        <contact fullname="Roman Danyliw"/>,
+        <contact fullname="Vladimir Dzhuvinov"/>,
+        <contact fullname="Samuel Erdtman"/>,
+        <contact fullname="Evan Gilman"/>,
+        <contact fullname="Leif Johansson"/>,
+        <contact fullname="Michael Jones"/>,
+        <contact fullname="Phil Hunt"/>,
+        <contact fullname="Benjamin Kaduk"/>,
+        <contact fullname="Takahiko Kawasaki"/>,
+        <contact fullname="Sean Leonard"/>,
+        <contact fullname="Kepeng Li"/>,
+        <contact fullname="Neil Madden"/>,
+        <contact fullname="James Manger"/>,
+        <contact fullname="Jim Manico"/>,
+        <contact fullname="Nov Matake"/>,
+        <contact fullname="Sascha Preibisch"/>,
+        <contact fullname="Eric Rescorla"/>,
+        <contact fullname="Justin Richer"/>,
+        <contact fullname="Vincent Roca"/>,
+        <contact fullname="Filip Skokan"/>,
+        <contact fullname="Dave Tonge"/>,
+        and
+        <contact fullname="Hannes Tschofenig"/>.
+      </t></s:original></s:block></s:spec>

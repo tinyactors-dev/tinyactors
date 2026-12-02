@@ -84,7 +84,7 @@ Introspection requires confidential-client authentication and an explicit operat
 | `urn:corpo:store` | `get`, `insert`, `put`, `cas`, `list`, `collect`, `revoke-client-families` |
 | `urn:corpo:http` | `http.fetch`, `http.document`, `http.response`, `http.expired` |
 
-`contracts/messages.xml` is the canonical, addressable XML contract. SXML projects it into `messages.schema.json`, which defines application effect/reply payloads and browser inputs. Replies retain their originating SCXML send ID. The runtime wire contract comes from `tinyactors run --schema`.
+`contracts/messages.xsd` is the canonical, addressable contract: an XSD 1.1 type for every effect, reply and browser input, over the message's `fn:json-to-xml` form, checked with sxml (`docs/CONTRACTS.md`). There is no JSON Schema projection. Replies retain their originating SCXML send ID. The runtime wire contract comes from `tinyactors run --schema`.
 
 Metadata retrieval uses HTTPS, DNS address filtering and a pinned lookup, no redirects, bounded bodies and timeouts, and bounded max-age caching. Transport rejects duplicate recognized form parameters and JSON members, malformed percent encoding and invalid UTF-8. Endpoint parameter rules are canonical XML validated by XSD and projected with SXML. Unknown parameters are ignored; repeated resource indicators are normalized before resource policy validation. Production server adapters do not retain credential-bearing effect transcripts in memory; tests explicitly record fixture traffic.
 

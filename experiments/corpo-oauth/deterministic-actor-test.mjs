@@ -1,5 +1,5 @@
 import {actorRuntimes} from './testing/test-tools.mjs';
-import {authorizationURL,isAuthorizationNavigation} from './testing/authorization-navigation.mjs';
+import {authorizationURL,isAuthorizationNavigation,signInFirst} from './testing/authorization-navigation.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
@@ -44,11 +44,13 @@ async function run(profile,Type){
  try{
   const registered=await start('register',{redirect_uris:[redirect],token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']});
   client=registered.response.body;check('registration','public client registration succeeds',registered.response.status===201&&typeof client.client_id==='string');
-  const unsupported=await authorization({requestedScope:'unsupported'});check('scope','unsupported scope is rejected before upstream login',redirectedError(unsupported.response,'invalid_scope'));
+  const unsupported=await authorization({requestedScope:'unsupported'});check('scope','unsupported scope is rejected after sign-in',redirectedError(unsupported.response,'invalid_scope'));
   for(const method of ['none','client_secret_basic']){
    const registeredForMissing=await start('register',{redirect_uris:[redirect],token_endpoint_auth_method:method,grant_types:['authorization_code']});assert.equal(registeredForMissing.response.status,201);
-   const denied=await start('authorize',{client_id:registeredForMissing.response.body.client_id,redirect_uri:redirect,response_type:'code',scope,resource:config.resource,state:'missing-challenge/'+method,...(profile==='oidc-dynamic'?{nonce:'nonce'}:{}),browserBinding:'browser',flow:'missing/'+method});
-   check('required',method+' authorization requires code challenge',redirectedError(denied.response,'invalid_request'));
+   const deniedRequest={client_id:registeredForMissing.response.body.client_id,redirect_uri:redirect,response_type:'code',scope,resource:config.resource,state:'missing-challenge/'+method,...(profile==='oidc-dynamic'?{nonce:'nonce'}:{}),browserBinding:'browser/'+method,flow:'missing/'+method};
+   // Its error goes back to the client after the sign-in (docs/PLAN.md decision 12).
+   const denied=await signInFirst({cfg:config,input},a,await start('authorize',deniedRequest),deniedRequest);
+   check('required',method+' authorization requires code challenge',redirectedError(denied,'invalid_request')&&authorizationURL(denied).searchParams.get('state')===deniedRequest.state);
   }
   const grant=await authorization();
   const saved=await a.perform('urn:corpo:store','get',{namespace:'codes',key:hash(grant.code)},'inspection');

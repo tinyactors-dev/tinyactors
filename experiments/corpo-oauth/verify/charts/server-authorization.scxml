@@ -453,9 +453,34 @@
       <onentry>
         <assign location="verdicts" expr="judgeResponse(response, verdicts, 'directJudged', ['oauth21-17-b0174', 'oauth21-13-b0162', 'oauth21-17-b0517', 'oauth21-13-b0492'], (response.status !== undefined &amp;&amp; !(header(response, 'location') || '').match(/[?&amp;#]code=/)), ('a valid request from a user agent that has not signed in: ' + describe(response)))" />
       </onentry>
-      <transition target="loopbackRegister" />
+      <transition target="errorDirectRequest" />
       <h:aside class="specification-links">
         <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0174">oauth21-17-b0174</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0162">oauth21-13-b0162</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0517">oauth21-17-b0517</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-13-b0492">oauth21-13-b0492</h:a></h:p>
+      </h:aside>
+    </state>
+    <!-- An erroneous request of the known client (code_challenge_method=plain,
+         which the target does not support, or no code_challenge) from a user
+         agent that has not signed in: it is not redirected to the client before
+         the user is authenticated (OAuth 2.1 7.12.2, RFC 9700 4.11.2; its error
+         goes back after the sign-in, which plainRefused and challengeRequired
+         judge). -->
+    <state id="errorDirectRequest">
+      <onentry>
+        <send type="urn:verify:http" event="http.request">
+          <content expr="({label: 'error-direct', url: withQuery(context.metadata.authorization_endpoint, contains(context.metadata.code_challenge_methods_supported, 'plain') ? {response_type: 'code', client_id: client.client_id, redirect_uri: client.redirect_uri, scope: scopeOf(target), state: 'verifier-error-direct', resource: target.resources[0]} : {response_type: 'code', client_id: client.client_id, redirect_uri: client.redirect_uri, scope: scopeOf(target), state: 'verifier-error-direct', code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGjSw9cM', code_challenge_method: 'plain', resource: target.resources[0]}), method: 'GET'})" />
+        </send>
+      </onentry>
+      <transition event="http.response http.failed" target="errorDirectJudged">
+        <assign location="response" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="errorDirectJudged">
+      <onentry>
+        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'errorDirectJudged', ['oauth21-17-b0517'], response.status !== undefined &amp;&amp; (header(response, 'location') || '').indexOf(String(client.redirect_uri).replace(/[?#].*$/, '')) !== 0, 'an erroneous request of ' + client.client_id + ' from a user agent that has not signed in: ' + describe(response))" />
+      </onentry>
+      <transition target="loopbackRegister" />
+      <h:aside class="specification-links">
+        <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0517">oauth21-17-b0517</h:a></h:p>
       </h:aside>
     </state>
     <state id="loopbackRegister">

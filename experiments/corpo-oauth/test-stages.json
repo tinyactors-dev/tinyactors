@@ -104,5 +104,8 @@
  ["Mutual TLS over HTTPS", "final-transport-tls-test.mjs"],
  ["Final transport features in the lab", "final-transport-lab-test.mjs"],
  ["Final transport features in the lab on WebAssembly", "final-transport-lab-test.mjs", {"LAB_ENGINE": "wasm"}],
- ["Server verifier, complete profile", "verify-server-complete-test.mjs"]
+ ["Server verifier, complete profile", "verify-server-complete-test.mjs"],
+ ["Ledger specifications", "ledger-test.mjs"],
+ ["Lab ledger clients", "lab-ledger-test.mjs"],
+ ["Verifier as a tool", "verify-tool-test.mjs"]
 ]

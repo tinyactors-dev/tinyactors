@@ -77,14 +77,16 @@ export class World {
 
   /** A provider at origin, with a profile of authorization-profiles.xml. With an
       upstream provider's origin, it logs its users in there as a client. */
-  async provider(origin,{profile='oauth21',upstream=null,mcpRedirectPolicy=true,compatibility=[],introspectionClientIds=[],resource=origin+'/mcp',issuer=origin}={}) {
+  // deployment: further settings of the provider's configuration (the attesters it
+  // trusts, whether it requires DPoP nonces or attestation challenges).
+  async provider(origin,{profile='oauth21',upstream=null,mcpRedirectPolicy=true,compatibility=[],introspectionClientIds=[],resource=origin+'/mcp',issuer=origin,deployment={}}={}) {
     const features=authorizationProfile(profile);
     const settings={upstream:upstream?{issuer:upstream,authorization:upstream+'/authorize',token:upstream+'/token',jwks:upstream+'/jwks',clientId:null,credential:null}:null};
     const cfg=()=>({profile,features,issuer,resource,resourceMetadata:origin+'/.well-known/oauth-protected-resource/mcp',scopes:features.scopes.join(' '),mcpVersion:'2025-11-25',now:this.time,
       compatibilityProfiles:compatibility.length?compatibility:compatibilityProfiles(),mcpRedirectPolicy,introspectionClientIds,
       authenticationProcessor:settings.upstream?'google':'urn:corpo:authentication',authenticationIssuer:origin,authenticationCallback:origin+'/login/authentication/callback',
       googleIssuer:settings.upstream?.issuer||'https://accounts.google.com',googleClientId:settings.upstream?.clientId||'unregistered',
-      googleAuthorization:settings.upstream?.authorization||'https://accounts.google.com/o/oauth2/v2/auth',googleToken:settings.upstream?.token||'https://oauth2.googleapis.com/token',googleCallback:origin+'/login/google/callback'});
+      googleAuthorization:settings.upstream?.authorization||'https://accounts.google.com/o/oauth2/v2/auth',googleToken:settings.upstream?.token||'https://oauth2.googleapis.com/token',googleCallback:origin+'/login/google/callback',...deployment});
     const processors=await LabProcessors.create({world:this,name:origin,hooks:{},upstream:settings.upstream});
     const gateway=createGateway({origin:()=>origin,cfg,random:()=>processors.random(),digest:value=>String(value).length.toString(16),
       privateAddress:()=>false,allowedHosts:()=>[],inspectorKeyMatches:null,fixtureGoogle:false,

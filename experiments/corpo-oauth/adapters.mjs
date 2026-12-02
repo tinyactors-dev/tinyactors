@@ -191,7 +191,8 @@ export class Adapters {
     }
     if(type==='urn:corpo:store') {
       const db=d.namespace==='identities'?this.accountDb:this.db;
-      if(event==='collect-budget'){const r=db.prepare("DELETE FROM records WHERE namespace='auth-budget' AND json_extract(value,'$.expires')<=?").run(d.now);return ['collect-budget.ok',{removed:r.changes}];}
+      // Expired authentication budgets, and the replay windows of jti values, DPoP nonces and attestation challenges (draft-ietf-oauth-attestation-based-client-auth-12 12.1: deleted once past their window).
+      if(event==='collect-budget'){const r=db.prepare("DELETE FROM records WHERE namespace IN ('auth-budget','client-assertions','dpop-proofs','grant-assertions','attestation-challenges','dpop-nonces') AND json_extract(value,'$.expires')<=?").run(d.now);return ['collect-budget.ok',{removed:r.changes}];}
       if(event==='list'){
         if(d.namespace!=='families'||typeof d.subject!=='string'||!d.subject||!Number.isInteger(d.limit)||d.limit<1||d.limit>1000||(d.cursor!==undefined&&typeof d.cursor!=='string'))throw Error('Invalid subject-scoped grant list');
         const rows=db.prepare("SELECT key,version,value FROM records WHERE namespace='families' AND json_extract(value,'$.subject')=? AND key>? ORDER BY key LIMIT ?").all(d.subject,d.cursor??'',d.limit+1);

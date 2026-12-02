@@ -96,13 +96,6 @@ function authorizationResponse(req,cfg,values) {
   if(req.response_mode==='web_message' && offers(cfg,'web-message') && webMessageOrigin(req.redirect_uri))return {requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'web_message',targetOrigin:webMessageOrigin(req.redirect_uri),fields:fields}};
   return req.response_mode==='form_post'?{requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'form_post',action:req.redirect_uri,fields:fields}}:{requestId:req.requestId,status:302,headers:{'Cache-Control':'no-store',Location:authorizationLocation(req,cfg,values)},body:''};
 }
-// The manual continuation page for an authorization error: the destination
-// labelled, never submitted automatically, no credentials in it. Which errors
-// get it instead of a redirect is the authorize chart's decision.
-function authorizationErrorPage(req,client,cfg,values) {
-  var fields=Object.assign({},values,{iss:cfg.issuer});if(req.state!==undefined)fields.state=req.state;
-  return {requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'authorization_error',manual:true,error:values.error,action:req.redirect_uri,fields:fields,mode:req.response_mode==='form_post'?'form_post':'uri',continueUri:authorizationLocation(req,cfg,values),clientIdentifier:client.client_id}};
-}
 function accessClaimsShape(d,cfg) {
   if(!d.valid || !d.claims || typeof d.claims!=='object' || Array.isArray(d.claims) || !d.header || typeof d.header.typ!=='string' || ['at+jwt','application/at+jwt'].indexOf(d.header.typ.toLowerCase())<0)return false;var c=d.claims;
   return c.iss===cfg.issuer && (c.aud===cfg.resource || Array.isArray(c.aud) && c.aud.length>0 && c.aud.every(function(a){return typeof a==='string';}) && c.aud.indexOf(cfg.resource)>=0) && typeof c.sub==='string' && c.sub.length>0 && typeof c.client_id==='string' && c.client_id.length>0 && typeof c.jti==='string' && c.jti.length>0 && typeof c.exp==='number' && isFinite(c.exp) && typeof c.iat==='number' && isFinite(c.iat) && (c.nbf===undefined || typeof c.nbf==='number' && isFinite(c.nbf)) && typeof c.scope==='string';
@@ -156,21 +149,31 @@ function applyCompatibility(request,profile) {
  return output;
 }
 function requestObjectClaims(claims,req,client,cfg) {
- if(!claims || typeof claims!=='object' || Array.isArray(claims) || claims.request!==undefined || claims.request_uri!==undefined || !has(req.scope,'openid') || typeof req.client_id!=='string' || !req.client_id || !responseType(req.response_type))return false;
+ var strict=jarStrict(cfg,client,req);
+ if(!claims || typeof claims!=='object' || Array.isArray(claims) || claims.request!==undefined || claims.request_uri!==undefined || typeof req.client_id!=='string' || !req.client_id)return false;
+ // RFC 9101 5: only client_id need accompany a Request Object; OIDC Core 6.1
+ // still asks an OpenID request for response_type and scope (with openid) outside.
+ if(!strict && (!has(req.scope,'openid') || !responseType(req.response_type)) || strict && !responseType(claims.response_type))return false;
  var strings=['client_id','response_type','response_mode','redirect_uri','scope','state','nonce','prompt','display','ui_locales','claims_locales','login_hint','id_token_hint','acr_values','code_challenge','code_challenge_method'];
  if(strings.some(function(name){return claims[name]!==undefined && typeof claims[name]!=='string';}))return false;
  if(claims.max_age!==undefined && !(typeof claims.max_age==='string' || typeof claims.max_age==='number' && isFinite(claims.max_age)))return false;
  if(claims.claims!==undefined && !(typeof claims.claims==='string' || claims.claims && typeof claims.claims==='object' && !Array.isArray(claims.claims)))return false;
- if(claims.client_id!==undefined && claims.client_id!==req.client_id || claims.response_type!==undefined && responseType(claims.response_type)!==responseType(req.response_type))return false;
- if(claims.scope!==undefined && !has(claims.scope,'openid'))return false;
+ if(claims.client_id!==undefined && claims.client_id!==req.client_id || !strict && claims.response_type!==undefined && responseType(claims.response_type)!==responseType(req.response_type))return false;
+ if(!strict && claims.scope!==undefined && !has(claims.scope,'openid'))return false;
  if(claims.iss!==undefined && claims.iss!==client.client_id)return false;
  if(claims.aud!==undefined){var audiences=Array.isArray(claims.aud)?claims.aud:[claims.aud];if(!audiences.length || audiences.some(function(a){return typeof a!=='string' || !a;}) || audiences.indexOf(cfg.issuer)<0)return false;}
  if(claims.exp!==undefined && (typeof claims.exp!=='number'||!isFinite(claims.exp)||claims.exp<=cfg.now) || claims.nbf!==undefined && (typeof claims.nbf!=='number'||!isFinite(claims.nbf)||claims.nbf>cfg.now) || claims.iat!==undefined && (typeof claims.iat!=='number'||!isFinite(claims.iat)||claims.iat>cfg.now+60))return false;
  return true;
 }
-function assembleRequest(req,claims) {
+function assembleRequest(req,claims,strict) {
  var out=Object.assign({},req),names=['client_id','response_type','response_mode','redirect_uri','scope','resource','state','nonce','prompt','max_age','display','ui_locales','claims_locales','login_hint','id_token_hint','acr_values','claims','registration','code_challenge','code_challenge_method'];
- names.forEach(function(name){if(claims[name]!==undefined)out[name]=name==='claims' && typeof claims[name]==='object'?JSON.stringify(claims[name]):claims[name];});delete out.request;delete out.request_uri;return out;
+ // RFC 9101 5 and 6.3: a request under RFC 9101's rules uses only the Request
+ // Object's parameters, whatever the query repeats (the query's client_id was
+ // checked to be the object's); OIDC Core 6.3.3 lets the query fill in others.
+ if(strict)names.concat(['dpop_jkt']).forEach(function(name){if(name!=='client_id')delete out[name];});
+ names.forEach(function(name){if(claims[name]!==undefined)out[name]=name==='claims' && typeof claims[name]==='object'?JSON.stringify(claims[name]):claims[name];});
+ if(strict && typeof claims.dpop_jkt==='string')out.dpop_jkt=claims.dpop_jkt;
+ delete out.request;delete out.request_uri;return out;
 }
 function requestObjectKey(keys,header) {
  if(!Array.isArray(keys))return null;var found=keys.filter(function(k){return k && k.kty==='RSA' && typeof k.n==='string' && typeof k.e==='string' && ['d','p','q','dp','dq','qi','oth','k'].every(function(name){return k[name]===undefined;}) && (k.alg===undefined||k.alg==='RS256') && (k.use===undefined||k.use==='sig') && (k.key_ops===undefined||Array.isArray(k.key_ops)&&k.key_ops.indexOf('verify')>=0&&k.key_ops.every(function(operation,index,all){return typeof operation==='string'&&all.indexOf(operation)===index;})) && (header.kid===undefined||k.kid===header.kid);});return found.length===1?found[0]:null;
@@ -238,6 +241,10 @@ function clientAuthenticationMethods(cfg,urlClient) {
   var methods=urlClient?['none']:['none','client_secret_basic','client_secret_post'];
   if(offers(cfg,'jwt-client-authentication'))methods=methods.concat(urlClient?['private_key_jwt']:['private_key_jwt','client_secret_jwt']);
   if(offers(cfg,'mtls-client-auth') && !urlClient)methods=methods.concat(['tls_client_auth']);
+  // draft-ietf-oauth-attestation-based-client-auth-12 11: an attested client
+  // instance authenticates with its Client Attestation (combined with DPoP where
+  // the profile offers DPoP).
+  if(offers(cfg,'client-attestation'))methods=methods.concat(['attest_jwt_client_auth'],offers(cfg,'dpop-access-binding') || offers(cfg,'dpop-refresh-binding')?['attest_jwt_client_auth_dpop']:[]);
   return methods;
 }
 // An encryption preference pair (OIDC Registration 2): the alg offered, the enc
@@ -306,7 +313,7 @@ function dpopProofShape(d,cfg) {
   if(!d || d.valid!==true || d.unsecured || !d.header || !d.claims)return false;
   var h=d.header,c=d.claims;
   return h.typ==='dpop+jwt' && h.alg==='RS256' && !!h.jwk && typeof h.jwk==='object' && !Array.isArray(h.jwk) && publicJWKS({keys:[h.jwk]}) &&
-    c.htm==='POST' && c.htu===cfg.issuer+'/token' && typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat);
+    c.htm==='POST' && dpopHtuMatches(c.htu,cfg.issuer+'/token') && dpopNonceShape(c.nonce) && typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat);
 }
 // RFC 7638 3.2: the thumbprint input of an RSA key: e, kty, n in that order, no whitespace.
 function jwkThumbprintInput(jwk) {return '{"e":'+JSON.stringify(jwk.e)+',"kty":"RSA","n":'+JSON.stringify(jwk.n)+'}';}
@@ -392,6 +399,9 @@ function introspectionResponse(cfg,client,claims,family,account,refreshToken) {
     if(family && Number.isInteger(family.expires))body['urn:corpo:introspection:grant_expires']=family.expires;
   }
   if(offers(cfg,'dpop-refresh-binding') && claims.cnf && typeof claims.cnf.jkt==='string')body.cnf={jkt:claims.cnf.jkt};
+  // RFC 9449 6.2: a DPoP-bound access token is introspected with its key's
+  // thumbprint, and its token_type, when given, is DPoP.
+  if(offers(cfg,'dpop-access-binding') && !refreshToken && claims.cnf && typeof claims.cnf.jkt==='string'){body.cnf={jkt:claims.cnf.jkt};body.token_type='DPoP';}
   return body;
 }
 
@@ -850,7 +860,8 @@ function signedRedirectTrusted(cfg,signedRedirectUri,req) {
 // (dpop_bound_access_tokens) and RFC 8705 3.4
 // (tls_client_certificate_bound_access_tokens).
 function transportClientFlag(name,cfg) {
-  return name==='dpop_bound_access_tokens' && offers(cfg,'dpop-access-binding') || name==='tls_client_certificate_bound_access_tokens' && offers(cfg,'mtls-client-auth');
+  return name==='dpop_bound_access_tokens' && offers(cfg,'dpop-access-binding') || name==='tls_client_certificate_bound_access_tokens' && offers(cfg,'mtls-client-auth') ||
+    name==='require_signed_request_object' && offers(cfg,'jwt-secured-authorization-request');
 }
 // RFC 8705 2.1.2: a tls_client_auth client registers exactly one way to match
 // its certificate (here its subject DN or a DNS name of its subjectAltName);
@@ -895,7 +906,7 @@ function resourceDpopProofShape(d,cfg,method) {
   if(!d || d.valid!==true || d.unsecured || !d.header || !d.claims)return false;
   var h=d.header,c=d.claims;
   return h.typ==='dpop+jwt' && h.alg==='RS256' && !!h.jwk && typeof h.jwk==='object' && !Array.isArray(h.jwk) && publicJWKS({keys:[h.jwk]}) && h.jwk.kty==='RSA' &&
-    c.htm===method && c.htu===cfg.resource && typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat) && typeof c.ath==='string' && /^[A-Za-z0-9_-]{43}$/.test(c.ath);
+    c.htm===method && dpopHtuMatches(c.htu,cfg.resource) && dpopNonceShape(c.nonce) && typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat) && typeof c.ath==='string' && /^[A-Za-z0-9_-]{43}$/.test(c.ath);
 }
 // RFC 9449 7.1 with RFC 9728 5.1: beside the Bearer challenge, a resource that
 // takes DPoP-bound access tokens offers the DPoP scheme, with the algorithms it
@@ -922,7 +933,7 @@ function clientAttestationShape(d,cfg,client,now) {
   if(!d || d.valid!==true || d.unsecured || !d.header || !d.claims || !client)return false;
   var h=d.header,c=d.claims,jwk=c.cnf && c.cnf.jwk;
   return h.typ==='oauth-client-attestation+jwt' && joseOffered(cfg).privateKey.indexOf(h.alg)>=0 && clientAttesters(cfg).some(function(a){return a.iss===c.iss;}) && c.sub===client.client_id &&
-    typeof c.exp==='number' && isFinite(c.exp) && c.exp>now && (c.iat===undefined || typeof c.iat==='number' && c.iat<=now+60) &&
+    typeof c.exp==='number' && isFinite(c.exp) && c.exp>now && typeof c.iat==='number' && isFinite(c.iat) && c.iat<=now+60 &&
     !!jwk && typeof jwk==='object' && !Array.isArray(jwk) && (jwk.kty==='RSA' && publicJWKS({keys:[jwk]}) || jwk.kty==='EC' && p256PublicPoint(jwk) && offers(cfg,'es256-signing'));
 }
 // The attester's key that verifies an attestation: by its iss and kid.
@@ -936,7 +947,136 @@ function clientAttesterKey(cfg,d) {
 function clientAttestationPopShape(d,cfg,client,attestation,now) {
   if(!d || d.valid!==true || d.unsecured || !d.header || !d.claims || !attestation)return false;
   var h=d.header,c=d.claims,kty=attestation.claims.cnf.jwk.kty;
-  return h.typ==='oauth-client-attestation-pop+jwt' && h.alg===(kty==='EC'?'ES256':'RS256') && c.iss===client.client_id && (c.aud===cfg.issuer || Array.isArray(c.aud) && c.aud.length===1 && c.aud[0]===cfg.issuer) &&
-    typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat) && Math.abs(c.iat-now)<=300 && (c.exp===undefined || typeof c.exp==='number' && c.exp>now);
+  return h.typ==='oauth-client-attestation-pop+jwt' && h.alg===(kty==='EC'?'ES256':'RS256') && (c.aud===cfg.issuer || Array.isArray(c.aud) && c.aud.length===1 && c.aud[0]===cfg.issuer) &&
+    typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat) && Math.abs(c.iat-now)<=300 && (c.exp===undefined || typeof c.exp==='number' && c.exp>now) &&
+    (c.challenge===undefined || typeof c.challenge==='string' && /^[\x21-\x7e]{1,255}$/.test(c.challenge));
 }
 
+
+// ---- Ledger stream: specifications of features already built (decision 10) ----
+// RFC 7523 2.1 and 3 (feature jwt-bearer-grant): a JWT used as an authorization
+// grant. The deployment names the issuers whose assertions it trusts
+// (cfg.jwtBearerIssuers, [{iss, jwks}]); iss and aud are compared as simple
+// strings (RFC 3986 6.2.1).
+function jwtBearerGrantType() {return 'urn:ietf:params:oauth:grant-type:jwt-bearer';}
+function jwtBearerGrantOffered(cfg) {return offers(cfg,'jwt-bearer-grant') && cfg.features.grantTypes.indexOf(jwtBearerGrantType())>=0;}
+function jwtBearerIssuer(cfg,decoded) {
+  if(!decoded || !decoded.claims || typeof decoded.claims.iss!=='string')return null;
+  var found=(Array.isArray(cfg.jwtBearerIssuers)?cfg.jwtBearerIssuers:[]).filter(function(i){return i && i.iss===decoded.claims.iss && i.jwks && Array.isArray(i.jwks.keys);});
+  return found.length===1?found[0]:null;
+}
+// The assertion's claims at time now: a signed JWT (never unsecured), an
+// algorithm this server verifies, no critical extension it does not understand
+// (RFC 7515 4.1.11), a trusted iss, a sub, this server as audience (its issuer
+// identifier or its token endpoint), an unexpired exp no more than an hour away,
+// nbf and iat not in the future (60 s of skew) and iat not older than a day, a
+// jti of at most 255 characters when there is one. Other claims are ignored.
+function jwtBearerAssertionClaims(decoded,cfg,now) {
+  if(!decoded || decoded.valid!==true || decoded.unsecured || !decoded.header || !decoded.claims || typeof decoded.claims!=='object' || Array.isArray(decoded.claims))return false;
+  var h=decoded.header,c=decoded.claims;
+  if(joseOffered(cfg).privateKey.indexOf(h.alg)<0 || h.crit!==undefined || h.typ!==undefined && String(h.typ).toLowerCase()!=='jwt')return false;
+  if(!jwtBearerIssuer(cfg,decoded) || typeof c.sub!=='string' || !c.sub || c.sub.length>255)return false;
+  var audiences=Array.isArray(c.aud)?c.aud:[c.aud];
+  if(!audiences.length || audiences.some(function(a){return typeof a!=='string';}) || audiences.indexOf(cfg.issuer)<0 && audiences.indexOf(cfg.issuer+'/token')<0)return false;
+  if(typeof c.exp!=='number' || !isFinite(c.exp) || c.exp<=now || c.exp>now+3600)return false;
+  if(c.nbf!==undefined && (typeof c.nbf!=='number' || !isFinite(c.nbf) || c.nbf>now+60))return false;
+  if(c.iat!==undefined && (typeof c.iat!=='number' || !isFinite(c.iat) || c.iat>now+60 || c.iat<now-86400))return false;
+  if(c.jti!==undefined && (typeof c.jti!=='string' || !/^[\x21-\x7e]{1,255}$/.test(c.jti)))return false;
+  return true;
+}
+// The scope of a JWT bearer grant: the requested one within the client's and
+// this server's, or the client's own; never an end user's sign-in scope.
+function jwtBearerScope(req,client,cfg) {
+  if(req.scope===undefined)return words(client.scope).filter(function(s){return ['openid','offline_access'].indexOf(s)<0 && has(cfg.scopes,s);}).join(' ');
+  if(typeof req.scope!=='string' || !/^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/.test(req.scope) || !subset(req.scope,client.scope) || !subset(req.scope,cfg.scopes) || has(req.scope,'openid') || has(req.scope,'offline_access'))return '';
+  return req.scope;
+}
+// The confirmation a refresh token keeps (RFC 7800 cnf): the DPoP key's
+// thumbprint when the request carried a proof (RFC 9449 5), and, for a public
+// client registered for certificate-bound access tokens that presented a
+// certificate, the certificate's thumbprint (RFC 8705 4: "it SHOULD also bind
+// the refresh token to the respective certificate"). A rotated refresh token
+// keeps the binding of the one it replaces.
+function refreshConfirmation(cfg,client,req,jkt,grant) {
+  var cnf=Object.assign({},grant && grant.cnf && typeof grant.cnf==='object'?grant.cnf:{});
+  if(typeof jkt==='string' && jkt)cnf.jkt=jkt;
+  if(offers(cfg,'mtls-client-auth') && client && client.token_endpoint_auth_method==='none' && client.tls_client_certificate_bound_access_tokens===true && req && req.clientCertificate && typeof req.clientCertificate.thumbprint==='string' && cnf['x5t#S256']===undefined)cnf['x5t#S256']=req.clientCertificate.thumbprint;
+  return Object.keys(cnf).length?{cnf:cnf}:{};
+}
+// RFC 9449 4.3 (items 9 and the note after the list): htu matches the URI of the
+// request, ignoring query and fragment, after syntax- and scheme-based
+// normalization (RFC 3986 6.2.2, 6.2.3): scheme and host compared without case,
+// the scheme's default port dropped, an empty path as "/", percent-encoded
+// unreserved characters decoded and other percent-encodings in upper case.
+function normalizedHTTPURI(value) {
+  if(typeof value!=='string')return null;
+  var m=/^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^\/?#@]*)([^?#]*)(?:\?[^#]*)?(?:#[\s\S]*)?$/.exec(value);
+  if(!m)return null;
+  var scheme=m[1].toLowerCase();if(scheme!=='https' && scheme!=='http')return null;
+  var host=m[2].toLowerCase(),port=/:([0-9]*)$/.exec(host);
+  if(!host)return null;
+  if(port && (port[1]==='' || scheme==='https' && port[1]==='443' || scheme==='http' && port[1]==='80'))host=host.slice(0,host.length-port[0].length);
+  var path=(m[3] || '/').replace(/%([0-9A-Fa-f]{2})/g,function(all,hex){var c=String.fromCharCode(parseInt(hex,16));return /[A-Za-z0-9\-._~]/.test(c)?c:'%'+hex.toUpperCase();});
+  return scheme+'://'+host+path;
+}
+function dpopHtuMatches(htu,uri) {var a=normalizedHTTPURI(htu);return a!==null && a===normalizedHTTPURI(uri);}
+// RFC 9449 8.1: a nonce is 1*NQCHAR (%x21 / %x23-5B / %x5D-7E).
+function dpopNonceShape(nonce) {return nonce===undefined || typeof nonce==='string' && /^[\x21\x23-\x5b\x5d-\x7e]{1,255}$/.test(nonce);}
+// RFC 9449 8 (feature dpop-nonce): a deployment that wants proofs bound to a
+// nonce it supplied (cfg.dpopNonce) requires one in every proof at its token
+// endpoint.
+function dpopNonceRequired(cfg) {return offers(cfg,'dpop-nonce') && cfg.dpopNonce===true;}
+// ---- draft-ietf-oauth-attestation-based-client-auth-12 (feature client-attestation) ----
+// The two client authentication methods of the draft (section 13.1): a Client
+// Attestation with its PoP JWT, or with a DPoP proof as the PoP (combined mode).
+function attestationMethod(method) {return method==='attest_jwt_client_auth' || method==='attest_jwt_client_auth_dpop';}
+// Which proof of possession a request carries (section 6): the PoP header
+// ('jwt'; a DPoP proof beside it is DPoP's own business), else a DPoP proof
+// ('dpop', combined mode, where the token endpoint verifies DPoP). A client
+// registered for one of the methods uses that method's proof; one that attests
+// as an additional signal may use either. '' when there is no acceptable proof.
+function attestationProofMode(cfg,client,req) {
+  var mode=req.clientAttestationPoP!==undefined?'jwt':typeof req.dpop==='string' && (offers(cfg,'dpop-access-binding') || offers(cfg,'dpop-refresh-binding'))?'dpop':'';
+  if(client && client.token_endpoint_auth_method==='attest_jwt_client_auth' && mode!=='jwt')return '';
+  if(client && client.token_endpoint_auth_method==='attest_jwt_client_auth_dpop' && mode!=='dpop')return '';
+  return mode;
+}
+// Section 5.1 ("fresh enough per local policy"): an attestation issued more than
+// cfg.attestationMaxAge seconds ago (a day by default) is too old.
+function attestationFresh(attestation,cfg,now) {return now-attestation.claims.iat<=(typeof cfg.attestationMaxAge==='number'?cfg.attestationMaxAge:86400);}
+// Section 7 (challenges): a deployment that wants server-provided challenges in
+// PoP JWTs (cfg.attestationChallenge) requires one in each.
+function attestationChallengeRequired(cfg) {return offers(cfg,'client-attestation') && cfg.attestationChallenge===true;}
+// RFC 7638 3.2: the members of a JWK's thumbprint input, in order, for an RSA or
+// an EC key.
+function jwkThumbprintMembers(jwk) {
+  if(jwk && jwk.kty==='EC')return '{"crv":'+JSON.stringify(jwk.crv)+',"kty":"EC","x":'+JSON.stringify(jwk.x)+',"y":'+JSON.stringify(jwk.y)+'}';
+  return jwkThumbprintInput(jwk);
+}
+// Client metadata of section 11: the algorithms a client signs its attestations
+// and their proofs with (none never, and no symmetric algorithm for a proof), and
+// the proof methods it supports, as registered in section 13.4.
+function attestationClientMetadataValid(c) {
+  var list=function(v){return v===undefined || Array.isArray(v) && v.length>0 && v.every(function(x,i){return typeof x==='string' && x.length>0 && v.indexOf(x)===i;});};
+  if(!list(c.client_attestation_signing_alg_values_supported) || !list(c.client_attestation_pop_signing_alg_values_supported) || !list(c.client_attestation_pop_methods_supported))return false;
+  if((c.client_attestation_signing_alg_values_supported || []).indexOf('none')>=0)return false;
+  if((c.client_attestation_pop_signing_alg_values_supported || []).some(function(alg){return alg==='none' || /^HS/.test(alg);}))return false;
+  return (c.client_attestation_pop_methods_supported || []).every(function(m){return ['attestation_pop_jwt','dpop_combined','none'].indexOf(m)>=0;});
+}
+// The client metadata of the attestation draft's section 11 (arrays, validated by
+// attestationClientMetadataValid), kept where the profile offers client-attestation.
+function attestationClientMetadataName(name,cfg) {return offers(cfg,'client-attestation') && ['client_attestation_signing_alg_values_supported','client_attestation_pop_signing_alg_values_supported','client_attestation_pop_methods_supported'].indexOf(name)>=0;}
+// ---- RFC 9101 (feature jwt-secured-authorization-request) ----
+// RFC 9101 10.5: a client (require_signed_request_object client metadata) or the
+// deployment (cfg.requireSignedRequestObject, advertised as server metadata) may
+// require every authorization request to be a signed Request Object.
+function signedRequestObjectRequired(cfg,client) {return offers(cfg,'jwt-secured-authorization-request') && (cfg.requireSignedRequestObject===true || !!client && client.require_signed_request_object===true);}
+// The requests RFC 9101's own rules govern: every request of a client or a
+// deployment that requires signed Request Objects, and every request that is not
+// an OpenID request (OIDC Core 6 governs those, and lets the query add parameters
+// and an unsigned object).
+function jarStrict(cfg,client,req) {return offers(cfg,'jwt-secured-authorization-request') && (signedRequestObjectRequired(cfg,client) || !has(req.scope,'openid'));}
+// draft 12 at the resource (feature resource-client-attestation): a request
+// that carries a Client Attestation, or any request where the deployment
+// requires one (cfg.resourceAttestation), has it checked.
+function resourceAttestationApplies(cfg,req) {return offers(cfg,'resource-client-attestation') && offers(cfg,'client-attestation') && (req.clientAttestation!==undefined || req.clientAttestationPoP!==undefined || cfg.resourceAttestation===true);}

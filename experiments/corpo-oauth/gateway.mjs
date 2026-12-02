@@ -53,6 +53,18 @@ export function providerMetadata(c) {
   if(optional.includes('mtls-client-auth')){for(const endpoint of ['token_endpoint','revocation_endpoint','introspection_endpoint'])metadata[endpoint+'_auth_methods_supported']=[...metadata[endpoint+'_auth_methods_supported'],'tls_client_auth'];metadata.tls_client_certificate_bound_access_tokens=true}
   if(optional.includes('dpop-access-binding'))metadata.dpop_signing_alg_values_supported=['RS256'];
   if(optional.includes('client-attestation'))Object.assign(metadata,{client_attestation_signing_alg_values_supported:optional.includes('es256-signing')?['RS256','ES256']:['RS256'],client_attestation_pop_signing_alg_values_supported:optional.includes('es256-signing')?['RS256','ES256']:['RS256']});
+  // draft-ietf-oauth-attestation-based-client-auth-12 (ledger stream): the two
+  // attestation client authentication methods (section 10.1), the challenge
+  // endpoint (section 7.3), and, where the deployment trusts attesters and so asks
+  // some clients for an attestation, the proof methods it accepts beside "none"
+  // (section 10.2: the others may omit it).
+  if(optional.includes('client-attestation')){
+    for(const endpoint of ['token_endpoint','revocation_endpoint','introspection_endpoint'])metadata[endpoint+'_auth_methods_supported']=[...metadata[endpoint+'_auth_methods_supported'],'attest_jwt_client_auth',...(optional.some(f=>['dpop-access-binding','dpop-refresh-binding'].includes(f))&&endpoint==='token_endpoint'?['attest_jwt_client_auth_dpop']:[])];
+    metadata.challenge_endpoint=c.issuer+'/challenge';
+    if(Array.isArray(c.clientAttesters)&&c.clientAttesters.length)metadata.client_attestation_pop_methods_supported=['attestation_pop_jwt',...(optional.some(f=>['dpop-access-binding','dpop-refresh-binding'].includes(f))?['dpop_combined']:[]),'none'];
+  }
+  // RFC 9101 10.5: a deployment that requires signed Request Objects of every client says so.
+  if(optional.includes('jwt-secured-authorization-request')&&c.requireSignedRequestObject===true)metadata.require_signed_request_object=true;
   return metadata;
 }
 // The languages of the pages this issuer shows people (consent, documentation).
@@ -93,6 +105,24 @@ async function signedMetadata(metadata,c,adapters) {
    clientCertificate(req) | undefined   the client certificate the TLS handshake
                        proved, {thumbprint, subject, dnsNames, trusted}, or null
    The processors are made with gateway.hooks, then attach({host,adapters}). */
+// RFC 9449 4.3: "There is not more than one DPoP HTTP request header field."
+// Node joins repeated fields with ", " (a JWT holds neither a comma nor a space);
+// rawHeaders counts them where the request has them. A repeated field is passed
+// on as an empty proof, which every chart refuses as invalid_dpop_proof.
+export function dpopHeader(req) {
+  const value=req.headers.dpop;if(value===undefined)return undefined;
+  const fields=(req.rawHeaders||[]).filter((name,i)=>i%2===0&&String(name).toLowerCase()==='dpop').length;
+  return fields>1||Array.isArray(value)||typeof value!=='string'||/[,\s]/.test(value)?'':value;
+}
+// draft-ietf-oauth-attestation-based-client-auth-12 5.1, 5.2 and 6.1: each header
+// is one Structured Field Item of type Token (RFC 9651 3.3.4) without parameters,
+// present precisely once. Anything else is passed on as an empty JWT, which
+// client-auth.scxml refuses.
+export function attestationHeader(req,name) {
+  const value=req.headers[name];if(value===undefined)return undefined;
+  const fields=(req.rawHeaders||[]).filter((field,i)=>i%2===0&&String(field).toLowerCase()===name).length;
+  return fields>1||typeof value!=='string'||!/^[A-Za-z*][!#$%&'*+.^_`|~0-9A-Za-z:/-]*$/.test(value.trim())?'':value.trim();
+}
 export function createGateway(o) {
   const origin=o.origin;
   const upstreamAuthorization=()=>{const c=o.cfg();return new URL(c.googleAuthorization).origin+'/'};
@@ -152,7 +182,7 @@ export function createGateway(o) {
       // inert JSON the script reads; nothing of it is interpolated into code.
       if(body?.view==='web_message'){headers['Content-Type']='text/html; charset=utf-8';const message=JSON.stringify({type:'authorization_response',response:body.fields}).replaceAll('<','\\u003c');body='<!doctype html><title>Returning to the application</title><script type="application/json" id="authorization-response" data-target-origin="'+htmlEscape(body.targetOrigin)+'">'+message+'</script><script>(function(){var d=document.getElementById("authorization-response");window.opener.postMessage(JSON.parse(d.textContent),d.getAttribute("data-target-origin"));window.close();})()</script>';}
       // RFC 8628 3.3: the device grant's verification pages (charts/device-verification.scxml).
-      if(body?.view==='device_code'){headers['Content-Type']='text/html; charset=utf-8';const why={invalid_user_code:'That code is not one we know. Check the code your device shows.',expired_user_code:'That code has expired or was already used. Start again on your device.'}[body.error];body='<!doctype html><meta charset="utf-8"><title>Connect a device</title><h1>Connect a device</h1>'+(why?'<p class="error" data-error="'+htmlEscape(body.error)+'">'+htmlEscape(why)+'</p>':'')+'<p>Enter the code your device shows.</p><form method="post" action="/device"><input name="user_code" value="" autocomplete="off"><button>Continue</button></form>';}
+      if(body?.view==='device_code'){headers['Content-Type']='text/html; charset=utf-8';const why={invalid_user_code:'That code is not one we know. Check the code your device shows.',expired_user_code:'That code has expired or was already used. Start again on your device.',slow_down:'Too many codes were tried from this browser. Wait a minute, then try again.'}[body.error];body='<!doctype html><meta charset="utf-8"><title>Connect a device</title><h1>Connect a device</h1>'+(why?'<p class="error" data-error="'+htmlEscape(body.error)+'">'+htmlEscape(why)+'</p>':'')+'<p>Enter the code your device shows.</p><form method="post" action="/device"><input name="user_code" value="" autocomplete="off"><button>Continue</button></form>';}
       if(body?.view==='device_consent'){headers['Content-Type']='text/html; charset=utf-8';body='<!doctype html><meta charset="utf-8"><title>Connect '+htmlEscape(body.clientName)+'</title><h1>Connect '+htmlEscape(body.clientName)+'?</h1><p class="client-metadata-warning">Only continue if you started this on your own device and it shows this code:</p><p class="user-code"><strong>'+htmlEscape(body.userCode)+'</strong></p><p>Access: '+htmlEscape(body.scope)+' on '+htmlEscape(body.resource)+'</p><form method="post" action="/consent"><input type="hidden" name="flow" value="'+htmlEscape(body.flow)+'"><input type="hidden" name="csrf" value="'+htmlEscape(body.csrf)+'"><button name="approve" value="yes">Allow</button><button name="approve" value="no">Deny</button></form>';}
       if(body?.view==='device_decided'){headers['Content-Type']='text/html; charset=utf-8';body='<!doctype html><meta charset="utf-8"><title>Device '+(body.approved?'connected':'not connected')+'</title><h1>'+(body.approved?'Device connected':'Device not connected')+'</h1><p data-approved="'+(body.approved?'true':'false')+'">'+(body.approved?'You can return to your device.':'Your device was not given access.')+'</p>';}
       if(body?.view==='form_post') {headers['Content-Type']='text/html; charset=utf-8';body='<!doctype html><title>Continue</title><form method="post" action="'+htmlEscape(body.action)+'">'+Object.entries(body.fields).map(([k,v])=>'<input type="hidden" name="'+htmlEscape(k)+'" value="'+htmlEscape(v)+'">').join('')+'<button>Continue</button></form><script>document.forms[0].submit()</script>';}
@@ -318,12 +348,14 @@ export function createGateway(o) {
         // RFC 7009 2.3: JSONP revocation for legacy user agents, when the profile offers it.
         else if(req.method==='GET' && url.pathname==='/revoke'){const query=formParameters(url.search.slice(1),'/revoke');chart='revoke';input={...query,...credentials(req.headers.authorization,query),requestId,browserBinding,jsonp:true}}
         // RFC 8628: the device grant's endpoints, where the profile offers it (final-flows stream).
-        else if(req.method==='POST' && url.pathname==='/device_authorization' && offered('device-authorization-grant')){chart='device-authorization';input={...data,...credentials(req.headers.authorization,data),requestId}}
+        else if(req.method==='POST' && url.pathname==='/device_authorization' && offered('device-authorization-grant')){chart='device-authorization';input={...data,...credentials(req.headers.authorization,data),requestId};if(offered('client-attestation')){if(req.headers['oauth-client-attestation']!==undefined)input.clientAttestation=attestationHeader(req,'oauth-client-attestation');if(req.headers['oauth-client-attestation-pop']!==undefined)input.clientAttestationPoP=attestationHeader(req,'oauth-client-attestation-pop')}}
         else if(['GET','POST'].includes(req.method) && url.pathname==='/device' && offered('device-authorization-grant')){chart='device-verification';input={user_code:(req.method==='GET'?formParameters(url.search.slice(1),'/device'):data).user_code,requestId,browserBinding,flow:o.random()}}
-        else if(req.method==='POST' && ['/token','/revoke','/introspect'].includes(url.pathname)){chart=url.pathname.slice(1);input={...data,...credentials(req.headers.authorization,data),requestId,browserBinding};if(url.pathname==='/token')input.dpop=req.headers.dpop;
+        else if(req.method==='POST' && ['/token','/revoke','/introspect'].includes(url.pathname)){chart=url.pathname.slice(1);input={...data,...credentials(req.headers.authorization,data),requestId,browserBinding};if(url.pathname==='/token')input.dpop=dpopHeader(req);
           // RFC 8705 2: the certificate of the mutual-TLS connection; the attestation headers of draft-ietf-oauth-attestation-based-client-auth.
           if(offered('mtls-client-auth')){const certificate=o.clientCertificate?.(req);if(certificate)input.clientCertificate=certificate}
-          if(offered('client-attestation')){if(req.headers['oauth-client-attestation']!==undefined)input.clientAttestation=req.headers['oauth-client-attestation'];if(req.headers['oauth-client-attestation-pop']!==undefined)input.clientAttestationPoP=req.headers['oauth-client-attestation-pop']}}
+          if(offered('client-attestation')){if(req.headers['oauth-client-attestation']!==undefined)input.clientAttestation=attestationHeader(req,'oauth-client-attestation');if(req.headers['oauth-client-attestation-pop']!==undefined)input.clientAttestationPoP=attestationHeader(req,'oauth-client-attestation-pop')}}
+        // The challenge endpoint of draft-ietf-oauth-attestation-based-client-auth-12 (section 7.3).
+        else if(req.method==='POST' && url.pathname==='/challenge' && offered('client-attestation')){chart='attestation-challenge';input={requestId}}
         else if(['GET','POST'].includes(req.method) && url.pathname==='/userinfo'){
           if(data.access_token!==undefined && (req.method!=='POST'||req.headers.authorization!==undefined))return respond(res,400,{error:'invalid_request'});
           chart='userinfo';input={requestId,bearer:data.access_token??(bearerToken(req.headers.authorization))};
@@ -333,8 +365,10 @@ export function createGateway(o) {
         else if(req.method==='POST' && url.pathname==='/mcp'){chart='resource';input={requestId,bearer:bearerToken(req.headers.authorization),rpcId:data.id,method:data.method,params:data.params || {}};
           // RFC 9449 7.1: a DPoP-bound access token comes with the DPoP scheme and a proof; RFC 8705 3.2: a certificate-bound one over the same certificate.
           const dpopScheme=offered('dpop-access-binding')&&typeof req.headers.authorization==='string'?/^DPoP +([A-Za-z0-9._~+/-]+=*)$/i.exec(req.headers.authorization):null;
-          if(dpopScheme)Object.assign(input,{bearer:dpopScheme[1],scheme:'DPoP',...(typeof req.headers.dpop==='string'?{dpop:req.headers.dpop}:{})});
-          if(offered('mtls-client-auth')){const certificate=o.clientCertificate?.(req);if(certificate)input.clientCertificate=certificate}}
+          if(dpopScheme)Object.assign(input,{bearer:dpopScheme[1],scheme:'DPoP',...(dpopHeader(req)!==undefined?{dpop:dpopHeader(req)}:{})});
+          if(offered('mtls-client-auth')){const certificate=o.clientCertificate?.(req);if(certificate)input.clientCertificate=certificate}
+          // draft-ietf-oauth-attestation-based-client-auth-12: a Client Attestation at the resource.
+          if(offered('resource-client-attestation')){if(req.headers['oauth-client-attestation']!==undefined)input.clientAttestation=attestationHeader(req,'oauth-client-attestation');if(req.headers['oauth-client-attestation-pop']!==undefined)input.clientAttestationPoP=attestationHeader(req,'oauth-client-attestation-pop')}}
         else return respond(res,404,{error:'not_found'});
         responseWaiter=waitForResponse(requestId,res);
         actor=await host.spawn(chart,{cfg:c,req:input});

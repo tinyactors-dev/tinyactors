@@ -28,7 +28,7 @@
       <assign location="error" expr="fail('invalid_client_metadata','Expected a JSON object')" />
     </transition>
     <transition target="types">
-      <assign location="c" expr="Object.fromEntries(Object.keys(input).filter(function(name){return understood.indexOf(name)&gt;=0 || urlClient &amp;&amp; name==='token_endpoint_auth_methods_supported' || optionalClientMetadata(name,cfg) || transportClientFlag(name,cfg)}).map(function(name){return [name,input[name]]}))" />
+      <assign location="c" expr="Object.fromEntries(Object.keys(input).filter(function(name){return understood.indexOf(name)&gt;=0 || urlClient &amp;&amp; name==='token_endpoint_auth_methods_supported' || optionalClientMetadata(name,cfg) || transportClientFlag(name,cfg) || attestationClientMetadataName(name,cfg)}).map(function(name){return [name,input[name]]}))" />
     </transition>
     <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7591-b0103">rfc7591-b0103</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7591-b0223">rfc7591-b0223</h:a></h:p></h:aside>
   </state>
@@ -123,7 +123,7 @@
     <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0072">cimd-03-b0072</h:a></h:p></h:aside>
   </state>
   <state id="grantsOffered">
-    <transition cond="!c.grant_types.length || c.grant_types.some(function(grant){return cfg.features.grantTypes.indexOf(grant)&lt;0}) || !c.response_types.length &amp;&amp; c.grant_types.indexOf('client_credentials')&lt;0 &amp;&amp; c.grant_types.indexOf(deviceGrantType())&lt;0 || c.response_types.some(function(response){return cfg.features.responseTypes.indexOf(response)&lt;0 || (response==='code'?c.grant_types.indexOf('authorization_code')&lt;0:c.grant_types.indexOf('implicit')&lt;0)})" target="refused">
+    <transition cond="!c.grant_types.length || c.grant_types.some(function(grant){return cfg.features.grantTypes.indexOf(grant)&lt;0}) || !c.response_types.length &amp;&amp; c.grant_types.indexOf('client_credentials')&lt;0 &amp;&amp; c.grant_types.indexOf(deviceGrantType())&lt;0 &amp;&amp; c.grant_types.indexOf(jwtBearerGrantType())&lt;0 || c.response_types.some(function(response){return cfg.features.responseTypes.indexOf(response)&lt;0 || (response==='code'?c.grant_types.indexOf('authorization_code')&lt;0:c.grant_types.indexOf('implicit')&lt;0)})" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Unsupported grant/response type')" />
     </transition>
     <transition target="tokenAuthentication">
@@ -144,6 +144,12 @@
     </transition>
     <!-- RFC 8705 2.1.2: a tls_client_auth client names exactly one certificate
          match (tls_client_auth_subject_dn or tls_client_auth_san_dns). -->
+    <!-- draft-ietf-oauth-attestation-based-client-auth-12 11: the attestation
+         algorithms a client supports (never none, and no symmetric algorithm for
+         a proof) and its proof methods, from the registry of section 13.4. -->
+    <transition cond="!attestationClientMetadataValid(c)" target="refused">
+      <assign location="error" expr="fail('invalid_client_metadata','Invalid client attestation metadata')" />
+    </transition>
     <transition cond="!mtlsMetadataConsistent(c)" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','tls_client_auth needs exactly one of tls_client_auth_subject_dn and tls_client_auth_san_dns')" />
     </transition>

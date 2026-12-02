@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="rfc8628-device-client">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0075">rfc8628-b0075</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0078">rfc8628-b0078</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0090">rfc8628-b0090</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0110">rfc8628-b0110</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0111">rfc8628-b0111</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0140">rfc8628-b0140</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0148">rfc8628-b0148</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0149">rfc8628-b0149</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0172">rfc8628-b0172</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0182">rfc8628-b0182</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0187">rfc8628-b0187</h:a>
+    </h:section>
+    <t:check name="Until the person asks it to connect, the television sends the authorization server nothing" />
+    <t:check name="Asked to connect, its screen shows the user code, the verification URI and, for a QR code, the complete verification URI" />
+    <t:check name="The user code appears on the television's own screen only: its status and the requests it sends never carry it" />
+    <t:check name="Every request the television sends goes over https" />
+    <t:check name="The verification page tells the person a device is being connected, names it, asks them to go on only if it is in their hands, and shows the code to compare" />
+    <t:check name="After a connection timeout the television doubles its polling interval before it tries again" />
+    <t:check name="At the doubled interval: no poll 5 seconds later, one 10 seconds later" />
+    <t:check name="An error other than authorization_pending or slow_down stops the polling: no poll follows" />
+    <t:check name="Without an interval in the response the television waits the default 5 seconds between polls" />
+    <t:check name="An authorization server whose metadata names a device authorization endpoint that is not https gets no request from the television" />
+  </t:scenario>
+  <t:scenario xml:id="lab-instance-client">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0121">rfc9449-b0121</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0127">rfc9449-b0127</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0141">rfc9449-b0141</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0157">rfc9449-b0157</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0171">rfc9449-b0171</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0186">rfc9449-b0186</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0093">client-attestation-12-b0093</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0106">client-attestation-12-b0106</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0178">client-attestation-12-b0178</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0196">client-attestation-12-b0196</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0070">rfc9449-b0070</h:a>
+    </h:section>
+    <t:check name="The instance fetches a challenge, and with it a DPoP nonce, from the challenge endpoint and uses both in its first token request: the server asks for neither again" />
+    <t:check name="Its token request carries a DPoP proof for the token endpoint, and it gets a DPoP-bound access token" />
+    <t:check name="At the resource it uses the DPoP scheme with a proof that carries the hash of the access token, and is let in" />
+    <t:check name="It reads the algorithms of a DPoP challenge and ignores the parameters it does not know" />
+    <t:check name="Refused with use_dpop_nonce, it retries with the nonce the server supplied, in a new proof" />
+    <t:check name="Refused with use_attestation_challenge, it retries with the challenge from the error, the most recent it received" />
+    <t:check name="Every DPoP proof it sends, retries included, has a jti of its own" />
+    <t:check name="After the platform replaces the instance key, the instance asks its attester for a new attestation of the new key before it connects again" />
+    <t:check name="The attester rounds iat down to the hour and sets exp a day later, so attestations of one hour share no telling times" />
+    <t:check name="Every request the instance sends, DPoP proofs and attestations included, goes over https" />
+    <t:check name="An access token whose token_type is not DPoP is discarded: the instance does not use it" />
+    <t:check name="In the DPoP combined mode the instance sends its attestation and one DPoP proof by the instance key, and no PoP JWT" />
+  </t:scenario>
+  <t:scenario xml:id="lab-instance-artifacts">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0171">client-attestation-12-b0171</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0172">client-attestation-12-b0172</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0179">client-attestation-12-b0179</h:a>
+    </h:section>
+    <t:check name="Through the device grant, approved by the person on a phone, the attested instance holds a DPoP-bound access token and a refresh token the server binds to its instance key" />
+    <t:check name="It records with each bound artifact the instance key it is bound to" />
+    <t:check name="While the platform keeps the key, the instance refreshes with an attestation of the same key" />
+    <t:check name="When the platform has replaced the key, the instance sees it in its new attestation, finds the artifacts bound to the old key and discards them instead of presenting them" />
+  </t:scenario>
+  <t:scenario xml:id="lab-instance-per-server">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0195">client-attestation-12-b0195</h:a>
+    </h:section>
+    <t:check name="The instance holds a different instance key and a different attestation for each authorization server: no attestation and no cnf key is shared between them" />
+    <t:check name="Every proof and attestation it sends to one server names that server's key only, and its access tokens are bound to different keys" />
+  </t:scenario>
+</t:feature-suite>

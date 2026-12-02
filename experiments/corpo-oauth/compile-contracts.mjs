@@ -1,2 +1,13 @@
-import {execFileSync} from 'node:child_process';import {writeFileSync} from 'node:fs';import {sxmlPath} from './toolchain.mjs';
-const schema=JSON.parse(execFileSync(sxmlPath(),['xquery','--context-item=contracts/messages.xml','--method=json','queries/contracts-json.xq'],{encoding:'utf8'}));writeFileSync('messages.schema.json',JSON.stringify(schema,null,2)+'\n');console.log('Compiled '+schema.oneOf.length+' effect message contracts from canonical XML');
+// Compiles the message contracts (docs/CONTRACTS.md) with sxml, as the tests
+// do, and checks that the verifier's copy of the shared JSON types is the
+// canonical one. Nothing is generated: the XSD is what every validator reads,
+// and there is no JSON Schema projection (an assertion is XPath, which JSON
+// Schema cannot express exactly).
+import {readFileSync} from 'node:fs';
+import {compileContracts} from './verify/contract.mjs';
+
+if (readFileSync('verify/contracts/json.xsd', 'utf8') !== readFileSync('contracts/json.xsd', 'utf8'))
+  throw Error('verify/contracts/json.xsd must be a copy of contracts/json.xsd');
+const provider = compileContracts(['contracts/messages.xsd']);
+const verifier = compileContracts(['verify/contracts/processors.xsd']);
+console.log(`Compiled ${provider.messages.length} provider and lab message contracts, ${provider.inputs.length} browser inputs and ${Object.keys(provider.definitions).length} data types (contracts/messages.xsd), and ${verifier.messages.length} verifier messages of ${verifier.processors.length} processors (verify/contracts/processors.xsd)`);

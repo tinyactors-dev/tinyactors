@@ -152,7 +152,7 @@ function scriptText(source) {
   return readFileSync(existsSync(pilot) ? pilot : join(verifyDirectory, 'charts', source), 'utf8');
 }
 
-// The I/O processors, each message checked against verify/contracts/processors.xml.
+// The I/O processors, each message checked against verify/contracts/processors.xsd.
 function processors({contracts, implementations, violations}) {
   const result = {};
   for (const {name, uri} of contracts.processors) {

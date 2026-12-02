@@ -1,5 +1,5 @@
 import {actorRuntimes} from './testing/test-tools.mjs';
-import {authorizationURL,isAuthorizationNavigation} from './testing/authorization-navigation.mjs';
+import {authorizationURL,isAuthorizationNavigation,startAfterSignIn} from './testing/authorization-navigation.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createPrivateKey,createPublicKey,sign} from 'node:crypto';
@@ -27,7 +27,8 @@ for(const [engine,Type] of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactor
  const register=async(extra={})=>{const r=await driver.start('register',{redirect_uris:['https://rp.example/callback'],token_endpoint_auth_method:'none',response_types:['code','id_token'],grant_types:['authorization_code','implicit'],...extra});assert.equal(r.response.status,201,JSON.stringify(r.response));return r.response.body};
  const request=(client,extra={})=>({client_id:client.client_id,redirect_uri:client.redirect_uris[0],response_type:'code',scope:'openid mcp:read',code_challenge:hash('v'.repeat(43)),code_challenge_method:'S256',nonce:'outer-nonce',state:'outer-state',prompt:'consent',flow:random(),browserBinding:random(),...extra});
  const object=(client,extra={})=>({client_id:client.client_id,response_type:'code',scope:'openid mcp:read',...extra});
- async function error(req){const r=(await driver.start('authorize',req)).response;return r.status===400?r.body?.error:fields(r).get('error')}
+ // The error of a known client goes back to it after the sign-in (docs/PLAN.md decision 12).
+ async function error(req){const r=(await startAfterSignIn(driver,adapters,req)).response;return r.status===400?r.body?.error:fields(r).get('error')}
  async function browser(req){
   const initial=await driver.start('authorize',req);assert.equal(initial.response.status,302,JSON.stringify(initial.response));const google=authorizationURL(initial.response);assert.equal(google.origin,'https://accounts.google.com');
   const code=adapters.issueGoogleCode(google.searchParams.get('nonce'),{},google.searchParams.get('code_challenge'),{authorization:google});
@@ -101,8 +102,8 @@ for(const [engine,Type] of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactor
    for(const [max_age,claims]of [[0,{id_token:{auth_time:{essential:true}}}],['0',JSON.stringify({id_token:{auth_time:{essential:true}}})]])check(encoding+': '+typeof max_age+' max_age and '+typeof claims+' claims retain valid forms',!!fields(await browser(request(owner,{request:encode({...payload,max_age,claims})}))).get('code'));
    const malformed=[['response_type',1],['scope',1],['prompt',1],['prompt',0],['state',0],['state',{marker:'unsafe-state-echo'}],['nonce',[]],['response_mode',{}],['redirect_uri',false],['client_id',0],['code_challenge',{}],['code_challenge_method',1],['ui_locales',{}],['claims_locales',1],['login_hint',false],['id_token_hint',1],['acr_values',[]],['display',0],['max_age',{}],['claims',7],['claims',[]],['claims',null],['exp','not-a-date'],['nbf',null],['iat',{}]];
    for(let index=0;index<malformed.length;index++){
-    const [name,value]=malformed[index],response=(await driver.start('authorize',request(owner,{request:encode({...payload,[name]:value})}))).response;
-    check(encoding+': malformed '+name+' case '+index+' rejects before assembly',isAuthorizationNavigation(response)&&fields(response).get('error')==='invalid_request_object'&&fields(response).get('state')==='outer-state'&&!JSON.stringify(response).includes('unsafe-state-echo'));
+    const [name,value]=malformed[index],started=await startAfterSignIn(driver,adapters,request(owner,{request:encode({...payload,[name]:value})})),response=started.response;
+    check(encoding+': malformed '+name+' case '+index+' rejects before assembly',isAuthorizationNavigation(response)&&fields(response).get('error')==='invalid_request_object'&&fields(response).get('state')==='outer-state'&&!JSON.stringify(response).includes('unsafe-state-echo')&&!JSON.stringify(started.before).includes('unsafe-state-echo'));
    }
   }
   const normal=await browser(request(client,{request:unsecured(object(client,{state:'plain-mode-state'})),response_mode:'form_post'}));

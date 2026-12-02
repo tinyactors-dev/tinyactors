@@ -75,7 +75,7 @@
   <t:scenario xml:id="pkce-strict-input-boundaries">
     <h:section>
       <h:a rel="specification" href="../claims/registry.xml#rfc7636-b0140">Complete verifier input must match its syntax</h:a>
-      <h:p>Malformed verifiers are bound through S256 to fresh grants before their first redemption. Challenge line breaks must be rejected before upstream login.</h:p>
+      <h:p>Malformed verifiers are bound through S256 to fresh grants before their first redemption. Challenge line breaks are rejected: the error goes back to the client after the sign-in (docs/PLAN.md decision 12), and the challenge never reaches the upstream login.</h:p>
     </h:section>
     <t:check name="Verifier ending with LF is rejected on its first redemption" />
     <t:check name="Verifier ending with CR is rejected on its first redemption" />
@@ -83,15 +83,15 @@
     <t:check name="Verifier ending with U2028 is rejected on its first redemption" />
     <t:check name="Verifier ending with U2029 is rejected on its first redemption" />
     <t:check name="Verifier ending with maximum LF is rejected on its first redemption" />
-    <t:check name="Public challenge ending with LF is rejected before upstream login" />
-    <t:check name="Public challenge ending with CR is rejected before upstream login" />
-    <t:check name="Public challenge ending with CRLF is rejected before upstream login" />
-    <t:check name="Public challenge ending with U2028 is rejected before upstream login" />
-    <t:check name="Public challenge ending with U2029 is rejected before upstream login" />
-    <t:check name="Confidential challenge ending with LF is rejected before upstream login" />
-    <t:check name="Confidential challenge ending with CR is rejected before upstream login" />
-    <t:check name="Confidential challenge ending with CRLF is rejected before upstream login" />
-    <t:check name="Confidential challenge ending with U2028 is rejected before upstream login" />
-    <t:check name="Confidential challenge ending with U2029 is rejected before upstream login" />
+    <t:check name="Public challenge ending with LF is rejected after sign-in and never passed upstream" />
+    <t:check name="Public challenge ending with CR is rejected after sign-in and never passed upstream" />
+    <t:check name="Public challenge ending with CRLF is rejected after sign-in and never passed upstream" />
+    <t:check name="Public challenge ending with U2028 is rejected after sign-in and never passed upstream" />
+    <t:check name="Public challenge ending with U2029 is rejected after sign-in and never passed upstream" />
+    <t:check name="Confidential challenge ending with LF is rejected after sign-in and never passed upstream" />
+    <t:check name="Confidential challenge ending with CR is rejected after sign-in and never passed upstream" />
+    <t:check name="Confidential challenge ending with CRLF is rejected after sign-in and never passed upstream" />
+    <t:check name="Confidential challenge ending with U2028 is rejected after sign-in and never passed upstream" />
+    <t:check name="Confidential challenge ending with U2029 is rejected after sign-in and never passed upstream" />
   </t:scenario>
 </t:feature-suite>

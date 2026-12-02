@@ -7,7 +7,7 @@
     <h:section>
       <h:p>The processor contracts and target descriptors the verifier runs on.</h:p>
     </h:section>
-    <t:check name="Every verifier processor message has a JSON Schema the runner validates against, in the supported keywords only" />
+    <t:check name="Every verifier processor message has an XSD type the runner validates against with sxml" />
     <t:check name="Every target descriptor validates against target.xsd" />
     <t:check name="A message outside its contract is refused by the validator" />
     <t:check name="The listener probe serves an HTTPS request and delivers it to its chart within its contract" />
@@ -95,7 +95,7 @@
       <h:p>oidc-provider (npm), an independent authorization server and OpenID provider, through the same verifier.</h:p>
     </h:section>
     <t:check name="oidc-provider is verified with no contract violation" />
-    <t:check name="oidc-provider fails only what its defaults leave off or allow: frame protection on its development sign-in pages, POST at its authorization endpoint, no nonce in refreshed ID tokens, and http redirect and jwks URIs refused at registration" />
+    <t:check name="oidc-provider fails only what its defaults leave off or allow: frame protection on its development sign-in pages, POST at its authorization endpoint, no nonce in refreshed ID tokens, http redirect and jwks URIs refused at registration, and authorization errors redirected before the user signed in" />
   </t:scenario>
   <t:scenario xml:id="verify-server-conduct">
     <h:section>

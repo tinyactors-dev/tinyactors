@@ -1,5 +1,5 @@
 // Bindings for this project's server (server.mjs) as a verifier target,
-// written against verify/contracts/processors.xml only. The sign-in binding is
+// written against verify/contracts/processors.xsd only. The sign-in binding is
 // a user agent at the target's pages: it follows the target's own redirects
 // (the local Google fixture sign-in), keeps the target's cookies, and approves
 // or denies at the consent form; it returns the navigation that leaves the

@@ -5,7 +5,7 @@
 // through a bridge and crosses real HTTPS (networkFetch: the test CA, the host
 // name checked), so the verifier sees exactly what the client sends.
 //
-// client-driver.command (verify/contracts/processors.xml), by action:
+// client-driver.command (verify/contracts/processors.xsd), by action:
 //   start-flow    {issuer, resource, scope?, tool?, preregistered?}: a new
 //                 session of a newly configured client: it registers (the
 //                 oauth client at the issuer's /register; the MCP agent as it

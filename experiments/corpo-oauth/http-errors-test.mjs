@@ -31,7 +31,17 @@ try{
  const repeated=new URLSearchParams(auth);repeated.append('resource',app.origin+'/mcp');repeated.append('resource',app.origin+'/mcp');
  const same=await authorize(repeated);check('repeated identical resources accepted',isAuthorizationNavigation(same) && new URL(same.headers.get('Location')).pathname==='/__mock/google');
  const mixed=new URLSearchParams(repeated);mixed.append('resource','https://other.example/mcp');
- const incompatible=await authorize(mixed),incompatibleHTML=await incompatible.text();check('multiple unsupported targets return invalid_target',incompatible.status===200 && !incompatible.headers.has('Location') && incompatibleHTML.includes('invalid_target') && incompatibleHTML.includes('https://client.example/cb'));
+ // The error goes back to the client after the user signed in (docs/PLAN.md
+ // decision 12): through the local Google fixture, with the browser's cookie.
+ const signedIn=async params=>{
+  const first=await authorize(params),cookie=(first.headers.getSetCookie?.()||[]).map(c=>c.split(';')[0]).join('; '),login=first.headers.get('location');
+  if(first.status!==302||!login||new URL(login,app.origin).pathname!=='/__mock/google')return{first,after:null};
+  const mock=await fetch(new URL(login,app.origin),{redirect:'manual'});
+  const after=await fetch(new URL(mock.headers.get('location'),app.origin),{redirect:'manual',headers:{Cookie:cookie}});
+  return{first,after};
+ };
+ const incompatible=await signedIn(mixed),incompatibleTarget=incompatible.after?.headers.get('location');
+ check('multiple unsupported targets return invalid_target',!incompatible.first.headers.get('location')?.startsWith('https://client.example/') && incompatible.after?.status===302 && incompatibleTarget?.startsWith('https://client.example/cb?') && new URL(incompatibleTarget).searchParams.get('error')==='invalid_target' && !new URL(incompatibleTarget).searchParams.has('code'));
  const empty=new URLSearchParams(auth);empty.set('resource','');check('empty resource treated as omitted',(await authorize(empty)).status===302);
  const duplicate=new URLSearchParams(auth);duplicate.append('scope','openid');check('duplicate recognized authorization parameter rejected',(await authorize(duplicate)).status===400);
  const repeatedToken=await post('/token','client_id='+c.client_id+'&grant_type=password&extension=a&extension=b');check('repeated unknown token parameters ignored',(await repeatedToken.json()).error==='unsupported_grant_type');

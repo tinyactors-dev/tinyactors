@@ -1,5 +1,5 @@
 import {actorRuntimes} from './testing/test-tools.mjs';
-import {authorizationURL,isAuthorizationNavigation} from './testing/authorization-navigation.mjs';
+import {authorizationURL,isAuthorizationNavigation,authorizeAfterSignIn,signInFirst} from './testing/authorization-navigation.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
@@ -31,7 +31,8 @@ for(const profile of ['oauth21','oidc-dynamic'])for(const[engine,Type]of actorRu
   const vector='dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',expected='E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
   check('Actual SHA256 processor helper matches RFC7636 Appendix B',productionHash(vector)===expected&&hash(vector)===expected);
   for(const client of [c,confidential])for(const [label,patch]of [['missing',{code_challenge:undefined}],['empty',{code_challenge:''}],['short',{code_challenge:'a'.repeat(42)}],['long',{code_challenge:'a'.repeat(44)}],['illegal alphabet',{code_challenge:'+'.repeat(43)}],['array type',{code_challenge:['a'.repeat(43)]}],['missing method',{code_challenge_method:undefined}],['plain method',{code_challenge_method:'plain'}],['lowercase method',{code_challenge_method:'s256'}]]){
-   const r=await start('authorize',req(client,vector,patch));check((client===c?'Public':'Confidential')+' invalid '+label+' challenge is rejected',isAuthorizationNavigation(r)&&authorizationURL(r).searchParams.get('error')==='invalid_request');
+   // Its error goes back to the client after the sign-in (docs/PLAN.md decision 12).
+   const r=await authorizeAfterSignIn(d,a,req(client,vector,patch));check((client===c?'Public':'Confidential')+' invalid '+label+' challenge is rejected',isAuthorizationNavigation(r)&&authorizationURL(r).searchParams.get('error')==='invalid_request');
   }
   const linebreaks=[['LF','\n'],['CR','\r'],['CRLF','\r\n'],['U2028','\u2028'],['U2029','\u2029']];
   for(const [label,suffix] of [...linebreaks,['maximum LF','\n']]){
@@ -41,9 +42,12 @@ for(const profile of ['oauth21','oidc-dynamic'])for(const[engine,Type]of actorRu
    check('Verifier ending with '+label+' is rejected on its first redemption',(error(response,'invalid_request')||error(response,'invalid_grant'))&&response.body.access_token===undefined);
   }
   for(const client of [c,confidential])for(const [label,suffix] of linebreaks){
-   const response=await start('authorize',req(client,vector,{code_challenge:hash(vector)+suffix}));
+   // The error goes back to the client after the sign-in (docs/PLAN.md decision
+   // 12); the malformed challenge never reaches the upstream login.
+   const request=req(client,vector,{code_challenge:hash(vector)+suffix}),started=await d.start('authorize',request),upstream=String(started.response.headers.Location||'');
+   const response=await signInFirst(d,a,started,request);
    const target=authorizationURL(response);
-   check((client===c?'Public':'Confidential')+' challenge ending with '+label+' is rejected before upstream login',isAuthorizationNavigation(response)&&target.origin==='https://rp.example'&&target.searchParams.get('error')==='invalid_request');
+   check((client===c?'Public':'Confidential')+' challenge ending with '+label+' is rejected after sign-in and never passed upstream',upstream.startsWith(d.cfg.googleAuthorization)&&!upstream.includes(encodeURIComponent(request.code_challenge))&&!upstream.includes(request.code_challenge)&&isAuthorizationNavigation(response)&&target.origin==='https://rp.example'&&target.searchParams.get('error')==='invalid_request');
   }
   for(const verifier of ['a'.repeat(43),'a'.repeat(128),'A0-._~'.repeat(8)]){const g=await authorize(c,verifier);check('Valid verifier length '+verifier.length+' is accepted',(await token(c,g,verifier)).status===200)}
   const g=await authorize(c,vector),stored=(await a.perform('urn:corpo:store','get',{namespace:'codes',key:hash(g.code)},'inspect'))[1].value;

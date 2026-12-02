@@ -1,0 +1,391 @@
+<?xml version='1.0' encoding='utf-8'?>
+<t:feature-suite xmlns:h="http://www.w3.org/1999/xhtml" xmlns:t="urn:corpo:tests" profile="complete" version="1">
+  <t:scenario xml:id="rfc7523-jwt-bearer-grant">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0047">rfc7523-b0047</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0067">rfc7523-b0067</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0071">rfc7523-b0071</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0072">rfc7523-b0072</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0075">rfc7523-b0075</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0076">rfc7523-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0077">rfc7523-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0081">rfc7523-b0081</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0082">rfc7523-b0082</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0083">rfc7523-b0083</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0084">rfc7523-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0085">rfc7523-b0085</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0087">rfc7523-b0087</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0088">rfc7523-b0088</h:a>
+    </h:section>
+    <t:check name="The complete profile advertises the JWT bearer grant type, and a confidential client registers for it alone" />
+    <t:check name="A signed assertion from a trusted issuer, about a subject, for this server and unexpired gets an access token for that subject, and no refresh token" />
+    <t:check name="The token endpoint URL is accepted as the audience, among others, and claims the server does not define are ignored" />
+    <t:check name="An assertion that is not a single JWT is invalid_grant, and a request without one invalid_request" />
+    <t:check name="An untrusted issuer, an issuer or audience that differs in case or by a trailing slash, no subject, another or no audience, an expired or missing exp, an exp too far ahead and a future nbf are each invalid_grant" />
+    <t:check name="An nbf in the past is accepted" />
+    <t:check name="An iat in the future, or more than a day in the past, is invalid_grant" />
+    <t:check name="An unsecured assertion, one signed by another key, one with a critical header the server does not understand, one with a MAC and one of another type are invalid_grant" />
+    <t:check name="An assertion with a jti is used once: a replay is invalid_grant; one without a jti is accepted" />
+    <t:check name="Client credentials present with the grant are validated: a wrong secret is invalid_client even beside a valid assertion" />
+    <t:check name="A client not registered for the grant is unauthorized_client, and a scope beyond the client's is invalid_scope" />
+    <t:check name="A strict profile neither advertises, registers nor accepts the grant (unsupported_grant_type); a deployment that trusts no issuer accepts no assertion" />
+  </t:scenario>
+  <t:scenario xml:id="rfc7523-client-assertion">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0062">rfc7523-b0062</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0067">rfc7523-b0067</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0071">rfc7523-b0071</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0072">rfc7523-b0072</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0074">rfc7523-b0074</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0075">rfc7523-b0075</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0076">rfc7523-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0077">rfc7523-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0081">rfc7523-b0081</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0082">rfc7523-b0082</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0083">rfc7523-b0083</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0084">rfc7523-b0084</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0085">rfc7523-b0085</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0101">rfc7523-b0101</h:a>
+    </h:section>
+    <t:check name="A private_key_jwt client authenticates with one signed assertion whose iss and sub are its client_id and whose audience is this server; other claims are ignored" />
+    <t:check name="A client assertion that holds more than one JWT is invalid_client" />
+    <t:check name="The assertion's iss and sub must each be the client_id, compared exactly: another value, one differing in case or none is invalid_client" />
+    <t:check name="An assertion whose audience does not name this server, exactly, is invalid_client" />
+    <t:check name="An expired assertion, one without exp, one whose nbf or iat lies in the future is invalid_client" />
+    <t:check name="A replayed assertion, an unsecured one and one signed by another key or with another algorithm are invalid_client" />
+  </t:scenario>
+  <t:scenario xml:id="rfc8705-mutual-tls">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8705-b0063">rfc8705-b0063</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8705-b0064">rfc8705-b0064</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8705-b0067">rfc8705-b0067</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8705-b0073">rfc8705-b0073</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8705-b0074">rfc8705-b0074</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8705-b0076">rfc8705-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8705-b0077">rfc8705-b0077</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8705-b0085">rfc8705-b0085</h:a>
+    </h:section>
+    <t:check name="A tls_client_auth client registers exactly one certificate subject: both a subject DN and a DNS name, or neither, is invalid_client_metadata, and another method registers none" />
+    <t:check name="A client whose trusted certificate matches its registered subject DN authenticates with the certificate and its client_id; without the client_id the request is invalid_client" />
+    <t:check name="No certificate, a certificate that is not the one expected for the client_id, an untrusted one, or a second credential beside it is invalid_client" />
+    <t:check name="The access token is bound to the certificate by an x5t#S256 confirmation: the base64url SHA-256 thumbprint, without padding or whitespace" />
+    <t:check name="The resource takes the bound token only over a connection with the same certificate: another certificate or none is 401 with invalid_token" />
+    <t:check name="A public client with a self-signed certificate it does not authenticate with gets an access token and a refresh token bound to that certificate" />
+    <t:check name="The bound refresh token refreshes only with the same certificate, and its successor stays bound" />
+  </t:scenario>
+  <t:scenario xml:id="rfc8628-device-server">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0070">rfc8628-b0070</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0076">rfc8628-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0127">rfc8628-b0127</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0128">rfc8628-b0128</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0135">rfc8628-b0135</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0160">rfc8628-b0160</h:a>
+    </h:section>
+    <t:check name="The device authorization endpoint must know the client: a request with neither a client_id nor client authentication is invalid_client" />
+    <t:check name="At the device authorization endpoint a parameter without a value counts as omitted, an unknown one is ignored and a repeated one is refused" />
+    <t:check name="A poll without a device_code is invalid_request, and one without a client_id invalid_client" />
+    <t:check name="A device client that was issued credentials authenticates at both endpoints: without them, or with a wrong secret, it is invalid_client" />
+    <t:check name="Each browser may try five user codes a minute: the sixth, even a right one, is refused with a request to wait (429) and no code is looked up; a minute later it may try again" />
+    <t:check name="The endpoint as a whole is limited too: past its budget for the minute a browser that tried nothing yet is asked to wait" />
+  </t:scenario>
+  <t:scenario xml:id="rfc9449-proof-checks">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0097">rfc9449-b0097</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0098">rfc9449-b0098</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0101">rfc9449-b0101</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0104">rfc9449-b0104</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0105">rfc9449-b0105</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0106">rfc9449-b0106</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0107">rfc9449-b0107</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0108">rfc9449-b0108</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0109">rfc9449-b0109</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0110">rfc9449-b0110</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0111">rfc9449-b0111</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0112">rfc9449-b0112</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0113">rfc9449-b0113</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0115">rfc9449-b0115</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0119">rfc9449-b0119</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0122">rfc9449-b0122</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0202">rfc9449-b0202</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0216">rfc9449-b0216</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0217">rfc9449-b0217</h:a>
+    </h:section>
+    <t:check name="A proof whose header lacks typ, alg or jwk, or whose payload lacks jti, htm, htu or iat, is invalid_dpop_proof" />
+    <t:check name="A DPoP header that is not a single well-formed JWT is invalid_dpop_proof" />
+    <t:check name="A proof signed with none or an HMAC, one naming an algorithm the server does not accept, and one of another type are invalid_dpop_proof" />
+    <t:check name="A proof whose jwk holds a private key is invalid_dpop_proof" />
+    <t:check name="htu is compared after syntax and scheme normalization, without query and fragment: case, the default port and an encoded unreserved character still match; another path or port does not" />
+    <t:check name="A proof may carry other claims and header parameters" />
+    <t:check name="A proof is accepted only within a minute of its iat, and only once" />
+    <t:check name="More than one DPoP header field reaches the charts as an empty proof, which the token endpoint refuses with invalid_dpop_proof" />
+  </t:scenario>
+  <t:scenario xml:id="rfc9449-resource">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0099">rfc9449-b0099</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0116">rfc9449-b0116</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0133">rfc9449-b0133</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0134">rfc9449-b0134</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0139">rfc9449-b0139</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0141">rfc9449-b0141</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0146">rfc9449-b0146</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0147">rfc9449-b0147</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0149">rfc9449-b0149</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0154">rfc9449-b0154</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0161">rfc9449-b0161</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0163">rfc9449-b0163</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0166">rfc9449-b0166</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0167">rfc9449-b0167</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0168">rfc9449-b0168</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0169">rfc9449-b0169</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0209">rfc9449-b0209</h:a>
+    </h:section>
+    <t:check name="The resource takes the bound token only with a valid proof: none, one without ath or with the ath of another token, a stale, replayed or misdirected proof and an empty one are each 401 with invalid_dpop_proof in the DPoP challenge" />
+    <t:check name="A valid proof by a key the token is not bound to is 401 with invalid_token in the DPoP challenge" />
+    <t:check name="A DPoP-bound token presented as a bearer token is refused, and only the Bearer challenge, the scheme the request used, carries the error" />
+    <t:check name="A request with no credentials gets both challenges without error information" />
+    <t:check name="The resource challenges with the WWW-Authenticate header of a 401 and never with Proxy-Authenticate" />
+    <t:check name="A DPoP-bound access token lives five minutes, so pre-generated proofs serve no longer" />
+    <t:check name="Introspecting a DPoP-bound access token gives its key's thumbprint in cnf.jkt and token_type DPoP" />
+  </t:scenario>
+  <t:scenario xml:id="rfc9449-nonce">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0100">rfc9449-b0100</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0114">rfc9449-b0114</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0174">rfc9449-b0174</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0175">rfc9449-b0175</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0177">rfc9449-b0177</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0180">rfc9449-b0180</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0185">rfc9449-b0185</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0205">rfc9449-b0205</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0210">rfc9449-b0210</h:a>
+    </h:section>
+    <t:check name="A deployment that requires nonces answers a proof without one with 400 use_dpop_nonce and one DPoP-Nonce header holding a fresh nonce" />
+    <t:check name="Each nonce is a new random value, unpredictable from the last" />
+    <t:check name="A proof with the supplied nonce gets its token, and the response supplies the next nonce, which the following request uses" />
+    <t:check name="A nonce the server did not supply, one it supplied to another client, or one older than five minutes is refused with use_dpop_nonce and a new nonce" />
+    <t:check name="A deployment that does not ask for nonces, or a strict profile, takes proofs without one" />
+  </t:scenario>
+  <t:scenario xml:id="rfc9449-code-binding">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0193">rfc9449-b0193</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0195">rfc9449-b0195</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0125">rfc9449-b0125</h:a>
+    </h:section>
+    <t:check name="A code requested with dpop_jkt is redeemed only with a proof by that key: no proof, or a proof by another key, is invalid_grant" />
+    <t:check name="A dpop_jkt that is not a JWK SHA-256 thumbprint is refused at the authorization endpoint with invalid_request" />
+    <t:check name="A public client that redeems its code with a proof gets a refresh token bound to that key: refreshing it needs a proof by the same key" />
+    <t:check name="dpop_jkt is optional: a code requested without it, with PKCE, redeems with or without a proof" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation-12-method">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0036">client-attestation-12-b0036</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0038">client-attestation-12-b0038</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0039">client-attestation-12-b0039</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0041">client-attestation-12-b0041</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0042">client-attestation-12-b0042</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0043">client-attestation-12-b0043</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0044">client-attestation-12-b0044</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0046">client-attestation-12-b0046</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0047">client-attestation-12-b0047</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0048">client-attestation-12-b0048</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0050">client-attestation-12-b0050</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0053">client-attestation-12-b0053</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0058">client-attestation-12-b0058</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0060">client-attestation-12-b0060</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0061">client-attestation-12-b0061</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0063">client-attestation-12-b0063</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0064">client-attestation-12-b0064</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0065">client-attestation-12-b0065</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0068">client-attestation-12-b0068</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0069">client-attestation-12-b0069</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0070">client-attestation-12-b0070</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0071">client-attestation-12-b0071</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0073">client-attestation-12-b0073</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0076">client-attestation-12-b0076</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0115">client-attestation-12-b0115</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0116">client-attestation-12-b0116</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0117">client-attestation-12-b0117</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0118">client-attestation-12-b0118</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0119">client-attestation-12-b0119</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0120">client-attestation-12-b0120</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0121">client-attestation-12-b0121</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0122">client-attestation-12-b0122</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0124">client-attestation-12-b0124</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0125">client-attestation-12-b0125</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0126">client-attestation-12-b0126</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0127">client-attestation-12-b0127</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0128">client-attestation-12-b0128</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0130">client-attestation-12-b0130</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0131">client-attestation-12-b0131</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0141">client-attestation-12-b0141</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0145">client-attestation-12-b0145</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0156">client-attestation-12-b0156</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0157">client-attestation-12-b0157</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0159">client-attestation-12-b0159</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0162">client-attestation-12-b0162</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0163">client-attestation-12-b0163</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0164">client-attestation-12-b0164</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0198">client-attestation-12-b0198</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0199">client-attestation-12-b0199</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0206">client-attestation-12-b0206</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0208">client-attestation-12-b0208</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0180">client-attestation-12-b0180</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0183">client-attestation-12-b0183</h:a>
+    </h:section>
+    <t:check name="The complete profile advertises attest_jwt_client_auth at its authenticated endpoints and attest_jwt_client_auth_dpop at the token endpoint, the challenge endpoint and the algorithms it accepts for attestations and their proofs; a strict profile none of it" />
+    <t:check name="A client registers for attest_jwt_client_auth with the attestation metadata of section 11, and no secret; none among its attestation algorithms, a symmetric or none algorithm for its proofs, or a proof method outside the registry is invalid_client_metadata" />
+    <t:check name="With a Client Attestation of a trusted attester and a PoP JWT signed by the instance key the client authenticates, with its client_id or without one, the attestation's sub naming it" />
+    <t:check name="A client_id other than the attestation's sub, a secret beside it, no attestation, or an attestation without a proof is invalid_client" />
+    <t:check name="The Client Attestation must be a JWT of type oauth-client-attestation+jwt from a known attester with sub, exp, iat and a cnf holding a jwk: without iat, exp, sub or cnf.jwk, expired, of another type, from an unknown attester or issued in the future it is invalid_client" />
+    <t:check name="The attestation's signature must verify with the attester's key: one signed by another key, an unsecured one and one protected by a MAC are invalid_client" />
+    <t:check name="A cnf key that holds a private key is invalid_client" />
+    <t:check name="Claims the server does not understand are ignored in the attestation and in its PoP" />
+    <t:check name="An attestation older than the deployment's freshness policy (a day) is refused with 400 use_fresh_attestation; a younger one is accepted" />
+    <t:check name="The PoP JWT must be of type oauth-client-attestation-pop+jwt, signed with an asymmetric algorithm by the key in the attestation's cnf, for this issuer, with a jti and a recent iat, and used once: each other PoP is invalid_client" />
+    <t:check name="Each PoP jti is remembered for its window and deleted once past it, when the maintenance cycle collects expired records" />
+    <t:check name="Each attestation header is one Structured Field token without parameters, present once: a repeated header, a list, a parameter or a string reaches the charts empty and is invalid_client" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation-12-challenge">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0066">client-attestation-12-b0066</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0088">client-attestation-12-b0088</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0090">client-attestation-12-b0090</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0092">client-attestation-12-b0092</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0094">client-attestation-12-b0094</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0095">client-attestation-12-b0095</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0099">client-attestation-12-b0099</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0101">client-attestation-12-b0101</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0104">client-attestation-12-b0104</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0105">client-attestation-12-b0105</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0107">client-attestation-12-b0107</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0129">client-attestation-12-b0129</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0140">client-attestation-12-b0140</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0200">client-attestation-12-b0200</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0207">client-attestation-12-b0207</h:a>
+    </h:section>
+    <t:check name="The challenge endpoint answers 200 with a fresh, random attestation_challenge in an uncacheable JSON response" />
+    <t:check name="A deployment that requires challenges answers a PoP without one with 400 use_attestation_challenge and a fresh challenge in the OAuth-Client-Attestation-Challenge header" />
+    <t:check name="A PoP with a challenge from the endpoint or from the error authenticates; a challenge used before, one the server never issued and one older than five minutes are each answered with use_attestation_challenge and a new challenge" />
+    <t:check name="The revocation endpoint asks for a challenge the same way" />
+    <t:check name="Where DPoP nonces are required the challenge endpoint also answers a fresh DPoP-Nonce, which the token endpoint accepts in the combined mode's proof" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation-12-combined">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0081">client-attestation-12-b0081</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0082">client-attestation-12-b0082</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0111">client-attestation-12-b0111</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0112">client-attestation-12-b0112</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0113">client-attestation-12-b0113</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0114">client-attestation-12-b0114</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0134">client-attestation-12-b0134</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0135">client-attestation-12-b0135</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0136">client-attestation-12-b0136</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0137">client-attestation-12-b0137</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0138">client-attestation-12-b0138</h:a>
+    </h:section>
+    <t:check name="A client registered for attest_jwt_client_auth_dpop authenticates with its attestation and a DPoP proof by the instance key alone, and gets an access token bound to that key" />
+    <t:check name="In combined mode a DPoP proof by another key, a PoP header in its place or no proof at all is invalid_client, and a DPoP proof that fails RFC 9449's checks is invalid_dpop_proof" />
+    <t:check name="A client registered for the PoP JWT method cannot use a DPoP proof in place of it; with both, the PoP JWT proves possession and the DPoP proof stands on its own, its key free to differ" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation-12-refresh">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0171">client-attestation-12-b0171</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0172">client-attestation-12-b0172</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0173">client-attestation-12-b0173</h:a>
+    </h:section>
+    <t:check name="A refresh token issued to an attested Client Instance is bound to its instance key: an attestation of another instance key cannot refresh it, one of the same key can" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation-12-signal">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0148">client-attestation-12-b0148</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0149">client-attestation-12-b0149</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0153">client-attestation-12-b0153</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0158">client-attestation-12-b0158</h:a>
+    </h:section>
+    <t:check name="A deployment that trusts attesters signals the proof methods it accepts beside none, so a client may omit the attestation; one that trusts none does not signal" />
+    <t:check name="As an additional signal beside a client secret, the attestation may be omitted; when sent, its proof is one of the accepted methods (a PoP JWT or a combined DPoP proof) and is verified" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation-12-resource">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0096">client-attestation-12-b0096</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0131">client-attestation-12-b0131</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0143">client-attestation-12-b0143</h:a>
+    </h:section>
+    <t:check name="A resource that requires a challenge answers a PoP without one with 401, use_attestation_challenge in WWW-Authenticate and a fresh challenge in OAuth-Client-Attestation-Challenge" />
+    <t:check name="With that challenge in a PoP for the resource's identifier the request is let in" />
+    <t:check name="A challenge used before, or one the server never gave, is rejected the same way: 401, use_attestation_challenge and a new challenge" />
+    <t:check name="A resource that requires attestations asks a request without one for it the same way" />
+    <t:check name="Without a challenge requirement a valid attestation is let in; a PoP for the authorization server instead of the resource, an attestation of another client than the token's, or a PoP by another key is 401 invalid_client_attestation" />
+    <t:check name="A strict profile ignores attestation headers at the resource" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation-12-replay">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0198">client-attestation-12-b0198</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0199">client-attestation-12-b0199</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0200">client-attestation-12-b0200</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0203">client-attestation-12-b0203</h:a>
+    </h:section>
+    <t:check name="Replay detection by the list of witnessed jti values: the PoP's jti is recorded under the client, and the same PoP sent again is refused" />
+    <t:check name="Replay detection by challenges from the challenge endpoint: a PoP replayed with its challenge is refused, the challenge already used" />
+  </t:scenario>
+  <t:scenario xml:id="client-attestation-12-seen-values">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0180">client-attestation-12-b0180</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0181">client-attestation-12-b0181</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0182">client-attestation-12-b0182</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0183">client-attestation-12-b0183</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0184">client-attestation-12-b0184</h:a>
+    </h:section>
+    <t:check name="In the deterministic, SQLite and lab stores alike a seen value is found by its exact key only (not by a prefix of it, nor in another namespace), a second insert of it fails, and collection deletes exactly the values past their window" />
+  </t:scenario>
+  <t:scenario xml:id="rfc9101-request-object">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0087">rfc9101-b0087</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0088">rfc9101-b0088</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0089">rfc9101-b0089</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0091">rfc9101-b0091</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0100">rfc9101-b0100</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0101">rfc9101-b0101</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0102">rfc9101-b0102</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0103">rfc9101-b0103</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0120">rfc9101-b0120</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0122">rfc9101-b0122</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0123">rfc9101-b0123</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0124">rfc9101-b0124</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0125">rfc9101-b0125</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0126">rfc9101-b0126</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0144">rfc9101-b0144</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0145">rfc9101-b0145</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0146">rfc9101-b0146</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0147">rfc9101-b0147</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0166">rfc9101-b0166</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0167">rfc9101-b0167</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0168">rfc9101-b0168</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0170">rfc9101-b0170</h:a>
+    </h:section>
+    <t:check name="A request that is not an OpenID request may be a signed Request Object with only client_id beside it: its parameters are the request, and the person is sent to sign in" />
+    <t:check name="Only the Request Object's parameters are used: a state, scope and redirect_uri the query repeats differently are ignored, and the code goes to the object's redirect URI with its state" />
+    <t:check name="The client_id of the query and of the Request Object must be identical; otherwise the request is refused" />
+    <t:check name="A Request Object that holds request or request_uri is invalid_request_object" />
+    <t:check name="Under RFC 9101's rules a Request Object is signed: an unsigned one, one signed by a key that is not the client's, one whose kid names another key and one with a MAC are invalid_request_object" />
+    <t:check name="An encrypted Request Object is decrypted and must hold a signed one (signed, then encrypted); one that holds an unsigned object, or does not decrypt, is invalid_request_object" />
+    <t:check name="A client registered with require_signed_request_object has an authorization request without a signed Request Object refused, even an OpenID one, and one with it accepted" />
+    <t:check name="A deployment that requires signed Request Objects advertises require_signed_request_object and refuses any client's request without one; by default the metadata omits it" />
+    <t:check name="An OpenID request of a client that requires nothing keeps OpenID Connect's rules (an unsigned object, query parameters beside it); a profile without the feature takes no Request Object outside OpenID requests" />
+  </t:scenario>
+  <t:scenario xml:id="rfc9101-fetch">
+    <h:section>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0117">rfc9101-b0117</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0129">rfc9101-b0129</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0130">rfc9101-b0130</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0131">rfc9101-b0131</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0132">rfc9101-b0132</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0133">rfc9101-b0133</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0134">rfc9101-b0134</h:a>
+      <h:a rel="specification" href="../claims/registry.xml#rfc9101-b0135">rfc9101-b0135</h:a>
+    </h:section>
+    <t:check name="The fetcher of Request Objects identifies the server by a DNS-ID only: a matching dNSName or wildcard is accepted; a certificate named only in its Common Name or a URI-ID, another name, or a wildcard over two labels is refused" />
+    <t:check name="It fetches with GET over TLS 1.2 or later, validating the certificate chain and checking the DNS-ID; an http URI is refused without a connection" />
+  </t:scenario>
+</t:feature-suite>

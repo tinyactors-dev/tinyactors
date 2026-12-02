@@ -1,6 +1,6 @@
 import {actorRuntimes} from './testing/test-tools.mjs';
 import {browserFetch as fetch} from './testing/callback-navigation.mjs';
-import {authorizationURL,isAuthorizationNavigation} from './testing/authorization-navigation.mjs';
+import {authorizationURL,isAuthorizationNavigation,startAfterSignIn} from './testing/authorization-navigation.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
@@ -25,11 +25,11 @@ for(const [engine,Host] of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactor
   const registered=(await driver.start('register',{redirect_uris:['https://rp.example/cb'],token_endpoint_auth_method:'none',grant_types:['authorization_code']})).response;assert.equal(registered.status,201);const client=registered.body;
   check('Strict actor client scope is only mcp:read',client.scope==='mcp:read');
   const request=extra=>({client_id:client.client_id,redirect_uri:client.redirect_uris[0],response_type:'code',code_challenge:hash('v'.repeat(43)),code_challenge_method:'S256',state:random(),browserBinding:random(),flow:random(),...extra});
-  for(const scope of ['openid','openid mcp:read','offline_access']){const r=(await driver.start('authorize',request({scope}))).response;assert.ok(isAuthorizationNavigation(r));assert.equal(authorizationURL(r).searchParams.get('error'),'invalid_scope');}
+  for(const scope of ['openid','openid mcp:read','offline_access']){const r=(await startAfterSignIn(driver,adapters,request({scope}))).response;assert.ok(isAuthorizationNavigation(r));assert.equal(authorizationURL(r).searchParams.get('error'),'invalid_scope');}
   check('Strict actors reject openid and offline_access authorization scopes',true);
   const badRegistration=(await driver.start('register',{redirect_uris:['https://rp.example/cb'],scope:'openid',token_endpoint_auth_method:'none'})).response;
   check('Strict actors reject registration of openid scope',badRegistration.status===400&&badRegistration.body.error==='invalid_client_metadata');
-  for(const extra of [{code_challenge:undefined},{code_challenge_method:'plain'}]){const r=(await driver.start('authorize',request({...extra,scope:'mcp:read'}))).response;assert.equal(authorizationURL(r).searchParams.get('error'),'invalid_request');}
+  for(const extra of [{code_challenge:undefined},{code_challenge_method:'plain'}]){const r=(await startAfterSignIn(driver,adapters,request({...extra,scope:'mcp:read'}))).response;assert.equal(authorizationURL(r).searchParams.get('error'),'invalid_request');}
   check('Strict actors require S256 PKCE before authentication',true);
   const implicit=(await driver.start('register',{redirect_uris:['https://rp.example/cb'],grant_types:['implicit'],response_types:['id_token'],token_endpoint_auth_method:'none'})).response;
   check('Strict actors reject implicit OIDC registration',implicit.status===400);

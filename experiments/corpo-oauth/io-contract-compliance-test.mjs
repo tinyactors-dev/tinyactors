@@ -10,14 +10,15 @@ import {Scenario} from './exercise.mjs';
 import {DeterministicAdapters} from './testing/deterministic-adapters.mjs';
 import {compatibilityProfiles} from './compatibility-config.mjs';
 import {sxmlPath} from './toolchain.mjs';
+import {compileContracts,validate,messageSchema,inputSchema} from './verify/contract.mjs';
 
 // Observe the existing protocol scenarios at the public host/primitive boundary.
 // Validation does not substitute a second implementation of protocol policy.
-const schema=JSON.parse(readFileSync('messages.schema.json','utf8'));
+// The canonical contracts, compiled once (contracts/messages.xsd; docs/CONTRACTS.md).
+const contracts=compileContracts(['contracts/messages.xsd']);
 const sxml=sxmlPath();
 execFileSync(sxml,['validate','--schema','schemas/features.xsd','scenarios/io-contract-compliance.xml']);
-const canonical=JSON.parse(execFileSync(sxml,['xquery','--context-item=contracts/messages.xml','--method=json','queries/contracts-json.xq'],{encoding:'utf8'}));
-assert.deepEqual(schema,canonical,'Generated effect schema must match canonical XML exactly');
+assert.equal(readFileSync('verify/contracts/json.xsd','utf8'),readFileSync('contracts/json.xsd','utf8'),"The verifier's copy of the contracts' JSON types must be the canonical file");
 const initialFingerprint=execFileSync('python3',['fingerprint.py'],{encoding:'utf8'}).trim();
 const records=[],restorers=[],faults=new WeakMap(),adapterEngines=new WeakMap(),tokenIssuers=new WeakMap();
 function replace(object,key,replacement){const original=object[key];object[key]=replacement(original);restorers.push(()=>{object[key]=original})}
@@ -152,82 +153,83 @@ try{
  }
 }finally{for(const restore of restorers.reverse())restore()}
 
-const validation=String.raw`
-import json,sys
-from collections import Counter
-from jsonschema import Draft202012Validator
-data=json.load(sys.stdin);schema=data['schema'];records=data['records']
-Draft202012Validator.check_schema(schema)
-messages={(p['properties']['type']['const'],p['properties']['event']['const']):Draft202012Validator(p) for p in schema['oneOf']}
-import xml.etree.ElementTree as ET
-# Each profile's scopes, in order, from the profiles document every configuration is compiled from.
-profile_scopes={p.get('{http://www.w3.org/XML/1998/namespace}id'):[s.text for s in p.findall('{urn:corpo:profiles}scope')] for p in ET.parse('authorization-profiles.xml').getroot().findall('{urn:corpo:profiles}profile')}
-assert profile_scopes['oauth21']==['mcp:read'] and profile_scopes['oidc-dynamic']==['openid','mcp:read','offline_access']
-configs=Draft202012Validator(schema['$defs']['configuration']);browser=Draft202012Validator(schema['$defs']['browserInput'])
-failures={};counts=Counter();events=Counter();engines=set();profiles=set();budget=set();hint_verify=False;configured_compat=False;browser_error=False;error_engines={}
-for n,record in enumerate(records):
- kind=record['kind'];counts[kind]+=1
- try:
-  if kind=='message':
-   key=(record['type'],record['event']);validator=messages.get(key)
-   if validator is None:raise ValueError('undeclared effect: '+str(key))
-   validator.validate({k:record[k] for k in ['type','event','data']});events[key]+=1
-   if record['event']=='error.communication':error_engines.setdefault(record['type'],set()).add(record.get('engine'))
-   if record['type']=='urn:corpo:store' and record['data'].get('namespace')=='auth-budget':budget.add(record['event'])
-   if key==('urn:corpo:crypto','verify') and record['data']['keyRef']=='corpo':hint_verify=True
-  elif kind=='configuration':
-   configs.validate(record['data']);engines.add(record['engine']);profiles.add(record['profile'])
-   features=record['data']['features'];assert record['data']['scopes']==' '.join(features['scopes'])
-   expected=profile_scopes[record['profile']];assert features['oidc'] is ('openid' in expected) and features['scopes']==expected
-   if record['data'].get('compatibilityProfiles'):configured_compat=True
-  elif kind=='browserInput':
-   if record.get('expectedInvalid'):
-    if browser.is_valid(record['data']):raise AssertionError('Ambiguous callback fixture passed its valid-input schema')
-    counts['rejectedBrowserInput']+=1
-   else:browser.validate(record['data'])
-   if not record.get('expectedInvalid') and record['data']['data'].get('error'):browser_error=True
- except Exception as error:
-  # Every invalid record is reported, once per distinct error, before the stage fails.
-  failures.setdefault(kind+': '+str(error).split('\n')[0],n)
-if failures:raise AssertionError(str(len(failures))+' distinct invalid I/O boundary records:\n'+'\n'.join('record '+str(n)+' / '+e for e,n in list(failures.items())[:60]))
-import os
-assert engines=={{'embedded':'tinyactors-embedded','cli':'tinyactors-cli','xstate':'xstate'}[name.strip()] for name in os.environ.get('CORPO_RUNTIMES','embedded').split(',')},engines
-assert profiles=={'oauth21','oidc-dynamic','complete'},profiles
-assert {'get','insert','cas'} <= budget,budget
-assert hint_verify and configured_compat and browser_error
-for key in [('urn:corpo:crypto','request-signature'),('urn:corpo:crypto','request-signature.ok'),('urn:corpo:crypto','jwt-decode'),('urn:corpo:crypto','verify.ok'),('urn:corpo:crypto','key-maintain'),('urn:corpo:store','collect-budget'),('urn:corpo:audit','compatibility.applied')]:assert events[key]>0,key
-for processor in ['urn:corpo:authentication','urn:corpo:clock','urn:corpo:crypto','urn:corpo:store','urn:corpo:http','urn:corpo:audit']:assert error_engines.get(processor)==engines,(processor,error_engines.get(processor))
-provider_messages={key for key in messages if key[0] not in ('urn:corpo:client','urn:corpo:platform')}  # client charts' and their device platform's messages are the lab's (lab-client-test.mjs, lab-mcp-client-test.mjs, lab-final-flows-test.mjs)
-assert set(events)==provider_messages,'Declared message types not exercised: '+str(provider_messages-set(events))
-def rejected(validator,value):
- try:validator.validate(value)
- except Exception:return
- raise AssertionError('Malformed boundary object was accepted')
-fixture=next(r['data'] for r in records if r['kind']=='configuration' and r['data'].get('compatibilityProfiles'))
-rejected(configs,{**fixture,'undeclared_policy_flag':True})
-bad=json.loads(json.dumps(fixture));bad['compatibilityProfiles'][0]['selector']=42;rejected(configs,bad)
-bad=json.loads(json.dumps(fixture));bad['features']['oidc']='true';rejected(configs,bad)
-bad=json.loads(json.dumps(fixture));bad['features']['scopes']=[42];rejected(configs,bad)
-bad=json.loads(json.dumps(fixture));bad['features']['undeclared_feature']=True;rejected(configs,bad)
-rejected(messages[('urn:corpo:crypto','verify')],{'type':'urn:corpo:crypto','event':'verify','data':{'keyRef':'corpo','jwt':'fixture'}})
-rejected(messages[('urn:corpo:crypto','verify.ok')],{'type':'urn:corpo:crypto','event':'verify.ok','data':{'claims':{}}})
-rejected(browser,{'event':'google.callback','data':{'requestId':'fixture','state':'state','browserBinding':'browser','code':'code','error':'access_denied'}})
-token=Draft202012Validator(schema['$defs']['tokenRequest'])
-request={'requestId':'fixture','client_id':'client','grant_type':'authorization_code','authMethod':'unsupported','authScheme':'Digest'};token.validate(request)
-rejected(token,{**request,'authScheme':'Digest credential-text'})
-rejected(token,{**request,'authScheme':'Bearer\r\nInjected: header'})
-print(json.dumps({'counts':dict(counts),'engines':sorted(engines),'profiles':sorted(profiles),'message_types':len(events),'unobserved_message_types':[' / '.join(key) for key in messages if key not in events],'negative_checks':10}))
-`;
+// Every recorded record against the canonical contracts (contracts/messages.xsd: XSD 1.1, with sxml
+// in process through verify/contract.mjs). Each distinct record is validated once: records that are
+// the same JSON validate alike.
+function validateRecords(){
+ // Each profile's scopes, in order, from the profiles document every configuration is compiled from.
+ const profileScopes=JSON.parse(execFileSync(sxml,['xquery','--context-item=authorization-profiles.xml','--method=json','--expression',"declare namespace p='urn:corpo:profiles'; map:merge(/*/p:profile ! map:entry(string(@xml:id), array{p:scope ! string()}))"],{encoding:'utf8'}));
+ assert.deepEqual(profileScopes.oauth21,['mcp:read']);assert.deepEqual(profileScopes['oidc-dynamic'],['openid','mcp:read','offline_access']);
+ const configs=contracts.definitions.configuration,token=contracts.definitions.tokenRequest;
+ const browser=value=>{const input=inputSchema(contracts,value?.event);return input?validate(input,value):['undeclared browser input '+value?.event]};
+ const verdicts=new Map(),once=(key,check)=>{if(!verdicts.has(key))verdicts.set(key,check());return verdicts.get(key)};
+ const failures=new Map(),counts={},events=new Map(),engines=new Set(),profiles=new Set(),budget=new Set(),errorEngines=new Map();let hintVerify=false,configuredCompat=false,browserError=false;
+ records.forEach((record,n)=>{
+  const kind=record.kind;counts[kind]=(counts[kind]||0)+1;
+  try{
+   if(kind==='message'){
+    const key=record.type+' / '+record.event,message=messageSchema(contracts,record.type,record.event);
+    if(!message)throw Error('undeclared effect: '+key);
+    const value={type:record.type,event:record.event,data:record.data},errors=once('message'+JSON.stringify(value),()=>validate(message.schema,value));
+    if(errors.length)throw Error(key+': '+errors[0]);
+    events.set(key,(events.get(key)||0)+1);
+    if(record.event==='error.communication'){if(!errorEngines.has(record.type))errorEngines.set(record.type,new Set());errorEngines.get(record.type).add(record.engine)}
+    if(record.type==='urn:corpo:store'&&record.data.namespace==='auth-budget')budget.add(record.event);
+    if(key==='urn:corpo:crypto / verify'&&record.data.keyRef==='corpo')hintVerify=true;
+   }else if(kind==='configuration'){
+    const errors=once('configuration'+JSON.stringify(record.data),()=>validate(configs,record.data));
+    if(errors.length)throw Error(errors[0]);
+    engines.add(record.engine);profiles.add(record.profile);
+    const features=record.data.features;assert.equal(record.data.scopes,features.scopes.join(' '));
+    const expected=profileScopes[record.profile];assert.equal(features.oidc,expected.includes('openid'));assert.deepEqual(features.scopes,expected);
+    if(record.data.compatibilityProfiles?.length)configuredCompat=true;
+   }else if(kind==='browserInput'){
+    const errors=once('browser'+JSON.stringify(record.data),()=>browser(record.data));
+    if(record.expectedInvalid){if(!errors.length)throw Error('Ambiguous callback fixture passed its valid-input schema');counts.rejectedBrowserInput=(counts.rejectedBrowserInput||0)+1}
+    else if(errors.length)throw Error(errors[0]);
+    if(!record.expectedInvalid&&record.data.data.error)browserError=true;
+   }
+  }catch(error){
+   // Every invalid record is reported, once per distinct error, before the stage fails.
+   const key=kind+': '+String(error.message).split('\n')[0];if(!failures.has(key))failures.set(key,n);
+  }
+ });
+ if(failures.size)throw new assert.AssertionError({message:failures.size+' distinct invalid I/O boundary records:\n'+[...failures].slice(0,60).map(([error,n])=>'record '+n+' / '+error).join('\n')});
+ const runtimeNames={embedded:'tinyactors-embedded',cli:'tinyactors-cli',xstate:'xstate'};
+ assert.deepEqual(engines,new Set((process.env.CORPO_RUNTIMES||'embedded').split(',').map(name=>runtimeNames[name.trim()])),[...engines].join());
+ assert.deepEqual(profiles,new Set(['oauth21','oidc-dynamic','complete']),[...profiles].join());
+ for(const event of ['get','insert','cas'])assert.ok(budget.has(event),[...budget].join());
+ assert.ok(hintVerify&&configuredCompat&&browserError);
+ for(const key of ['urn:corpo:crypto / request-signature','urn:corpo:crypto / request-signature.ok','urn:corpo:crypto / jwt-decode','urn:corpo:crypto / verify.ok','urn:corpo:crypto / key-maintain','urn:corpo:store / collect-budget','urn:corpo:audit / compatibility.applied'])assert.ok(events.get(key)>0,key);
+ for(const processor of ['urn:corpo:authentication','urn:corpo:clock','urn:corpo:crypto','urn:corpo:store','urn:corpo:http','urn:corpo:audit'])assert.deepEqual(errorEngines.get(processor),engines,processor);
+ // Client charts' and their device platform's messages are the lab's (lab-client-test.mjs, lab-mcp-client-test.mjs, lab-final-flows-test.mjs).
+ const providerMessages=new Set(contracts.messages.filter(m=>!['urn:corpo:client','urn:corpo:platform'].includes(m.processor)).map(m=>m.processor+' / '+m.event));
+ assert.deepEqual(new Set(events.keys()),providerMessages,'Declared message types not exercised: '+[...providerMessages].filter(key=>!events.has(key)).join(', '));
+ const rejected=(schema,value)=>assert.ok(validate(schema,value).length>0,'Malformed boundary object was accepted: '+JSON.stringify(value).slice(0,200));
+ const fixture=records.find(r=>r.kind==='configuration'&&r.data.compatibilityProfiles?.length).data,copy=()=>structuredClone(fixture);
+ rejected(configs,{...fixture,undeclared_policy_flag:true});
+ let bad=copy();bad.compatibilityProfiles[0].selector=42;rejected(configs,bad);
+ bad=copy();bad.features.oidc='true';rejected(configs,bad);
+ bad=copy();bad.features.scopes=[42];rejected(configs,bad);
+ bad=copy();bad.features.undeclared_feature=true;rejected(configs,bad);
+ rejected(messageSchema(contracts,'urn:corpo:crypto','verify').schema,{type:'urn:corpo:crypto',event:'verify',data:{keyRef:'corpo',jwt:'fixture'}});
+ rejected(messageSchema(contracts,'urn:corpo:crypto','verify.ok').schema,{type:'urn:corpo:crypto',event:'verify.ok',data:{claims:{}}});
+ assert.ok(browser({event:'google.callback',data:{requestId:'fixture',state:'state',browserBinding:'browser',code:'code',error:'access_denied'}}).length>0,'Malformed boundary object was accepted');
+ const request={requestId:'fixture',client_id:'client',grant_type:'authorization_code',authMethod:'unsupported',authScheme:'Digest'};assert.deepEqual(validate(token,request),[]);
+ rejected(token,{...request,authScheme:'Digest credential-text'});
+ rejected(token,{...request,authScheme:'Bearer\r\nInjected: header'});
+ return {counts,engines:[...engines].sort(),profiles:[...profiles].sort(),message_types:events.size,unobserved_message_types:contracts.messages.map(m=>m.processor+' / '+m.event).filter(key=>!events.has(key)),negative_checks:10};
+}
 assert.equal(faultChecks.length,hostTypes.length*6,'Every processor failure must be exercised through every runtime');
 assert.ok(faultChecks.every(result=>result.profile==='oidc-dynamic'),'Unavailable processor evidence must execute the declared Dynamic profile');
 assert.equal(auditChecks.length,hostTypes.length*2,'Audit acknowledgement and async rejection must run through every runtime');
 assert.equal(timeoutChecks.length,hostTypes.length,'Nonreplying audit processors must time out through every runtime');
 assert.equal(lateAuditChecks.length,hostTypes.length*2,'Late audit acknowledgements and rejections must run through every runtime');
-const summary=JSON.parse(execFileSync('python3',['-c',validation],{input:JSON.stringify({schema,records}),encoding:'utf8',maxBuffer:1024*1024}));
+const summary=validateRecords();
 const cases=JSON.parse(execFileSync(sxmlPath(),['xquery','--context-item=scenarios/io-contract-compliance.xml','--method=json','queries/features-json.xq'],{encoding:'utf8'}));
 const fingerprint=execFileSync('python3',['fingerprint.py'],{encoding:'utf8'}).trim();
 assert.equal(fingerprint,initialFingerprint,'Sources changed during I/O validation; repeat against stable sources');
 const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
-writeFileSync('evidence/io-contract-compliance.xml','<t:results xmlns:t="urn:corpo:tests" fingerprint="'+fingerprint+'" messages="'+summary.counts.message+'" message-types="'+summary.message_types+'" declared-message-types="'+schema.oneOf.length+'" configurations="'+summary.counts.configuration+'" browser-inputs="'+summary.counts.browserInput+'" expected-invalid-browser-inputs="'+(summary.counts.rejectedBrowserInput||0)+'">'+summary.engines.flatMap(engine=>cases.map(c=>'<t:result scenario="'+c.id+'" engine="'+engine+'"'+(c.id==='io-independent-processor-failures'?' profile="'+faultChecks.find(result=>result.engine===engine).profile+'"':'')+' status="passed" assertions="'+c.checks.length+'">'+c.checks.map(name=>'<t:check>'+escape(name)+'</t:check>').join('')+c.claims.map(h=>'<t:claim href="'+escape(h)+'"/>').join('')+'</t:result>')).join('')+'</t:results>');
-console.log('I/O contract boundary: '+summary.counts.message+' effect requests/replies and '+summary.counts.configuration+' configurations passed canonical JSON Schema validation; '+summary.counts.browserInput+' browser input fixtures checked ('+(summary.counts.rejectedBrowserInput||0)+' malformed fixtures correctly rejected); '+summary.message_types+' message types covered');
+writeFileSync('evidence/io-contract-compliance.xml','<t:results xmlns:t="urn:corpo:tests" fingerprint="'+fingerprint+'" messages="'+summary.counts.message+'" message-types="'+summary.message_types+'" declared-message-types="'+contracts.messages.length+'" configurations="'+summary.counts.configuration+'" browser-inputs="'+summary.counts.browserInput+'" expected-invalid-browser-inputs="'+(summary.counts.rejectedBrowserInput||0)+'">'+summary.engines.flatMap(engine=>cases.map(c=>'<t:result scenario="'+c.id+'" engine="'+engine+'"'+(c.id==='io-independent-processor-failures'?' profile="'+faultChecks.find(result=>result.engine===engine).profile+'"':'')+' status="passed" assertions="'+c.checks.length+'">'+c.checks.map(name=>'<t:check>'+escape(name)+'</t:check>').join('')+c.claims.map(h=>'<t:claim href="'+escape(h)+'"/>').join('')+'</t:result>')).join('')+'</t:results>');
+console.log('I/O contract boundary: '+summary.counts.message+' effect requests/replies and '+summary.counts.configuration+' configurations passed canonical XSD validation (sxml); '+summary.counts.browserInput+' browser input fixtures checked ('+(summary.counts.rejectedBrowserInput||0)+' malformed fixtures correctly rejected); '+summary.message_types+' message types covered');
 if(summary.unobserved_message_types.length)console.log('I/O contract message types not exercised: '+summary.unobserved_message_types.join(', '));

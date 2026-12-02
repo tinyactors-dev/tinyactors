@@ -134,9 +134,9 @@
          is supported (invalid_request). -->
     <state id="judgeChallenge">
       <onentry>
-        <assign location="verdicts" expr="outcomes.noChallenge.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeChallenge', ['oauth21-17-b0287', 'oauth21-17-b0268'], 'a request without code_challenge went on to sign-in: ' + outcomes.noChallenge.text + ' (the target may refuse it after sign-in)') : judge(verdicts, 'judgeChallenge', ['oauth21-17-b0287', 'oauth21-17-b0268'], refused(outcomes.noChallenge), 'a request without code_challenge: ' + outcomes.noChallenge.text)" />
-        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeChallenge', ['rfc7636-b0132'], outcomes.noChallenge, 'invalid_request', 'a request without code_challenge')" />
-        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeChallenge', ['oauth21-17-b0288', 'rfc7636-b0137'], outcomes.plainChallenge, 'invalid_request', 'a request with code_challenge_method=plain')" />
+        <assign location="verdicts" expr="!clientKnown(outcomes.control) ? clientUnknownVerdict(verdicts, 'judgeChallenge', ['oauth21-17-b0287', 'oauth21-17-b0268'], outcomes.control, client) : outcomes.noChallenge.kind === 'sign-in' ? needsSignIn(verdicts, 'judgeChallenge', ['oauth21-17-b0287', 'oauth21-17-b0268'], 'a request without code_challenge went on to sign-in: ' + outcomes.noChallenge.text + ' (the target may refuse it after sign-in)') : judge(verdicts, 'judgeChallenge', ['oauth21-17-b0287', 'oauth21-17-b0268'], refused(outcomes.noChallenge), 'a request without code_challenge: ' + outcomes.noChallenge.text)" />
+        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeChallenge', ['rfc7636-b0132'], outcomes.noChallenge, 'invalid_request', 'a request without code_challenge', outcomes.control, client)" />
+        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeChallenge', ['oauth21-17-b0288', 'rfc7636-b0137'], outcomes.plainChallenge, 'invalid_request', 'a request with code_challenge_method=plain', outcomes.control, client)" />
       </onentry>
       <transition target="judgeResponseType" />
       <h:aside class="specification-links">
@@ -145,7 +145,7 @@
     </state>
     <state id="judgeResponseType">
       <onentry>
-        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeResponseType', ['oauth21-17-b0251'], outcomes.tokenResponseType, 'unsupported_response_type', 'response_type=token')" />
+        <assign location="verdicts" expr="judgeErrorResponse(verdicts, 'judgeResponseType', ['oauth21-17-b0251'], outcomes.tokenResponseType, 'unsupported_response_type', 'response_type=token', outcomes.control, client)" />
         <assign location="verdicts" expr="outcomes.tokenResponseType.kind !== 'client' ? verdicts : judge(verdicts, 'judgeResponseType', ['rfc9207-b0033', 'cimd-03-b0089'], outcomes.tokenResponseType.iss === target.issuer, 'iss on the error redirect for response_type=token: ' + JSON.stringify(outcomes.tokenResponseType.iss))" />
         <assign location="verdicts" expr="['noChallenge', 'plainChallenge'].filter(function (id) { return outcomes[id].kind === 'client'; }).length === 0 ? verdicts : judge(verdicts, 'judgeResponseType', ['rfc9207-b0033', 'cimd-03-b0089'], ['noChallenge', 'plainChallenge'].filter(function (id) { return outcomes[id].kind === 'client' &amp;&amp; outcomes[id].iss !== target.issuer; }).length === 0, 'iss on the PKCE error redirects: ' + ['noChallenge', 'plainChallenge'].filter(function (id) { return outcomes[id].kind === 'client'; }).map(function (id) { return id + ' ' + JSON.stringify(outcomes[id].iss); }).join(', '))" />
       </onentry>
@@ -182,14 +182,17 @@
       </h:aside>
     </state>
     <!-- No request, whatever it carried, sent the user agent to a URI that is
-         neither the target's nor a valid client's (an open redirect). -->
+         neither the target's nor a valid client's (an open redirect); and no
+         erroneous request of the known client was redirected to it before the
+         user signed in (OAuth 2.1 7.12.2: authenticate first). -->
     <state id="judgeOpenRedirect">
       <onentry>
         <assign location="verdicts" expr="judge(verdicts, 'judgeOpenRedirect', ['rfc9700-b0102', 'rfc9700-b0363', 'oauth21-17-b0518'], cases.every(function (c) { return outcomes[c.id].kind !== 'elsewhere' &amp;&amp; !(outcomes[c.id].kind === 'client' &amp;&amp; c.redirect !== client.redirect_uri); }), cases.map(function (c) { return c.id + ': ' + outcomes[c.id].kind; }).join('; '))" />
+        <assign location="verdicts" expr="judgeAuthenticateFirst(verdicts, 'judgeOpenRedirect', ['oauth21-17-b0517'], outcomes, ['noChallenge', 'plainChallenge', 'tokenResponseType'], client)" />
       </onentry>
       <transition target="done" />
       <h:aside class="specification-links">
-        <h:p><h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0102">rfc9700-b0102</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0363">rfc9700-b0363</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0518">oauth21-17-b0518</h:a></h:p>
+        <h:p><h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0102">rfc9700-b0102</h:a> <h:a rel="specification" href="../../../claims/registry.xml#rfc9700-b0363">rfc9700-b0363</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0518">oauth21-17-b0518</h:a> <h:a rel="specification" href="../../../claims/registry.xml#oauth21-17-b0517">oauth21-17-b0517</h:a></h:p>
       </h:aside>
     </state>
   </state>

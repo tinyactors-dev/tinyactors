@@ -24,6 +24,10 @@
     <data id="pairwiseSalt" expr="''" />
     <data id="pkceOmitted" expr="false" />
     <data id="signedRedirectUri" expr="''" />
+    <!-- An authorization error found before the user signed in: it goes back to
+         the client once the user has (protocolError). -->
+    <data id="pendingError" expr="null" />
+    <data id="signInAttempted" expr="false" />
   </datamodel>
   <script src="../protocol/policy.js" />
   <state id="active" initial="compatibility">
@@ -142,6 +146,11 @@
         </transition>
         <transition cond="req.id_token_hint!==undefined &amp;&amp; (typeof req.id_token_hint!=='string' || !req.id_token_hint)" target="protocolError">
           <assign location="validation" expr="fail('invalid_request','Invalid ID token hint')" />
+        </transition>
+        <!-- RFC 9449 10 (feature dpop-code-binding): dpop_jkt is the JWK
+             Thumbprint of the key the client will prove at the token endpoint. -->
+        <transition cond="offers(cfg,'dpop-code-binding') &amp;&amp; req.dpop_jkt!==undefined &amp;&amp; (typeof req.dpop_jkt!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(req.dpop_jkt))" target="protocolError">
+          <assign location="validation" expr="fail('invalid_request','Invalid dpop_jkt')" />
         </transition>
         <transition target="validatePKCE" />
         <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0178">oauth21-17-b0178</h:a></h:p></h:aside>
@@ -334,6 +343,7 @@
         </send>
       </transition>
       <transition event="done.invoke.login" cond="!_event.data.ok &amp;&amp; _event.data.bound" target="protocolError">
+        <assign location="signInAttempted" expr="true" />
         <assign location="validation" expr="({error:has(req.prompt,'select_account') &amp;&amp; _event.data.oauthError==='access_denied'?'account_selection_required':_event.data.oauthError || 'server_error'})" />
       </transition>
       <transition event="done.invoke.login" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
@@ -459,6 +469,9 @@
         <cancel sendid="operationDeadline.consentPolicy" />
       </onexit>
       <transition event="operation.expired.consentPolicy" target="failure" />
+      <transition event="get.ok" cond="pendingError" target="protocolError">
+        <assign location="validation" expr="pendingError" />
+      </transition>
       <transition event="get.ok" cond="_event.data.found &amp;&amp; subset(req.scope,_event.data.value.scope) &amp;&amp; consentReuseAllowed(req,client,cfg) &amp;&amp; !has(req.prompt,'consent') &amp;&amp; !has(req.scope,'offline_access')" target="issuance" />
       <transition event="get.ok" cond="has(req.prompt,'none')" target="interactionRequired">
         <assign location="validation" expr="({error:'consent_required'})" />
@@ -530,7 +543,7 @@
          profile offers stateless codes, sealed into the code itself (below). -->
     <state id="codeGrant">
       <onentry>
-        <assign location="grant" expr="Object.assign({client_id:client.client_id,redirect_uri:req.redirect_uri,resource:req.resource,scope:req.scope,nonce:req.nonce,challenge:req.code_challenge,challenge_method:req.code_challenge_method,subject:subject,auth_time:authTime,auth_time_verified:authTimeVerified,expires:currentTime+120,consumed:false,refresh:client.grant_types.indexOf('refresh_token')&gt;=0},pkceOmitted?{pkce_omitted:true}:{},oidc?{oidc:oidc}:{},browserSessionBound(req.scope,client)?{sessionBinding:req.browserBinding,sessionEpoch:sessionEpoch}:{})" />
+        <assign location="grant" expr="Object.assign({client_id:client.client_id,redirect_uri:req.redirect_uri,resource:req.resource,scope:req.scope,nonce:req.nonce,challenge:req.code_challenge,challenge_method:req.code_challenge_method,subject:subject,auth_time:authTime,auth_time_verified:authTimeVerified,expires:currentTime+120,consumed:false,refresh:client.grant_types.indexOf('refresh_token')&gt;=0},pkceOmitted?{pkce_omitted:true}:{},offers(cfg,'dpop-code-binding') &amp;&amp; typeof req.dpop_jkt==='string'?{dpop_jkt:req.dpop_jkt}:{},oidc?{oidc:oidc}:{},browserSessionBound(req.scope,client)?{sessionBinding:req.browserBinding,sessionEpoch:sessionEpoch}:{})" />
       </onentry>
       <transition cond="offers(cfg,'stateless-authorization-codes')" target="sealCode" />
       <transition target="save" />
@@ -596,28 +609,29 @@
         </send>
       </onentry>
     </final>
-    <!-- An authorization error goes back to the client's registered redirect URI
-         (OAuth 2.1 4.1.2.1, with state and iss: RFC 9207). Sent automatically, it
-         would make an open registration an open redirector (RFC 9700 4.11.2), so
-         it is sent automatically only to a silent request (prompt=none, OIDC Core
-         3.1.2.6) or after the user signed in to a client whose consent may be
-         reused; otherwise the user sees the destination and follows it. -->
+    <!-- An authorization error of a known client with a valid redirect URI goes
+         back to the client, by redirect with state and iss (OAuth 2.1 4.1.2.1,
+         RFC 6749 4.1.2.1, RFC 9207; docs/PLAN.md decision 12): an error page is
+         only for an unknown client or an invalid redirect URI (invalid,
+         invalidClient). The user is authenticated first (OAuth 2.1 7.12.2,
+         RFC 9700 4.11.2: "MUST always authenticate the user first ... before
+         redirecting the user"), so an erroneous request cannot make this issuer
+         an open redirector: a silent request (prompt=none, OIDC Core 3.1.2.6)
+         gets its error at once; any other is held in pendingError while the user
+         signs in (without the request's prompt and max_age, which may be what
+         was wrong), and is sent at consentPolicy, before any consent. -->
     <state id="protocolError">
-      <transition cond="words(req.prompt).length===1 &amp;&amp; has(req.prompt,'none') || !!subject &amp;&amp; consentReuseAllowed(req,client,cfg)" target="errorRedirect" />
-      <transition target="errorPage" />
+      <transition cond="words(req.prompt).length===1 &amp;&amp; has(req.prompt,'none') || !!subject || signInAttempted" target="errorRedirect" />
+      <transition target="random">
+        <assign location="pendingError" expr="validation" />
+        <assign location="req" expr="Object.assign({},req,{prompt:undefined,max_age:undefined})" />
+      </transition>
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0302">oauth21-17-b0302</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9207-b0034">rfc9207-b0034</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0153">oidc-core-b0153</h:a></h:p></h:aside>
     </state>
     <final id="errorRedirect">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
           <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,validation))" />
-        </send>
-      </onentry>
-    </final>
-    <final id="errorPage">
-      <onentry>
-        <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="authorizationErrorPage(req,client,cfg,validation)" />
         </send>
       </onentry>
     </final>

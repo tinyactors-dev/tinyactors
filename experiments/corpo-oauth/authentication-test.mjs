@@ -43,12 +43,18 @@ for(const [engine,Host] of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactor
   await adapters.perform('urn:corpo:store','put',{namespace:'sessions',key:fresh.req.browserBinding,value:{id:'replacement-epoch',subject:'replacement',expires:NOW+3600}},0);
   const after=(await driver.start('token',{grant_type:'refresh_token',client_id:client.client_id,refresh_token:before.body.refresh_token})).response;
   check('browser refresh requires the same active login session epoch',after.status===400&&after.body.error==='invalid_grant');
-  const invalid=await driver.start('authorize',request({resource:'https://unrecognized.example'}));
-  check('interactive preauthentication errors require explicit user navigation',invalid.response.status===200&&invalid.response.body.view==='authorization_error'&&invalid.response.headers.Location===undefined&&authorizationParams(invalid.response).get('error')==='invalid_target');
+  // docs/PLAN.md decision 12: the error of a known client with a valid redirect
+  // URI goes back to it by redirect (OAuth 2.1 4.1.2.1), once the user has
+  // signed in (OAuth 2.1 7.12.2: authenticate first), never to an error page.
+  const signedInError=async extra=>{const req=request(extra),start=await driver.start('authorize',req);const before=start.response;const after=before.body?.view==='authentication_redirect'?await authenticate({req,start,state:before.body.state}):null;return{req,before,after}};
+  const toClient=response=>response?.status===302&&typeof response.headers.Location==='string'&&response.headers.Location.startsWith(client.redirect_uris[0]);
+  const invalid=await signedInError({resource:'https://unrecognized.example'});
+  check('a bad request of a known client is not redirected to it before the user is authenticated',invalid.before.body.view==='authentication_redirect'&&!toClient(invalid.before)&&invalid.before.headers.Location!==undefined&&!invalid.before.headers.Location.includes('invalid_target'));
+  check('interactive request errors reach the client by redirect after the user signed in, with state and iss',toClient(invalid.after)&&authorizationParams(invalid.after).get('error')==='invalid_target'&&authorizationParams(invalid.after).get('code')===null&&authorizationParams(invalid.after).get('state')===invalid.req.state&&authorizationParams(invalid.after).get('iss')!==null);
   const silent=await driver.start('authorize',request({resource:'https://unrecognized.example',prompt:'none'}));
   check('valid silent requests may return protocol errors directly',silent.response.status===302&&authorizationParams(silent.response).get('error')==='invalid_target');
-  const malformedSilent=await driver.start('authorize',request({prompt:'none consent'}));
-  check('invalid mixed silent prompts cannot bypass navigation confirmation',malformedSilent.response.status===200&&malformedSilent.response.body.view==='authorization_error'&&authorizationParams(malformedSilent.response).get('error')==='invalid_request');
+  const malformedSilent=await signedInError({prompt:'none consent'});
+  check('invalid mixed silent prompts cannot bypass sign-in before their error redirect',malformedSilent.before.body.view==='authentication_redirect'&&!toClient(malformedSilent.before)&&toClient(malformedSilent.after)&&authorizationParams(malformedSilent.after).get('error')==='invalid_request');
   // Native UI processors may complete start directly without a browser round trip.
   const receive=adapters.receive.bind(adapters);adapters.receive=async(type,event,data,session)=>type==='urn:corpo:authentication'&&event==='authentication.start'?['authentication.started',{state:data.state,ok:true,issuer:data.issuer,subject:'direct-native-ui-user',auth_time:NOW,reauthenticated:true}]:receive(type,event,data,session);
   const direct=await driver.start('authorize',request({prompt:'login'}));

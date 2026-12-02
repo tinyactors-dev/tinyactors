@@ -168,17 +168,42 @@ function authorizationCases(target, client, metadata, pkce, state) {
   ];
 }
 function put(object, name, value) { var copy = {}; for (var key in object) copy[key] = object[key]; copy[name] = value; return copy; }
-// A request of a valid client with a valid redirect URI that a specification
-// says must get "the authorization error response" with a given code: an
-// error redirect to the client with that code passes; a refusal in place (an
-// error page) refuses the request but is not that response, which a
-// reasonable reading may allow (the user is informed, nothing reaches the
-// client): failed, debatable; going on to sign-in needs sign-in.
-function judgeErrorResponse(list, state, claims, outcome, code, what) {
-  if (outcome.kind === 'sign-in') return needsSignIn(list, state, claims, what + ' went on to sign-in: ' + outcome.text);
+// Does the target know the client the requests name? The control (a
+// well-formed request of that client) says: it went on to sign-in, was
+// answered with a page of its own that is not an error, or went back to the
+// client. Refused in place (or no answer at all), the client is unknown to the
+// target (its document could not be fetched, say), and an error page is then
+// the right answer to every request of it (RFC 6749 4.1.2.1, OAuth 2.1
+// 4.1.2.1: no redirect to an unverified redirect URI); what those requests
+// carried besides is not observable.
+function clientKnown(control) {
+  return !!control && (control.kind === 'sign-in' || control.kind === 'client' || control.kind === 'page' && control.status < 400);
+}
+function clientUnknownVerdict(list, state, claims, control, client) {
+  return verdict(list, state, claims, 'not-observable', 'the target does not know the client ' + client.client_id + ' (a well-formed request of it: ' + (control ? control.text : 'no response') + '), so it rightly refuses every request of it in place; the requests that would show this check say nothing (an unknown client)');
+}
+// A request of a known client with a valid redirect URI that a specification
+// says must get "the authorization error response" with a given code. The
+// error goes back to the client (RFC 6749 4.1.2.1, OAuth 2.1 4.1.2.1), after
+// the user signed in (OAuth 2.1 7.12.2, RFC 9700 4.11.2: "MUST always
+// authenticate the user first ... before redirecting the user"; docs/PLAN.md
+// decision 12). Without a sign-in (phase A) the request going on to sign-in is
+// all there is to see: needs-sign-in. An error page of the target's for a known
+// client fails. An error redirect at once, before any sign-in, is judged here
+// on its code; judgeAuthenticateFirst fails it for oauth21-17-b0517.
+function judgeErrorResponse(list, state, claims, outcome, code, what, control, client) {
+  if (!clientKnown(control)) return clientUnknownVerdict(list, state, claims, control, client);
+  if (outcome.kind === 'sign-in') return needsSignIn(list, state, claims, what + ' went on to sign-in, after which its error may go back to the client: ' + outcome.text);
   if (outcome.kind === 'client') return judge(list, state, claims, outcome.error === code && !outcome.code, what + ': ' + outcome.text);
-  if (refusedInPlace(outcome)) return debatable(verdict(list, state, claims, 'failed', what + ' was refused in place (' + outcome.text + '), not with the authorization error response (an error=' + code + ' redirect to the valid redirect URI); debatable: the request was refused and nothing reached the client'));
+  if (refusedInPlace(outcome) || outcome.kind === 'page') return verdict(list, state, claims, 'failed', what + ' was answered with a page of the target\'s (' + outcome.text + '), not with the authorization error response: the client and its redirect URI are known and valid (the control went on), so the error goes back to it by redirect with error=' + code + ', after the sign-in (RFC 6749 4.1.2.1, OAuth 2.1 4.1.2.1 and 7.12.2)');
   return judge(list, state, claims, false, what + ': ' + outcome.text);
+}
+// OAuth 2.1 7.12.2 (oauth21-17-b0517): no erroneous request of a known client
+// is redirected to it before the user signed in (no prompt=none among them).
+function judgeAuthenticateFirst(list, state, claims, outcomes, ids, client) {
+  if (!clientKnown(outcomes.control)) return clientUnknownVerdict(list, state, claims, outcomes.control, client);
+  var early = ids.filter(function (id) { return outcomes[id] && outcomes[id].kind === 'client'; });
+  return judge(list, state, claims, early.length === 0, early.length ? 'redirected to the client before any sign-in: ' + early.map(function (id) { return id + ' ' + outcomes[id].text; }).join('; ') : 'no erroneous request of ' + client.client_id + ' was redirected to it before a sign-in: ' + ids.map(function (id) { return id + ' ' + (outcomes[id] ? outcomes[id].kind : 'none'); }).join(', '));
 }
 
 // Requests to the token-family endpoints with invalid input only: no code,

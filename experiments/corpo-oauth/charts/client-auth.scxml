@@ -17,6 +17,11 @@
     <data id="attestation" expr="null" />
     <data id="attestationPop" expr="null" />
     <data id="attestedAt" expr="0" />
+    <data id="instanceKey" expr="''" />
+    <data id="combinedProof" expr="null" />
+    <data id="challenge" expr="''" />
+    <data id="challengeVersion" expr="0" />
+    <data id="challengeRecord" expr="null" />
   </datamodel>
   <script src="../protocol/policy.js" />
   <state id="active" initial="checkMethod">
@@ -33,6 +38,9 @@
            is one mechanism, never combined with a secret. -->
       <transition cond="offers(cfg,'jwt-client-authentication') &amp;&amp; (req.client_assertion!==undefined || req.client_assertion_type!==undefined) &amp;&amp; (req.client_assertion_type!=='urn:ietf:params:oauth:client-assertion-type:jwt-bearer' || typeof req.client_assertion!=='string' || !req.client_assertion || req.authMethod || req.client_secret!==undefined)" target="invalid" />
       <transition cond="offers(cfg,'jwt-client-authentication') &amp;&amp; req.client_assertion!==undefined" target="assertionDecode" />
+      <!-- draft-ietf-oauth-attestation-based-client-auth 6.3: without a client_id
+           the Client Attestation's sub names the client. -->
+      <transition cond="offers(cfg,'client-attestation') &amp;&amp; req.client_id===undefined &amp;&amp; !req.authMethod &amp;&amp; req.client_secret===undefined &amp;&amp; typeof req.clientAttestation==='string'" target="attestationIdentify" />
       <transition target="resolve" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0062">cimd-03-b0062</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0040">cimd-00-b0040</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-00-b0041">cimd-00-b0041</h:a></h:p></h:aside>
     </state>
@@ -45,6 +53,17 @@
       </onentry>
       <transition event="jwt-decode.ok" cond="_event.data.valid===true &amp;&amp; !_event.data.unsecured &amp;&amp; typeof _event.data.claims.sub==='string' &amp;&amp; (req.client_id===undefined || req.client_id===_event.data.claims.sub)" target="resolve">
         <assign location="assertion" expr="_event.data" />
+        <assign location="req.client_id" expr="_event.data.claims.sub" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
+    </state>
+    <state id="attestationIdentify">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="attestation-identify">
+          <content expr="({jwt:req.clientAttestation})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="_event.data.valid===true &amp;&amp; _event.data.claims &amp;&amp; typeof _event.data.claims.sub==='string' &amp;&amp; _event.data.claims.sub.length&gt;0" target="resolve">
         <assign location="req.client_id" expr="_event.data.claims.sub" />
       </transition>
       <transition event="jwt-decode.ok" target="invalid" />
@@ -64,6 +83,11 @@
       <!-- CIMD 00 4 and 03 4: a client registered for a JWT method (a confidential
            client) is authenticated with it on every request; an assertion from a
            client registered for another method is refused. -->
+      <!-- Draft section 6.3 (feature client-attestation): a client registered for
+           attest_jwt_client_auth or attest_jwt_client_auth_dpop authenticates with
+           its Client Attestation and its proof of possession alone. -->
+      <transition cond="attestationMethod(client.token_endpoint_auth_method) &amp;&amp; (!offers(cfg,'client-attestation') || !!assertion || !!req.authMethod || req.client_secret!==undefined || typeof req.clientAttestation!=='string')" target="invalid" />
+      <transition cond="attestationMethod(client.token_endpoint_auth_method)" target="attestationDecode" />
       <transition cond="client.token_endpoint_auth_method==='tls_client_auth'" target="mutualTLS" />
       <transition cond="['private_key_jwt','client_secret_jwt'].indexOf(client.token_endpoint_auth_method)&gt;=0 &amp;&amp; (!assertion || !offers(cfg,'jwt-client-authentication'))" target="invalid" />
       <transition cond="assertion &amp;&amp; ['private_key_jwt','client_secret_jwt'].indexOf(client.token_endpoint_auth_method)&lt;0" target="invalid" />
@@ -193,10 +217,12 @@
           <content expr="({})" />
         </send>
       </onentry>
+      <transition event="now.ok" cond="clientAttestationShape(attestation,cfg,client,_event.data.seconds) &amp;&amp; !!clientAttesterKey(cfg,attestation) &amp;&amp; !attestationFresh(attestation,cfg,_event.data.seconds)" target="useFreshAttestation" />
       <transition event="now.ok" cond="clientAttestationShape(attestation,cfg,client,_event.data.seconds) &amp;&amp; !!clientAttesterKey(cfg,attestation)" target="attestationSignature">
         <assign location="attestedAt" expr="_event.data.seconds" />
       </transition>
       <transition event="now.ok" target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0115">client-attestation-12-b0115</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0117">client-attestation-12-b0117</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0121">client-attestation-12-b0121</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0122">client-attestation-12-b0122</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0141">client-attestation-12-b0141</h:a></h:p></h:aside>
     </state>
     <state id="attestationSignature">
       <onentry>
@@ -204,8 +230,52 @@
           <content expr="({jwt:req.clientAttestation,jwk:clientAttesterKey(cfg,attestation),algorithm:attestation.header.alg==='ES256'?'ES256':'RS256'})" />
         </send>
       </onentry>
-      <transition event="request-signature.ok" cond="_event.data.valid===true" target="attestationPopDecode" />
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="attestationKey" />
       <transition event="request-signature.ok" target="invalid" />
+    </state>
+    <!-- The Client Instance Key's RFC 7638 thumbprint: refresh tokens issued to
+         this request are bound to it (draft section 9.1). -->
+    <state id="attestationKey">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="attestation-key">
+          <content expr="({value:jwkThumbprintMembers(attestation.claims.cnf.jwk)})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="attestationProof">
+        <assign location="instanceKey" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <!-- Draft section 6: the PoP header means a Client Attestation PoP JWT; a DPoP
+         proof without it is the combined mode, whose proof the token endpoint
+         verifies as RFC 9449 says. -->
+    <state id="attestationProof">
+      <transition cond="attestationProofMode(cfg,client,req)==='jwt'" target="attestationPopDecode" />
+      <transition cond="attestationProofMode(cfg,client,req)==='dpop'" target="combinedDecode" />
+      <transition target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0111">client-attestation-12-b0111</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0112">client-attestation-12-b0112</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0113">client-attestation-12-b0113</h:a></h:p></h:aside>
+    </state>
+    <!-- Draft section 6.2 (DPoP combined mode): no PoP header, one DPoP proof,
+         whose key is the attested Client Instance Key (compared by thumbprint). -->
+    <state id="combinedDecode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="combined-decode">
+          <content expr="({jwt:req.dpop})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="_event.data.valid===true &amp;&amp; !_event.data.unsecured &amp;&amp; _event.data.header &amp;&amp; _event.data.header.typ==='dpop+jwt' &amp;&amp; !!_event.data.header.jwk &amp;&amp; typeof _event.data.header.jwk==='object'" target="combinedKey">
+        <assign location="combinedProof" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
+    </state>
+    <state id="combinedKey">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="combined-key">
+          <content expr="({value:jwkThumbprintMembers(combinedProof.header.jwk)})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" cond="_event.data.digest===instanceKey" target="accepted" />
+      <transition event="hash.ok" target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0082">client-attestation-12-b0082</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0134">client-attestation-12-b0134</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0138">client-attestation-12-b0138</h:a></h:p></h:aside>
     </state>
     <state id="attestationPopDecode">
       <onentry>
@@ -224,8 +294,55 @@
           <content expr="({jwt:req.clientAttestationPoP,jwk:attestation.claims.cnf.jwk,algorithm:attestationPop.header.alg})" />
         </send>
       </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true &amp;&amp; attestationChallengeRequired(cfg) &amp;&amp; typeof attestationPop.claims.challenge==='string'" target="challengeLoad" />
+      <transition event="request-signature.ok" cond="_event.data.valid===true &amp;&amp; attestationChallengeRequired(cfg)" target="challengeIssue" />
       <transition event="request-signature.ok" cond="_event.data.valid===true" target="attestationPopReplay" />
       <transition event="request-signature.ok" target="invalid" />
+    </state>
+    <!-- Draft section 7 (cfg.attestationChallenge): the PoP carries a challenge this
+         server provided, unexpired and used once; else use_attestation_challenge
+         with a fresh challenge in the OAuth-Client-Attestation-Challenge header. -->
+    <state id="challengeLoad">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="challenge-load">
+          <content expr="({namespace:'attestation-challenges',key:attestationPop.claims.challenge})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value.used!==true &amp;&amp; _event.data.value.expires&gt;attestedAt" target="challengeUse">
+        <assign location="challengeRecord" expr="_event.data.value" />
+        <assign location="challengeVersion" expr="_event.data.version" />
+      </transition>
+      <transition event="get.ok" target="challengeIssue" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0129">client-attestation-12-b0129</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0095">client-attestation-12-b0095</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0140">client-attestation-12-b0140</h:a></h:p></h:aside>
+    </state>
+    <state id="challengeUse">
+      <onentry>
+        <assign location="challengeRecord.used" expr="true" />
+        <send type="urn:corpo:store" event="cas" id="challenge-use">
+          <content expr="({namespace:'attestation-challenges',key:attestationPop.claims.challenge,version:challengeVersion,value:challengeRecord})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="attestationPopReplay" />
+      <transition event="cas.ok" target="challengeIssue" />
+    </state>
+    <state id="challengeIssue">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="challenge-random">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="challengeSave">
+        <assign location="challenge" expr="_event.data.values[0]" />
+      </transition>
+    </state>
+    <state id="challengeSave">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="challenge-save">
+          <content expr="({namespace:'attestation-challenges',key:challenge,value:{expires:attestedAt+300,used:false}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="useAttestationChallenge" />
+      <transition event="insert.ok" target="failure" />
     </state>
     <state id="attestationPopReplay">
       <onentry>
@@ -238,7 +355,17 @@
     </state>
     <final id="accepted">
       <donedata>
-        <content expr="({ok:true,client:client})" />
+        <content expr="Object.assign({ok:true,client:client},instanceKey?{instanceKey:instanceKey}:{})" />
+      </donedata>
+    </final>
+    <final id="useFreshAttestation">
+      <donedata>
+        <content expr="({ok:false,error:'use_fresh_attestation'})" />
+      </donedata>
+    </final>
+    <final id="useAttestationChallenge">
+      <donedata>
+        <content expr="({ok:false,error:'use_attestation_challenge',challenge:challenge})" />
       </donedata>
     </final>
     <final id="invalid">

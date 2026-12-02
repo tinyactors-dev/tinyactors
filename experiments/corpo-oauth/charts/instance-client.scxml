@@ -1,0 +1,374 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- An attested client instance with a DPoP key, in the lab (lab/instance-client.mjs):
+     an agent on a device whose platform holds the Client Instance Key and a Client
+     Attester that vouches for it (draft-ietf-oauth-attestation-based-client-auth-12).
+     Asked to connect, it reads the authorization server's metadata, gets a fresh
+     Client Attestation for this server from its attester, fetches a challenge from
+     the challenge endpoint (with a DPoP nonce where the server requires them),
+     and asks the token endpoint for an access token for itself with a DPoP proof
+     (RFC 9449 5), and, unless it is registered for the DPoP combined mode, a
+     Client Attestation PoP JWT carrying the most recent challenge. It retries a
+     use_dpop_nonce or use_attestation_challenge refusal with the value the server
+     supplied, keeps the next DPoP nonce a response supplies, makes a new proof for
+     every request, and discards an access token that is not DPoP-bound. It calls
+     the protected resource with the DPoP scheme and a proof of the token's hash.
+
+     With cfg.grant 'device' it gets its tokens through the device authorization
+     grant instead (a person approves on another device), and so holds a refresh
+     token, which the server binds to the instance key. The instance tracks which
+     key each bound artifact belongs to (draft 12.3); before it refreshes it asks
+     its attester for an attestation of the key the platform holds now, and when
+     the platform has replaced the key it knows the access and refresh tokens
+     bound to the old key are unusable and discards them.
+
+     cfg: {issuer, clientId, resource, attester, combined, grant}
+     Events: connect, poll, refresh, call and status, each {requestId}, answered
+     with where it is. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="instance-client" datamodel="ecmascript" initial="running">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="requestId" expr="''" />
+    <data id="metadata" expr="null" />
+    <data id="attestation" expr="''" />
+    <data id="challenge" expr="''" />
+    <data id="nonce" expr="''" />
+    <data id="jtis" expr="[]" />
+    <data id="now" expr="0" />
+    <data id="proof" expr="''" />
+    <data id="pop" expr="''" />
+    <data id="tokens" expr="null" />
+    <data id="retries" expr="0" />
+    <data id="nonceRetries" expr="0" />
+    <data id="challengeRetries" expr="0" />
+    <data id="status" expr="'idle'" />
+    <data id="failure" expr="''" />
+    <data id="answer" expr="null" />
+    <data id="algorithms" expr="''" />
+    <data id="phase" expr="'connect'" />
+    <data id="endpoint" expr="''" />
+    <data id="form" expr="null" />
+    <data id="device" expr="null" />
+    <data id="key" expr="''" />
+    <data id="artifacts" expr="[]" />
+    <data id="discarded" expr="[]" />
+  </datamodel>
+  <state id="running" initial="idle">
+    <transition event="status">
+      <send type="urn:corpo:http" event="http.response" id="statusAnswer">
+        <content expr="({requestId:_event.data.requestId,status:200,headers:{},body:Object.assign({status:status,jtis:jtis,nonce:nonce,challenge:challenge,nonceRetries:nonceRetries,challengeRetries:challengeRetries,key:key,artifacts:artifacts,discarded:discarded},tokens?{tokenType:tokens.token_type}:{},failure?{reason:failure}:{},algorithms?{algorithms:algorithms}:{})})" />
+      </send>
+    </transition>
+    <state id="idle">
+      <transition event="connect" target="discover">
+        <assign location="requestId" expr="_event.data.requestId" />
+        <assign location="phase" expr="'connect'" />
+      </transition>
+    </state>
+    <state id="discover">
+      <onentry>
+        <send type="urn:corpo:client" event="client.request" id="metadata">
+          <content expr="({url:cfg.issuer+'/.well-known/oauth-authorization-server',method:'GET'})" />
+        </send>
+      </onentry>
+      <transition event="client.response" cond="_event.data.status===200 &amp;&amp; _event.data.body.issuer===cfg.issuer &amp;&amp; typeof _event.data.body.token_endpoint==='string'" target="attest">
+        <assign location="metadata" expr="_event.data.body" />
+      </transition>
+      <transition event="client.response error.communication" target="failed">
+        <assign location="failure" expr="'no authorization server metadata'" />
+      </transition>
+    </state>
+    <!-- Draft 12.2 and 12.3: a Client Attestation for this authorization server,
+         from the attester, for the instance key the platform holds now: a new key
+         gets a new attestation. -->
+    <state id="attest">
+      <onentry>
+        <send type="urn:corpo:client" event="client.request" id="attestation">
+          <content expr="({url:cfg.attester,method:'POST',json:{client_id:cfg.clientId,audience:cfg.issuer}})" />
+        </send>
+      </onentry>
+      <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.attestation==='string'" target="attestedKey">
+        <assign location="attestation" expr="_event.data.body.attestation" />
+      </transition>
+      <transition event="client.response error.communication" target="failed">
+        <assign location="failure" expr="'no attestation'" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0178">client-attestation-12-b0178</h:a></h:p></h:aside>
+    </state>
+    <!-- Draft 12.3: which instance key the platform holds now, as the attester
+         vouches for it: the RFC 7638 thumbprint of the attestation's cnf key. -->
+    <state id="attestedKey">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="attestedKey">
+          <content expr="({jwt:attestation})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="_event.data.valid===true &amp;&amp; _event.data.claims.cnf &amp;&amp; _event.data.claims.cnf.jwk" target="keyThumbprint">
+        <assign location="answer" expr="_event.data.claims.cnf.jwk" />
+      </transition>
+      <transition event="jwt-decode.ok" target="failed">
+        <assign location="failure" expr="'an attestation without a key'" />
+      </transition>
+    </state>
+    <state id="keyThumbprint">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="keyThumbprint">
+          <content expr="({value:'{&quot;e&quot;:'+JSON.stringify(answer.e)+',&quot;kty&quot;:&quot;RSA&quot;,&quot;n&quot;:'+JSON.stringify(answer.n)+'}'})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="keyCheck">
+        <assign location="key" expr="_event.data.digest" />
+      </transition>
+    </state>
+    <!-- Draft 12.3: artifacts bound to a key the platform no longer holds cannot be
+         used; the instance finds them by the key it recorded with each, and
+         discards them. -->
+    <state id="keyCheck">
+      <transition cond="phase==='refresh' &amp;&amp; artifacts.some(function(a){return a.key!==key})" target="rotated">
+        <assign location="discarded" expr="discarded.concat(artifacts.filter(function(a){return a.key!==key}))" />
+        <assign location="artifacts" expr="artifacts.filter(function(a){return a.key===key})" />
+        <assign location="tokens" expr="null" />
+      </transition>
+      <transition target="challengeStep" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0179">client-attestation-12-b0179</h:a></h:p></h:aside>
+    </state>
+    <state id="rotated">
+      <onentry>
+        <assign location="status" expr="'rotated'" />
+        <send type="urn:corpo:http" event="http.response" id="rotatedAnswer">
+          <content expr="({requestId:requestId,status:200,headers:{},body:{status:'rotated',discarded:discarded,key:key}})" />
+        </send>
+      </onentry>
+      <transition event="connect" target="discover">
+        <assign location="requestId" expr="_event.data.requestId" />
+        <assign location="phase" expr="'connect'" />
+      </transition>
+    </state>
+    <state id="challengeStep">
+      <transition cond="typeof metadata.challenge_endpoint==='string' &amp;&amp; metadata.challenge_endpoint.indexOf('https://')===0" target="fetchChallenge" />
+      <transition target="prepare" />
+    </state>
+    <!-- Draft 7.3: the challenge for the PoP and, where the server gives one, the
+         DPoP nonce for the next proofs. -->
+    <state id="fetchChallenge">
+      <onentry>
+        <send type="urn:corpo:client" event="client.request" id="challenge">
+          <content expr="({url:metadata.challenge_endpoint,method:'POST',form:{}})" />
+        </send>
+      </onentry>
+      <transition event="client.response" cond="_event.data.status===200" target="prepare">
+        <assign location="challenge" expr="typeof _event.data.body.attestation_challenge==='string'?_event.data.body.attestation_challenge:challenge" />
+        <assign location="nonce" expr="typeof _event.data.dpopNonce==='string'?_event.data.dpopNonce:nonce" />
+      </transition>
+      <transition event="client.response error.communication" target="prepare" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0093">client-attestation-12-b0093</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0106">client-attestation-12-b0106</h:a></h:p></h:aside>
+    </state>
+    <!-- RFC 9449 4.2 and 11.1 (and its client considerations): a unique jti for
+         every proof, a retry included. -->
+    <state id="prepare">
+      <onentry>
+        <assign location="endpoint" expr="phase==='connect' &amp;&amp; cfg.grant==='device'?metadata.device_authorization_endpoint:metadata.token_endpoint" />
+        <assign location="form" expr="phase==='refresh'?{grant_type:'refresh_token',refresh_token:tokens.refresh_token,client_id:cfg.clientId}:phase==='poll'?{grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:device.device_code,client_id:cfg.clientId}:cfg.grant==='device'?{client_id:cfg.clientId,scope:'mcp:read'}:{grant_type:'client_credentials',client_id:cfg.clientId,scope:'mcp:read'}" />
+        <send type="urn:corpo:crypto" event="random" id="jtis">
+          <content expr="({count:2})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="clock">
+        <assign location="jtis" expr="jtis.concat([_event.data.values[0]])" />
+        <assign location="answer" expr="_event.data.values[1]" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9449-b0171">rfc9449-b0171</h:a></h:p></h:aside>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="signProof">
+        <assign location="now" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- RFC 9449 5: a proof with every token request, with the server's nonce
+         when it supplied one (RFC 9449 8). -->
+    <state id="signProof">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="proof">
+          <content expr="({keyRef:'instance',type:'dpop+jwt',claims:Object.assign({htm:'POST',htu:endpoint,iat:now,jti:jtis[jtis.length-1]},nonce?{nonce:nonce}:{})})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" cond="cfg.combined===true" target="requestToken">
+        <assign location="proof" expr="_event.data.jwt" />
+      </transition>
+      <transition event="sign.ok" target="signPop">
+        <assign location="proof" expr="_event.data.jwt" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9449-b0121">rfc9449-b0121</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc9449-b0186">rfc9449-b0186</h:a></h:p></h:aside>
+    </state>
+    <!-- Draft 5.2: the PoP JWT, for this server, with the most recent challenge. -->
+    <state id="signPop">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="pop">
+          <content expr="({keyRef:'instance',type:'oauth-client-attestation-pop+jwt',claims:Object.assign({aud:cfg.issuer,jti:answer,iat:now},challenge?{challenge:challenge}:{})})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" target="requestToken">
+        <assign location="pop" expr="_event.data.jwt" />
+      </transition>
+    </state>
+    <state id="requestToken">
+      <onentry>
+        <send type="urn:corpo:client" event="client.request" id="token">
+          <content expr="Object.assign({url:endpoint,method:'POST',form:form,dpop:proof,clientAttestation:attestation},cfg.combined===true?{}:{clientAttestationPoP:pop})" />
+        </send>
+      </onentry>
+      <!-- RFC 9449 5: a token that is not DPoP-bound is discarded: this client
+           deems the protection important. -->
+      <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.access_token==='string' &amp;&amp; _event.data.body.token_type!=='DPoP'" target="discarded">
+        <assign location="nonce" expr="typeof _event.data.dpopNonce==='string'?_event.data.dpopNonce:nonce" />
+      </transition>
+      <!-- RFC 8628 3.2: the device authorization response; the person approves elsewhere. -->
+      <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.device_code==='string'" target="awaitingApproval">
+        <assign location="device" expr="_event.data.body" />
+      </transition>
+      <transition event="client.response" cond="_event.data.status===400 &amp;&amp; phase==='poll' &amp;&amp; (_event.data.body.error==='authorization_pending' || _event.data.body.error==='slow_down')" target="awaitingApproval" />
+      <transition event="client.response" cond="_event.data.status===200 &amp;&amp; typeof _event.data.body.access_token==='string'" target="connected">
+        <!-- Draft 12.3: each bound artifact is recorded with the instance key it is bound to. -->
+        <assign location="artifacts" expr="[{artifact:'access_token',key:key}].concat(typeof _event.data.body.refresh_token==='string'?[{artifact:'refresh_token',key:key}]:typeof (tokens &amp;&amp; tokens.refresh_token)==='string'?[{artifact:'refresh_token',key:key}]:[])" />
+        <assign location="tokens" expr="Object.assign({},_event.data.body,typeof _event.data.body.refresh_token==='string' || !tokens?{}:{refresh_token:tokens.refresh_token})" />
+        <assign location="nonce" expr="typeof _event.data.dpopNonce==='string'?_event.data.dpopNonce:nonce" />
+        <assign location="challenge" expr="typeof _event.data.attestationChallenge==='string'?_event.data.attestationChallenge:challenge" />
+      </transition>
+      <!-- RFC 9449 8: use_dpop_nonce supplies the nonce to retry with. -->
+      <transition event="client.response" cond="_event.data.status===400 &amp;&amp; _event.data.body.error==='use_dpop_nonce' &amp;&amp; typeof _event.data.dpopNonce==='string' &amp;&amp; retries&lt;3" target="prepare">
+        <assign location="nonce" expr="_event.data.dpopNonce" />
+        <assign location="retries" expr="retries+1" />
+        <assign location="nonceRetries" expr="nonceRetries+1" />
+      </transition>
+      <!-- Draft 7.1: use_attestation_challenge supplies the challenge to retry with. -->
+      <transition event="client.response" cond="_event.data.status===400 &amp;&amp; _event.data.body.error==='use_attestation_challenge' &amp;&amp; typeof _event.data.attestationChallenge==='string' &amp;&amp; retries&lt;3" target="prepare">
+        <assign location="challenge" expr="_event.data.attestationChallenge" />
+        <assign location="retries" expr="retries+1" />
+        <assign location="challengeRetries" expr="challengeRetries+1" />
+      </transition>
+      <transition event="client.response error.communication" target="failed">
+        <assign location="failure" expr="'token request refused: '+(_event.data &amp;&amp; _event.data.body &amp;&amp; _event.data.body.error || 'no answer')" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9449-b0127">rfc9449-b0127</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0093">client-attestation-12-b0093</h:a></h:p></h:aside>
+    </state>
+    <state id="awaitingApproval">
+      <onentry>
+        <assign location="status" expr="'pending'" />
+        <send type="urn:corpo:http" event="http.response" id="pendingAnswer">
+          <content expr="({requestId:requestId,status:200,headers:{},body:{status:'pending',userCode:device.user_code,verificationUriComplete:device.verification_uri_complete}})" />
+        </send>
+      </onentry>
+      <transition event="poll" target="prepare">
+        <assign location="requestId" expr="_event.data.requestId" />
+        <assign location="phase" expr="'poll'" />
+        <assign location="retries" expr="0" />
+      </transition>
+    </state>
+    <state id="discarded">
+      <onentry>
+        <assign location="status" expr="'discarded'" />
+        <send type="urn:corpo:http" event="http.response" id="discardedAnswer">
+          <content expr="({requestId:requestId,status:502,headers:{},body:{error:'token_not_dpop_bound'}})" />
+        </send>
+      </onentry>
+      <transition event="connect" target="discover">
+        <assign location="requestId" expr="_event.data.requestId" />
+      </transition>
+    </state>
+    <state id="connected">
+      <onentry>
+        <assign location="status" expr="'connected'" />
+        <assign location="retries" expr="0" />
+        <send type="urn:corpo:http" event="http.response" id="connectedAnswer">
+          <content expr="({requestId:requestId,status:200,headers:{},body:{status:'connected',tokenType:tokens.token_type,refreshed:phase==='refresh',refreshToken:typeof tokens.refresh_token==='string'}})" />
+        </send>
+      </onentry>
+      <transition event="call" target="callPrepare">
+        <assign location="requestId" expr="_event.data.requestId" />
+      </transition>
+      <!-- Connecting again starts over: a new attestation (of the key the platform
+           holds now), a new challenge, a new token. -->
+      <transition event="connect" target="discover">
+        <assign location="requestId" expr="_event.data.requestId" />
+        <assign location="tokens" expr="null" />
+        <assign location="phase" expr="'connect'" />
+      </transition>
+      <!-- Refreshing starts with an attestation of the key the platform holds now. -->
+      <transition event="refresh" cond="!!tokens &amp;&amp; typeof tokens.refresh_token==='string'" target="attest">
+        <assign location="requestId" expr="_event.data.requestId" />
+        <assign location="phase" expr="'refresh'" />
+      </transition>
+    </state>
+    <state id="callPrepare">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="callJti">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="callClock">
+        <assign location="jtis" expr="jtis.concat([_event.data.values[0]])" />
+      </transition>
+    </state>
+    <state id="callClock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="callNow">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="callHash">
+        <assign location="now" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- RFC 9449 7: the proof for the resource carries ath, the token's hash. -->
+    <state id="callHash">
+      <onentry>
+        <send type="urn:corpo:crypto" event="hash" id="ath">
+          <content expr="({value:tokens.access_token})" />
+        </send>
+      </onentry>
+      <transition event="hash.ok" target="callProof">
+        <assign location="answer" expr="_event.data.digest" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9449-b0141">rfc9449-b0141</h:a></h:p></h:aside>
+    </state>
+    <state id="callProof">
+      <onentry>
+        <send type="urn:corpo:crypto" event="sign" id="callProof">
+          <content expr="({keyRef:'instance',type:'dpop+jwt',claims:{htm:'POST',htu:cfg.resource,iat:now,jti:jtis[jtis.length-1],ath:answer}})" />
+        </send>
+      </onentry>
+      <transition event="sign.ok" target="calling">
+        <assign location="proof" expr="_event.data.jwt" />
+      </transition>
+    </state>
+    <state id="calling">
+      <onentry>
+        <send type="urn:corpo:client" event="client.request" id="resource">
+          <content expr="({url:cfg.resource,method:'POST',bearer:tokens.access_token,dpop:proof,json:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'whoami'}}})" />
+        </send>
+      </onentry>
+      <!-- RFC 9449 7.1: the client reads the DPoP challenge's algs and ignores
+           parameters it does not know. -->
+      <transition event="client.response" target="connected">
+        <assign location="algorithms" expr="(function(challenge){var m=/(?:^|,\s*)DPoP ([^]*)$/.exec(challenge||'');if(!m)return '';var a=/(?:^|,\s*)algs=&quot;([^&quot;]*)&quot;/.exec(m[1]);return a?a[1]:'';})(_event.data.challenge)" />
+        <send type="urn:corpo:http" event="http.response" id="called">
+          <content expr="({requestId:requestId,status:_event.data.status,headers:{},body:_event.data.body})" />
+        </send>
+      </transition>
+      <transition event="error.communication" target="connected" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc9449-b0157">rfc9449-b0157</h:a></h:p></h:aside>
+    </state>
+    <state id="failed">
+      <onentry>
+        <assign location="status" expr="'failed'" />
+        <send type="urn:corpo:http" event="http.response" id="failedAnswer">
+          <content expr="({requestId:requestId,status:502,headers:{},body:{error:'connect_failed',reason:failure}})" />
+        </send>
+      </onentry>
+    </state>
+  </state>
+</scxml>

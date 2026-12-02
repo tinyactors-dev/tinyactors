@@ -18,6 +18,7 @@
   <script src="server-common.js" />
   <state id="run" initial="registration">
     <onentry>
+      <assign location="redirect" expr="redirectURIOf(target, context)" />
       <send event="verify.deadline" id="deadline" delay="120s" />
     </onentry>
     <transition event="verify.deadline" target="done">

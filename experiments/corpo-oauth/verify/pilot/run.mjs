@@ -25,14 +25,13 @@
 // A live run also records every reply (verify/pilot/log/<name>.recording.json);
 // --replay judges that recording again with the current charts and sends
 // nothing, so a judgement fixed after a run costs the target no request.
-import {execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {compileCharts, Host} from '@tinyactors/node';
 import {readTarget, chartClaims} from '../run.mjs';
 import {loadContracts, messageSchema, validate} from '../contract.mjs';
-import {sxmlPath} from '../../toolchain.mjs';
+import {evidenceStamp} from '../documents.mjs';
 import {httpProbe, tlsProbe, cryptoProbe, clockProbe} from '../probes.mjs';
 import {PoliteNetwork, ReplayNetwork, USER_AGENT} from './network.mjs';
 
@@ -84,7 +83,7 @@ function withTimeout(promise, ms, what) {
   return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(Error(what + ' timed out')), ms); })]).finally(() => clearTimeout(timer));
 }
 
-// The I/O processors, each message checked against verify/contracts/processors.xml.
+// The I/O processors, each message checked against verify/contracts/processors.xsd.
 function processors({contracts, implementations, violations, hostRef}) {
   const result = {};
   for (const {name, uri} of contracts.processors) {
@@ -121,16 +120,10 @@ function processors({contracts, implementations, violations, hostRef}) {
   return result;
 }
 
-// verify/contracts/processors.xml and the pilot's own contracts
-// (verify/pilot/contracts/*.xml, in the same format), as one.
+// verify/contracts/processors.xsd, which holds the pilot's manual-sign-in
+// binding too.
 function pilotContracts() {
-  const contracts = loadContracts();
-  for (const name of ['manual-sign-in.xml']) {
-    const extra = JSON.parse(execFileSync(sxmlPath(), ['xquery', '--context-item=' + join(here, 'contracts', name), '--method=json', join(verifyDirectory, 'contracts/processors-json.xq')], {encoding: 'utf8'}));
-    contracts.processors.push(...extra.processors.filter(processor => !contracts.processors.some(known => known.uri === processor.uri)));
-    contracts.messages.push(...extra.messages.filter(message => !contracts.messages.some(known => known.id === message.id)));
-  }
-  return contracts;
+  return loadContracts();
 }
 
 function combine(entries) {
@@ -221,10 +214,6 @@ function applicableClaims(applicabilities) {
 
 const escape = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
-function fingerprint() {
-  try { return execFileSync('python3', [join(project, 'fingerprint.py')], {encoding: 'utf8'}).trim(); } catch { return 'unknown'; }
-}
-
 function counts(report) {
   const result = {};
   for (const status of Object.values(report.verdicts)) result[status] = (result[status] || 0) + 1;
@@ -239,7 +228,7 @@ export function writeReport(report, out) {
   const count = counts(report);
   const href = chart => (existsSync(join(here, 'charts', chart + '.scxml')) ? 'verify/pilot/charts/' : 'verify/charts/') + chart + '.scxml';
   const xml = ['<?xml version="1.0" encoding="utf-8"?>',
-    `<t:results xmlns:t="urn:corpo:tests" kind="verifier-pilot" phase="A" target="${escape(target.name)}" roles="${escape(target.roles.join(' '))}" profile="${escape(target.profile)}" engine="tinyactors-embedded" fingerprint="${fingerprint()}" started="${report.started}" finished="${report.finished}" passed="${count.passed || 0}" failed="${count.failed || 0}" debatable="${count.debatable}" needs-sign-in="${count['needs-sign-in'] || 0}" not-claimed="${count['not-claimed'] || 0}" not-observable="${count['not-observable'] || 0}" unchecked="${report.unchecked.length}" violations="${report.violations.length}" requests="${report.network.exchanges}" replayed="${report.replayed}" user-agent="${escape(report.userAgent)}">`];
+    `<t:results xmlns:t="urn:corpo:tests" kind="verifier-pilot" phase="A" target="${escape(target.name)}" roles="${escape(target.roles.join(' '))}" profile="${escape(target.profile)}" engine="tinyactors-embedded" ${evidenceStamp()} started="${report.started}" finished="${report.finished}" passed="${count.passed || 0}" failed="${count.failed || 0}" debatable="${count.debatable}" needs-sign-in="${count['needs-sign-in'] || 0}" not-claimed="${count['not-claimed'] || 0}" not-observable="${count['not-observable'] || 0}" unchecked="${report.unchecked.length}" violations="${report.violations.length}" requests="${report.network.exchanges}" replayed="${report.replayed}" user-agent="${escape(report.userAgent)}">`];
   for (const path of report.paths) xml.push(`  <t:path host="${escape(path.host)}" intercepted="${path.intercepted}" public-root="${path.publicRoot}">${escape((path.chain || []).map(c => c.subject).join(' < '))}</t:path>`);
   for (const [host, used] of Object.entries(report.network.used)) xml.push(`  <t:requests host="${escape(host)}" sent="${used}" budget="${report.network.budgets[host]}"/>`);
   if (report.network.stopped) xml.push(`  <t:stopped>${escape(report.network.stopped)}</t:stopped>`);

@@ -1,5 +1,5 @@
 import {actorRuntimes} from './testing/test-tools.mjs';
-import {authorizationURL} from './testing/authorization-navigation.mjs';
+import {authorizationURL,signInFirst,startAfterSignIn} from './testing/authorization-navigation.mjs';
 import { XStateHost } from './xstate-runtime.mjs';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -19,15 +19,17 @@ for(const [engine,Type] of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactor
   await driver.register();const client=(await adapters.perform('urn:corpo:store','get',{namespace:'clients',key:driver.clientId},'test-inspection'))[1].value;
   const peer={...client,client_id:'legacy-mcp-client'};await adapters.perform('urn:corpo:store','insert',{namespace:'clients',key:peer.client_id,value:peer},'test-inspection');
   const makeReq=()=>({client_id:peer.client_id,redirect_uri:peer.redirect_uris[0],response_type:'code',prompt:'consent',scope:'mcp:read profile',resource:driver.cfg.resource,code_challenge:hash(random()),code_challenge_method:'S256',state:random(),browserBinding:random(),flow:random()});
-  const strict=await driver.start('authorize',makeReq());assert.equal(authorizationURL(strict.response).searchParams.get('error'),'invalid_scope');
+  const strict=await startAfterSignIn(driver,adapters,makeReq());assert.equal(authorizationURL(strict.response).searchParams.get('error'),'invalid_scope');
   driver.cfg.compatibilityProfiles=compatibilityProfiles().map(p=>({...p,enabled:true}));
   const allowed=await driver.start('authorize',makeReq());assert.ok(allowed.response.headers.Location.startsWith(driver.cfg.googleAuthorization));
   assert.ok(audits.some(e=>e.profile==='legacy-extra-scope' && e.peer===peer.client_id));
   assert.ok(audits.some(e=>e.profile==='upstream-advertised-scope-rejected'));
   assert.equal(authorizationURL(allowed.response).searchParams.get('scope'),'openid');
-  const ordinary=await driver.start('authorize',{...makeReq(),client_id:driver.clientId});assert.equal(authorizationURL(ordinary.response).searchParams.get('error'),'invalid_scope');
+  // An erroneous request also goes to the sign-in first (docs/PLAN.md decision 12): the allowed one reaches consent after it.
+  assert.equal((await signInFirst(driver,adapters,allowed)).body.view,'consent');
+  const ordinary=await startAfterSignIn(driver,adapters,{...makeReq(),client_id:driver.clientId});assert.equal(authorizationURL(ordinary.response).searchParams.get('error'),'invalid_scope');
   const expired=compatibilityProfiles().map(p=>({...p,enabled:true,expires:'2020-01-01'}));driver.cfg.compatibilityProfiles=expired;
-  const expiry=await driver.start('authorize',makeReq());assert.equal(authorizationURL(expiry.response).searchParams.get('error'),'invalid_scope');
+  const expiry=await startAfterSignIn(driver,adapters,makeReq());assert.equal(authorizationURL(expiry.response).searchParams.get('error'),'invalid_scope');
   driver.cfg.compatibilityProfiles=compatibilityProfiles().map(p=>({...p,enabled:true}));
   const legacy={...client,client_id:'legacy-oauth20-client'};await adapters.perform('urn:corpo:store','insert',{namespace:'clients',key:legacy.client_id,value:legacy},'test-inspection');driver.clientId=legacy.client_id;
   const grant=await driver.authorize({oauthOnly:true});

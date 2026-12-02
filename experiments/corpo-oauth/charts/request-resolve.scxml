@@ -22,6 +22,9 @@
     </onexit>
     <transition event="request.deadline" target="failure" />
     <state id="choose">
+      <!-- RFC 9101 10.5: a client or a deployment that requires signed Request
+           Objects has every authorization request without one rejected. -->
+      <transition cond="cfg.features.requestObjects &amp;&amp; !req.request &amp;&amp; !req.request_uri &amp;&amp; signedRequestObjectRequired(cfg,client)" target="required" />
       <transition cond="!cfg.features.requestObjects || (!req.request &amp;&amp; !req.request_uri)" target="resolved" />
       <transition cond="!!req.request &amp;&amp; !!req.request_uri" target="invalid" />
       <transition cond="typeof req.request_uri==='string' &amp;&amp; Array.isArray(client.request_uris) &amp;&amp; client.request_uris.some(function(value){return value===req.request_uri;})" target="fetch" />
@@ -86,7 +89,11 @@
       </h:aside>
     </state>
     <state id="proof">
-      <transition cond="decoded.header.alg==='none' &amp;&amp; decoded.unsecured &amp;&amp; (!client.request_object_signing_alg || client.request_object_signing_alg==='none')" target="requestTime" />
+      <!-- RFC 9101 4 and 10.5: an object under RFC 9101's rules is signed (and
+           perhaps encrypted); alg none is refused there and wherever signed
+           objects are required. OIDC Core 6.1 keeps unsigned objects for the
+           OpenID requests of other clients. -->
+      <transition cond="decoded.header.alg==='none' &amp;&amp; decoded.unsecured &amp;&amp; (!client.request_object_signing_alg || client.request_object_signing_alg==='none') &amp;&amp; !jarStrict(cfg,client,req)" target="requestTime" />
       <transition cond="decoded.header.alg==='RS256' &amp;&amp; !decoded.unsecured &amp;&amp; (!client.request_object_signing_alg || client.request_object_signing_alg==='RS256')" target="keySource" />
       <transition target="invalid" />
       <h:aside class="specification-links">
@@ -161,7 +168,7 @@
     </state>
     <state id="assemble">
       <onentry>
-        <assign location="req" expr="assembleRequest(req,decoded.claims)" />
+        <assign location="req" expr="assembleRequest(req,decoded.claims,jarStrict(cfg,client,req))" />
       </onentry>
       <transition target="resolved" />
       <h:aside class="specification-links">
@@ -179,6 +186,11 @@
     <final id="resolved">
       <donedata>
         <content expr="({ok:true,request:req,signedRedirectUri:signedRedirectUri})" />
+      </donedata>
+    </final>
+    <final id="required">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_request'})" />
       </donedata>
     </final>
     <final id="invalid">

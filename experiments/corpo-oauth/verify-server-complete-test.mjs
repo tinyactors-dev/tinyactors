@@ -23,6 +23,8 @@ const source = 'scenarios/verify-server-complete.xml';
 execFileSync(sxmlPath(), ['validate', '--schema', 'schemas/features.xsd', source]);
 const cases = JSON.parse(execFileSync(sxmlPath(), ['xquery', '--context-item=' + source, '--method=json', 'queries/features-json.xq'], {encoding: 'utf8'}));
 const fingerprint = execFileSync('python3', ['fingerprint.py'], {encoding: 'utf8'}).trim();
+// The verifier stamps its evidence with this project's source fingerprint only when given it.
+process.env.OAUTH_VERIFY_FINGERPRINT = fingerprint;
 const checks = [];
 const check = (name, condition, detail = '') => { assert.ok(condition, name + (detail ? ': ' + detail : '')); checks.push(name); };
 const counts = report => Object.values(report.verdicts).reduce((all, status) => ({...all, [status]: (all[status] || 0) + 1}), {});

@@ -20,6 +20,7 @@
     <data id="interval" expr="5" />
     <data id="polls" expr="0" />
     <data id="slowDowns" expr="0" />
+    <data id="timeouts" expr="0" />
     <data id="tokens" expr="null" />
     <data id="status" expr="'idle'" />
     <data id="failure" expr="''" />
@@ -28,7 +29,7 @@
   <!-- Where the device is, in any state: what its screen would show. -->
   <transition event="status">
     <send type="urn:corpo:http" event="http.response" id="statusAnswer">
-      <content expr="({requestId:_event.data.requestId,status:200,headers:{},body:Object.assign({status:status,interval:interval,polls:polls,slowDowns:slowDowns},tokens?{scope:tokens.scope}:{},failure?{reason:failure}:{})})" />
+      <content expr="({requestId:_event.data.requestId,status:200,headers:{},body:Object.assign({status:status,interval:interval,polls:polls,slowDowns:slowDowns,timeouts:timeouts},tokens?{scope:tokens.scope}:{},failure?{reason:failure}:{})})" />
     </send>
   </transition>
   <state id="idle">
@@ -104,9 +105,19 @@
     <transition event="client.response" cond="_event.data.status===400 &amp;&amp; _event.data.body.error==='expired_token'" target="ended">
       <assign location="status" expr="'expired'" />
     </transition>
-    <transition event="client.response error.communication" target="failed">
+    <!-- RFC 8628 3.5: "On encountering a connection timeout, clients MUST
+         unilaterally reduce their polling frequency before retrying": the interval
+         doubles for this and every later poll. -->
+    <transition event="error.communication" target="waiting">
+      <assign location="interval" expr="interval*2" />
+      <assign location="timeouts" expr="timeouts+1" />
+    </transition>
+    <!-- "If the client receives an error response with any other error code, it
+         MUST stop polling." -->
+    <transition event="client.response" target="failed">
       <assign location="failure" expr="'The token endpoint answered '+(_event.data &amp;&amp; _event.data.body &amp;&amp; _event.data.body.error || 'nothing')" />
     </transition>
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc8628-b0148">rfc8628-b0148</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8628-b0149">rfc8628-b0149</h:a></h:p></h:aside>
   </state>
   <state id="authorized">
     <transition event="call" target="calling">

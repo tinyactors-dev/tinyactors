@@ -3,36 +3,21 @@
 // loopback listener), and mutants, each a small change at that frontend.
 // None of this is the verifier: it is what the verifier is pointed at.
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
+import {createCA} from '../certificates.mjs';
 import http from 'node:http';
 import https from 'node:https';
-import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 
-// A CA and certificates it issues, made with openssl in a temporary directory.
+// A CA and certificates it issues, made in process (verify/certificates.mjs).
 export function makeCA() {
-  const directory = mkdtempSync(join(tmpdir(), 'verify-server-ca-'));
-  const run = args => execFileSync('openssl', args, {cwd: directory, stdio: 'pipe'});
-  run(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=Verifier Test CA']);
-  let serial = 1;
+  const authority = createCA({commonName: 'Verifier Test CA'});
   return {
-    directory,
-    ca: readFileSync(join(directory, 'ca.pem'), 'utf8'),
+    ca: authority.cert,
     // A leaf for the names, signed by this CA (or self-signed with selfSigned).
-    issue(names, {selfSigned = false} = {}) {
-      const id = 'leaf' + serial++;
-      const san = 'subjectAltName=' + names.map(name => /^[\d.]+$/.test(name) ? 'IP:' + name : 'DNS:' + name).join(',');
-      writeFileSync(join(directory, id + '.ext'), san + '\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n');
-      if (selfSigned) {
-        run(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', id + '.key', '-out', id + '.pem', '-days', '1', '-subj', '/CN=' + names[0], '-addext', san]);
-      } else {
-        run(['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', id + '.key', '-out', id + '.csr', '-subj', '/CN=' + names[0]]);
-        run(['x509', '-req', '-in', id + '.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-set_serial', String(serial + 100), '-days', '1', '-out', id + '.pem', '-extfile', id + '.ext']);
-      }
-      return {key: readFileSync(join(directory, id + '.key'), 'utf8'), cert: readFileSync(join(directory, id + '.pem'), 'utf8')};
-    },
-    close() { rmSync(directory, {recursive: true, force: true}); },
+    issue: (names, {selfSigned = false} = {}) => authority.issue(names, {selfSigned, days: 1}),
+    close() {},
   };
 }
 

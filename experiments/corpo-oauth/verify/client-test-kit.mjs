@@ -9,6 +9,11 @@ import {execFile,execFileSync} from 'node:child_process';
 import {writeFileSync,mkdirSync} from 'node:fs';
 import {availableParallelism} from 'node:os';
 import {sxmlPath} from '../toolchain.mjs';
+import {sourceFingerprint} from '../testing/source-fingerprint.mjs';
+
+// The verifier's runs (child processes) stamp their evidence with this
+// project's source fingerprint, which its ledger compares, only when given it.
+process.env.OAUTH_VERIFY_FINGERPRINT ??= sourceFingerprint();
 
 export function suite(xmlFile) {
   execFileSync(sxmlPath(),['validate','--schema','schemas/features.xsd',xmlFile]);

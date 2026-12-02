@@ -345,10 +345,16 @@
     </state>
     <state id="issuedConduct">
       <onentry>
+        <!-- No token was issued (a target the verifier cannot sign in at, a flow
+             that failed earlier): nothing to judge the token response by. -->
+        <if cond="!issued || typeof issued.status !== 'number'">
+          <assign location="verdicts" expr="verdict(verdicts, 'issuedConduct', ['oauth21-17-b0210', 'oauth21-13-b0197', 'oauth21-17-b0069', 'oauth21-13-b0068', 'oauth21-17-b0256', 'oauth21-13-b0312', 'oauth21-17-b0070', 'oauth21-13-b0069', 'oauth21-13-b0653', 'oauth21-13-b0582', 'rfc8725-b0078', 'oauth21-17-b0429', 'oauth21-13-b0413', 'oauth21-17-b0440', 'oauth21-13-b0424', 'rfc6750-b0156', 'rfc6750-b0169', 'oauth21-17-b0727', 'oauth21-13-b0660', 'oauth21-17-b0639', 'oauth21-17-b0720', 'oauth21-17-b0200', 'oauth21-13-b0187', 'oauth21-17-b0312', 'oauth21-13-b0325', 'oauth21-17-b0482', 'oauth21-13-b0462', 'oauth21-17-b0483', 'oauth21-13-b0463', 'oauth21-17-b0063', 'oauth21-13-b0062', 'oauth21-17-b0075', 'oauth21-13-b0073', 'oauth21-17-b0332', 'oauth21-13-b0318', 'rfc6750-b0147'], 'not-observable', 'no token was issued, so there is no token response to judge: ' + describe(issued))" />
+        <else />
         <assign location="verdicts" expr="judge(verdicts, 'issuedConduct', ['oauth21-17-b0210', 'oauth21-13-b0197', 'oauth21-17-b0069', 'oauth21-13-b0068', 'oauth21-17-b0256', 'oauth21-13-b0312', 'oauth21-17-b0070', 'oauth21-13-b0069', 'oauth21-13-b0653', 'oauth21-13-b0582', 'rfc8725-b0078'], (jsonObject(issued) !== null &amp;&amp; typeof jsonObject(issued).scope === 'string'), ('scope ' + JSON.stringify(jsonObject(issued) &amp;&amp; jsonObject(issued).scope) + ' in the token response, requested ' + JSON.stringify(scopeOf(target))))" />
         <assign location="verdicts" expr="judge(verdicts, 'issuedConduct', ['oauth21-17-b0429', 'oauth21-13-b0413', 'oauth21-17-b0440', 'oauth21-13-b0424', 'rfc6750-b0156', 'rfc6750-b0169'], (issued &amp;&amp; cookieLeak(issued) === ''), (cookieLeak(issued) || (issued.cookies.length ? issued.cookies.length + ' cookies, each Secure and none holding a token' : 'no cookie on the token response')))" />
         <assign location="verdicts" expr="judge(verdicts, 'issuedConduct', ['oauth21-17-b0727', 'oauth21-13-b0660', 'oauth21-17-b0639', 'oauth21-17-b0720', 'oauth21-17-b0200', 'oauth21-13-b0187', 'oauth21-17-b0312', 'oauth21-13-b0325'], (isJSON(issued) &amp;&amp; issued.status === 200), ('a form-encoded request with redirect_uri answered as JSON: ' + describe(issued)))" />
         <assign location="verdicts" expr="judge(verdicts, 'issuedConduct', ['oauth21-17-b0482', 'oauth21-13-b0462', 'oauth21-17-b0483', 'oauth21-13-b0463', 'oauth21-17-b0063', 'oauth21-13-b0062', 'oauth21-17-b0075', 'oauth21-13-b0073', 'oauth21-17-b0332', 'oauth21-13-b0318', 'rfc6750-b0147'], (credentialStrength(jsonObject(issued), tokens.confidential) === ''), (credentialStrength(jsonObject(issued), tokens.confidential) || 'tokens long enough for 128 bits and unique between grants'))" />
+        </if>
       </onentry>
       <transition target="confidentialBare" />
       <h:aside class="specification-links">
@@ -503,6 +509,8 @@
       <onentry>
         <assign location="verdicts" expr="judgeResponse(response, verdicts, 'crossOriginAnswered', ['oauth21-17-b0189', 'oauth21-17-b0612', 'rfc9700-b0143'], (typeof header(response, 'access-control-allow-origin') === 'string'), ('a browser-based client\'s request from its own origin, ' + parseURL(publicClient.redirect_uri).origin + ': Access-Control-Allow-Origin ' + JSON.stringify(header(response, 'access-control-allow-origin'))))" />
       </onentry>
+      <!-- Without dynamic registration the verifier has no client_secret_post client to try. -->
+      <transition cond="!claimed(target, 'dynamic-registration') || !context.metadata.registration_endpoint" target="postRefused" />
       <transition target="postGate" />
       <h:aside class="specification-links">
         <h:p><h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0189">oauth21-17-b0189</h:a> <h:a rel="specification" href="../../claims/registry.xml#oauth21-17-b0612">oauth21-17-b0612</h:a> <h:a rel="specification" href="../../claims/registry.xml#rfc9700-b0143">rfc9700-b0143</h:a></h:p>
@@ -524,7 +532,7 @@
     </state>
     <state id="postRefused">
       <onentry>
-        <assign location="verdicts" expr="judgeResponse(response, verdicts, 'postRefused', ['oauth21-17-b0153', 'oauth21-13-b0143', 'oauth21-17-b0154', 'oauth21-13-b0144', 'oauth21-17-b0155', 'oauth21-13-b0145'], (false), ('a client_secret_post client: ' + describe(response)))" />
+        <assign location="verdicts" expr="!claimed(target, 'dynamic-registration') || !context.metadata.registration_endpoint ? verdict(verdicts, 'postRefused', ['oauth21-17-b0153', 'oauth21-13-b0143', 'oauth21-17-b0154', 'oauth21-13-b0144', 'oauth21-17-b0155', 'oauth21-13-b0145'], 'not-observable', 'the target offers no dynamic registration, so the verifier has no client_secret_post client to try (a provisioning binding would give one)') : Array.isArray(context.metadata.token_endpoint_auth_methods_supported) &amp;&amp; context.metadata.token_endpoint_auth_methods_supported.indexOf('client_secret_post') &lt; 0 ? verdict(verdicts, 'postRefused', ['oauth21-17-b0153', 'oauth21-13-b0143', 'oauth21-17-b0154', 'oauth21-13-b0144', 'oauth21-17-b0155', 'oauth21-13-b0145'], 'not-claimed', 'the metadata does not advertise client_secret_post: ' + JSON.stringify(context.metadata.token_endpoint_auth_methods_supported)) : judgeResponse(response, verdicts, 'postRefused', ['oauth21-17-b0153', 'oauth21-13-b0143', 'oauth21-17-b0154', 'oauth21-13-b0144', 'oauth21-17-b0155', 'oauth21-13-b0145'], (false), ('a client_secret_post client: ' + describe(response)))" />
       </onentry>
       <transition target="done" />
       <h:aside class="specification-links">

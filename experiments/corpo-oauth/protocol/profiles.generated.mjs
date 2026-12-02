@@ -1,4 +1,4 @@
-export const sourceSHA256="11ee492b6933b7da6c6bd08a596e917e6452a6df3cb65a65ca40737b77dc3b45";
+export const sourceSHA256="4f09e1857bddf9269d245121e80d733c78c21eace6a76b08f45e93ada9701503";
 export const profiles=[
   {
     "id": "oauth21",
@@ -69,7 +69,8 @@ export const profiles=[
       "refresh_token",
       "implicit",
       "client_credentials",
-      "urn:ietf:params:oauth:grant-type:device_code"
+      "urn:ietf:params:oauth:grant-type:device_code",
+      "urn:ietf:params:oauth:grant-type:jwt-bearer"
     ],
     "optional": [
       "claims-parameter",
@@ -120,7 +121,12 @@ export const profiles=[
       "mtls-client-auth",
       "es256-signing",
       "dpop-access-binding",
-      "client-attestation"
+      "client-attestation",
+      "jwt-bearer-grant",
+      "dpop-nonce",
+      "dpop-code-binding",
+      "jwt-secured-authorization-request",
+      "resource-client-attestation"
     ]
   }
 ];

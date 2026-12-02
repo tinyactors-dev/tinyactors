@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- JSON as XML: the types every contract is written with (docs/CONTRACTS.md).
+     A message is validated as the fn:json-to-xml form of its JSON (XPath and
+     XQuery Functions 3.1, 17.5.1): an object is a map element, its members are
+     child elements named for their JSON type (map, array, string, number,
+     boolean, null), each with its name in @key. This file is shared: a byte for
+     byte copy is verify/contracts/json.xsd, so the verifier ships on its own. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:j="http://www.w3.org/2005/xpath-functions"
+  targetNamespace="http://www.w3.org/2005/xpath-functions" elementFormDefault="qualified" version="1.1">
+
+  <!-- The document element of every contract instance. Its type is abstract: an
+       instance names its contract with xsi:type (or the validator's type option). -->
+  <xs:element name="map" type="j:contract"/>
+  <xs:complexType name="contract" abstract="true">
+    <xs:annotation>
+      <xs:documentation>Every contract: a message, a browser input or a definition extends it.</xs:documentation>
+    </xs:annotation>
+  </xs:complexType>
+
+  <xs:complexType name="message" abstract="true">
+    <xs:annotation>
+      <xs:documentation>A message between a chart and an I/O processor: {type, event, data}, exactly those keys, type the processor's URI, event its name, data an object.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:contract">
+        <xs:assert test="every $key in */@key satisfies $key = ('type', 'event', 'data')"/>
+        <xs:assert test="j:string[@key = 'type'] and j:string[@key = 'event'] and j:map[@key = 'data']"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="input" abstract="true">
+    <xs:annotation>
+      <xs:documentation>An input the application sends a chart: {event, data}, exactly those keys.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:contract">
+        <xs:assert test="every $key in */@key satisfies $key = ('event', 'data')"/>
+        <xs:assert test="j:string[@key = 'event'] and j:map[@key = 'data']"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <!-- Members. Each type carries the optional key of a member of an object. -->
+  <xs:complexType name="string">
+    <xs:simpleContent>
+      <xs:extension base="xs:string"><xs:attribute name="key"/></xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:complexType name="non-empty-string">
+    <xs:simpleContent>
+      <xs:restriction base="j:string"><xs:minLength value="1"/></xs:restriction>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:complexType name="number">
+    <xs:annotation>
+      <xs:documentation>A JSON number, as written (json-to-xml keeps the lexical form), read as an xs:double.</xs:documentation>
+    </xs:annotation>
+    <xs:simpleContent>
+      <xs:extension base="xs:double"><xs:attribute name="key"/></xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:complexType name="integer">
+    <xs:annotation>
+      <xs:documentation>A number with no fractional part (JSON Schema's integer).</xs:documentation>
+    </xs:annotation>
+    <xs:simpleContent>
+      <xs:restriction base="j:number"><xs:assertion test="$value = floor($value)"/></xs:restriction>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:complexType name="boolean">
+    <xs:simpleContent>
+      <xs:extension base="xs:boolean"><xs:attribute name="key"/></xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:complexType name="null">
+    <xs:attribute name="key"/>
+  </xs:complexType>
+
+  <!-- Arrays of strings, the common case. -->
+  <xs:complexType name="strings">
+    <xs:sequence>
+      <xs:element name="string" type="j:string" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="key"/>
+  </xs:complexType>
+  <xs:complexType name="non-empty-strings">
+    <xs:annotation>
+      <xs:documentation>An array of strings none of which is empty (the array itself may be).</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="string" type="j:non-empty-string" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="key"/>
+  </xs:complexType>
+
+  <xs:complexType name="string-map">
+    <xs:annotation>
+      <xs:documentation>An object whose members are all strings (HTTP headers, a form).</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="string" type="j:string" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="key"/>
+  </xs:complexType>
+
+  <!-- Free-form JSON: any object, any array, any value (claims, a JWK, a body). -->
+  <xs:group name="any">
+    <xs:choice>
+      <xs:element name="map" type="j:any-map"/>
+      <xs:element name="array" type="j:any-array"/>
+      <xs:element name="string" type="j:string"/>
+      <xs:element name="number" type="j:number"/>
+      <xs:element name="boolean" type="j:boolean"/>
+      <xs:element name="null" type="j:null"/>
+    </xs:choice>
+  </xs:group>
+  <xs:complexType name="any-map">
+    <xs:group ref="j:any" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:attribute name="key"/>
+  </xs:complexType>
+  <xs:complexType name="any-array">
+    <xs:group ref="j:any" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:attribute name="key"/>
+  </xs:complexType>
+</xs:schema>

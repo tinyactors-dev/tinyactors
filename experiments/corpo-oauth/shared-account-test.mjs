@@ -1,5 +1,5 @@
 import {actorRuntimes} from './testing/test-tools.mjs';
-import {authorizationURL,isAuthorizationNavigation} from './testing/authorization-navigation.mjs';
+import {authorizationURL,isAuthorizationNavigation,startAfterSignIn} from './testing/authorization-navigation.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -33,7 +33,8 @@ for(const [name,Type] of actorRuntimes([['cli',CLIHost],['tinyactors',EmbeddedHo
   assert.equal(identity.claims.sub,oidc.subject,'OIDC ID and access token subjects match');
   assert.equal(oidc.subject,strict.subject,'Both issuers resolve the durable shared local account');
 
-  const forbidden=await strict.driver.start('authorize',{client_id:strict.driver.clientId,redirect_uri:'https://mcp-client.example/callback',response_type:'code',scope:'openid mcp:read',code_challenge:hash(random()),code_challenge_method:'S256',browserBinding:random(),flow:random()});
+  // Its error goes back to the client after the sign-in (docs/PLAN.md decision 12).
+  const forbidden=await startAfterSignIn(strict.driver,strict.adapters,{client_id:strict.driver.clientId,redirect_uri:'https://mcp-client.example/callback',response_type:'code',scope:'openid mcp:read',code_challenge:hash(random()),code_challenge_method:'S256',browserBinding:random(),flow:random()});
   assert.ok(isAuthorizationNavigation(forbidden.response));
   assert.equal(authorizationURL(forbidden.response).searchParams.get('error'),'invalid_scope','Strict authorization rejects OpenID scope');
 

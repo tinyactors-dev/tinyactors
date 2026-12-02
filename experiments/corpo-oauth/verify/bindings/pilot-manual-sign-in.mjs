@@ -1,4 +1,4 @@
-// The manual-sign-in binding (verify/pilot/contracts/manual-sign-in.xml), for
+// The manual-sign-in binding (verify/contracts/processors.xsd, manual-sign-in), for
 // the third-party pilot's phase B (verify/pilot/PHASES.md): a person signs in
 // at the target on their own device, and this binding is how the verifier
 // talks to them, in the terminal the run is in. Written against the contract

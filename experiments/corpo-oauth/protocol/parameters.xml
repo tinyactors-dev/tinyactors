@@ -23,6 +23,8 @@
     <p:parameter name="request" repeat="false" />
     <p:parameter name="request_uri" repeat="false" />
     <p:parameter name="registration" repeat="false" />
+    <!-- RFC 9449 10: the authorization code's binding to a DPoP key (dpop-code-binding). -->
+    <p:parameter name="dpop_jkt" repeat="false" />
   </p:endpoint>
   <p:endpoint path="/token">
     <p:parameter name="client_id" repeat="false" />
@@ -39,6 +41,8 @@
     <p:parameter name="refresh_token" repeat="false" />
     <!-- RFC 8628 3.4: the device access token request (device-authorization-grant). -->
     <p:parameter name="device_code" repeat="false" />
+    <!-- RFC 7523 2.1: the JWT bearer authorization grant (jwt-bearer-grant). -->
+    <p:parameter name="assertion" repeat="false" />
   </p:endpoint>
   <!-- RFC 8628 3.1: the device authorization request (device-authorization-grant). -->
   <p:endpoint path="/device_authorization">

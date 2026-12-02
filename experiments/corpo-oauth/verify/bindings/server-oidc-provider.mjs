@@ -1,5 +1,5 @@
 // Bindings for oidc-provider (panva, npm) as a verifier target, written
-// against verify/contracts/processors.xml only. The sign-in binding drives
+// against verify/contracts/processors.xsd only. The sign-in binding drives
 // oidc-provider's development interactions: its login form (any login, with
 // the descriptor's account), then its consent form (prompt=consent; or its
 // abort link to refuse). It is a user agent: it follows the target's own redirects and keeps

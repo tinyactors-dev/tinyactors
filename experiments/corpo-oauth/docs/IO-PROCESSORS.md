@@ -2,7 +2,7 @@
 
 The public composition points are exported by `provider.mjs`. The protocol is the SCXML in `charts/`, with pure guards and claim construction in `protocol/policy.js`. The host schedules actors and timers. Processors perform external operations; they do not decide whether a client, identity, grant or token is authorized.
 
-`contracts/messages.xml` is authoritative for exact event names, fields and replies. `messages.schema.json` is its generated JSON Schema projection. Implement the complete request/reply inventory for the selected profile, including maintenance and optional authentication when enabled; implementing only the four obvious storage operations is insufficient.
+`contracts/messages.xsd` is authoritative for exact event names, fields and replies: an XSD 1.1 type per message, over the message's `fn:json-to-xml` form (`docs/CONTRACTS.md` says how to read and write one). There is no JSON Schema projection. Implement the complete request/reply inventory for the selected profile, including maintenance and optional authentication when enabled; implementing only the four obvious storage operations is insufficient.
 
 ## Required guarantees
 

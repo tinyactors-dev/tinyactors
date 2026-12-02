@@ -200,3 +200,4 @@ wVHclKh6GcALX8l                                                    experiments/*
 byId                                                               experiments/**/*  # corpo-oauth experiment
 pointerId                                                          experiments/**/*  # corpo-oauth experiment
 enableHttpPostMethods  experiments/corpo-oauth/docs/FINDINGS.md   # oidc-provider configuration option, not our name
+absoluteUri            experiments/corpo-oauth/**/*                # @tinyactors/sxml resolver API field

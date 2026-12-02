@@ -1,5 +1,5 @@
 // The lab's I/O processors: every message of the processor contract
-// (contracts/messages.xml), on WebCrypto and the lab's simulated network, for a
+// (contracts/messages.xsd), on WebCrypto and the lab's simulated network, for a
 // browser and for Node's tests alike. One instance serves one provider.
 //
 //   http      a fetch goes over world.fetch; a document is fetched the same way
@@ -106,7 +106,12 @@ export class LabProcessors {
       if(!this.platform)throw Error('No platform for '+this.name);
       // The session tells a platform with several contexts (a window and its
       // service worker, lab/browser-frontend.mjs) which one asks.
-      return this.platform.perform(event,d,String(session));
+      // Under Node every platform message is checked against its contract (testing/lab-contracts.mjs).
+      const contracts=globalThis.process?.versions?.node?await import('../testing/lab-contracts.mjs'):null;
+      contracts?.check(type,event,d);
+      const reply=await this.platform.perform(event,d,String(session));
+      contracts?.check(type,reply[0],reply[1]);
+      return reply;
     }
     if(type==='urn:corpo:authentication'){
       if(event==='authentication.start'){
@@ -137,6 +142,9 @@ export class LabProcessors {
       if(event==='random')return['random.ok',{values:Array.from({length:d.count},()=>this.random())}];
       if(event==='hash')return['hash.ok',{digest:await hash(d.value)}];
       if(event==='sign'&&d.keyRef==='self-issued')return['sign.ok',{jwt:await signJWT(this.selfIssued.privateKey,{alg:'RS256',typ:d.type},d.claims)}];
+      // A client instance's own key (instanceKey, {privateKey, jwk}): its DPoP proofs carry the public key in their header (RFC 9449 4.2); its attestation PoP JWTs do not.
+      // A party may hold one instance key per server (instanceKeys, by the origin of the proof's htu or aud; draft 12.5).
+      if(event==='sign'&&d.keyRef==='instance'){let audience='';try{audience=new URL(d.claims.htu||(Array.isArray(d.claims.aud)?d.claims.aud[0]:d.claims.aud)).origin}catch{}const key=this.instanceKeys?.get(audience)||this.instanceKey;if(!key)throw Error('This party holds no instance key');return['sign.ok',{jwt:await signJWT(key.privateKey,{alg:'RS256',typ:d.type,...(d.type==='dpop+jwt'?{jwk:key.jwk}:{})},d.claims)}]}
       if(event==='sign'&&d.keyRef==='client'){if(!this.clientKey)throw Error('This party holds no client key');return['sign.ok',{jwt:await signJWT(this.clientKey.privateKey,{alg:'RS256',typ:d.type,kid:this.clientKey.kid},d.claims)}]}
       if(event==='sign'&&d.algorithm==='ES256'&&d.keyRef==='corpo')return['sign.ok',{jwt:await signES256JWT(this.ecKey,{typ:d.type,kid:this.ecKey.kid},d.claims)}];
       if(event==='sign')return['sign.ok',{jwt:await this.sign(d.claims,d.type)}];
@@ -147,7 +155,7 @@ export class LabProcessors {
     if(type==='urn:corpo:store')return this.store(event,d);
     throw Error('Unhandled lab effect '+type+':'+event);
   }
-  /** A client's request (contracts/messages.xml, client.request): HTTPS only, the
+  /** A client's request (contracts/messages.xsd, client.request): HTTPS only, the
       certificate chain checked before anything is sent (RFC 6750 5.3, RFC 8414 6,
       RFC 9728 7.3), internal addresses refused for URLs that came from untrusted
       metadata (public: true; RFC 9728 7.7), and at most one credential: a bearer
@@ -174,18 +182,23 @@ export class LabProcessors {
       else throw Error('Unknown bearer method '+where);
     }
     if(d.basic!==undefined)headers.authorization='Basic '+btoa(encodeURIComponent(d.basic.client_id)+':'+encodeURIComponent(d.basic.client_secret));
+    // A DPoP-bound token goes with the DPoP scheme (RFC 9449 7.1); the proofs as their headers.
+    if(d.dpop!==undefined){if(headers.authorization?.startsWith('Bearer '))headers.authorization='DPoP '+d.bearer;headers.dpop=d.dpop}
+    if(d.clientAttestation!==undefined)headers['oauth-client-attestation']=d.clientAttestation;
+    if(d.clientAttestationPoP!==undefined)headers['oauth-client-attestation-pop']=d.clientAttestationPoP;
     let reply;
     try{reply=await this.world.fetch(target.href,{method:d.method,headers,form,json:d.json||null,from:this.name,verify:true})}
     catch(error){if(error.tls)return refused('TLS: '+error.tls);throw error}
     const challenge=reply.headers?.['WWW-Authenticate']||reply.headers?.['www-authenticate'];
     const contentType=reply.headers?.['Content-Type']||reply.headers?.['content-type'];
+    const dpopNonce=reply.headers?.['DPoP-Nonce']||reply.headers?.['dpop-nonce'],attestationChallenge=reply.headers?.['OAuth-Client-Attestation-Challenge']||reply.headers?.['oauth-client-attestation-challenge'];
     const object=reply.body&&typeof reply.body==='object'&&!Array.isArray(reply.body);
-    return['client.response',{status:reply.status,...(challenge?{challenge}:{}),...(contentType?{contentType}:{}),...(!object&&typeof reply.body==='string'&&reply.body?{text:reply.body}:{}),body:object?reply.body:{}}];
+    return['client.response',{status:reply.status,...(challenge?{challenge}:{}),...(typeof dpopNonce==='string'?{dpopNonce}:{}),...(typeof attestationChallenge==='string'?{attestationChallenge}:{}),...(contentType?{contentType}:{}),...(!object&&typeof reply.body==='string'&&reply.body?{text:reply.body}:{}),body:object?reply.body:{}}];
   }
   store(event,d) {
     const key=JSON.stringify([d.namespace,d.key]),record=this.records.get(key);
     const secretCollision=()=>d.namespace==='clients'&&typeof d.value?.client_secret_hash==='string'&&[...this.records].some(([other,r])=>other!==key&&JSON.parse(other)[0]==='clients'&&r.value?.client_secret_hash===d.value.client_secret_hash);
-    if(event==='collect-budget'){let removed=0;for(const [k,v] of this.records)if(JSON.parse(k)[0]==='auth-budget'&&v.value.expires<=d.now){this.records.delete(k);removed++}return['collect-budget.ok',{removed}]}
+    if(event==='collect-budget'){let removed=0;for(const [k,v] of this.records)if(['auth-budget','client-assertions','dpop-proofs','grant-assertions','attestation-challenges','dpop-nonces'].includes(JSON.parse(k)[0])&&v.value.expires<=d.now){this.records.delete(k);removed++}return['collect-budget.ok',{removed}]}
     if(event==='list'){
       if(d.namespace!=='families'||typeof d.subject!=='string'||!d.subject||!Number.isInteger(d.limit)||d.limit<1||d.limit>1000||(d.cursor!==undefined&&typeof d.cursor!=='string'))throw Error('Invalid subject-scoped grant list');
       const rows=[...this.records].map(([k,r])=>[JSON.parse(k),r]).filter(([[namespace,id],r])=>namespace==='families'&&r.value.subject===d.subject&&id>(d.cursor??'')).map(([[,id],r])=>({key:id,version:r.version,value:copy(r.value)})).sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);

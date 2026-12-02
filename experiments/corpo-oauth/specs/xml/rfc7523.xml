@@ -1,0 +1,667 @@
+<s:spec xmlns:s="urn:corpo:specs" xml:id="rfc7523" title="JWT Profile for Client Authentication and Grants" source="https://www.rfc-editor.org/rfc/rfc7523.txt" sha256="ae24f77a8fc4338903c805c6ace38def1f23d40194aea87b123b13c5b3d2d915" format="text"><s:block xml:id="rfc7523-b0004" source-fragment="" source-path="paragraph[4]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Internet Engineering Task Force (IETF)                          M. Jones
+Request for Comments: 7523                                     Microsoft
+Category: Standards Track                                    B. Campbell
+ISSN: 2070-1721                                            Ping Identity
+                                                            C. Mortimore
+                                                              Salesforce
+                                                                May 2015</h:blockquote><s:original><p>Internet Engineering Task Force (IETF)                          M. Jones
+Request for Comments: 7523                                     Microsoft
+Category: Standards Track                                    B. Campbell
+ISSN: 2070-1721                                            Ping Identity
+                                                            C. Mortimore
+                                                              Salesforce
+                                                                May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0005" source-fragment="" source-path="paragraph[5]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+                      JSON Web Token (JWT) Profile
+      for OAuth 2.0 Client Authentication and Authorization Grants</h:blockquote><s:original><p>
+                      JSON Web Token (JWT) Profile
+      for OAuth 2.0 Client Authentication and Authorization Grants</p></s:original></s:block><s:block xml:id="rfc7523-b0006" source-fragment="" source-path="paragraph[6]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Abstract</h:blockquote><s:original><p>Abstract</p></s:original></s:block><s:block xml:id="rfc7523-b0007" source-fragment="" source-path="paragraph[7]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This specification defines the use of a JSON Web Token (JWT) Bearer
+   Token as a means for requesting an OAuth 2.0 access token as well as
+   for client authentication.</h:blockquote><s:original><p>   This specification defines the use of a JSON Web Token (JWT) Bearer
+   Token as a means for requesting an OAuth 2.0 access token as well as
+   for client authentication.</p></s:original></s:block><s:block xml:id="rfc7523-b0008" source-fragment="" source-path="paragraph[8]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Status of This Memo</h:blockquote><s:original><p>Status of This Memo</p></s:original></s:block><s:block xml:id="rfc7523-b0009" source-fragment="" source-path="paragraph[9]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This is an Internet Standards Track document.</h:blockquote><s:original><p>   This is an Internet Standards Track document.</p></s:original></s:block><s:block xml:id="rfc7523-b0010" source-fragment="" source-path="paragraph[10]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document is a product of the Internet Engineering Task Force
+   (IETF).  It represents the consensus of the IETF community.  It has
+   received public review and has been approved for publication by the
+   Internet Engineering Steering Group (IESG).  Further information on
+   Internet Standards is available in Section 2 of RFC 5741.</h:blockquote><s:original><p>   This document is a product of the Internet Engineering Task Force
+   (IETF).  It represents the consensus of the IETF community.  It has
+   received public review and has been approved for publication by the
+   Internet Engineering Steering Group (IESG).  Further information on
+   Internet Standards is available in Section 2 of RFC 5741.</p></s:original></s:block><s:block xml:id="rfc7523-b0011" source-fragment="" source-path="paragraph[11]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Information about the current status of this document, any errata,
+   and how to provide feedback on it may be obtained at
+   http://www.rfc-editor.org/info/rfc7523.</h:blockquote><s:original><p>   Information about the current status of this document, any errata,
+   and how to provide feedback on it may be obtained at
+   http://www.rfc-editor.org/info/rfc7523.</p></s:original></s:block><s:block xml:id="rfc7523-b0012" source-fragment="" source-path="paragraph[12]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Copyright Notice</h:blockquote><s:original><p>Copyright Notice</p></s:original></s:block><s:block xml:id="rfc7523-b0013" source-fragment="" source-path="paragraph[13]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Copyright (c) 2015 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.</h:blockquote><s:original><p>   Copyright (c) 2015 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.</p></s:original></s:block><s:block xml:id="rfc7523-b0014" source-fragment="" source-path="paragraph[14]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents
+   (http://trustee.ietf.org/license-info) in effect on the date of
+   publication of this document.  Please review these documents
+   carefully, as they describe your rights and restrictions with respect
+   to this document.  Code Components extracted from this document must
+   include Simplified BSD License text as described in Section 4.e of
+   the Trust Legal Provisions and are provided without warranty as
+   described in the Simplified BSD License.</h:blockquote><s:original><p>   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents
+   (http://trustee.ietf.org/license-info) in effect on the date of
+   publication of this document.  Please review these documents
+   carefully, as they describe your rights and restrictions with respect
+   to this document.  Code Components extracted from this document must
+   include Simplified BSD License text as described in Section 4.e of
+   the Trust Legal Provisions and are provided without warranty as
+   described in the Simplified BSD License.</p></s:original></s:block><s:block xml:id="rfc7523-b0017" source-fragment="" source-path="paragraph[17]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones, et al.                Standards Track                    [Page 1]</h:blockquote><s:original><p>Jones, et al.                Standards Track                    [Page 1]</p></s:original></s:block><s:block xml:id="rfc7523-b0018" source-fragment="" source-path="paragraph[18]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0019" source-fragment="" source-path="paragraph[19]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Table of Contents</h:blockquote><s:original><p>
+Table of Contents</p></s:original></s:block><s:block xml:id="rfc7523-b0020" source-fragment="" source-path="paragraph[20]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   1.  Introduction  . . . . . . . . . . . . . . . . . . . . . . . .   2
+     1.1.  Notational Conventions  . . . . . . . . . . . . . . . . .   4
+     1.2.  Terminology . . . . . . . . . . . . . . . . . . . . . . .   4
+   2.  HTTP Parameter Bindings for Transporting Assertions . . . . .   4
+     2.1.  Using JWTs as Authorization Grants  . . . . . . . . . . .   4
+     2.2.  Using JWTs for Client Authentication  . . . . . . . . . .   5
+   3.  JWT Format and Processing Requirements  . . . . . . . . . . .   5
+     3.1.  Authorization Grant Processing  . . . . . . . . . . . . .   7
+     3.2.  Client Authentication Processing  . . . . . . . . . . . .   8
+   4.  Authorization Grant Example . . . . . . . . . . . . . . . . .   8
+   5.  Interoperability Considerations . . . . . . . . . . . . . . .   9
+   6.  Security Considerations . . . . . . . . . . . . . . . . . . .   9
+   7.  Privacy Considerations  . . . . . . . . . . . . . . . . . . .  10
+   8.  IANA Considerations . . . . . . . . . . . . . . . . . . . . .  10
+     8.1.  Sub-Namespace Registration of
+           urn:ietf:params:oauth:grant-type:jwt-bearer . . . . . . .  10
+     8.2.  Sub-Namespace Registration of
+           urn:ietf:params:oauth:client-assertion-type:jwt-bearer  .  10
+   9.  References  . . . . . . . . . . . . . . . . . . . . . . . . .  11
+     9.1.  Normative References  . . . . . . . . . . . . . . . . . .  11
+     9.2.  Informative References  . . . . . . . . . . . . . . . . .  11
+   Acknowledgements  . . . . . . . . . . . . . . . . . . . . . . . .  12
+   Authors' Addresses  . . . . . . . . . . . . . . . . . . . . . . .  12</h:blockquote><s:original><p>   1.  Introduction  . . . . . . . . . . . . . . . . . . . . . . . .   2
+     1.1.  Notational Conventions  . . . . . . . . . . . . . . . . .   4
+     1.2.  Terminology . . . . . . . . . . . . . . . . . . . . . . .   4
+   2.  HTTP Parameter Bindings for Transporting Assertions . . . . .   4
+     2.1.  Using JWTs as Authorization Grants  . . . . . . . . . . .   4
+     2.2.  Using JWTs for Client Authentication  . . . . . . . . . .   5
+   3.  JWT Format and Processing Requirements  . . . . . . . . . . .   5
+     3.1.  Authorization Grant Processing  . . . . . . . . . . . . .   7
+     3.2.  Client Authentication Processing  . . . . . . . . . . . .   8
+   4.  Authorization Grant Example . . . . . . . . . . . . . . . . .   8
+   5.  Interoperability Considerations . . . . . . . . . . . . . . .   9
+   6.  Security Considerations . . . . . . . . . . . . . . . . . . .   9
+   7.  Privacy Considerations  . . . . . . . . . . . . . . . . . . .  10
+   8.  IANA Considerations . . . . . . . . . . . . . . . . . . . . .  10
+     8.1.  Sub-Namespace Registration of
+           urn:ietf:params:oauth:grant-type:jwt-bearer . . . . . . .  10
+     8.2.  Sub-Namespace Registration of
+           urn:ietf:params:oauth:client-assertion-type:jwt-bearer  .  10
+   9.  References  . . . . . . . . . . . . . . . . . . . . . . . . .  11
+     9.1.  Normative References  . . . . . . . . . . . . . . . . . .  11
+     9.2.  Informative References  . . . . . . . . . . . . . . . . .  11
+   Acknowledgements  . . . . . . . . . . . . . . . . . . . . . . . .  12
+   Authors' Addresses  . . . . . . . . . . . . . . . . . . . . . . .  12</p></s:original></s:block><s:block xml:id="rfc7523-b0021" source-fragment="" source-path="paragraph[21]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">1.  Introduction</h:blockquote><s:original><p>1.  Introduction</p></s:original></s:block><s:block xml:id="rfc7523-b0022" source-fragment="" source-path="paragraph[22]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   JSON Web Token (JWT) [JWT] is a JSON-based [RFC7159] security token
+   encoding that enables identity and security information to be shared
+   across security domains.  A security token is generally issued by an
+   Identity Provider and consumed by a Relying Party that relies on its
+   content to identify the token's subject for security-related
+   purposes.</h:blockquote><s:original><p>   JSON Web Token (JWT) [JWT] is a JSON-based [RFC7159] security token
+   encoding that enables identity and security information to be shared
+   across security domains.  A security token is generally issued by an
+   Identity Provider and consumed by a Relying Party that relies on its
+   content to identify the token's subject for security-related
+   purposes.</p></s:original></s:block><s:block xml:id="rfc7523-b0023" source-fragment="" source-path="paragraph[23]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The OAuth 2.0 Authorization Framework [RFC6749] provides a method for
+   making authenticated HTTP requests to a resource using an access
+   token.  Access tokens are issued to third-party clients by an
+   authorization server (AS) with the (sometimes implicit) approval of
+   the resource owner.  In OAuth, an authorization grant is an abstract
+   term used to describe intermediate credentials that represent the
+   resource owner authorization.  An authorization grant is used by the
+   client to obtain an access token.  Several authorization grant types
+   are defined to support a wide range of client types and user
+   experiences.  OAuth also allows for the definition of new extension
+   grant types to support additional clients or to provide a bridge
+   between OAuth and other trust frameworks.  Finally, OAuth allows the</h:blockquote><s:original><p>   The OAuth 2.0 Authorization Framework [RFC6749] provides a method for
+   making authenticated HTTP requests to a resource using an access
+   token.  Access tokens are issued to third-party clients by an
+   authorization server (AS) with the (sometimes implicit) approval of
+   the resource owner.  In OAuth, an authorization grant is an abstract
+   term used to describe intermediate credentials that represent the
+   resource owner authorization.  An authorization grant is used by the
+   client to obtain an access token.  Several authorization grant types
+   are defined to support a wide range of client types and user
+   experiences.  OAuth also allows for the definition of new extension
+   grant types to support additional clients or to provide a bridge
+   between OAuth and other trust frameworks.  Finally, OAuth allows the</p></s:original></s:block><s:block xml:id="rfc7523-b0025" source-fragment="" source-path="paragraph[25]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones, et al.                Standards Track                    [Page 2]</h:blockquote><s:original><p>
+Jones, et al.                Standards Track                    [Page 2]</p></s:original></s:block><s:block xml:id="rfc7523-b0026" source-fragment="" source-path="paragraph[26]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0027" source-fragment="" source-path="paragraph[27]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   definition of additional authentication mechanisms to be used by
+   clients when interacting with the authorization server.</h:blockquote><s:original><p>
+   definition of additional authentication mechanisms to be used by
+   clients when interacting with the authorization server.</p></s:original></s:block><s:block xml:id="rfc7523-b0028" source-fragment="" source-path="paragraph[28]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   "Assertion Framework for OAuth 2.0 Client Authentication and
+   Authorization Grants" [RFC7521] is an abstract extension to OAuth 2.0
+   that provides a general framework for the use of assertions (a.k.a.
+   security tokens) as client credentials and/or authorization grants
+   with OAuth 2.0.  This specification profiles the OAuth Assertion
+   Framework [RFC7521] to define an extension grant type that uses a JWT
+   Bearer Token to request an OAuth 2.0 access token as well as for use
+   as client credentials.  The format and processing rules for the JWT
+   defined in this specification are intentionally similar, though not
+   identical, to those in the closely related specification "Security
+   Assertion Markup Language (SAML) 2.0 Profile for OAuth 2.0 Client
+   Authentication and Authorization Grants" [RFC7522].  The differences
+   arise where the structure and semantics of JWTs differ from SAML
+   Assertions.  JWTs, for example, have no direct equivalent to the
+   &lt;SubjectConfirmation&gt; or &lt;AuthnStatement&gt; elements of SAML
+   Assertions.</h:blockquote><s:original><p>   "Assertion Framework for OAuth 2.0 Client Authentication and
+   Authorization Grants" [RFC7521] is an abstract extension to OAuth 2.0
+   that provides a general framework for the use of assertions (a.k.a.
+   security tokens) as client credentials and/or authorization grants
+   with OAuth 2.0.  This specification profiles the OAuth Assertion
+   Framework [RFC7521] to define an extension grant type that uses a JWT
+   Bearer Token to request an OAuth 2.0 access token as well as for use
+   as client credentials.  The format and processing rules for the JWT
+   defined in this specification are intentionally similar, though not
+   identical, to those in the closely related specification "Security
+   Assertion Markup Language (SAML) 2.0 Profile for OAuth 2.0 Client
+   Authentication and Authorization Grants" [RFC7522].  The differences
+   arise where the structure and semantics of JWTs differ from SAML
+   Assertions.  JWTs, for example, have no direct equivalent to the
+   &lt;SubjectConfirmation&gt; or &lt;AuthnStatement&gt; elements of SAML
+   Assertions.</p></s:original></s:block><s:block xml:id="rfc7523-b0029" source-fragment="" source-path="paragraph[29]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This document defines how a JWT Bearer Token can be used to request
+   an access token when a client wishes to utilize an existing trust
+   relationship, expressed through the semantics of the JWT, without a
+   direct user-approval step at the authorization server.  It also
+   defines how a JWT can be used as a client authentication mechanism.
+   The use of a security token for client authentication is orthogonal
+   to and separable from using a security token as an authorization
+   grant.  They can be used either in combination or separately.  Client
+   authentication using a JWT is nothing more than an alternative way
+   for a client to authenticate to the token endpoint and must be used
+   in conjunction with some grant type to form a complete and meaningful
+   protocol request.  JWT authorization grants may be used with or
+   without client authentication or identification.  Whether or not
+   client authentication is needed in conjunction with a JWT
+   authorization grant, as well as the supported types of client
+   authentication, are policy decisions at the discretion of the
+   authorization server.</h:blockquote><s:original><p>   This document defines how a JWT Bearer Token can be used to request
+   an access token when a client wishes to utilize an existing trust
+   relationship, expressed through the semantics of the JWT, without a
+   direct user-approval step at the authorization server.  It also
+   defines how a JWT can be used as a client authentication mechanism.
+   The use of a security token for client authentication is orthogonal
+   to and separable from using a security token as an authorization
+   grant.  They can be used either in combination or separately.  Client
+   authentication using a JWT is nothing more than an alternative way
+   for a client to authenticate to the token endpoint and must be used
+   in conjunction with some grant type to form a complete and meaningful
+   protocol request.  JWT authorization grants may be used with or
+   without client authentication or identification.  Whether or not
+   client authentication is needed in conjunction with a JWT
+   authorization grant, as well as the supported types of client
+   authentication, are policy decisions at the discretion of the
+   authorization server.</p></s:original></s:block><s:block xml:id="rfc7523-b0030" source-fragment="" source-path="paragraph[30]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The process by which the client obtains the JWT, prior to exchanging
+   it with the authorization server or using it for client
+   authentication, is out of scope.</h:blockquote><s:original><p>   The process by which the client obtains the JWT, prior to exchanging
+   it with the authorization server or using it for client
+   authentication, is out of scope.</p></s:original></s:block><s:block xml:id="rfc7523-b0035" source-fragment="" source-path="paragraph[35]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones, et al.                Standards Track                    [Page 3]</h:blockquote><s:original><p>
+Jones, et al.                Standards Track                    [Page 3]</p></s:original></s:block><s:block xml:id="rfc7523-b0036" source-fragment="" source-path="paragraph[36]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0037" source-fragment="" source-path="paragraph[37]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+1.1.  Notational Conventions</h:blockquote><s:original><p>
+1.1.  Notational Conventions</p></s:original></s:block><s:block xml:id="rfc7523-b0038" source-fragment="" source-path="paragraph[38]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this
+   document are to be interpreted as described in RFC 2119 [RFC2119].</h:blockquote><s:original><p>   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this
+   document are to be interpreted as described in RFC 2119 [RFC2119].</p></s:original></s:block><s:block xml:id="rfc7523-b0039" source-fragment="" source-path="paragraph[39]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Unless otherwise noted, all the protocol parameter names and values
+   are case sensitive.</h:blockquote><s:original><p>   Unless otherwise noted, all the protocol parameter names and values
+   are case sensitive.</p></s:original></s:block><s:block xml:id="rfc7523-b0040" source-fragment="" source-path="paragraph[40]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">1.2.  Terminology</h:blockquote><s:original><p>1.2.  Terminology</p></s:original></s:block><s:block xml:id="rfc7523-b0041" source-fragment="" source-path="paragraph[41]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   All terms are as defined in the following specifications: "The OAuth
+   2.0 Authorization Framework" [RFC6749], the OAuth Assertion Framework
+   [RFC7521], and "JSON Web Token (JWT)" [JWT].</h:blockquote><s:original><p>   All terms are as defined in the following specifications: "The OAuth
+   2.0 Authorization Framework" [RFC6749], the OAuth Assertion Framework
+   [RFC7521], and "JSON Web Token (JWT)" [JWT].</p></s:original></s:block><s:block xml:id="rfc7523-b0042" source-fragment="" source-path="paragraph[42]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">2.  HTTP Parameter Bindings for Transporting Assertions</h:blockquote><s:original><p>2.  HTTP Parameter Bindings for Transporting Assertions</p></s:original></s:block><s:block xml:id="rfc7523-b0043" source-fragment="" source-path="paragraph[43]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The OAuth Assertion Framework [RFC7521] defines generic HTTP
+   parameters for transporting assertions (a.k.a. security tokens)
+   during interactions with a token endpoint.  This section defines
+   specific parameters and treatments of those parameters for use with
+   JWT Bearer Tokens.</h:blockquote><s:original><p>   The OAuth Assertion Framework [RFC7521] defines generic HTTP
+   parameters for transporting assertions (a.k.a. security tokens)
+   during interactions with a token endpoint.  This section defines
+   specific parameters and treatments of those parameters for use with
+   JWT Bearer Tokens.</p></s:original></s:block><s:block xml:id="rfc7523-b0044" source-fragment="" source-path="paragraph[44]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">2.1.  Using JWTs as Authorization Grants</h:blockquote><s:original><p>2.1.  Using JWTs as Authorization Grants</p></s:original></s:block><s:block xml:id="rfc7523-b0045" source-fragment="" source-path="paragraph[45]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To use a Bearer JWT as an authorization grant, the client uses an
+   access token request as defined in Section 4 of the OAuth Assertion
+   Framework [RFC7521] with the following specific parameter values and
+   encodings.</h:blockquote><s:original><p>   To use a Bearer JWT as an authorization grant, the client uses an
+   access token request as defined in Section 4 of the OAuth Assertion
+   Framework [RFC7521] with the following specific parameter values and
+   encodings.</p></s:original></s:block><s:block xml:id="rfc7523-b0046" source-fragment="" source-path="paragraph[46]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The value of the "grant_type" is "urn:ietf:params:oauth:grant-
+   type:jwt-bearer".</h:blockquote><s:original><p>   The value of the "grant_type" is "urn:ietf:params:oauth:grant-
+   type:jwt-bearer".</p></s:original></s:block><s:block xml:id="rfc7523-b0047" source-fragment="" source-path="paragraph[47]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The value of the "assertion" parameter MUST contain a single JWT.</h:blockquote><s:original><p>   The value of the "assertion" parameter MUST contain a single JWT.</p></s:original></s:block><s:block xml:id="rfc7523-b0048" source-fragment="" source-path="paragraph[48]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The "scope" parameter may be used, as defined in the OAuth Assertion
+   Framework [RFC7521], to indicate the requested scope.</h:blockquote><s:original><p>   The "scope" parameter may be used, as defined in the OAuth Assertion
+   Framework [RFC7521], to indicate the requested scope.</p></s:original></s:block><s:block xml:id="rfc7523-b0049" source-fragment="" source-path="paragraph[49]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Authentication of the client is optional, as described in
+   Section 3.2.1 of OAuth 2.0 [RFC6749] and consequently, the
+   "client_id" is only needed when a form of client authentication that
+   relies on the parameter is used.</h:blockquote><s:original><p>   Authentication of the client is optional, as described in
+   Section 3.2.1 of OAuth 2.0 [RFC6749] and consequently, the
+   "client_id" is only needed when a form of client authentication that
+   relies on the parameter is used.</p></s:original></s:block><s:block xml:id="rfc7523-b0054" source-fragment="" source-path="paragraph[54]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones, et al.                Standards Track                    [Page 4]</h:blockquote><s:original><p>Jones, et al.                Standards Track                    [Page 4]</p></s:original></s:block><s:block xml:id="rfc7523-b0055" source-fragment="" source-path="paragraph[55]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0056" source-fragment="" source-path="paragraph[56]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   The following example demonstrates an access token request with a JWT
+   as an authorization grant (with extra line breaks for display
+   purposes only):</h:blockquote><s:original><p>
+   The following example demonstrates an access token request with a JWT
+   as an authorization grant (with extra line breaks for display
+   purposes only):</p></s:original></s:block><s:block xml:id="rfc7523-b0057" source-fragment="" source-path="paragraph[57]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     POST /token.oauth2 HTTP/1.1
+     Host: as.example.com
+     Content-Type: application/x-www-form-urlencoded</h:blockquote><s:original><p>     POST /token.oauth2 HTTP/1.1
+     Host: as.example.com
+     Content-Type: application/x-www-form-urlencoded</p></s:original></s:block><s:block xml:id="rfc7523-b0058" source-fragment="" source-path="paragraph[58]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer
+     &amp;assertion=eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.
+     eyJpc3Mi[...omitted for brevity...].
+     J9l-ZhwP[...omitted for brevity...]</h:blockquote><s:original><p>     grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer
+     &amp;assertion=eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.
+     eyJpc3Mi[...omitted for brevity...].
+     J9l-ZhwP[...omitted for brevity...]</p></s:original></s:block><s:block xml:id="rfc7523-b0059" source-fragment="" source-path="paragraph[59]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">2.2.  Using JWTs for Client Authentication</h:blockquote><s:original><p>2.2.  Using JWTs for Client Authentication</p></s:original></s:block><s:block xml:id="rfc7523-b0060" source-fragment="" source-path="paragraph[60]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To use a JWT Bearer Token for client authentication, the client uses
+   the following parameter values and encodings.</h:blockquote><s:original><p>   To use a JWT Bearer Token for client authentication, the client uses
+   the following parameter values and encodings.</p></s:original></s:block><s:block xml:id="rfc7523-b0061" source-fragment="" source-path="paragraph[61]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The value of the "client_assertion_type" is
+   "urn:ietf:params:oauth:client-assertion-type:jwt-bearer".</h:blockquote><s:original><p>   The value of the "client_assertion_type" is
+   "urn:ietf:params:oauth:client-assertion-type:jwt-bearer".</p></s:original></s:block><s:block xml:id="rfc7523-b0062" source-fragment="" source-path="paragraph[62]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The value of the "client_assertion" parameter contains a single JWT.
+   It MUST NOT contain more than one JWT.</h:blockquote><s:original><p>   The value of the "client_assertion" parameter contains a single JWT.
+   It MUST NOT contain more than one JWT.</p></s:original></s:block><s:block xml:id="rfc7523-b0063" source-fragment="" source-path="paragraph[63]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The following example demonstrates client authentication using a JWT
+   during the presentation of an authorization code grant in an access
+   token request (with extra line breaks for display purposes only):</h:blockquote><s:original><p>   The following example demonstrates client authentication using a JWT
+   during the presentation of an authorization code grant in an access
+   token request (with extra line breaks for display purposes only):</p></s:original></s:block><s:block xml:id="rfc7523-b0064" source-fragment="" source-path="paragraph[64]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     POST /token.oauth2 HTTP/1.1
+     Host: as.example.com
+     Content-Type: application/x-www-form-urlencoded</h:blockquote><s:original><p>     POST /token.oauth2 HTTP/1.1
+     Host: as.example.com
+     Content-Type: application/x-www-form-urlencoded</p></s:original></s:block><s:block xml:id="rfc7523-b0065" source-fragment="" source-path="paragraph[65]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     grant_type=authorization_code&amp;
+     code=n0esc3NRze7LTCu7iYzS6a5acc3f0ogp4&amp;
+     client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3A
+     client-assertion-type%3Ajwt-bearer&amp;
+     client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6IjIyIn0.
+     eyJpc3Mi[...omitted for brevity...].
+     cC4hiUPo[...omitted for brevity...]</h:blockquote><s:original><p>     grant_type=authorization_code&amp;
+     code=n0esc3NRze7LTCu7iYzS6a5acc3f0ogp4&amp;
+     client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3A
+     client-assertion-type%3Ajwt-bearer&amp;
+     client_assertion=eyJhbGciOiJSUzI1NiIsImtpZCI6IjIyIn0.
+     eyJpc3Mi[...omitted for brevity...].
+     cC4hiUPo[...omitted for brevity...]</p></s:original></s:block><s:block xml:id="rfc7523-b0066" source-fragment="" source-path="paragraph[66]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">3.  JWT Format and Processing Requirements</h:blockquote><s:original><p>3.  JWT Format and Processing Requirements</p></s:original></s:block><s:block xml:id="rfc7523-b0067" source-fragment="" source-path="paragraph[67]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   In order to issue an access token response as described in OAuth 2.0
+   [RFC6749] or to rely on a JWT for client authentication, the
+   authorization server MUST validate the JWT according to the criteria
+   below.  Application of additional restrictions and policy are at the
+   discretion of the authorization server.</h:blockquote><s:original><p>   In order to issue an access token response as described in OAuth 2.0
+   [RFC6749] or to rely on a JWT for client authentication, the
+   authorization server MUST validate the JWT according to the criteria
+   below.  Application of additional restrictions and policy are at the
+   discretion of the authorization server.</p></s:original></s:block><s:block xml:id="rfc7523-b0069" source-fragment="" source-path="paragraph[69]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones, et al.                Standards Track                    [Page 5]</h:blockquote><s:original><p>
+Jones, et al.                Standards Track                    [Page 5]</p></s:original></s:block><s:block xml:id="rfc7523-b0070" source-fragment="" source-path="paragraph[70]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0071" source-fragment="" source-path="paragraph[71]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   1.   The JWT MUST contain an "iss" (issuer) claim that contains a
+        unique identifier for the entity that issued the JWT.  In the
+        absence of an application profile specifying otherwise,
+        compliant applications MUST compare issuer values using the
+        Simple String Comparison method defined in Section 6.2.1 of RFC
+        3986 [RFC3986].</h:blockquote><s:original><p>
+   1.   The JWT MUST contain an "iss" (issuer) claim that contains a
+        unique identifier for the entity that issued the JWT.  In the
+        absence of an application profile specifying otherwise,
+        compliant applications MUST compare issuer values using the
+        Simple String Comparison method defined in Section 6.2.1 of RFC
+        3986 [RFC3986].</p></s:original></s:block><s:block xml:id="rfc7523-b0072" source-fragment="" source-path="paragraph[72]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   2.   The JWT MUST contain a "sub" (subject) claim identifying the
+        principal that is the subject of the JWT.  Two cases need to be
+        differentiated:</h:blockquote><s:original><p>   2.   The JWT MUST contain a "sub" (subject) claim identifying the
+        principal that is the subject of the JWT.  Two cases need to be
+        differentiated:</p></s:original></s:block><s:block xml:id="rfc7523-b0073" source-fragment="" source-path="paragraph[73]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">        A.  For the authorization grant, the subject typically
+            identifies an authorized accessor for which the access token
+            is being requested (i.e., the resource owner or an
+            authorized delegate), but in some cases, may be a
+            pseudonymous identifier or other value denoting an anonymous
+            user.</h:blockquote><s:original><p>        A.  For the authorization grant, the subject typically
+            identifies an authorized accessor for which the access token
+            is being requested (i.e., the resource owner or an
+            authorized delegate), but in some cases, may be a
+            pseudonymous identifier or other value denoting an anonymous
+            user.</p></s:original></s:block><s:block xml:id="rfc7523-b0074" source-fragment="" source-path="paragraph[74]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">        B.  For client authentication, the subject MUST be the
+            "client_id" of the OAuth client.</h:blockquote><s:original><p>        B.  For client authentication, the subject MUST be the
+            "client_id" of the OAuth client.</p></s:original></s:block><s:block xml:id="rfc7523-b0075" source-fragment="" source-path="paragraph[75]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   3.   The JWT MUST contain an "aud" (audience) claim containing a
+        value that identifies the authorization server as an intended
+        audience.  The token endpoint URL of the authorization server
+        MAY be used as a value for an "aud" element to identify the
+        authorization server as an intended audience of the JWT.  The
+        authorization server MUST reject any JWT that does not contain
+        its own identity as the intended audience.  In the absence of an
+        application profile specifying otherwise, compliant applications
+        MUST compare the audience values using the Simple String
+        Comparison method defined in Section 6.2.1 of RFC 3986
+        [RFC3986].  As noted in Section 5, the precise strings to be
+        used as the audience for a given authorization server must be
+        configured out of band by the authorization server and the
+        issuer of the JWT.</h:blockquote><s:original><p>   3.   The JWT MUST contain an "aud" (audience) claim containing a
+        value that identifies the authorization server as an intended
+        audience.  The token endpoint URL of the authorization server
+        MAY be used as a value for an "aud" element to identify the
+        authorization server as an intended audience of the JWT.  The
+        authorization server MUST reject any JWT that does not contain
+        its own identity as the intended audience.  In the absence of an
+        application profile specifying otherwise, compliant applications
+        MUST compare the audience values using the Simple String
+        Comparison method defined in Section 6.2.1 of RFC 3986
+        [RFC3986].  As noted in Section 5, the precise strings to be
+        used as the audience for a given authorization server must be
+        configured out of band by the authorization server and the
+        issuer of the JWT.</p></s:original></s:block><s:block xml:id="rfc7523-b0076" source-fragment="" source-path="paragraph[76]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   4.   The JWT MUST contain an "exp" (expiration time) claim that
+        limits the time window during which the JWT can be used.  The
+        authorization server MUST reject any JWT with an expiration time
+        that has passed, subject to allowable clock skew between
+        systems.  Note that the authorization server may reject JWTs
+        with an "exp" claim value that is unreasonably far in the
+        future.</h:blockquote><s:original><p>   4.   The JWT MUST contain an "exp" (expiration time) claim that
+        limits the time window during which the JWT can be used.  The
+        authorization server MUST reject any JWT with an expiration time
+        that has passed, subject to allowable clock skew between
+        systems.  Note that the authorization server may reject JWTs
+        with an "exp" claim value that is unreasonably far in the
+        future.</p></s:original></s:block><s:block xml:id="rfc7523-b0077" source-fragment="" source-path="paragraph[77]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   5.   The JWT MAY contain an "nbf" (not before) claim that identifies
+        the time before which the token MUST NOT be accepted for
+        processing.</h:blockquote><s:original><p>   5.   The JWT MAY contain an "nbf" (not before) claim that identifies
+        the time before which the token MUST NOT be accepted for
+        processing.</p></s:original></s:block><s:block xml:id="rfc7523-b0079" source-fragment="" source-path="paragraph[79]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones, et al.                Standards Track                    [Page 6]</h:blockquote><s:original><p>
+Jones, et al.                Standards Track                    [Page 6]</p></s:original></s:block><s:block xml:id="rfc7523-b0080" source-fragment="" source-path="paragraph[80]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0081" source-fragment="" source-path="paragraph[81]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   6.   The JWT MAY contain an "iat" (issued at) claim that identifies
+        the time at which the JWT was issued.  Note that the
+        authorization server may reject JWTs with an "iat" claim value
+        that is unreasonably far in the past.</h:blockquote><s:original><p>
+   6.   The JWT MAY contain an "iat" (issued at) claim that identifies
+        the time at which the JWT was issued.  Note that the
+        authorization server may reject JWTs with an "iat" claim value
+        that is unreasonably far in the past.</p></s:original></s:block><s:block xml:id="rfc7523-b0082" source-fragment="" source-path="paragraph[82]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   7.   The JWT MAY contain a "jti" (JWT ID) claim that provides a
+        unique identifier for the token.  The authorization server MAY
+        ensure that JWTs are not replayed by maintaining the set of used
+        "jti" values for the length of time for which the JWT would be
+        considered valid based on the applicable "exp" instant.</h:blockquote><s:original><p>   7.   The JWT MAY contain a "jti" (JWT ID) claim that provides a
+        unique identifier for the token.  The authorization server MAY
+        ensure that JWTs are not replayed by maintaining the set of used
+        "jti" values for the length of time for which the JWT would be
+        considered valid based on the applicable "exp" instant.</p></s:original></s:block><s:block xml:id="rfc7523-b0083" source-fragment="" source-path="paragraph[83]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   8.   The JWT MAY contain other claims.</h:blockquote><s:original><p>   8.   The JWT MAY contain other claims.</p></s:original></s:block><s:block xml:id="rfc7523-b0084" source-fragment="" source-path="paragraph[84]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   9.   The JWT MUST be digitally signed or have a Message
+        Authentication Code (MAC) applied by the issuer.  The
+        authorization server MUST reject JWTs with an invalid signature
+        or MAC.</h:blockquote><s:original><p>   9.   The JWT MUST be digitally signed or have a Message
+        Authentication Code (MAC) applied by the issuer.  The
+        authorization server MUST reject JWTs with an invalid signature
+        or MAC.</p></s:original></s:block><s:block xml:id="rfc7523-b0085" source-fragment="" source-path="paragraph[85]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   10.  The authorization server MUST reject a JWT that is not valid in
+        all other respects per "JSON Web Token (JWT)" [JWT].</h:blockquote><s:original><p>   10.  The authorization server MUST reject a JWT that is not valid in
+        all other respects per "JSON Web Token (JWT)" [JWT].</p></s:original></s:block><s:block xml:id="rfc7523-b0086" source-fragment="" source-path="paragraph[86]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">3.1.  Authorization Grant Processing</h:blockquote><s:original><p>3.1.  Authorization Grant Processing</p></s:original></s:block><s:block xml:id="rfc7523-b0087" source-fragment="" source-path="paragraph[87]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   JWT authorization grants may be used with or without client
+   authentication or identification.  Whether or not client
+   authentication is needed in conjunction with a JWT authorization
+   grant, as well as the supported types of client authentication, are
+   policy decisions at the discretion of the authorization server.
+   However, if client credentials are present in the request, the
+   authorization server MUST validate them.</h:blockquote><s:original><p>   JWT authorization grants may be used with or without client
+   authentication or identification.  Whether or not client
+   authentication is needed in conjunction with a JWT authorization
+   grant, as well as the supported types of client authentication, are
+   policy decisions at the discretion of the authorization server.
+   However, if client credentials are present in the request, the
+   authorization server MUST validate them.</p></s:original></s:block><s:block xml:id="rfc7523-b0088" source-fragment="" source-path="paragraph[88]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the JWT is not valid, or the current time is not within the
+   token's valid time window for use, the authorization server
+   constructs an error response as defined in OAuth 2.0 [RFC6749].  The
+   value of the "error" parameter MUST be the "invalid_grant" error
+   code.  The authorization server MAY include additional information
+   regarding the reasons the JWT was considered invalid using the
+   "error_description" or "error_uri" parameters.</h:blockquote><s:original><p>   If the JWT is not valid, or the current time is not within the
+   token's valid time window for use, the authorization server
+   constructs an error response as defined in OAuth 2.0 [RFC6749].  The
+   value of the "error" parameter MUST be the "invalid_grant" error
+   code.  The authorization server MAY include additional information
+   regarding the reasons the JWT was considered invalid using the
+   "error_description" or "error_uri" parameters.</p></s:original></s:block><s:block xml:id="rfc7523-b0095" source-fragment="" source-path="paragraph[95]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones, et al.                Standards Track                    [Page 7]</h:blockquote><s:original><p>Jones, et al.                Standards Track                    [Page 7]</p></s:original></s:block><s:block xml:id="rfc7523-b0096" source-fragment="" source-path="paragraph[96]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0097" source-fragment="" source-path="paragraph[97]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   For example:</h:blockquote><s:original><p>
+   For example:</p></s:original></s:block><s:block xml:id="rfc7523-b0098" source-fragment="" source-path="paragraph[98]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     HTTP/1.1 400 Bad Request
+     Content-Type: application/json
+     Cache-Control: no-store</h:blockquote><s:original><p>     HTTP/1.1 400 Bad Request
+     Content-Type: application/json
+     Cache-Control: no-store</p></s:original></s:block><s:block xml:id="rfc7523-b0099" source-fragment="" source-path="paragraph[99]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     {
+      "error":"invalid_grant",
+      "error_description":"Audience validation failed"
+     }</h:blockquote><s:original><p>     {
+      "error":"invalid_grant",
+      "error_description":"Audience validation failed"
+     }</p></s:original></s:block><s:block xml:id="rfc7523-b0100" source-fragment="" source-path="paragraph[100]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">3.2.  Client Authentication Processing</h:blockquote><s:original><p>3.2.  Client Authentication Processing</p></s:original></s:block><s:block xml:id="rfc7523-b0101" source-fragment="" source-path="paragraph[101]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   If the client JWT is not valid, the authorization server constructs
+   an error response as defined in OAuth 2.0 [RFC6749].  The value of
+   the "error" parameter MUST be the "invalid_client" error code.  The
+   authorization server MAY include additional information regarding the
+   reasons the JWT was considered invalid using the "error_description"
+   or "error_uri" parameters.</h:blockquote><s:original><p>   If the client JWT is not valid, the authorization server constructs
+   an error response as defined in OAuth 2.0 [RFC6749].  The value of
+   the "error" parameter MUST be the "invalid_client" error code.  The
+   authorization server MAY include additional information regarding the
+   reasons the JWT was considered invalid using the "error_description"
+   or "error_uri" parameters.</p></s:original></s:block><s:block xml:id="rfc7523-b0102" source-fragment="" source-path="paragraph[102]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">4.  Authorization Grant Example</h:blockquote><s:original><p>4.  Authorization Grant Example</p></s:original></s:block><s:block xml:id="rfc7523-b0103" source-fragment="" source-path="paragraph[103]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The following examples illustrate what a conforming JWT and an access
+   token request would look like.</h:blockquote><s:original><p>   The following examples illustrate what a conforming JWT and an access
+   token request would look like.</p></s:original></s:block><s:block xml:id="rfc7523-b0104" source-fragment="" source-path="paragraph[104]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The example shows a JWT issued and signed by the system entity
+   identified as "https://jwt-idp.example.com".  The subject of the JWT
+   is identified by email address as "mike@example.com".  The intended
+   audience of the JWT is "https://jwt-rp.example.net", which is an
+   identifier with which the authorization server identifies itself.
+   The JWT is sent as part of an access token request to the
+   authorization server's token endpoint at "https://authz.example.net/
+   token.oauth2".</h:blockquote><s:original><p>   The example shows a JWT issued and signed by the system entity
+   identified as "https://jwt-idp.example.com".  The subject of the JWT
+   is identified by email address as "mike@example.com".  The intended
+   audience of the JWT is "https://jwt-rp.example.net", which is an
+   identifier with which the authorization server identifies itself.
+   The JWT is sent as part of an access token request to the
+   authorization server's token endpoint at "https://authz.example.net/
+   token.oauth2".</p></s:original></s:block><s:block xml:id="rfc7523-b0105" source-fragment="" source-path="paragraph[105]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Below is an example JSON object that could be encoded to produce the
+   JWT Claims Set for a JWT:</h:blockquote><s:original><p>   Below is an example JSON object that could be encoded to produce the
+   JWT Claims Set for a JWT:</p></s:original></s:block><s:block xml:id="rfc7523-b0106" source-fragment="" source-path="paragraph[106]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     {"iss":"https://jwt-idp.example.com",
+      "sub":"mailto:mike@example.com",
+      "aud":"https://jwt-rp.example.net",
+      "nbf":1300815780,
+      "exp":1300819380,
+      "http://claims.example.com/member":true}</h:blockquote><s:original><p>     {"iss":"https://jwt-idp.example.com",
+      "sub":"mailto:mike@example.com",
+      "aud":"https://jwt-rp.example.net",
+      "nbf":1300815780,
+      "exp":1300819380,
+      "http://claims.example.com/member":true}</p></s:original></s:block><s:block xml:id="rfc7523-b0107" source-fragment="" source-path="paragraph[107]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The following example JSON object, used as the header of a JWT,
+   declares that the JWT is signed with the Elliptic Curve Digital
+   Signature Algorithm (ECDSA) P-256 SHA-256 using a key identified by
+   the "kid" value "16".</h:blockquote><s:original><p>   The following example JSON object, used as the header of a JWT,
+   declares that the JWT is signed with the Elliptic Curve Digital
+   Signature Algorithm (ECDSA) P-256 SHA-256 using a key identified by
+   the "kid" value "16".</p></s:original></s:block><s:block xml:id="rfc7523-b0109" source-fragment="" source-path="paragraph[109]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones, et al.                Standards Track                    [Page 8]</h:blockquote><s:original><p>Jones, et al.                Standards Track                    [Page 8]</p></s:original></s:block><s:block xml:id="rfc7523-b0110" source-fragment="" source-path="paragraph[110]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0111" source-fragment="" source-path="paragraph[111]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+     {"alg":"ES256","kid":"16"}</h:blockquote><s:original><p>
+     {"alg":"ES256","kid":"16"}</p></s:original></s:block><s:block xml:id="rfc7523-b0112" source-fragment="" source-path="paragraph[112]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   To present the JWT with the claims and header shown in the previous
+   example as part of an access token request, for example, the client
+   might make the following HTTPS request (with extra line breaks for
+   display purposes only):</h:blockquote><s:original><p>   To present the JWT with the claims and header shown in the previous
+   example as part of an access token request, for example, the client
+   might make the following HTTPS request (with extra line breaks for
+   display purposes only):</p></s:original></s:block><s:block xml:id="rfc7523-b0113" source-fragment="" source-path="paragraph[113]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     POST /token.oauth2 HTTP/1.1
+     Host: authz.example.net
+     Content-Type: application/x-www-form-urlencoded</h:blockquote><s:original><p>     POST /token.oauth2 HTTP/1.1
+     Host: authz.example.net
+     Content-Type: application/x-www-form-urlencoded</p></s:original></s:block><s:block xml:id="rfc7523-b0114" source-fragment="" source-path="paragraph[114]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">     grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer
+     &amp;assertion=eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.
+     eyJpc3Mi[...omitted for brevity...].
+     J9l-ZhwP[...omitted for brevity...]</h:blockquote><s:original><p>     grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer
+     &amp;assertion=eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.
+     eyJpc3Mi[...omitted for brevity...].
+     J9l-ZhwP[...omitted for brevity...]</p></s:original></s:block><s:block xml:id="rfc7523-b0115" source-fragment="" source-path="paragraph[115]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">5.  Interoperability Considerations</h:blockquote><s:original><p>5.  Interoperability Considerations</p></s:original></s:block><s:block xml:id="rfc7523-b0116" source-fragment="" source-path="paragraph[116]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Agreement between system entities regarding identifiers, keys, and
+   endpoints is required in order to achieve interoperable deployments
+   of this profile.  Specific items that require agreement are as
+   follows: values for the issuer and audience identifiers, the location
+   of the token endpoint, the key used to apply and verify the digital
+   signature or MAC over the JWT, one-time use restrictions on the JWT,
+   maximum JWT lifetime allowed, and the specific subject and claim
+   requirements of the JWT.  The exchange of such information is
+   explicitly out of scope for this specification.  In some cases,
+   additional profiles may be created that constrain or prescribe these
+   values or specify how they are to be exchanged.  Examples of such
+   profiles include the OAuth 2.0 Dynamic Client Registration Core
+   Protocol [OAUTH-DYN-REG], OpenID Connect Dynamic Client Registration
+   1.0 [OpenID.Registration], and OpenID Connect Discovery 1.0
+   [OpenID.Discovery].</h:blockquote><s:original><p>   Agreement between system entities regarding identifiers, keys, and
+   endpoints is required in order to achieve interoperable deployments
+   of this profile.  Specific items that require agreement are as
+   follows: values for the issuer and audience identifiers, the location
+   of the token endpoint, the key used to apply and verify the digital
+   signature or MAC over the JWT, one-time use restrictions on the JWT,
+   maximum JWT lifetime allowed, and the specific subject and claim
+   requirements of the JWT.  The exchange of such information is
+   explicitly out of scope for this specification.  In some cases,
+   additional profiles may be created that constrain or prescribe these
+   values or specify how they are to be exchanged.  Examples of such
+   profiles include the OAuth 2.0 Dynamic Client Registration Core
+   Protocol [OAUTH-DYN-REG], OpenID Connect Dynamic Client Registration
+   1.0 [OpenID.Registration], and OpenID Connect Discovery 1.0
+   [OpenID.Discovery].</p></s:original></s:block><s:block xml:id="rfc7523-b0117" source-fragment="" source-path="paragraph[117]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The "RS256" algorithm, from [JWA], is a mandatory-to-implement JSON
+   Web Signature algorithm for this profile.</h:blockquote><s:original><p>   The "RS256" algorithm, from [JWA], is a mandatory-to-implement JSON
+   Web Signature algorithm for this profile.</p></s:original></s:block><s:block xml:id="rfc7523-b0118" source-fragment="" source-path="paragraph[118]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">6.  Security Considerations</h:blockquote><s:original><p>6.  Security Considerations</p></s:original></s:block><s:block xml:id="rfc7523-b0119" source-fragment="" source-path="paragraph[119]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   The security considerations described within the following
+   specifications are all applicable to this document: "Assertion
+   Framework for OAuth 2.0 Client Authentication and Authorization
+   Grants" [RFC7521], "The OAuth 2.0 Authorization Framework" [RFC6749],
+   and "JSON Web Token (JWT)" [JWT].</h:blockquote><s:original><p>   The security considerations described within the following
+   specifications are all applicable to this document: "Assertion
+   Framework for OAuth 2.0 Client Authentication and Authorization
+   Grants" [RFC7521], "The OAuth 2.0 Authorization Framework" [RFC6749],
+   and "JSON Web Token (JWT)" [JWT].</p></s:original></s:block><s:block xml:id="rfc7523-b0123" source-fragment="" source-path="paragraph[123]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones, et al.                Standards Track                    [Page 9]</h:blockquote><s:original><p>Jones, et al.                Standards Track                    [Page 9]</p></s:original></s:block><s:block xml:id="rfc7523-b0124" source-fragment="" source-path="paragraph[124]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0125" source-fragment="" source-path="paragraph[125]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   The specification does not mandate replay protection for the JWT
+   usage for either the authorization grant or for client
+   authentication.  It is an optional feature, which implementations may
+   employ at their own discretion.</h:blockquote><s:original><p>
+   The specification does not mandate replay protection for the JWT
+   usage for either the authorization grant or for client
+   authentication.  It is an optional feature, which implementations may
+   employ at their own discretion.</p></s:original></s:block><s:block xml:id="rfc7523-b0126" source-fragment="" source-path="paragraph[126]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">7.  Privacy Considerations</h:blockquote><s:original><p>7.  Privacy Considerations</p></s:original></s:block><s:block xml:id="rfc7523-b0127" source-fragment="" source-path="paragraph[127]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   A JWT may contain privacy-sensitive information and, to prevent
+   disclosure of such information to unintended parties, should only be
+   transmitted over encrypted channels, such as Transport Layer Security
+   (TLS).  In cases where it is desirable to prevent disclosure of
+   certain information to the client, the JWT should be encrypted to the
+   authorization server.</h:blockquote><s:original><p>   A JWT may contain privacy-sensitive information and, to prevent
+   disclosure of such information to unintended parties, should only be
+   transmitted over encrypted channels, such as Transport Layer Security
+   (TLS).  In cases where it is desirable to prevent disclosure of
+   certain information to the client, the JWT should be encrypted to the
+   authorization server.</p></s:original></s:block><s:block xml:id="rfc7523-b0128" source-fragment="" source-path="paragraph[128]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Deployments should determine the minimum amount of information
+   necessary to complete the exchange and include only such claims in
+   the JWT.  In some cases, the "sub" (subject) claim can be a value
+   representing an anonymous or pseudonymous user, as described in
+   Section 6.3.1 of the OAuth Assertion Framework [RFC7521].</h:blockquote><s:original><p>   Deployments should determine the minimum amount of information
+   necessary to complete the exchange and include only such claims in
+   the JWT.  In some cases, the "sub" (subject) claim can be a value
+   representing an anonymous or pseudonymous user, as described in
+   Section 6.3.1 of the OAuth Assertion Framework [RFC7521].</p></s:original></s:block><s:block xml:id="rfc7523-b0129" source-fragment="" source-path="paragraph[129]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">8.  IANA Considerations</h:blockquote><s:original><p>8.  IANA Considerations</p></s:original></s:block><s:block xml:id="rfc7523-b0130" source-fragment="" source-path="paragraph[130]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">8.1.  Sub-Namespace Registration of
+      urn:ietf:params:oauth:grant-type:jwt-bearer</h:blockquote><s:original><p>8.1.  Sub-Namespace Registration of
+      urn:ietf:params:oauth:grant-type:jwt-bearer</p></s:original></s:block><s:block xml:id="rfc7523-b0131" source-fragment="" source-path="paragraph[131]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This section registers the value "grant-type:jwt-bearer" in the IANA
+   "OAuth URI" registry established by "An IETF URN Sub-Namespace for
+   OAuth" [RFC6755].</h:blockquote><s:original><p>   This section registers the value "grant-type:jwt-bearer" in the IANA
+   "OAuth URI" registry established by "An IETF URN Sub-Namespace for
+   OAuth" [RFC6755].</p></s:original></s:block><s:block xml:id="rfc7523-b0132" source-fragment="" source-path="paragraph[132]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  URN: urn:ietf:params:oauth:grant-type:jwt-bearer
+   o  Common Name: JWT Bearer Token Grant Type Profile for OAuth 2.0
+   o  Change Controller: IESG
+   o  Specification Document: RFC 7523</h:blockquote><s:original><p>   o  URN: urn:ietf:params:oauth:grant-type:jwt-bearer
+   o  Common Name: JWT Bearer Token Grant Type Profile for OAuth 2.0
+   o  Change Controller: IESG
+   o  Specification Document: RFC 7523</p></s:original></s:block><s:block xml:id="rfc7523-b0133" source-fragment="" source-path="paragraph[133]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">8.2.  Sub-Namespace Registration of
+      urn:ietf:params:oauth:client-assertion-type:jwt-bearer</h:blockquote><s:original><p>8.2.  Sub-Namespace Registration of
+      urn:ietf:params:oauth:client-assertion-type:jwt-bearer</p></s:original></s:block><s:block xml:id="rfc7523-b0134" source-fragment="" source-path="paragraph[134]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This section registers the value "client-assertion-type:jwt-bearer"
+   in the IANA "OAuth URI" registry established by "An IETF URN Sub-
+   Namespace for OAuth" [RFC6755].</h:blockquote><s:original><p>   This section registers the value "client-assertion-type:jwt-bearer"
+   in the IANA "OAuth URI" registry established by "An IETF URN Sub-
+   Namespace for OAuth" [RFC6755].</p></s:original></s:block><s:block xml:id="rfc7523-b0135" source-fragment="" source-path="paragraph[135]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   o  URN: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+   o  Common Name: JWT Bearer Token Profile for OAuth 2.0 Client
+      Authentication
+   o  Change Controller: IESG
+   o  Specification Document: RFC 7523</h:blockquote><s:original><p>   o  URN: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+   o  Common Name: JWT Bearer Token Profile for OAuth 2.0 Client
+      Authentication
+   o  Change Controller: IESG
+   o  Specification Document: RFC 7523</p></s:original></s:block><s:block xml:id="rfc7523-b0138" source-fragment="" source-path="paragraph[138]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones, et al.                Standards Track                   [Page 10]</h:blockquote><s:original><p>Jones, et al.                Standards Track                   [Page 10]</p></s:original></s:block><s:block xml:id="rfc7523-b0139" source-fragment="" source-path="paragraph[139]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0140" source-fragment="" source-path="paragraph[140]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+9.  References</h:blockquote><s:original><p>
+9.  References</p></s:original></s:block><s:block xml:id="rfc7523-b0141" source-fragment="" source-path="paragraph[141]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">9.1.  Normative References</h:blockquote><s:original><p>9.1.  Normative References</p></s:original></s:block><s:block xml:id="rfc7523-b0142" source-fragment="" source-path="paragraph[142]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [JWA]      Jones, M., "JSON Web Algorithms (JWA)", RFC 7518,
+              DOI 10.17487/RFC7518, May 2015,
+              &lt;http://www.rfc-editor.org/info/rfc7518&gt;.</h:blockquote><s:original><p>   [JWA]      Jones, M., "JSON Web Algorithms (JWA)", RFC 7518,
+              DOI 10.17487/RFC7518, May 2015,
+              &lt;http://www.rfc-editor.org/info/rfc7518&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0143" source-fragment="" source-path="paragraph[143]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [JWT]      Jones, M., Bradley, J., and N. Sakimura, "JSON Web Token
+              (JWT)", RFC 7519, DOI 10.17487/RFC7519, May 2015,
+              &lt;http://www.rfc-editor.org/info/rfc7519&gt;.</h:blockquote><s:original><p>   [JWT]      Jones, M., Bradley, J., and N. Sakimura, "JSON Web Token
+              (JWT)", RFC 7519, DOI 10.17487/RFC7519, May 2015,
+              &lt;http://www.rfc-editor.org/info/rfc7519&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0144" source-fragment="" source-path="paragraph[144]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              &lt;http://www.rfc-editor.org/info/rfc2119&gt;.</h:blockquote><s:original><p>   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              &lt;http://www.rfc-editor.org/info/rfc2119&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0145" source-fragment="" source-path="paragraph[145]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC3986]  Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform
+              Resource Identifier (URI): Generic Syntax", STD 66,
+              RFC 3986, DOI 10.17487/RFC3986, January 2005,
+              &lt;http://www.rfc-editor.org/info/rfc3986&gt;.</h:blockquote><s:original><p>   [RFC3986]  Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform
+              Resource Identifier (URI): Generic Syntax", STD 66,
+              RFC 3986, DOI 10.17487/RFC3986, January 2005,
+              &lt;http://www.rfc-editor.org/info/rfc3986&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0146" source-fragment="" source-path="paragraph[146]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC6749]  Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+              RFC 6749, DOI 10.17487/RFC6749, October 2012,
+              &lt;http://www.rfc-editor.org/info/rfc6749&gt;.</h:blockquote><s:original><p>   [RFC6749]  Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+              RFC 6749, DOI 10.17487/RFC6749, October 2012,
+              &lt;http://www.rfc-editor.org/info/rfc6749&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0147" source-fragment="" source-path="paragraph[147]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC7159]  Bray, T., Ed., "The JavaScript Object Notation (JSON) Data
+              Interchange Format", RFC 7159, DOI 10.17487/RFC7159, March
+              2014, &lt;http://www.rfc-editor.org/info/rfc7159&gt;.</h:blockquote><s:original><p>   [RFC7159]  Bray, T., Ed., "The JavaScript Object Notation (JSON) Data
+              Interchange Format", RFC 7159, DOI 10.17487/RFC7159, March
+              2014, &lt;http://www.rfc-editor.org/info/rfc7159&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0148" source-fragment="" source-path="paragraph[148]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC7521]  Campbell, B., Mortimore, C., Jones, M., and Y. Goland,
+              "Assertion Framework for OAuth 2.0 Client Authentication
+              and Authorization Grants", RFC 7521, DOI 10.17487/RFC7521,
+              May 2015, &lt;http://www.rfc-editor.org/info/rfc7521&gt;.</h:blockquote><s:original><p>   [RFC7521]  Campbell, B., Mortimore, C., Jones, M., and Y. Goland,
+              "Assertion Framework for OAuth 2.0 Client Authentication
+              and Authorization Grants", RFC 7521, DOI 10.17487/RFC7521,
+              May 2015, &lt;http://www.rfc-editor.org/info/rfc7521&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0149" source-fragment="" source-path="paragraph[149]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">9.2.  Informative References</h:blockquote><s:original><p>9.2.  Informative References</p></s:original></s:block><s:block xml:id="rfc7523-b0150" source-fragment="" source-path="paragraph[150]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [OAUTH-DYN-REG]
+              Richer, J., Jones, M., Bradley, J., Machulak, M., and P.
+              Hunt, "OAuth 2.0 Dynamic Client Registration Protocol",
+              Work in Progress, draft-ietf-oauth-dyn-reg-29, May 2015.</h:blockquote><s:original><p>   [OAUTH-DYN-REG]
+              Richer, J., Jones, M., Bradley, J., Machulak, M., and P.
+              Hunt, "OAuth 2.0 Dynamic Client Registration Protocol",
+              Work in Progress, draft-ietf-oauth-dyn-reg-29, May 2015.</p></s:original></s:block><s:block xml:id="rfc7523-b0151" source-fragment="" source-path="paragraph[151]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [OpenID.Discovery]
+              Sakimura, N., Bradley, J., Jones, M., and E. Jay, "OpenID
+              Connect Discovery 1.0 incorporating errata set 1",
+              November 2014, &lt;http://openid.net/specs/
+              openid-connect-discovery-1_0.html&gt;.</h:blockquote><s:original><p>   [OpenID.Discovery]
+              Sakimura, N., Bradley, J., Jones, M., and E. Jay, "OpenID
+              Connect Discovery 1.0 incorporating errata set 1",
+              November 2014, &lt;http://openid.net/specs/
+              openid-connect-discovery-1_0.html&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0153" source-fragment="" source-path="paragraph[153]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+Jones, et al.                Standards Track                   [Page 11]</h:blockquote><s:original><p>
+Jones, et al.                Standards Track                   [Page 11]</p></s:original></s:block><s:block xml:id="rfc7523-b0154" source-fragment="" source-path="paragraph[154]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">RFC 7523              OAuth JWT Assertion Profiles              May 2015</h:blockquote><s:original><p>RFC 7523              OAuth JWT Assertion Profiles              May 2015</p></s:original></s:block><s:block xml:id="rfc7523-b0155" source-fragment="" source-path="paragraph[155]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   [OpenID.Registration]
+              Sakimura, N., Bradley, J., and M. Jones, "OpenID Connect
+              Dynamic Client Registration 1.0 incorporating errata set
+              1", November 2014, &lt;http://openid.net/specs/
+              openid-connect-registration-1_0.html&gt;.</h:blockquote><s:original><p>
+   [OpenID.Registration]
+              Sakimura, N., Bradley, J., and M. Jones, "OpenID Connect
+              Dynamic Client Registration 1.0 incorporating errata set
+              1", November 2014, &lt;http://openid.net/specs/
+              openid-connect-registration-1_0.html&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0156" source-fragment="" source-path="paragraph[156]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC6755]  Campbell, B. and H. Tschofenig, "An IETF URN Sub-Namespace
+              for OAuth", RFC 6755, DOI 10.17487/RFC6755, October 2012,
+              &lt;http://www.rfc-editor.org/info/rfc6755&gt;.</h:blockquote><s:original><p>   [RFC6755]  Campbell, B. and H. Tschofenig, "An IETF URN Sub-Namespace
+              for OAuth", RFC 6755, DOI 10.17487/RFC6755, October 2012,
+              &lt;http://www.rfc-editor.org/info/rfc6755&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0157" source-fragment="" source-path="paragraph[157]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   [RFC7522]  Campbell, B., Mortimore, C., and M. Jones, "Security
+              Assertion Markup Language (SAML) 2.0 Profile for OAuth 2.0
+              Client Authentication and Authorization Grants", RFC 7522,
+              DOI 10.17487/RFC7522, May 2015,
+              &lt;http://www.rfc-editor.org/info/rfc7522&gt;.</h:blockquote><s:original><p>   [RFC7522]  Campbell, B., Mortimore, C., and M. Jones, "Security
+              Assertion Markup Language (SAML) 2.0 Profile for OAuth 2.0
+              Client Authentication and Authorization Grants", RFC 7522,
+              DOI 10.17487/RFC7522, May 2015,
+              &lt;http://www.rfc-editor.org/info/rfc7522&gt;.</p></s:original></s:block><s:block xml:id="rfc7523-b0158" source-fragment="" source-path="paragraph[158]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Acknowledgements</h:blockquote><s:original><p>Acknowledgements</p></s:original></s:block><s:block xml:id="rfc7523-b0159" source-fragment="" source-path="paragraph[159]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   This profile was derived from "Security Assertion Markup Language
+   (SAML) 2.0 Profile for OAuth 2.0 Client Authentication and
+   Authorization Grants" [RFC7522], which has the same authors as this
+   document.</h:blockquote><s:original><p>   This profile was derived from "Security Assertion Markup Language
+   (SAML) 2.0 Profile for OAuth 2.0 Client Authentication and
+   Authorization Grants" [RFC7522], which has the same authors as this
+   document.</p></s:original></s:block><s:block xml:id="rfc7523-b0160" source-fragment="" source-path="paragraph[160]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Authors' Addresses</h:blockquote><s:original><p>Authors' Addresses</p></s:original></s:block><s:block xml:id="rfc7523-b0161" source-fragment="" source-path="paragraph[161]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   Michael B. Jones
+   Microsoft</h:blockquote><s:original><p>   Michael B. Jones
+   Microsoft</p></s:original></s:block><s:block xml:id="rfc7523-b0162" source-fragment="" source-path="paragraph[162]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   EMail: mbj@microsoft.com
+   URI:   http://self-issued.info/</h:blockquote><s:original><p>   EMail: mbj@microsoft.com
+   URI:   http://self-issued.info/</p></s:original></s:block><s:block xml:id="rfc7523-b0163" source-fragment="" source-path="paragraph[163]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   Brian Campbell
+   Ping Identity</h:blockquote><s:original><p>
+   Brian Campbell
+   Ping Identity</p></s:original></s:block><s:block xml:id="rfc7523-b0164" source-fragment="" source-path="paragraph[164]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   EMail: brian.d.campbell@gmail.com</h:blockquote><s:original><p>   EMail: brian.d.campbell@gmail.com</p></s:original></s:block><s:block xml:id="rfc7523-b0165" source-fragment="" source-path="paragraph[165]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">
+   Chuck Mortimore
+   Salesforce</h:blockquote><s:original><p>
+   Chuck Mortimore
+   Salesforce</p></s:original></s:block><s:block xml:id="rfc7523-b0166" source-fragment="" source-path="paragraph[166]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">   EMail: cmortimore@salesforce.com</h:blockquote><s:original><p>   EMail: cmortimore@salesforce.com</p></s:original></s:block><s:block xml:id="rfc7523-b0171" source-fragment="" source-path="paragraph[171]" heading="" inherited-normative=""><h:blockquote xmlns:h="http://www.w3.org/1999/xhtml">Jones, et al.                Standards Track                   [Page 12]</h:blockquote><s:original><p>Jones, et al.                Standards Track                   [Page 12]</p></s:original></s:block></s:spec>

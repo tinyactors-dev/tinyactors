@@ -155,9 +155,13 @@ try{
     const signedIn=await relay(BANK,freshMessage);
     const exchange=world.events.filter(e=>e.kind==='request'&&e.from===LEDGER&&e.to===BANK&&e.path==='/token').at(-1);
     check('The genuine message from the authorization server signs the person in, the code redeemed with its PKCE verifier',signedIn.status===200&&signedIn.body.signedIn===true&&signedIn.body.issuer===BANK&&typeof exchange?.body?.code_verifier==='string',JSON.stringify([signedIn.body,fresh.status]));
-    const strictWeb=await world.fetch(MCP+'/authorize?'+new URLSearchParams({response_type:'code',client_id:configs.mcp.clientId,redirect_uri:LEDGER+'/callback',scope:'mcp:read',state:'strict-state',code_challenge:sha('y'),code_challenge_method:'S256',response_mode:'web_message'}),{from:'dave'});
+    const strictURL=MCP+'/authorize?'+new URLSearchParams({response_type:'code',client_id:configs.mcp.clientId,redirect_uri:LEDGER+'/callback',scope:'mcp:read',state:'strict-state',code_challenge:sha('y'),code_challenge_method:'S256',response_mode:'web_message'});
+    // The error goes back to the client after the person signed in (docs/PLAN.md decision 12).
+    const strictBefore=await world.fetch(strictURL,{from:'erin'}),erin=world.browser('erin');
+    await erin.open(strictURL);if(erin.forms().some(f=>f.buttons.some(b=>b.label==='Alice')))await erin.submit('Alice');
+    const strictError=new URL(erin.page.url);
     const strictModes=(await world.fetch(MCP+'/.well-known/oauth-authorization-server',{from:LEDGER})).body.response_modes_supported;
-    check('A strict profile offers no web messages: it does not list the mode and refuses a request for it',!strictModes.includes('web_message')&&(strictWeb.status===302?new URL(strictWeb.headers.Location).searchParams.get('error')==='invalid_request':strictWeb.status===200&&String(strictWeb.body).includes('error=invalid_request&amp;error_description=Unsupported%20response%20mode')&&!String(strictWeb.body).includes('postMessage')),JSON.stringify([strictModes,strictWeb.status,strictWeb.headers.Location,strictWeb.body]));
+    check('A strict profile offers no web messages: it does not list the mode and refuses a request for it',!strictModes.includes('web_message')&&!String(strictBefore.headers?.Location||'').startsWith(LEDGER)&&strictError.href.startsWith(LEDGER+'/callback?')&&strictError.searchParams.get('error')==='invalid_request'&&strictError.searchParams.get('state')==='strict-state'&&!String(erin.page.body).includes('postMessage'),JSON.stringify([strictModes,strictBefore.status,strictBefore.headers?.Location,erin.page.url]));
   }
   for(const c of cases)for(const name of c.checks)assert.ok(checks.includes(name),'Undischarged XML check '+name);
   for(const name of checks)assert.ok(cases.some(c=>c.checks.includes(name)),'Undeclared assertion '+name);

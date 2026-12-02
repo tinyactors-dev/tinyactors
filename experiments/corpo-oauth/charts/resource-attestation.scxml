@@ -1,0 +1,174 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The Client Attestation at the protected resource
+     (draft-ietf-oauth-attestation-based-client-auth-12 6.1, 7.1 and 8; feature
+     resource-client-attestation), invoked by resource.scxml#attestation: the
+     attestation of a trusted attester and its PoP JWT, whose audience is this
+     resource's identifier, signed by the attested instance key, recent, its jti
+     used once. Where the deployment requires challenges (cfg.attestationChallenge),
+     the PoP must carry one this server provided, unexpired and unused; a PoP
+     without one, or with one refused, is answered with use_attestation_challenge
+     and a fresh challenge. A resource that requires attestations
+     (cfg.resourceAttestation) asks a request without one the same way. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="resource-attestation" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="here" expr="null" />
+    <data id="attestation" expr="null" />
+    <data id="pop" expr="null" />
+    <data id="now" expr="0" />
+    <data id="challenge" expr="''" />
+    <data id="record" expr="null" />
+    <data id="version" expr="0" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="clock">
+    <transition event="error.communication error.execution" target="failure" />
+    <state id="clock">
+      <onentry>
+        <!-- The PoP's audience at a resource is the resource identifier (draft 5.2). -->
+        <assign location="here" expr="Object.assign({},cfg,{issuer:cfg.resource})" />
+        <send type="urn:corpo:clock" event="now" id="now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" cond="req.clientAttestation===undefined &amp;&amp; req.clientAttestationPoP===undefined" target="issue">
+        <assign location="now" expr="_event.data.seconds" />
+      </transition>
+      <transition event="now.ok" target="decode">
+        <assign location="now" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <state id="decode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="decode">
+          <content expr="({jwt:typeof req.clientAttestation==='string'?req.clientAttestation:''})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="_event.data.valid===true &amp;&amp; _event.data.claims &amp;&amp; typeof _event.data.claims.sub==='string' &amp;&amp; clientAttestationShape(_event.data,cfg,{client_id:_event.data.claims.sub},now) &amp;&amp; !!clientAttesterKey(cfg,_event.data)" target="signature">
+        <assign location="attestation" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
+    </state>
+    <state id="signature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="signature">
+          <content expr="({jwt:req.clientAttestation,jwk:clientAttesterKey(cfg,attestation),algorithm:attestation.header.alg==='ES256'?'ES256':'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true &amp;&amp; !attestationFresh(attestation,cfg,now)" target="stale" />
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="popDecode" />
+      <transition event="request-signature.ok" target="invalid" />
+    </state>
+    <state id="popDecode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="popDecode">
+          <content expr="({jwt:typeof req.clientAttestationPoP==='string'?req.clientAttestationPoP:''})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="clientAttestationPopShape(_event.data,here,{client_id:attestation.claims.sub},attestation,now)" target="popSignature">
+        <assign location="pop" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0131">client-attestation-12-b0131</h:a></h:p></h:aside>
+    </state>
+    <state id="popSignature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="popSignature">
+          <content expr="({jwt:req.clientAttestationPoP,jwk:attestation.claims.cnf.jwk,algorithm:pop.header.alg})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true &amp;&amp; attestationChallengeRequired(cfg) &amp;&amp; typeof pop.claims.challenge==='string'" target="challengeLoad" />
+      <transition event="request-signature.ok" cond="_event.data.valid===true &amp;&amp; attestationChallengeRequired(cfg)" target="issue" />
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="replay" />
+      <transition event="request-signature.ok" target="invalid" />
+    </state>
+    <state id="challengeLoad">
+      <onentry>
+        <send type="urn:corpo:store" event="get" id="challengeLoad">
+          <content expr="({namespace:'attestation-challenges',key:pop.claims.challenge})" />
+        </send>
+      </onentry>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; _event.data.value.used!==true &amp;&amp; _event.data.value.expires&gt;now" target="challengeUse">
+        <assign location="record" expr="_event.data.value" />
+        <assign location="version" expr="_event.data.version" />
+      </transition>
+      <transition event="get.ok" target="issue" />
+    </state>
+    <state id="challengeUse">
+      <onentry>
+        <assign location="record.used" expr="true" />
+        <send type="urn:corpo:store" event="cas" id="challengeUse">
+          <content expr="({namespace:'attestation-challenges',key:pop.claims.challenge,version:version,value:record})" />
+        </send>
+      </onentry>
+      <transition event="cas.ok" cond="_event.data.updated" target="replay" />
+      <transition event="cas.ok" target="issue" />
+    </state>
+    <state id="replay">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="replay">
+          <content expr="({namespace:'client-assertions',key:'resource\n'+attestation.claims.sub+'\nattestation-pop\n'+pop.claims.jti,value:{expires:now+600}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="attested" />
+      <transition event="insert.ok" target="invalid" />
+    </state>
+    <!-- Draft 7.1: a fresh challenge, kept five minutes, for the 401's
+         OAuth-Client-Attestation-Challenge header. -->
+    <state id="issue">
+      <onentry>
+        <send type="urn:corpo:crypto" event="random" id="issue">
+          <content expr="({count:1})" />
+        </send>
+      </onentry>
+      <transition event="random.ok" target="save">
+        <assign location="challenge" expr="_event.data.values[0]" />
+      </transition>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0096">client-attestation-12-b0096</h:a></h:p></h:aside>
+    </state>
+    <state id="save">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="save">
+          <content expr="({namespace:'attestation-challenges',key:challenge,value:{expires:now+300,used:false}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="challengeNeeded" />
+      <transition event="insert.ok" target="failure" />
+    </state>
+    <final id="attested">
+      <donedata>
+        <content expr="({ok:true,sub:attestation.claims.sub})" />
+      </donedata>
+    </final>
+    <final id="challengeNeeded">
+      <donedata>
+        <content expr="({ok:false,error:'use_attestation_challenge',challenge:challenge})" />
+      </donedata>
+    </final>
+    <final id="stale">
+      <donedata>
+        <content expr="({ok:false,error:'use_fresh_attestation'})" />
+      </donedata>
+    </final>
+    <final id="invalid">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_client_attestation'})" />
+      </donedata>
+    </final>
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

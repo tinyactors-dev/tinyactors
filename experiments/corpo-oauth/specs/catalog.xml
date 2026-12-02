@@ -22,4 +22,10 @@
   <spec id="mcp-as-discovery" title="MCP Authorization Server Discovery · 2026-07-28" url="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery" format="html" role="mixed"/>
   <spec id="mcp-registration" title="MCP Client Registration · 2026-07-28" url="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration" format="html" role="mixed"/>
   <spec id="mcp-security" title="MCP Authorization Security Considerations · 2026-07-28" url="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations" format="html" role="mixed"/>
+  <spec id="rfc8628" title="Device Authorization Grant" url="https://www.rfc-editor.org/rfc/rfc8628.txt" format="text" role="mixed"/>
+  <spec id="rfc9449" title="DPoP" url="https://www.rfc-editor.org/rfc/rfc9449.xml" fallback="https://www.rfc-editor.org/rfc/rfc9449.txt" format="rfcxml" role="mixed"/>
+  <spec id="rfc8705" title="Mutual TLS Client Authentication" url="https://www.rfc-editor.org/rfc/rfc8705.xml" fallback="https://www.rfc-editor.org/rfc/rfc8705.txt" format="rfcxml" role="mixed"/>
+  <spec id="rfc9101" title="JWT-Secured Authorization Request" url="https://www.rfc-editor.org/rfc/rfc9101.xml" fallback="https://www.rfc-editor.org/rfc/rfc9101.txt" format="rfcxml" role="mixed"/>
+  <spec id="rfc7523" title="JWT Profile for Client Authentication and Grants" url="https://www.rfc-editor.org/rfc/rfc7523.txt" format="text" role="mixed"/>
+  <spec id="client-attestation-12" title="Attestation-Based Client Authentication · draft 12" url="https://www.ietf.org/archive/id/draft-ietf-oauth-attestation-based-client-auth-12.xml" format="rfcxml" role="mixed"/>
 </catalog>

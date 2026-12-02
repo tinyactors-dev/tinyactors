@@ -2,6 +2,16 @@ import { strictJSON } from './transport.mjs';
 import ipaddr from 'ipaddr.js';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
+import { checkServerIdentity } from 'node:tls';
+// RFC 9101 8 with RFC 6125: the server is identified by a DNS-ID of its
+// certificate (a dNSName of its subjectAltName, a wildcard allowed); a certificate
+// without one is refused, and the subject's Common Name, an SRV-ID or a URI-ID is
+// never compared.
+export function dnsIdentity(hostname,cert) {
+  const names=String(cert?.subjectaltname||'').split(/,\s*/).filter(entry=>entry.startsWith('DNS:'));
+  if(!names.length)return Object.assign(Error('The certificate of '+hostname+' has no DNS-ID'),{code:'ERR_TLS_CERT_ALTNAME_INVALID'});
+  return checkServerIdentity(hostname,{...cert,subject:{},subjectaltname:names.join(', ')});
+}
 const cache=new Map();
 export function publicAddress(address) {
   try{return ipaddr.parse(address).range()==='unicast'}catch{return false}
@@ -34,7 +44,7 @@ export async function fetchDocument(value,{resolve=lookup,dial=request,timeoutMs
     if(controller.signal.aborted)throw controller.signal.reason;
     const selected=addresses[0];
     const exchange=new Promise((done,reject)=>{
-      const req=dial(url,{method:'GET',minVersion:'TLSv1.2',rejectUnauthorized:true,signal:controller.signal,headers:{Accept:representation==='json'||representation==='json-array'?'application/json':representation==='image'?'image/png, image/jpeg, image/gif, image/webp':'application/oauth-authz-req+jwt, application/jwt'},lookup:(_host,options,callback)=>options.all?callback(null,[selected]):callback(null,selected.address,selected.family)},res=>{
+      const req=dial(url,{method:'GET',minVersion:'TLSv1.2',rejectUnauthorized:true,checkServerIdentity:dnsIdentity,signal:controller.signal,headers:{Accept:representation==='json'||representation==='json-array'?'application/json':representation==='image'?'image/png, image/jpeg, image/gif, image/webp':'application/oauth-authz-req+jwt, application/jwt'},lookup:(_host,options,callback)=>options.all?callback(null,[selected]):callback(null,selected.address,selected.family)},res=>{
         const chunks=[];let length=0;
         res.on('data',b=>{length+=b.length;if(length>maxBytes){terminal=true;res.destroy();reject(Error('Document too large'));}else chunks.push(b)});
         res.on('error',reject);res.on('end',()=>{try{done({status:res.statusCode,headers:res.headers,body:representation==='image'?Buffer.concat(chunks):new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks))})}catch(error){terminal=true;reject(error)}});

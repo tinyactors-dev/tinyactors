@@ -24,6 +24,7 @@
     <v:feature name="signed-metadata"/>
     <v:feature name="manual-client-information"/>
   </v:features>
+  <v:conduct kind="test"/>
   <v:bindings>
     <v:binding name="client-driver" module="../bindings/client-lab.mjs"/>
   </v:bindings>

@@ -9,6 +9,7 @@ import {EmbeddedHost} from './hosts.mjs';
 import {DeterministicAdapters,b64} from './testing/deterministic-adapters.mjs';
 import {config,createTestEntropy,Scenario} from './testing/scenario-config.mjs';
 import {oidcKit,evidence,settleChecks,authorizationURL} from './testing/oidc-kit.mjs';
+import {startAfterSignIn} from './testing/authorization-navigation.mjs';
 import {generateEncryptionKey,publicPart,decrypt,encrypt,jweHeader,macSign,macVerify} from './protocol/jose-encryption.mjs';
 import {sxmlPath} from './toolchain.mjs';
 const xmlFile='scenarios/oidc-jose.xml';
@@ -124,13 +125,13 @@ for(const [engine,Type] of actorRuntimes([['tinyactors-embedded',EmbeddedHost]])
   check('The decrypted Request Object\'s parameters take effect',roDone.searchParams.get('state')==='from-encrypted-object'&&!!roDone.searchParams.get('code'));
   const other=await generateEncryptionKey('RSA');
   const wrongKey=await encrypt({alg:'RSA-OAEP-256',enc:'A128CBC-HS256',jwk:publicPart(other.publicJwk),kid:providerKeys[0].kid},unsigned(objectClaims));
-  const undecryptable=await d.start('authorize',{...kit.request(roClient),request:wrongKey});
+  const undecryptable=await startAfterSignIn(d,a,{...kit.request(roClient),request:wrongKey}); // its error after the sign-in (docs/PLAN.md decision 12)
   check('A Request Object that does not decrypt is refused with an error',authorizationURL(undecryptable.response).searchParams.get('error')==='invalid_request_object');
   const tampered=sealed.split('.');tampered[3]=(tampered[3][0]==='A'?'B':'A')+tampered[3].slice(1);
-  const tamperedStart=await d.start('authorize',{...kit.request(roClient),request:tampered.join('.')});
+  const tamperedStart=await startAfterSignIn(d,a,{...kit.request(roClient),request:tampered.join('.')});
   check('A tampered encrypted Request Object is refused',authorizationURL(tamperedStart.response).searchParams.get('error')==='invalid_request_object');
   d.cfg=without(complete,'request-object-encryption');
-  const notDecrypted=await d.start('authorize',{...kit.request(roClient),request:sealed});
+  const notDecrypted=await startAfterSignIn(d,a,{...kit.request(roClient),request:sealed});
   check('An issuer that does not offer encrypted Request Objects refuses one',authorizationURL(notDecrypted.response).searchParams.get('error')==='invalid_request_object');
   d.cfg=complete;
 

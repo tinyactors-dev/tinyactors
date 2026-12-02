@@ -50,6 +50,8 @@ for(const [engine,Type] of actorRuntimes([['tinyactors-cli',CLIHost],['tinyactor
   if(google.origin!=='https://accounts.google.com')return{error:(google.hash&&google.hash!=='#_'?new URLSearchParams(google.hash.slice(1)):google.searchParams).get('error'),location:google};
   const code=a.issueGoogleCode(google.searchParams.get('nonce'),{},google.searchParams.get('code_challenge'),{authorization:google});
   let r=await d.input(first.actor,'google.callback',{state:google.searchParams.get('state'),code,browserBinding:request.browserBinding});
+  // An erroneous request's error comes back after the sign-in (docs/PLAN.md decision 12).
+  if(r.status===302&&r.headers.Location?.startsWith(request.redirect_uri)){const failed=authorizationURL(r);return{error:(failed.hash&&failed.hash!=='#_'?new URLSearchParams(failed.hash.slice(1)):failed.searchParams).get('error'),location:failed,afterSignIn:true};}
   assert.equal(r.body?.view,'consent',JSON.stringify(r));
   r=await d.input(first.actor,'consent.submit',{csrf:r.body.csrf,approve:true,browserBinding:request.browserBinding});
   const location=authorizationURL(r);return{code:location.searchParams.get('code'),location,request};

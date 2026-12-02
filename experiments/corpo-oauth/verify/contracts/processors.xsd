@@ -1,0 +1,1971 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:j="http://www.w3.org/2005/xpath-functions"
+  xmlns:c="urn:corpo:contracts" xmlns:h="http://www.w3.org/1999/xhtml"
+  targetNamespace="http://www.w3.org/2005/xpath-functions" elementFormDefault="qualified" version="1" id="verify-processors">
+  <xs:annotation>
+    <xs:documentation><h:section>
+    <h:h1>Verifier processor contracts</h:h1>
+    <h:p>Every I/O processor the verifier charts send to, and every message in both directions. Each message is an XSD 1.1 type over the fn:json-to-xml form of the whole envelope (type, event, data), selected by its processor, event and direction, as in contracts/messages.xsd (docs/CONTRACTS.md). verify/run.mjs validates every request a chart sends and every reply a processor gives against these types with sxml (verify/contract.mjs), and refuses a message outside them.</h:p>
+    <h:p>Two kinds of processor, kept apart. <h:em>Probes</h:em> are generic and ship with the verifier: they perform I/O and report what they observed, and never judge it. <h:em>Bindings</h:em> are particular to a target; a binding for a new target is written against these schemas and nothing else, and named in the target's descriptor (verify/schemas/target.xsd).</h:p>
+    <h:p>A processor that cannot perform a request at all (a message outside its contract, a binding that is not configured) fails the send: the chart receives error.communication. What a probe observed, however bad (a refused connection, a failed certificate check), is a normal reply for the chart to judge.</h:p>
+  </h:section></xs:documentation>
+  </xs:annotation>
+  <xs:include schemaLocation="json.xsd"/>
+
+  <xs:annotation id="processor-http">
+    <xs:appinfo><c:processor name="http" uri="urn:verify:http" kind="probe"/></xs:appinfo>
+    <xs:documentation><h:p>HTTP(S) requests as a user agent or client makes them: one request, its full response, no automatic redirects, no cookies kept. Over https the certificate chain and host name are verified against the run's trust anchors, and the response carries the negotiated TLS session. A network failure is an http.failed reply (an observation for the chart), never error.communication.</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="http-http-request" id="http-http-request">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:http" event="http.request" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>A request. Exactly one of body, form and json may be given; basic adds an Authorization: Basic header with both parts form-urlencoded first (RFC 6749 2.3.1); bearer adds Authorization: Bearer.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = ('headers', 'form')" type="j:string-map"/>
+                  <xs:alternative test="@key = 'json'" type="j:any-map"/>
+                  <xs:alternative test="@key = 'basic'">
+                    <xs:complexType>
+                      <xs:choice minOccurs="0" maxOccurs="unbounded">
+                        <xs:element name="string">
+                          <xs:alternative test="@key = ('username', 'password')" type="j:string"/>
+                          <xs:alternative type="xs:error"/>
+                        </xs:element>
+                      </xs:choice>
+                      <xs:attribute name="key"/>
+                      <xs:assert test="every $key in ('username', 'password') satisfies */@key = $key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'json'" type="j:any-array"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'method', 'body', 'json', 'bearer')" type="j:string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'json'" type="j:number"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'json'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="null">
+                  <xs:alternative test="@key = 'json'" type="j:null"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('url', 'method') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'method'] satisfies $value = ('GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'HEAD')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:http' and j:string[@key = 'event'] = 'http.request'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="http-http-response" id="http-http-response">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:http" event="http.response" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The response, whatever its status. headers are lower-cased and joined; set-cookie is in cookies, one entry per header. json is present when the body parses as JSON. tls is absent for http: URLs.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'headers'" type="j:string-map"/>
+                  <xs:alternative test="@key = 'json'" type="j:any-map"/>
+                  <xs:alternative test="@key = 'tls'">
+                    <xs:complexType>
+                      <xs:choice minOccurs="0" maxOccurs="unbounded">
+                        <xs:element name="map">
+                          <xs:alternative test="@key = 'certificate'">
+                            <xs:complexType>
+                              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                                <xs:element name="string">
+                                  <xs:alternative test="@key = ('subject', 'issuer', 'subjectaltname', 'validFrom', 'validTo', 'fingerprint256')" type="j:string"/>
+                                  <xs:alternative type="xs:error"/>
+                                </xs:element>
+                              </xs:choice>
+                              <xs:attribute name="key"/>
+                              <xs:assert test="every $key in ('subject', 'issuer', 'validFrom', 'validTo', 'fingerprint256') satisfies */@key = $key"/>
+                            </xs:complexType>
+                          </xs:alternative>
+                          <xs:alternative type="xs:error"/>
+                        </xs:element>
+                        <xs:element name="string">
+                          <xs:alternative test="@key = ('protocol', 'cipher', 'authorizationError')" type="j:string"/>
+                          <xs:alternative type="xs:error"/>
+                        </xs:element>
+                        <xs:element name="boolean">
+                          <xs:alternative test="@key = 'authorized'" type="j:boolean"/>
+                          <xs:alternative type="xs:error"/>
+                        </xs:element>
+                      </xs:choice>
+                      <xs:attribute name="key"/>
+                      <xs:assert test="every $key in ('protocol', 'cipher', 'authorized') satisfies */@key = $key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'cookies'" type="j:strings"/>
+                  <xs:alternative test="@key = 'json'" type="j:any-array"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'body', 'json', 'contentType')" type="j:string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = ('status', 'elapsedMs')" type="j:integer"/>
+                  <xs:alternative test="@key = 'json'" type="j:number"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'json'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="null">
+                  <xs:alternative test="@key = 'json'" type="j:null"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('url', 'status', 'headers', 'cookies', 'body', 'elapsedMs') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:http' and j:string[@key = 'event'] = 'http.response'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="http-http-failed" id="http-http-failed">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:http" event="http.failed" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>No response: connection refused, TLS failure (including an unverified certificate), timeout, or a malformed response.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'error', 'code')" type="j:string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('url', 'error', 'code') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:http' and j:string[@key = 'event'] = 'http.failed'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:annotation id="processor-tls">
+    <xs:appinfo><c:processor name="tls" uri="urn:verify:tls" kind="probe"/></xs:appinfo>
+    <xs:documentation><h:p>A TLS handshake at a chosen protocol version range and cipher list. It reports whether the server accepted it, what was negotiated, and the certificate the server presented with the result of validating it against the run's trust anchors and the requested server name.</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="tls-tls-handshake" id="tls-tls-handshake">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:tls" event="tls.handshake" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Attempt one handshake. ciphers is an OpenSSL cipher list for TLS 1.2 and below (it may lower the security level to offer weak suites).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'servername', 'minVersion', 'maxVersion', 'ciphers')" type="j:string"/>
+                  <xs:alternative test="@key = 'host'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'port'" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('host', 'port', 'minVersion', 'maxVersion') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'minVersion'] satisfies $value = ('TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3')"/>
+              <xs:assert test="every $value in j:string[@key = 'maxVersion'] satisfies $value = ('TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:tls' and j:string[@key = 'event'] = 'tls.handshake'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="tls-tls-result" id="tls-tls-result">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:tls" event="tls.result" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>accepted is true when the handshake completed. authorized is the validation of the presented chain against the trust anchors and of servername against the certificate.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'certificate'">
+                    <xs:complexType>
+                      <xs:choice minOccurs="0" maxOccurs="unbounded">
+                        <xs:element name="string">
+                          <xs:alternative test="@key = ('subject', 'issuer', 'subjectaltname', 'validFrom', 'validTo', 'fingerprint256')" type="j:string"/>
+                          <xs:alternative type="xs:error"/>
+                        </xs:element>
+                      </xs:choice>
+                      <xs:attribute name="key"/>
+                      <xs:assert test="every $key in ('subject', 'issuer', 'validFrom', 'validTo', 'fingerprint256') satisfies */@key = $key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'protocol', 'cipher', 'authorizationError', 'error')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = ('accepted', 'authorized')" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'accepted'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:tls' and j:string[@key = 'event'] = 'tls.result'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:annotation id="processor-crypto">
+    <xs:appinfo><c:processor name="crypto" uri="urn:verify:crypto" kind="probe"/></xs:appinfo>
+    <xs:documentation><h:p>The verifier's own cryptography: PKCE pairs, random values, hashes (with the left half for at_hash and c_hash), JWS signature verification against a JWK set, JWK thumbprints. It never fetches keys: the chart fetches the JWK set with the http probe and passes it.</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="crypto-crypto-pkce" id="crypto-crypto-pkce">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.pkce" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>A fresh PKCE verifier (43 characters from 32 random bytes) and its S256 challenge.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.pkce'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-pkce-ok" id="crypto-crypto-pkce-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.pkce.ok" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'verifier', 'challenge', 'method')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('verifier', 'challenge', 'method') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'method'] satisfies $value = 'S256'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.pkce.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-random" id="crypto-crypto-random">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.random" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>bytes random bytes, base64url.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'bytes'" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'bytes'"/>
+              <xs:assert test="every $value in j:number[@key = 'bytes'] satisfies $value >= 8 and $value &lt;= 64"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.random'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-random-ok" id="crypto-crypto-random-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.random.ok" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'value')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'value'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.random.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-hash" id="crypto-crypto-hash">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.hash" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>The hash of the value's UTF-8 octets, base64url; half takes the left-most half of the hash (at_hash, c_hash).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'value', 'algorithm')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'half'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('value', 'algorithm') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'algorithm'] satisfies $value = ('SHA-256', 'SHA-384', 'SHA-512')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.hash'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-hash-ok" id="crypto-crypto-hash-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.hash.ok" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'digest')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'digest'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.hash.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jws-verify" id="crypto-crypto-jws-verify">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jws.verify" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Verify a compact JWS against a JWK set. algorithms lists the alg values the chart accepts; a token whose alg is outside it, or none, is not valid. The key is chosen by kid, else every key of the right type is tried.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'jwks'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'algorithms'" type="j:strings"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'jws')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('jws', 'jwks', 'algorithms') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jws.verify'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jws-verified" id="crypto-crypto-jws-verified">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jws.verified" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>header and payload are the decoded JSON (present whenever they decode, valid or not).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = ('header', 'payload')" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'kid', 'error')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'valid'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'valid'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jws.verified'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jwk-thumbprint" id="crypto-crypto-jwk-thumbprint">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jwk.thumbprint" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>The RFC 7638 SHA-256 thumbprint of a public JWK.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'jwk'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'jwk'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jwk.thumbprint'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jwk-thumbprint-ok" id="crypto-crypto-jwk-thumbprint-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jwk.thumbprint.ok" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'thumbprint')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'thumbprint'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jwk.thumbprint.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-key-generate" id="crypto-crypto-key-generate">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.key.generate" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>A key pair the probe keeps for this run, for signing request objects, client assertions and DPoP proofs, or for decrypting what the target encrypts to the verifier. Only the public JWK comes back; keyId names the private key in later requests.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'kty', 'use', 'alg')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('kty', 'use') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'kty'] satisfies $value = ('RSA', 'EC')"/>
+              <xs:assert test="every $value in j:string[@key = 'use'] satisfies $value = ('sig', 'enc')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.key.generate'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-key-generated" id="crypto-crypto-key-generated">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.key.generated" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'jwk'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'keyId')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('keyId', 'jwk') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.key.generated'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jws-sign" id="crypto-crypto-jws-sign">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jws.sign" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Sign a JWS (compact) over header and payload: with a key the probe generated (keyId; RS256, PS256, ES256) or a shared secret (secret, UTF-8; HS256). header.alg chooses the algorithm.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = ('header', 'payload')" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'keyId', 'secret')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('header', 'payload') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jws.sign'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jws-signed" id="crypto-crypto-jws-signed">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jws.signed" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'jws')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'jws'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jws.signed'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jwe-decrypt" id="crypto-crypto-jwe-decrypt">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jwe.decrypt" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Decrypt a compact JWE with a key the probe generated (keyId; RSA-OAEP, RSA-OAEP-256) or a shared secret (secret; dir, from the secret's SHA-256 as OpenID Connect derives it). enc A128CBC-HS256, A192CBC-HS384, A256CBC-HS512, A128GCM, A192GCM, A256GCM.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'keyId', 'secret', 'jwe')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'jwe'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jwe.decrypt'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jwe-decrypted" id="crypto-crypto-jwe-decrypted">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jwe.decrypted" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>valid is false when the JWE does not decrypt; plaintext is its UTF-8 text.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'header'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'plaintext', 'error')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'valid'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'valid'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jwe.decrypted'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jwe-encrypt" id="crypto-crypto-jwe-encrypt">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jwe.encrypt" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Encrypt plaintext to a public JWK (alg RSA-OAEP or RSA-OAEP-256) as a compact JWE; header adds members (cty, kid).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = ('jwk', 'header')" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'alg', 'enc', 'plaintext')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('jwk', 'alg', 'enc', 'plaintext') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jwe.encrypt'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-crypto-jwe-encrypted" id="crypto-crypto-jwe-encrypted">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:crypto" event="crypto.jwe.encrypted" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'jwe')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'jwe'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:crypto' and j:string[@key = 'event'] = 'crypto.jwe.encrypted'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:annotation id="processor-clock">
+    <xs:appinfo><c:processor name="clock" uri="urn:verify:clock" kind="probe"/></xs:appinfo>
+    <xs:documentation><h:p>The verifier's wall clock, for judging exp, iat and auth_time.</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="clock-clock-now" id="clock-clock-now">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:clock" event="clock.now" direction="request"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:clock' and j:string[@key = 'event'] = 'clock.now'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="clock-clock-now-ok" id="clock-clock-now-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:clock" event="clock.now.ok" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = ('seconds', 'milliseconds')" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('seconds', 'milliseconds') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:clock' and j:string[@key = 'event'] = 'clock.now.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:annotation id="processor-listener">
+    <xs:appinfo><c:processor name="listener" uri="urn:verify:listener" kind="probe"/></xs:appinfo>
+    <xs:documentation><h:p>An HTTPS endpoint the verifier serves (for client verification). listener.open starts one; each request it receives is delivered to the chart as a listener.request event, which the chart answers with listener.respond.</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="listener-listener-open" id="listener-listener-open">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:listener" event="listener.open" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Open an HTTPS endpoint on the verifier's host; path is the prefix it answers.</h:p><h:p>Client verification also chooses the endpoint's certificate and host name, to see what the client under test refuses: certificate trusted (from the test CA the client trusts; the default), untrusted (self-signed), wrong-host (from the CA, for another host name) or cleartext (no TLS: an http endpoint); host, the name it answers at (default: the label under the verifier's test domain; an IP literal for an internal address). The label names the listener in its replies and events. defaultPort true makes the endpoint answer for its host name without a port (https://host/), as a WebFinger host must: the clients' name resolution sends that name to the port the listener really uses (verify/probes.mjs, Listeners).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'path', 'certificate', 'host')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'defaultPort'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $value in j:string[@key = 'certificate'] satisfies $value = ('trusted', 'untrusted', 'wrong-host', 'cleartext')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:listener' and j:string[@key = 'event'] = 'listener.open'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="listener-listener-opened" id="listener-listener-opened">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:listener" event="listener.opened" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'listener')" type="j:string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('listener', 'url') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:listener' and j:string[@key = 'event'] = 'listener.opened'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="listener-listener-request" id="listener-listener-request">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:listener" event="listener.request" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>A request the endpoint received, delivered to the chart that opened it. The client waits until the chart answers with listener.respond (or 30 seconds, then 504).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'headers'" type="j:string-map"/>
+                  <xs:alternative test="@key = 'tls'">
+                    <xs:complexType>
+                      <xs:choice minOccurs="0" maxOccurs="unbounded">
+                        <xs:element name="map">
+                          <xs:alternative test="@key = 'certificate'">
+                            <xs:complexType>
+                              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                                <xs:element name="string">
+                                  <xs:alternative test="@key = ('subject', 'issuer', 'subjectaltname', 'validFrom', 'validTo', 'fingerprint256')" type="j:string"/>
+                                  <xs:alternative type="xs:error"/>
+                                </xs:element>
+                              </xs:choice>
+                              <xs:attribute name="key"/>
+                              <xs:assert test="every $key in ('subject', 'issuer', 'validFrom', 'validTo', 'fingerprint256') satisfies */@key = $key"/>
+                            </xs:complexType>
+                          </xs:alternative>
+                          <xs:alternative type="xs:error"/>
+                        </xs:element>
+                        <xs:element name="string">
+                          <xs:alternative test="@key = ('protocol', 'cipher', 'authorizationError')" type="j:string"/>
+                          <xs:alternative type="xs:error"/>
+                        </xs:element>
+                        <xs:element name="boolean">
+                          <xs:alternative test="@key = 'authorized'" type="j:boolean"/>
+                          <xs:alternative type="xs:error"/>
+                        </xs:element>
+                      </xs:choice>
+                      <xs:attribute name="key"/>
+                      <xs:assert test="every $key in ('protocol', 'cipher', 'authorized') satisfies */@key = $key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('listener', 'id', 'method', 'url', 'body')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('listener', 'id', 'method', 'url', 'headers', 'body') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:listener' and j:string[@key = 'event'] = 'listener.request'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="listener-listener-handshake-failed" id="listener-listener-handshake-failed">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:listener" event="listener.handshake-failed" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>A client opened a connection to the endpoint and aborted the TLS handshake (it refused the certificate, or no protocol version was common): no request follows. Delivered to the chart that opened the endpoint; reason is the TLS stack's code (for example ECONNRESET), message its text. What a client's TLS stack refused shows here and nowhere else.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('listener', 'reason', 'message')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('listener', 'reason') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:listener' and j:string[@key = 'event'] = 'listener.handshake-failed'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="listener-listener-respond" id="listener-listener-respond">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:listener" event="listener.respond" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>The response to one listener.request.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'headers'" type="j:string-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'id', 'body')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'status'" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('id', 'status') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:listener' and j:string[@key = 'event'] = 'listener.respond'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="listener-listener-responded" id="listener-listener-responded">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:listener" event="listener.responded" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'id')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'id'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:listener' and j:string[@key = 'event'] = 'listener.responded'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="listener-listener-close" id="listener-listener-close">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:listener" event="listener.close" direction="request"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'listener')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'listener'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:listener' and j:string[@key = 'event'] = 'listener.close'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="listener-listener-closed" id="listener-listener-closed">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:listener" event="listener.closed" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'listener')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'listener'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:listener' and j:string[@key = 'event'] = 'listener.closed'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:annotation id="processor-sign-in">
+    <xs:appinfo><c:processor name="sign-in" uri="urn:verify:sign-in" kind="binding"/></xs:appinfo>
+    <xs:documentation><h:p>Particular to a target: completes an end user's sign-in and consent at the target's pages. Given the authorization request URL the user agent navigates to, it drives the target's pages with the target's test account and returns the navigation that leaves the target for the client (the redirect to the redirect URI, or a form_post), plus every page response it saw at the target.</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="sign-in-sign-in-authorize" id="sign-in-sign-in-authorize">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:sign-in" event="sign-in.authorize" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Navigate the user agent to url (an authorization request) and complete sign-in and consent as the target's test account; consent deny refuses at the consent step.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'consent', 'account')" type="j:string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('url', 'consent') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'consent'] satisfies $value = ('approve', 'deny')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:sign-in' and j:string[@key = 'event'] = 'sign-in.authorize'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="sign-in-sign-in-navigated" id="sign-in-sign-in-navigated">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:sign-in" event="sign-in.navigated" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The navigation that leaves the target: a GET of url (a redirect), a POST of form to url (form_post), or a MESSAGE: form posted with postMessage to the origin url (web_message), url being exactly the target origin the page names. pages are the target's responses on the way, with their status, cookies and security headers (x-frame-options, content-security-policy, cache-control, strict-transport-security, referrer-policy).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'form'" type="j:string-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'pages'">
+                    <xs:complexType>
+                      <xs:choice minOccurs="0" maxOccurs="unbounded">
+                        <xs:element name="map">
+                          <xs:complexType>
+                            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                              <xs:element name="map">
+                                <xs:alternative test="@key = 'headers'" type="j:string-map"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                              <xs:element name="array">
+                                <xs:alternative test="@key = 'cookies'" type="j:strings"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                              <xs:element name="string">
+                                <xs:alternative test="@key = 'url'" type="j:string"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                              <xs:element name="number">
+                                <xs:alternative test="@key = 'status'" type="j:integer"/>
+                                <xs:alternative type="xs:error"/>
+                              </xs:element>
+                            </xs:choice>
+                            <xs:attribute name="key"/>
+                            <xs:assert test="every $key in ('url', 'status', 'cookies') satisfies */@key = $key"/>
+                          </xs:complexType>
+                        </xs:element>
+                      </xs:choice>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'method')" type="j:string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('url', 'method', 'pages') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'method'] satisfies $value = ('GET', 'POST', 'MESSAGE')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:sign-in' and j:string[@key = 'event'] = 'sign-in.navigated'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="sign-in-sign-in-failed" id="sign-in-sign-in-failed">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:sign-in" event="sign-in.failed" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The target did not lead the user agent back to the client: an error page, a loop, or a page the binding does not know.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'reason', 'url')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = 'status'" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'reason'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:sign-in' and j:string[@key = 'event'] = 'sign-in.failed'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:annotation id="processor-client-driver">
+    <xs:appinfo><c:processor name="client-driver" uri="urn:verify:client-driver" kind="binding"/></xs:appinfo>
+    <xs:documentation><h:p>Particular to a client under test: tells it to start a flow, refresh, call a resource or log out, and returns what the client reports.</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="client-driver-client-driver-command" id="client-driver-client-driver-command">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:client-driver" event="client-driver.command" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Tell the client under test to act: start-flow, refresh, call-resource or log-out, with what the action needs.</h:p><h:p>The client verifier's charts (verify/charts/client-*.scxml) use these parameters. start-flow: issuer, resource, scope, tool (an OAuth or MCP client); issuers (a client of several servers, the first to sign in at); preregistered {issuer: {client_id}}, cimd (an MCP client's registration choices); responseType, identifier, forgeCsrf (a relying party: the response type to use, the identifier a person enters for issuer discovery, a form posted from another site without its CSRF token); device {ipv4, ipv6, inAppTabs}, redirect (loopback, scheme or claimed-https), sameDevice (a native app: its device and redirect URI choice, and a second authorization on the same device). call-resource: tool, resource. log-out: none. Also privateKeyJwt (an MCP client that authenticates with keys its metadata document publishes) and metadataSigners {issuer: jwks_uri} (the trust a client needs to process signed protected resource metadata: a provisioning parameter). The report of each action has the properties below; a binding may add others.</h:p><h:p>A binding that runs a native app is also the person at the app's device: open-url {url} opens a URL in the device's user agent (an old loopback redirect URI, to see whether the app's port is still open); probe-port {port} tries the app's loopback port from another host of the local network. enter-client-information {client_id, client_secret} is the person entering, on the page an MCP client shows when it has no other way to register, a client they registered themselves.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'parameters'">
+                    <xs:complexType>
+                      <xs:choice minOccurs="0" maxOccurs="unbounded">
+                        <xs:element name="map">
+                          <xs:alternative test="@key = ('preregistered', 'metadataSigners')" type="j:any-map"/>
+                          <xs:alternative test="@key = 'device'">
+                            <xs:complexType>
+                              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                                <xs:element name="map">
+                                  <xs:alternative test="@key = ('ipv4', 'ipv6', 'inAppTabs')" type="xs:error"/>
+                                  <xs:alternative type="j:any-map"/>
+                                </xs:element>
+                                <xs:element name="array">
+                                  <xs:alternative test="@key = ('ipv4', 'ipv6', 'inAppTabs')" type="xs:error"/>
+                                  <xs:alternative type="j:any-array"/>
+                                </xs:element>
+                                <xs:element name="string">
+                                  <xs:alternative test="@key = ('ipv4', 'ipv6', 'inAppTabs')" type="xs:error"/>
+                                  <xs:alternative type="j:string"/>
+                                </xs:element>
+                                <xs:element name="number">
+                                  <xs:alternative test="@key = ('ipv4', 'ipv6', 'inAppTabs')" type="xs:error"/>
+                                  <xs:alternative type="j:number"/>
+                                </xs:element>
+                                <xs:element name="boolean">
+                                  <xs:alternative test="@key = ('ipv4', 'ipv6', 'inAppTabs')" type="j:boolean"/>
+                                  <xs:alternative type="j:boolean"/>
+                                </xs:element>
+                                <xs:element name="null">
+                                  <xs:alternative test="@key = ('ipv4', 'ipv6', 'inAppTabs')" type="xs:error"/>
+                                  <xs:alternative type="j:null"/>
+                                </xs:element>
+                              </xs:choice>
+                              <xs:attribute name="key"/>
+                            </xs:complexType>
+                          </xs:alternative>
+                          <xs:alternative test="@key = ('issuer', 'resource', 'scope', 'tool', 'responseType', 'identifier', 'redirect', 'url', 'client_id', 'client_secret', 'issuers', 'cimd', 'privateKeyJwt', 'forgeCsrf', 'sameDevice', 'port')" type="xs:error"/>
+                          <xs:alternative type="j:any-map"/>
+                        </xs:element>
+                        <xs:element name="array">
+                          <xs:alternative test="@key = 'issuers'" type="j:any-array"/>
+                          <xs:alternative test="@key = ('issuer', 'resource', 'scope', 'tool', 'responseType', 'identifier', 'redirect', 'url', 'client_id', 'client_secret', 'preregistered', 'metadataSigners', 'cimd', 'privateKeyJwt', 'forgeCsrf', 'sameDevice', 'port', 'device')" type="xs:error"/>
+                          <xs:alternative type="j:any-array"/>
+                        </xs:element>
+                        <xs:element name="string">
+                          <xs:alternative test="@key = ('issuer', 'resource', 'scope', 'tool', 'responseType', 'identifier', 'redirect', 'url', 'client_id', 'client_secret')" type="j:string"/>
+                          <xs:alternative test="@key = ('issuers', 'preregistered', 'metadataSigners', 'cimd', 'privateKeyJwt', 'forgeCsrf', 'sameDevice', 'port', 'device')" type="xs:error"/>
+                          <xs:alternative type="j:string"/>
+                        </xs:element>
+                        <xs:element name="number">
+                          <xs:alternative test="@key = 'port'" type="j:integer"/>
+                          <xs:alternative test="@key = ('issuer', 'resource', 'scope', 'tool', 'responseType', 'identifier', 'redirect', 'url', 'client_id', 'client_secret', 'issuers', 'preregistered', 'metadataSigners', 'cimd', 'privateKeyJwt', 'forgeCsrf', 'sameDevice', 'device')" type="xs:error"/>
+                          <xs:alternative type="j:number"/>
+                        </xs:element>
+                        <xs:element name="boolean">
+                          <xs:alternative test="@key = ('cimd', 'privateKeyJwt', 'forgeCsrf', 'sameDevice')" type="j:boolean"/>
+                          <xs:alternative test="@key = ('issuer', 'resource', 'scope', 'tool', 'responseType', 'identifier', 'redirect', 'url', 'client_id', 'client_secret', 'issuers', 'preregistered', 'metadataSigners', 'port', 'device')" type="xs:error"/>
+                          <xs:alternative type="j:boolean"/>
+                        </xs:element>
+                        <xs:element name="null">
+                          <xs:alternative test="@key = ('issuer', 'resource', 'scope', 'tool', 'responseType', 'identifier', 'redirect', 'url', 'client_id', 'client_secret', 'issuers', 'preregistered', 'metadataSigners', 'cimd', 'privateKeyJwt', 'forgeCsrf', 'sameDevice', 'port', 'device')" type="xs:error"/>
+                          <xs:alternative type="j:null"/>
+                        </xs:element>
+                      </xs:choice>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'action')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'action'"/>
+              <xs:assert test="every $value in j:string[@key = 'action'] satisfies $value = ('start-flow', 'refresh', 'call-resource', 'log-out', 'open-url', 'probe-port', 'enter-client-information')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:client-driver' and j:string[@key = 'event'] = 'client-driver.command'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="client-driver-client-driver-reported" id="client-driver-client-driver-reported">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:client-driver" event="client-driver.reported" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>What the client reports: ok and the client's own account of the result (tokens it holds are never reported).</h:p><h:p>The client verifier reads report {status, url, body, error}: the page or answer the client gave the person at the end of the action (status 0 and error when there was none). cookies is the cookie header the person's browser holds for the client's site (an OAuth client's binding: tokens must not be stored there). A native app's binding adds app {id, domain} (the app, and the domain whose reverse is its private-use scheme) and userAgent {mode}: the user agent its platform opened (browser, in-app-tab, or embedded-webview); probe-port adds port and reachableFromNetwork.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'report'">
+                    <xs:complexType>
+                      <xs:choice minOccurs="0" maxOccurs="unbounded">
+                        <xs:element name="map">
+                          <xs:alternative test="@key = 'app'">
+                            <xs:complexType>
+                              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                                <xs:element name="map">
+                                  <xs:alternative test="@key = ('id', 'domain')" type="xs:error"/>
+                                  <xs:alternative type="j:any-map"/>
+                                </xs:element>
+                                <xs:element name="array">
+                                  <xs:alternative test="@key = ('id', 'domain')" type="xs:error"/>
+                                  <xs:alternative type="j:any-array"/>
+                                </xs:element>
+                                <xs:element name="string">
+                                  <xs:alternative test="@key = ('id', 'domain')" type="j:string"/>
+                                  <xs:alternative type="j:string"/>
+                                </xs:element>
+                                <xs:element name="number">
+                                  <xs:alternative test="@key = ('id', 'domain')" type="xs:error"/>
+                                  <xs:alternative type="j:number"/>
+                                </xs:element>
+                                <xs:element name="boolean">
+                                  <xs:alternative test="@key = ('id', 'domain')" type="xs:error"/>
+                                  <xs:alternative type="j:boolean"/>
+                                </xs:element>
+                                <xs:element name="null">
+                                  <xs:alternative test="@key = ('id', 'domain')" type="xs:error"/>
+                                  <xs:alternative type="j:null"/>
+                                </xs:element>
+                              </xs:choice>
+                              <xs:attribute name="key"/>
+                            </xs:complexType>
+                          </xs:alternative>
+                          <xs:alternative test="@key = 'userAgent'">
+                            <xs:complexType>
+                              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                                <xs:element name="map">
+                                  <xs:alternative test="@key = 'mode'" type="xs:error"/>
+                                  <xs:alternative type="j:any-map"/>
+                                </xs:element>
+                                <xs:element name="array">
+                                  <xs:alternative test="@key = 'mode'" type="xs:error"/>
+                                  <xs:alternative type="j:any-array"/>
+                                </xs:element>
+                                <xs:element name="string">
+                                  <xs:alternative test="@key = 'mode'" type="j:string"/>
+                                  <xs:alternative type="j:string"/>
+                                </xs:element>
+                                <xs:element name="number">
+                                  <xs:alternative test="@key = 'mode'" type="xs:error"/>
+                                  <xs:alternative type="j:number"/>
+                                </xs:element>
+                                <xs:element name="boolean">
+                                  <xs:alternative test="@key = 'mode'" type="xs:error"/>
+                                  <xs:alternative type="j:boolean"/>
+                                </xs:element>
+                                <xs:element name="null">
+                                  <xs:alternative test="@key = 'mode'" type="xs:error"/>
+                                  <xs:alternative type="j:null"/>
+                                </xs:element>
+                              </xs:choice>
+                              <xs:attribute name="key"/>
+                              <xs:assert test="every $value in j:string[@key = 'mode'] satisfies $value = ('browser', 'in-app-tab', 'embedded-webview')"/>
+                            </xs:complexType>
+                          </xs:alternative>
+                          <xs:alternative test="@key = ('status', 'url', 'error', 'cookies', 'port', 'reachableFromNetwork', 'openOnLoopback')" type="xs:error"/>
+                          <xs:alternative type="j:any-map"/>
+                        </xs:element>
+                        <xs:element name="array">
+                          <xs:alternative test="@key = ('status', 'url', 'error', 'cookies', 'port', 'reachableFromNetwork', 'openOnLoopback', 'app', 'userAgent')" type="xs:error"/>
+                          <xs:alternative type="j:any-array"/>
+                        </xs:element>
+                        <xs:element name="string">
+                          <xs:alternative test="@key = ('url', 'error', 'cookies')" type="j:string"/>
+                          <xs:alternative test="@key = ('status', 'port', 'reachableFromNetwork', 'openOnLoopback', 'app', 'userAgent')" type="xs:error"/>
+                          <xs:alternative type="j:string"/>
+                        </xs:element>
+                        <xs:element name="number">
+                          <xs:alternative test="@key = ('status', 'port')" type="j:integer"/>
+                          <xs:alternative test="@key = ('url', 'error', 'cookies', 'reachableFromNetwork', 'openOnLoopback', 'app', 'userAgent')" type="xs:error"/>
+                          <xs:alternative type="j:number"/>
+                        </xs:element>
+                        <xs:element name="boolean">
+                          <xs:alternative test="@key = ('reachableFromNetwork', 'openOnLoopback')" type="j:boolean"/>
+                          <xs:alternative test="@key = ('status', 'url', 'error', 'cookies', 'port', 'app', 'userAgent')" type="xs:error"/>
+                          <xs:alternative type="j:boolean"/>
+                        </xs:element>
+                        <xs:element name="null">
+                          <xs:alternative test="@key = ('status', 'url', 'error', 'cookies', 'port', 'reachableFromNetwork', 'openOnLoopback', 'app', 'userAgent')" type="xs:error"/>
+                          <xs:alternative type="j:null"/>
+                        </xs:element>
+                      </xs:choice>
+                      <xs:attribute name="key"/>
+                    </xs:complexType>
+                  </xs:alternative>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'action')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'ok'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('action', 'ok') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:client-driver' and j:string[@key = 'event'] = 'client-driver.reported'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:annotation id="processor-provisioning">
+    <xs:appinfo><c:processor name="provisioning" uri="urn:verify:provisioning" kind="binding"/></xs:appinfo>
+    <xs:documentation><h:p>Particular to a target: registers a test client when the target has no dynamic registration (or hands out a pre-registered one), and grants a test client a permission the target keeps out of band (such as calling the introspection endpoint).</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="provisioning-provisioning-client" id="provisioning-provisioning-client">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:provisioning" event="provisioning.client" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>A client for the verifier with this metadata (as RFC 7591 would register it), or the target's pre-registered one for purpose.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'metadata'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'purpose')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('purpose', 'metadata') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:provisioning' and j:string[@key = 'event'] = 'provisioning.client'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="provisioning-provisioning-provisioned" id="provisioning-provisioning-provisioned">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:provisioning" event="provisioning.provisioned" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The client: its identifier and credentials and its registered metadata.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = ('label', 'client_id', 'client_secret', 'token_endpoint_auth_method', 'redirect_uris', 'grant_types', 'scope')" type="xs:error"/>
+                  <xs:alternative type="j:any-map"/>
+                </xs:element>
+                <xs:element name="array">
+                  <xs:alternative test="@key = ('redirect_uris', 'grant_types')" type="j:strings"/>
+                  <xs:alternative test="@key = ('label', 'client_id', 'client_secret', 'token_endpoint_auth_method', 'scope')" type="xs:error"/>
+                  <xs:alternative type="j:any-array"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'client_id', 'client_secret', 'token_endpoint_auth_method', 'scope')" type="j:string"/>
+                  <xs:alternative test="@key = ('redirect_uris', 'grant_types')" type="xs:error"/>
+                  <xs:alternative type="j:string"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = ('label', 'client_id', 'client_secret', 'token_endpoint_auth_method', 'redirect_uris', 'grant_types', 'scope')" type="xs:error"/>
+                  <xs:alternative type="j:number"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = ('label', 'client_id', 'client_secret', 'token_endpoint_auth_method', 'redirect_uris', 'grant_types', 'scope')" type="xs:error"/>
+                  <xs:alternative type="j:boolean"/>
+                </xs:element>
+                <xs:element name="null">
+                  <xs:alternative test="@key = ('label', 'client_id', 'client_secret', 'token_endpoint_auth_method', 'redirect_uris', 'grant_types', 'scope')" type="xs:error"/>
+                  <xs:alternative type="j:null"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('client_id', 'token_endpoint_auth_method') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:provisioning' and j:string[@key = 'event'] = 'provisioning.provisioned'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="provisioning-provisioning-permit" id="provisioning-provisioning-permit">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:provisioning" event="provisioning.permit" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Grant a client a permission the target manages out of band.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'client_id', 'permission')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('client_id', 'permission') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'permission'] satisfies $value = 'introspection'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:provisioning' and j:string[@key = 'event'] = 'provisioning.permit'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="provisioning-provisioning-permitted" id="provisioning-provisioning-permitted">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:provisioning" event="provisioning.permitted" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'client_id', 'permission')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'granted'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('client_id', 'permission', 'granted') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:provisioning' and j:string[@key = 'event'] = 'provisioning.permitted'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="provisioning-provisioning-software-statement" id="provisioning-provisioning-software-statement">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:provisioning" event="provisioning.software-statement" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>A software statement (RFC 7591 2.3) for these claims from a software publisher the target trusts, when the target trusts one the binding can ask.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'claims'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'claims'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:provisioning' and j:string[@key = 'event'] = 'provisioning.software-statement'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="provisioning-provisioning-software-statement-ok" id="provisioning-provisioning-software-statement-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:provisioning" event="provisioning.software-statement.ok" direction="reply"/></xs:appinfo>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'software_statement')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'software_statement'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:provisioning' and j:string[@key = 'event'] = 'provisioning.software-statement.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="provisioning-provisioning-refused" id="provisioning-provisioning-refused">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:provisioning" event="provisioning.refused" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The binding cannot provide it (the target has no such client or permission).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'reason')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'reason'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:provisioning' and j:string[@key = 'event'] = 'provisioning.refused'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:annotation id="processor-manual-sign-in">
+    <xs:appinfo><c:processor name="manual-sign-in" uri="urn:verify:manual-sign-in" kind="binding"/></xs:appinfo>
+    <xs:documentation><h:p>Particular to a run with a person in the loop: shows a person what the target asks of an end user (a device authorization's user code, an authorization request to open in their own browser, a question about a page) and returns what the person reports. It never holds the person's credentials and never sees their pages: the person signs in at the target on their own device. Written against these schemas only, like every binding; a terminal prompt, a local page or a chat message can implement it.</h:p></xs:documentation>
+  </xs:annotation>
+
+  <xs:complexType name="manual-sign-in-manual-sign-in-device" id="manual-sign-in-manual-sign-in-device">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:manual-sign-in" event="manual-sign-in.device" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Show a person the device authorization the chart started (RFC 8628 3.3): the user code and the verification URI, with the client and scope it is for. The binding answers manual-sign-in.shown as soon as the person has been shown them; it does not wait for the approval. The chart polls the token endpoint itself, with the http probe, and judges what the target answers. The person may later report how the approval went (manual-sign-in.outcome).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'verification_uri_complete', 'scope', 'instructions')" type="j:string"/>
+                  <xs:alternative test="@key = ('client_id', 'user_code', 'verification_uri')" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="number">
+                  <xs:alternative test="@key = ('expires_in', 'interval')" type="j:integer"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('client_id', 'user_code', 'verification_uri', 'expires_in') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:number[@key = 'expires_in'] satisfies $value >= 1"/>
+              <xs:assert test="every $value in j:number[@key = 'interval'] satisfies $value >= 0"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:manual-sign-in' and j:string[@key = 'event'] = 'manual-sign-in.device'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="manual-sign-in-manual-sign-in-shown" id="manual-sign-in-manual-sign-in-shown">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:manual-sign-in" event="manual-sign-in.shown" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The person was shown the request: where (the terminal the run is in, a page, a file the person watches) and when.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'shown_to')" type="j:string"/>
+                  <xs:alternative test="@key = 'at'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('shown_to', 'at') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'shown_to'] satisfies $value = ('terminal', 'page', 'file')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:manual-sign-in' and j:string[@key = 'event'] = 'manual-sign-in.shown'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="manual-sign-in-manual-sign-in-browser" id="manual-sign-in-manual-sign-in-browser">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:manual-sign-in" event="manual-sign-in.browser" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Ask a person to open an authorization request (url) in their own browser, sign in and decide, and give back the URL their browser was sent to at the end: the redirect URI with a code or an error. The redirect URI need not load (a loopback address on the person's machine, or a page that does nothing): only its URL comes back. For a target the verifier cannot reach a redirect URI of (no inbound connections), this is the authorization code flow with a person in the loop.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'consent', 'instructions')" type="j:string"/>
+                  <xs:alternative test="@key = ('url', 'redirect_uri')" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('url', 'redirect_uri') satisfies */@key = $key"/>
+              <xs:assert test="every $value in j:string[@key = 'consent'] satisfies $value = ('approve', 'deny')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:manual-sign-in' and j:string[@key = 'event'] = 'manual-sign-in.browser'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="manual-sign-in-manual-sign-in-returned" id="manual-sign-in-manual-sign-in-returned">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:manual-sign-in" event="manual-sign-in.returned" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The URL the person's browser was sent to, as the person copied it (query or fragment included).</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative test="@key = 'url'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'url'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:manual-sign-in' and j:string[@key = 'event'] = 'manual-sign-in.returned'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="manual-sign-in-manual-sign-in-ask" id="manual-sign-in-manual-sign-in-ask">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:manual-sign-in" event="manual-sign-in.ask" direction="request"/></xs:appinfo>
+      <xs:documentation><h:p>Ask the person a question about what they saw at the target, which no request can observe (does the consent page show the client's host name; does it show the redirect URI's host), with the answers allowed.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="array">
+                  <xs:alternative test="@key = 'choices'" type="j:non-empty-strings"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative test="@key = 'question'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('question', 'choices') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:manual-sign-in' and j:string[@key = 'event'] = 'manual-sign-in.ask'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="manual-sign-in-manual-sign-in-answered" id="manual-sign-in-manual-sign-in-answered">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:manual-sign-in" event="manual-sign-in.answered" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The person's answer, one of the choices, with an optional note.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'note')" type="j:string"/>
+                  <xs:alternative test="@key = 'answer'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'answer'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:manual-sign-in' and j:string[@key = 'event'] = 'manual-sign-in.answered'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="manual-sign-in-manual-sign-in-failed" id="manual-sign-in-manual-sign-in-failed">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:manual-sign-in" event="manual-sign-in.failed" direction="reply"/></xs:appinfo>
+      <xs:documentation><h:p>The person could not be reached, gave up, or did not answer within the binding's time: nothing was observed.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'label'" type="j:string"/>
+                  <xs:alternative test="@key = 'reason'" type="j:non-empty-string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'reason'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:manual-sign-in' and j:string[@key = 'event'] = 'manual-sign-in.failed'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="manual-sign-in-manual-sign-in-outcome" id="manual-sign-in-manual-sign-in-outcome">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:verify:manual-sign-in" event="manual-sign-in.outcome" direction="event"/></xs:appinfo>
+      <xs:documentation><h:p>The person reports how a device authorization they were shown ended at the target: approved, denied, or abandoned (not acted on). An event, not a reply: it comes while the chart polls.</h:p></xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('label', 'outcome', 'at')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'outcome'"/>
+              <xs:assert test="every $value in j:string[@key = 'outcome'] satisfies $value = ('approved', 'denied', 'abandoned')"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:verify:manual-sign-in' and j:string[@key = 'event'] = 'manual-sign-in.outcome'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+</xs:schema>

@@ -3,7 +3,7 @@
   <t:scenario xml:id="io-typed-configuration">
     <h:section>
       <h:p>Validate actual configurations passed into all three runtimes under both issuer profiles, including structured peer policies.</h:p>
-      <h:a rel="contract" href="../contracts/messages.xml#data-types">Canonical configuration contract</h:a>
+      <h:a rel="contract" href="../contracts/messages.xsd#data-types">Canonical configuration contract</h:a>
     </h:section>
     <t:check name="Actual runtime configurations match the canonical typed schema" />
     <t:check name="Both issuer profiles and all three runtime engines are exercised" />
@@ -14,7 +14,7 @@
   <t:scenario xml:id="io-effect-request-reply-contracts">
     <h:section>
       <h:p>Capture real effect requests and primitive replies from protocol, Request Object, interaction, metadata, registration, compatibility and maintenance flows.</h:p>
-      <h:a rel="contract" href="../contracts/messages.xml">Canonical effect contracts</h:a>
+      <h:a rel="contract" href="../contracts/messages.xsd">Canonical effect contracts</h:a>
     </h:section>
     <t:check name="Every captured effect request and primitive reply matches its declared contract" />
     <t:check name="Durable authentication-budget get insert and cas requests match the store namespace contract" />
@@ -24,7 +24,7 @@
   <t:scenario xml:id="io-browser-callback-contracts">
     <h:section>
       <h:p>Validate actual Google success/error callbacks and consent messages, preserving explicit alternatives for code and error.</h:p>
-      <h:a rel="contract" href="../contracts/messages.xml#data-types">Canonical browser input contract</h:a>
+      <h:a rel="contract" href="../contracts/messages.xsd#data-types">Canonical browser input contract</h:a>
     </h:section>
     <t:check name="Captured browser inputs include valid success and error callbacks" />
     <t:check name="A callback carrying both code and error is rejected by its contract" />
@@ -32,7 +32,7 @@
   <t:scenario xml:id="io-independent-processor-failures">
     <h:section>
       <h:p>Unavailable independent processors return declared error.communication replies at real chart effect boundaries under the Dynamic issuer profile. Every runtime must fail closed without persisting a client or issuing authorization grants.</h:p>
-      <h:a rel="contract" href="../contracts/messages.xml">Canonical processor error contracts</h:a>
+      <h:a rel="contract" href="../contracts/messages.xsd">Canonical processor error contracts</h:a>
     </h:section>
     <t:check name="Clock failure prevents registration before credentials are generated" />
     <t:check name="Entropy processor failure prevents client registration" />
@@ -44,7 +44,7 @@
   <t:scenario xml:id="io-unsupported-authentication-descriptor">
     <h:section>
       <h:p>Parsed unsupported authentication methods carry a validated auth-scheme token, never the raw credential or authorization header.</h:p>
-      <h:a rel="contract" href="../contracts/messages.xml#data-types">Canonical token request metadata</h:a>
+      <h:a rel="contract" href="../contracts/messages.xsd#data-types">Canonical token request metadata</h:a>
     </h:section>
     <t:check name="Unsupported authentication descriptor uses an explicit method and safe scheme token" />
     <t:check name="Scheme metadata cannot contain credential text or injected headers" />
@@ -52,7 +52,7 @@
   <t:scenario xml:id="io-acknowledged-audit-delivery">
     <h:section>
       <h:p>A configured asynchronous audit sink blocks compatibility completion until successful delivery; rejection fails closed before any adjusted redirect or grant is exposed.</h:p>
-      <h:a rel="contract" href="../contracts/messages.xml#audit-compatibility-applied-ok">Audit acknowledgement contract</h:a>
+      <h:a rel="contract" href="../contracts/messages.xsd#audit-compatibility-applied-ok">Audit acknowledgement contract</h:a>
     </h:section>
     <t:check name="Compatibility-dependent authorization waits while the asynchronous sink is pending" />
     <t:check name="Successful sink delivery is acknowledged before the adjusted request proceeds" />

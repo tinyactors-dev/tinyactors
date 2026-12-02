@@ -1,0 +1,133 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The JWT bearer authorization grant (RFC 7523 2.1 and 3; feature
+     jwt-bearer-grant), invoked by the token endpoint (token.scxml#jwtBearerGrant)
+     for grant_type urn:ietf:params:oauth:grant-type:jwt-bearer once the client
+     authenticated or identified itself. The assertion is one signed JWT from an
+     issuer the deployment trusts (cfg.jwtBearerIssuers), about a subject, for
+     this authorization server, unexpired, verified with the issuer's key, and
+     used once when it carries a jti. Any failure is invalid_grant; a scope
+     beyond the client's is invalid_scope. The grant is for the subject the
+     assertion names and is issued as an access token without a refresh token. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="jwt-bearer-grant" datamodel="ecmascript" initial="active">
+  <datamodel>
+    <data id="cfg" expr="null" />
+    <data id="req" expr="null" />
+    <data id="client" expr="null" />
+    <data id="assertion" expr="null" />
+    <data id="issuer" expr="null" />
+    <data id="key" expr="null" />
+    <data id="scope" expr="''" />
+    <data id="currentTime" expr="0" />
+    <data id="outcome" expr="null" />
+  </datamodel>
+  <script src="../protocol/policy.js" />
+  <state id="active" initial="single">
+    <transition event="error.communication error.execution" target="failure" />
+    <!-- RFC 7523 2.1: "The value of the assertion parameter MUST contain a single
+         JWT": three base64url parts, nothing beside them. -->
+    <state id="single">
+      <transition cond="typeof req.assertion!=='string' || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(req.assertion)" target="invalidGrant" />
+      <transition target="scopeCheck" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7523-b0047">rfc7523-b0047</h:a></h:p></h:aside>
+    </state>
+    <state id="scopeCheck">
+      <transition cond="jwtBearerScope(req,client,cfg)===''" target="invalidScope" />
+      <transition target="decode">
+        <assign location="scope" expr="jwtBearerScope(req,client,cfg)" />
+      </transition>
+    </state>
+    <state id="decode">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="assertion-decode">
+          <content expr="({jwt:req.assertion})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" target="clock">
+        <assign location="assertion" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="clock">
+      <onentry>
+        <send type="urn:corpo:clock" event="now" id="assertion-now">
+          <content expr="({})" />
+        </send>
+      </onentry>
+      <transition event="now.ok" target="claims">
+        <assign location="currentTime" expr="_event.data.seconds" />
+      </transition>
+    </state>
+    <!-- RFC 7523 3: the claims, each checked before the signature is: iss (simple
+         string comparison), sub, aud (this server's identity), exp, nbf, iat, jti;
+         other claims are ignored. -->
+    <state id="claims">
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7523-b0067">rfc7523-b0067</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0071">rfc7523-b0071</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0072">rfc7523-b0072</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0075">rfc7523-b0075</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0076">rfc7523-b0076</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0077">rfc7523-b0077</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0081">rfc7523-b0081</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0083">rfc7523-b0083</h:a></h:p></h:aside>
+      <transition cond="!jwtBearerAssertionClaims(assertion,cfg,currentTime)" target="invalidGrant" />
+      <transition target="selectKey">
+        <assign location="issuer" expr="jwtBearerIssuer(cfg,assertion)" />
+      </transition>
+    </state>
+    <state id="selectKey">
+      <onentry>
+        <assign location="key" expr="clientAssertionKey(issuer.jwks.keys,assertion.header,cfg)" />
+      </onentry>
+      <transition cond="!key" target="invalidGrant" />
+      <transition target="signature" />
+    </state>
+    <!-- RFC 7523 3 item 9: "The authorization server MUST reject JWTs with an
+         invalid signature or MAC." -->
+    <state id="signature">
+      <onentry>
+        <send type="urn:corpo:crypto" event="request-signature" id="assertion-signature">
+          <content expr="({jwt:req.assertion,jwk:key,algorithm:assertion.header.alg==='ES256'?'ES256':'RS256'})" />
+        </send>
+      </onentry>
+      <transition event="request-signature.ok" cond="_event.data.valid===true &amp;&amp; typeof assertion.claims.jti==='string'" target="replay" />
+      <transition event="request-signature.ok" cond="_event.data.valid===true" target="granted" />
+      <transition event="request-signature.ok" target="invalidGrant" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7523-b0084">rfc7523-b0084</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc7523-b0085">rfc7523-b0085</h:a></h:p></h:aside>
+    </state>
+    <!-- RFC 7523 3 item 7: an assertion with a jti is used once, remembered until
+         it expires. -->
+    <state id="replay">
+      <onentry>
+        <send type="urn:corpo:store" event="insert" id="assertion-jti">
+          <content expr="({namespace:'grant-assertions',key:assertion.claims.iss+'\n'+assertion.claims.jti,value:{expires:assertion.claims.exp}})" />
+        </send>
+      </onentry>
+      <transition event="insert.ok" cond="_event.data.inserted" target="granted" />
+      <transition event="insert.ok" target="invalidGrant" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7523-b0082">rfc7523-b0082</h:a></h:p></h:aside>
+    </state>
+    <final id="granted">
+      <donedata>
+        <content expr="({ok:true,grant:{client_id:client.client_id,subject:assertion.claims.sub,resource:cfg.resource,scope:scope,refresh:false}})" />
+      </donedata>
+    </final>
+    <!-- RFC 7523 3.1: "The value of the error parameter MUST be the invalid_grant
+         error code." -->
+    <final id="invalidGrant">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_grant'})" />
+      </donedata>
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc7523-b0088">rfc7523-b0088</h:a></h:p></h:aside>
+    </final>
+    <final id="invalidScope">
+      <donedata>
+        <content expr="({ok:false,error:'invalid_scope'})" />
+      </donedata>
+    </final>
+    <transition event="done.state.active" target="completed">
+      <assign location="outcome" expr="_event.data" />
+    </transition>
+  </state>
+  <final id="completed">
+    <donedata>
+      <content expr="outcome" />
+    </donedata>
+  </final>
+  <final id="failure">
+    <donedata>
+      <content expr="({ok:false,error:'temporarily_unavailable'})" />
+    </donedata>
+  </final>
+</scxml>

@@ -4,16 +4,16 @@
 // target on @tinyactors/node, with the real probes (verify/client-probes.mjs:
 // HTTPS listeners with a test CA; verify/probes.mjs: crypto) and the target's
 // client-driver binding, every message checked against
-// verify/contracts/processors.xml. It writes evidence/verify-<target>.xml (the
+// verify/contracts/processors.xsd. It writes evidence/verify-<target>.xml (the
 // ledger's evidence format, one verdict per claim) and build/verify/<target>.html.
 // Claims of the role that no chart judged are listed as unchecked: the report
 // never claims more than it ran. verify/run.mjs calls runClientVerifier for
 // client roles.
 import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {dirname,join,resolve,basename} from 'node:path';
-import {sxmlPath} from '../toolchain.mjs';
+import {readDescriptor,evidenceStamp} from './documents.mjs';
+import {PoliteNetwork} from './pilot/network.mjs';
 import {loadContracts,validate,messageSchema} from './contract.mjs';
 import {cryptoProbe,httpProbe,Network} from './probes.mjs';
 import {testPKI,Listeners} from './client-probes.mjs';
@@ -25,8 +25,7 @@ const PROCESSORS=['urn:verify:listener','urn:verify:crypto','urn:verify:client-d
 
 /** A target descriptor (verify/schemas/target.xsd), validated, as JSON. */
 export function readTarget(path) {
-  execFileSync(sxmlPath(),['validate','--schema',join(here,'schemas/target.xsd'),path]);
-  const target=JSON.parse(execFileSync(sxmlPath(),['xquery','--context-item='+path,'--method=json',join(here,'schemas/target-json.xq')],{encoding:'utf8'}));
+  const target=readDescriptor(path);
   target.path=resolve(path);return target;
 }
 
@@ -45,8 +44,9 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 
 /** Runs the client verifier for one role of a target. options: {role, mutant,
     evidence (false: write nothing to evidence/), out (a directory for the
-    evidence instead), timeoutMs, log}. Returns {target, role, verdicts, rounds, unchecked, errors}. */
-export async function runClientVerifier(targetOrPath,{role=null,mutant=null,evidence=true,out=null,timeoutMs=600000,log=()=>{},bindingOptions={}}={}) {
+    evidence instead), report (a directory for evidence/ and build/verify/, as
+    verify/run.mjs writes them), timeoutMs, log}. Returns {target, role, verdicts, rounds, unchecked, errors}. */
+export async function runClientVerifier(targetOrPath,{role=null,mutant=null,evidence=true,out=null,report=null,timeoutMs=600000,log=()=>{},bindingOptions={}}={}) {
   const target=typeof targetOrPath==='string'?readTarget(targetOrPath):targetOrPath;
   role??=target.roles.find(r=>CLIENT_ROLES[r]);
   if(!CLIENT_ROLES[role])throw Error(target.name+' has no client role the verifier knows ('+target.roles.join(', ')+')');
@@ -75,7 +75,13 @@ export async function runClientVerifier(targetOrPath,{role=null,mutant=null,evid
   let finish,host;const done=new Promise(r=>finish=r);
   // The http probe reads what the client publishes (its metadata document), at the
   // addresses the binding gives for the client's own sites (binding.connect).
-  const http=httpProbe(new Network({ca:[pki.ca.toString()],connect:binding.connect||{}}));
+  // A target not declared a test (<v:conduct kind="test"/>) is someone else's
+  // client: what the verifier fetches from its sites goes through the polite
+  // network (verify/pilot/network.mjs), only to the target's own hosts.
+  const conduct=target.conduct||{kind:'production'};
+  const network=conduct.kind==='test'?new Network({ca:[pki.ca.toString()],connect:binding.connect||{}})
+    :new PoliteNetwork({ca:[pki.ca.toString()],connect:binding.connect||{},intervalMs:conduct.intervalMs??1000,budgets:clientBudgets(target,conduct),log:report?join(report,'build/verify/'+target.name+'.network.jsonl'):null});
+  const http=httpProbe(network);
   const processors={'urn:verify:listener':listeners,'urn:verify:crypto':crypto,'urn:verify:client-driver':binding,'urn:verify:http':http};
   host=new tinyactors.Host(image,{system:'verify-client',datamodel:'native',
     onDone:(actor,donedata)=>finish({donedata}),
@@ -102,9 +108,18 @@ export async function runClientVerifier(targetOrPath,{role=null,mutant=null,evid
   const covered=coverage(role);
   const unchecked=covered.filter(c=>!verdicts[c.claim]).map(c=>({claim:c.claim,reason:c.reason||(c.chart?'The chart '+c.chart+' did not reach a verdict':'No verifier chart checks it')}));
   const result={target:target.name,role,mutant,chart:'verify/charts/'+chartFile,verdicts,rounds,unchecked,errors,listenerLog:listeners.log};
-  if(evidence||out)writeEvidence(result,{out});
+  if(report)writeEvidence(result,{out:join(report,'evidence'),html:join(report,'build/verify')});
+  else if(evidence||out)writeEvidence(result,{out});
   log(summaryLine(result));
   return result;
+}
+
+/** The hosts a client target's descriptor names, each with the conduct's budget. */
+function clientBudgets(target,conduct) {
+  const budgets={};
+  for(const address of [target.issuer,...(target.resources||[]),...Object.values(target.addresses||{})]){try{budgets[new URL(address).hostname]=conduct.budget||200}catch{}}
+  for(const [host,budget] of Object.entries(conduct.hosts||{}))budgets[host]=budget||conduct.budget||200;
+  return budgets;
 }
 
 /** The result in verify/run.mjs's report shape: verdicts as statuses, entries, unchecked, violations. */
@@ -120,13 +135,12 @@ export function summaryLine(result) {
 }
 
 /** evidence/verify-<target>.xml and build/verify/<target>.html. */
-export function writeEvidence(result,{out=null}={}) {
+export function writeEvidence(result,{out=null,html:htmlDirectory=null}={}) {
   const name=result.target+(result.mutant?'-'+result.mutant:'');
-  const fingerprint=execFileSync('python3',[join(root,'fingerprint.py')],{encoding:'utf8',cwd:root}).trim();
   const dir=out||join(root,'evidence');mkdirSync(dir,{recursive:true});
   const verdicts=Object.entries(result.verdicts).sort(([a],[b])=>a<b?-1:1);
   const failed=verdicts.some(([,v])=>v.status==='failed');
-  const xml='<?xml version="1.0" encoding="utf-8"?>\n<t:results xmlns:t="urn:corpo:tests" xmlns:v="urn:corpo:verify" kind="verification" target="'+esc(result.target)+'" role="'+esc(result.role)+'"'+(result.mutant?' mutant="'+esc(result.mutant)+'"':'')+' profile="deployment" fingerprint="'+fingerprint+'">\n'
+  const xml='<?xml version="1.0" encoding="utf-8"?>\n<t:results xmlns:t="urn:corpo:tests" xmlns:v="urn:corpo:verify" kind="verification" target="'+esc(result.target)+'" role="'+esc(result.role)+'"'+(result.mutant?' mutant="'+esc(result.mutant)+'"':'')+' profile="deployment" '+evidenceStamp()+'>\n'
     +' <t:result scenario="verify-'+esc(result.role)+'" engine="tinyactors-embedded" profile="deployment" status="'+(failed?'failed':'passed')+'" assertions="'+verdicts.length+'">\n'
     +verdicts.map(([claim,v])=>'  <v:verdict claim="'+esc(claim)+'" status="'+esc(v.status)+'" chart="'+esc(result.chart)+'" state="'+esc(v.state)+'">'+esc(v.observation)+'</v:verdict>\n').join('')
     +' </t:result>\n'
@@ -135,7 +149,7 @@ export function writeEvidence(result,{out=null}={}) {
     +result.errors.map(e=>' <v:error>'+esc(e)+'</v:error>\n').join('')
     +'</t:results>\n';
   writeFileSync(join(dir,'verify-'+name+'.xml'),xml);
-  const html=join(root,'build/verify');mkdirSync(html,{recursive:true});
+  const html=htmlDirectory||join(root,'build/verify');mkdirSync(html,{recursive:true});
   const colour={passed:'#1a7f37',failed:'#cf222e','not-claimed':'#6e7781','not-observable':'#9a6700'};
   writeFileSync(join(html,name+'.html'),'<!doctype html><meta charset="utf-8"><title>Verifier: '+esc(name)+'</title><style>:root{color-scheme:light dark}body{font:14px/1.45 system-ui,sans-serif;margin:16px;max-width:1100px}td,th{border-bottom:1px solid #8884;padding:4px 8px;text-align:left;vertical-align:top}table{border-collapse:collapse;width:100%}code{font-size:12px}</style>'
     +'<h1>'+esc(result.target)+(result.mutant?' (mutant '+esc(result.mutant)+')':'')+'</h1><p>Role '+esc(result.role)+', chart <code>'+esc(result.chart)+'</code>. '+esc(summaryLine(result))+'</p>'

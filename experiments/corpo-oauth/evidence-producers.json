@@ -84,5 +84,7 @@
   "final-transport-tls.xml": "Mutual TLS over HTTPS",
   "final-transport-lab.xml": "Final transport features in the lab",
   "final-transport-lab-wasm.xml": "Final transport features in the lab on WebAssembly",
-  "verify-server-complete.xml": "Server verifier, complete profile"
+  "verify-server-complete.xml": "Server verifier, complete profile",
+  "ledger.xml": "Ledger specifications",
+  "lab-ledger.xml": "Lab ledger clients"
 }

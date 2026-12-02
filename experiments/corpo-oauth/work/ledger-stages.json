@@ -1,0 +1,9 @@
+{"stages": [
+  ["Ledger specifications", "ledger-test.mjs"],
+  ["Lab ledger clients", "lab-ledger-test.mjs"]
+ ],
+ "producers": {
+  "ledger.xml": "Ledger specifications",
+  "lab-ledger.xml": "Lab ledger clients"
+ }
+}

@@ -336,8 +336,18 @@ function hashFor(alg) { return /384$/.test(alg || '') ? 'SHA-384' : /512$|^EdDSA
 // --- feature charts ------------------------------------------------
 // A registration request with this metadata (the verifier's redirect URI and
 // code flow unless the metadata says otherwise).
+// The redirect URI the verifier registers its clients with: the one the run
+// gives (context.redirectURI: the descriptor's <v:address purpose="redirect-uri">
+// or what the sign-in binding names), so a person's browser can come back from
+// a sign-in; https://verifier.example/callback (a host that does not exist) only
+// where none is given, as in this project's tests, whose bindings never follow it.
+function redirectURIOf(target, context) {
+  if (context && typeof context.redirectURI === 'string' && context.redirectURI) return context.redirectURI;
+  if (target && target.addresses && typeof target.addresses['redirect-uri'] === 'string') return target.addresses['redirect-uri'];
+  return 'https://verifier.example/callback';
+}
 function registration(context, metadata) {
-  var body = {client_name: 'Verifier feature client', redirect_uris: ['https://verifier.example/callback'], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'client_secret_basic'};
+  var body = {client_name: 'Verifier feature client', redirect_uris: [redirectURIOf(null, context)], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'client_secret_basic'};
   for (var name in metadata) { if (metadata[name] === null) delete body[name]; else body[name] = metadata[name]; }
   return {label: 'register', url: context.metadata.registration_endpoint, method: 'POST', json: body, headers: {accept: 'application/json'}};
 }

@@ -9,12 +9,10 @@
 // Claims of the target's roles that no chart checked are listed as unchecked:
 // the report never claims more than it ran.
 //
-// Options (CLI):  --ca FILE            a trust anchor (PEM), repeatable
-//                 --connect HOST:PORT=HOST:PORT   dial elsewhere, keeping the URL
-//                 --out DIR            where to write (default: the project)
-//                 --charts A,B         run only these charts of the plan (in its order)
-//                 --replay FILE        answer every request from a recording (a
-//                                      production run's build/verify/<target>.recording.json)
+// Its command line is verify/cli.mjs (oauth-verify); node verify/run.mjs runs it.
+// verify(descriptor, options): {ca: [PEM], connect: {"host:port": "host:port"},
+// out (a directory for evidence/ and build/verify/; default: the project),
+// charts (only these of the plan), replay (a recording file), bindings, ...}.
 //
 // Conduct (the descriptor's <conduct>): a production target (the default) is
 // reached only through the polite network of verify/pilot/network.mjs (a
@@ -24,12 +22,11 @@
 // does not chain to a public root (a TLS-intercepting egress proxy), or the
 // path cannot be checked, server-path judges the transport claims not
 // observable instead of server-transport. A test target is reached directly.
-import {execFileSync} from 'node:child_process';
-import {mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {compileCharts, Host} from '@tinyactors/node';
-import {sxmlPath} from '../toolchain.mjs';
+import {readDescriptor, readChartClaims, evidenceStamp} from './documents.mjs';
 import {loadContracts, messageSchema, validate} from './contract.mjs';
 import tls from 'node:tls';
 import {Network, httpProbe, tlsProbe, cryptoProbe, clockProbe, listenerProbe} from './probes.mjs';
@@ -71,18 +68,15 @@ const STATUS_ORDER = ['failed', 'passed', 'not-observable', 'not-claimed'];
 const PROCESSOR_TIMEOUT_MS = 60000;
 const CHART_TIMEOUT_MS = 180000;
 
-function sxml(args) { return execFileSync(sxmlPath(), args, {encoding: 'utf8'}); }
-
 export function readTarget(descriptor) {
   const file = resolve(descriptor);
-  sxml(['validate', '--schema', join(here, 'schemas/target.xsd'), file]);
-  const target = JSON.parse(sxml(['xquery', '--context-item=' + file, '--method=json', join(here, 'schemas/target-json.xq')]));
+  const target = readDescriptor(file);
   target.file = file;
   return target;
 }
 
 export function chartClaims(file) {
-  return JSON.parse(sxml(['xquery', '--context-item=' + file, '--method=json', join(here, 'schemas/chart-claims-json.xq')]));
+  return readChartClaims(file);
 }
 
 function chartFiles(kind) {
@@ -94,7 +88,10 @@ function chartFiles(kind) {
 // verification of this target would judge.
 export function roleClaims(roles) {
   const applicabilities = new Set(roles.flatMap(role => ROLE_APPLICABILITY[role] || []));
-  const text = readFileSync(join(project, 'claims/assessments.xml'), 'utf8');
+  // The project's claim ledger; a copy of the tool without it lists none.
+  const ledger = join(project, 'claims/assessments.xml');
+  if (!existsSync(ledger)) return [];
+  const text = readFileSync(ledger, 'utf8');
   const claims = [];
   for (const match of text.matchAll(/<c:assessment claim="([^"]+)"[^>]*applicability="([^"]+)"/g)) {
     if (match[2].split(' ').some(token => applicabilities.has(token))) claims.push(match[1]);
@@ -182,7 +179,11 @@ export async function verify(descriptor, options = {}) {
   const kind = target.roles.some(role => SERVER_ROLES.includes(role)) ? 'server' : 'client';
   if (kind === 'server' && target.roles.some(role => CLIENT_ROLES.includes(role))) throw Error('A target is either a server or a client');
   // Client roles: the client stream's charts and runner (verify/run-client.mjs).
-  if (kind === 'client') { const {runClientVerifier, runReport} = await import('./run-client.mjs'); return runReport(target, await runClientVerifier(target, options.client || {})); }
+  if (kind === 'client') {
+    if (options.replay) throw Error('--replay judges a recording of a server run; a client run has none');
+    const {runClientVerifier, runReport} = await import('./run-client.mjs');
+    return runReport(target, await runClientVerifier(target, {...(options.client || {}), ...(options.out ? {report: options.out} : {}), ...(options.log ? {log: options.log} : {})}));
+  }
   const conduct = {...CONDUCT_DEFAULT, ...(target.conduct || {}), ...(options.conduct || {})};
   target.conduct = conduct;
   const network = networkFor(target, conduct, {ca, connect: options.connect || {}, timeoutMs: options.timeoutMs || 15000, replay: options.replay, out: options.out || project});
@@ -215,7 +216,11 @@ export async function verify(descriptor, options = {}) {
   compiled.close();
   hostRef.host = host;
   const entries = [];
-  let context = {...(options.context || {}), ...(paths.length ? {paths} : {})};
+  // The redirect URI the charts register clients with (server-common.js,
+  // redirectURIOf): the descriptor's address of purpose redirect-uri, or the one
+  // the sign-in binding names, so a person's browser can come back.
+  const redirectURI = target.addresses?.['redirect-uri'] || bindings['sign-in']?.redirectURI || bindings['manual-sign-in']?.redirectURI;
+  let context = {...(options.context || {}), ...(paths.length ? {paths} : {}), ...(redirectURI ? {redirectURI} : {})};
   const started = new Date();
   try {
     for (const name of plan) {
@@ -311,10 +316,6 @@ async function pathTo(network, address) {
 
 const escape = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
-function fingerprint() {
-  try { return execFileSync('python3', [join(project, 'fingerprint.py')], {encoding: 'utf8'}).trim(); } catch { return 'unknown'; }
-}
-
 export function writeReport(report, out) {
   const {target} = report;
   mkdirSync(join(out, 'evidence'), {recursive: true});
@@ -322,7 +323,7 @@ export function writeReport(report, out) {
   const counts = {};
   for (const status of Object.values(report.verdicts)) counts[status] = (counts[status] || 0) + 1;
   const xml = ['<?xml version="1.0" encoding="utf-8"?>',
-    `<t:results xmlns:t="urn:corpo:tests" kind="verifier" target="${escape(target.name)}" roles="${escape(target.roles.join(' '))}" profile="${escape(target.profile)}" engine="tinyactors-embedded" fingerprint="${fingerprint()}" started="${report.started}" finished="${report.finished}" passed="${counts.passed || 0}" failed="${counts.failed || 0}" not-claimed="${counts['not-claimed'] || 0}" not-observable="${counts['not-observable'] || 0}" unchecked="${report.unchecked.length}" violations="${report.violations.length}">`];
+    `<t:results xmlns:t="urn:corpo:tests" kind="verifier" target="${escape(target.name)}" roles="${escape(target.roles.join(' '))}" profile="${escape(target.profile)}" engine="tinyactors-embedded" ${evidenceStamp()} started="${report.started}" finished="${report.finished}" passed="${counts.passed || 0}" failed="${counts.failed || 0}" not-claimed="${counts['not-claimed'] || 0}" not-observable="${counts['not-observable'] || 0}" unchecked="${report.unchecked.length}" violations="${report.violations.length}">`];
   for (const [claim, status] of Object.entries(report.verdicts).sort()) {
     const list = report.entries.filter(entry => entry.claim === claim);
     xml.push(`  <t:result claim="${claim}" status="${status}" engine="tinyactors-embedded" profile="${escape(target.profile)}" assertions="${list.length}">`);
@@ -356,24 +357,8 @@ ${rows}</table>
   writeFileSync(join(out, `build/verify/${target.name}.html`), html);
 }
 
+// node verify/run.mjs is the command line (verify/cli.mjs).
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const options = {ca: [], connect: {}};
-  let descriptor;
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (arg === '--ca') options.ca.push(readFileSync(args[++index], 'utf8'));
-    else if (arg === '--connect') { const [from, to] = args[++index].split('='); options.connect[from] = to; }
-    else if (arg === '--out') options.out = args[++index];
-    else if (arg === '--charts') options.charts = args[++index].split(',');
-    else if (arg === '--replay') options.replay = args[++index];
-    else descriptor = arg;
-  }
-  if (!descriptor) { console.error('usage: node verify/run.mjs verify/targets/<target>.xml [--ca FILE] [--connect HOST:PORT=HOST:PORT] [--out DIR]'); process.exit(2); }
-  const report = await verify(descriptor, options);
-  const counts = {};
-  for (const status of Object.values(report.verdicts)) counts[status] = (counts[status] || 0) + 1;
-  console.log(`${report.target.name}: ${JSON.stringify(counts)}, ${report.unchecked.length} unchecked, ${report.violations.length} violations`);
-  for (const [claim, status] of Object.entries(report.verdicts)) if (status === 'failed') console.log('  failed', claim, report.entries.filter(entry => entry.claim === claim && entry.status === 'failed').map(entry => entry.state + ': ' + entry.observation).join(' | '));
-  process.exitCode = Object.values(report.verdicts).includes('failed') || report.violations.length ? 1 : 0;
+  const {main} = await import('./cli.mjs');
+  process.exitCode = await main(process.argv.slice(2));
 }

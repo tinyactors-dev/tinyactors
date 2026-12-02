@@ -1,4 +1,4 @@
-// The client verifier's probes and network (verify/contracts/processors.xml):
+// The client verifier's probes and network (verify/contracts/processors.xsd):
 //
 //   Listeners            the listener probe (verify/probes.mjs), re-exported.
 //   testPKI              the certificates (a test CA and its refusals).
@@ -8,35 +8,21 @@
 // Nothing here judges: the charts do. Nothing here imports the provider.
 import https from 'node:https';
 import http from 'node:http';
-import {execFileSync} from 'node:child_process';
-import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {createCA} from './certificates.mjs';
 
-/** A test PKI made with openssl: a CA the clients under test trust, a
-    certificate from it for the verifier's host name, one for another host,
-    and a self-signed one for the verifier's host that no client should trust. */
+/** A test PKI, made in process (verify/certificates.mjs): a CA the clients
+    under test trust, a certificate from it for the verifier's host name, one
+    for another host, and a self-signed one for the verifier's host that no
+    client should trust. */
 export function testPKI(host='verifier.test') {
-  const dir=mkdtempSync(join(tmpdir(),'verify-client-pki-'));
-  const run=args=>execFileSync('openssl',args,{stdio:'ignore'});
-  const file=name=>join(dir,name);
-  run(['req','-x509','-newkey','rsa:2048','-nodes','-keyout',file('ca.key'),'-out',file('ca.pem'),'-days','2','-subj','/CN=Verifier Test CA','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign']);
-  const leaf=(name,san,signed)=>{
-    run(['req','-newkey','rsa:2048','-nodes','-keyout',file(name+'.key'),'-out',file(name+'.csr'),'-subj','/CN='+san.split(',')[0].replace(/^DNS:/,'')]);
-    writeFileSync(file(name+'.ext'),'subjectAltName='+san+'\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n');
-    if(signed)run(['x509','-req','-in',file(name+'.csr'),'-CA',file('ca.pem'),'-CAkey',file('ca.key'),'-CAcreateserial','-out',file(name+'.pem'),'-days','2','-extfile',file(name+'.ext')]);
-    else run(['x509','-req','-in',file(name+'.csr'),'-signkey',file(name+'.key'),'-out',file(name+'.pem'),'-days','2','-extfile',file(name+'.ext')]);
-    return{key:readFileSync(file(name+'.key')),cert:readFileSync(file(name+'.pem'))};
-  };
-  const pki={host,ca:readFileSync(file('ca.pem')),
+  const authority=createCA({commonName:'Verifier Test CA'});
+  const leaf=(names,options)=>{const {key,cert}=authority.issue(names,options);return{key:Buffer.from(key),cert:Buffer.from(cert)}};
+  return {host,ca:Buffer.from(authority.cert),
     // It also serves the client's own sites, where the verifier reads what a
     // client publishes (a Client ID Metadata Document): *.client.lab.
-    trusted:leaf('trusted','DNS:'+host+',DNS:*.'+host+',DNS:*.client.lab,IP:127.0.0.1',true),
-    'wrong-host':leaf('wrong','DNS:other.test',true),
-    untrusted:leaf('untrusted','DNS:'+host+',DNS:*.'+host+',IP:127.0.0.1',false)};
-  rmSync(dir,{recursive:true,force:true});
-  return pki;
+    trusted:leaf([host,'*.'+host,'*.client.lab','127.0.0.1']),
+    'wrong-host':leaf(['other.test']),
+    untrusted:leaf([host,'*.'+host,'127.0.0.1'],{selfSigned:true})};
 }
 
 export {Listeners} from './probes.mjs';

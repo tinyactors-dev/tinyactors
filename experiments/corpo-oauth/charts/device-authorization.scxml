@@ -8,6 +8,7 @@
      where the profile offers device-authorization-grant. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="device-authorization" datamodel="ecmascript" initial="active">
   <datamodel>
+    <data id="attestationRetryData" expr="null" />
     <data id="cfg" expr="null" />
     <data id="req" expr="null" />
     <data id="client" expr="null" />
@@ -36,6 +37,13 @@
     </state>
     <!-- RFC 8628 3.1: the client authenticates as at the token endpoint (a public
          client names itself with client_id). -->
+    <final id="attestationRetry">
+      <onentry>
+        <send type="urn:corpo:http" event="http.response" id="http.response">
+          <content expr="({requestId:req.requestId,status:400,headers:Object.assign({'Cache-Control':'no-store'},typeof attestationRetryData.challenge==='string'?{'OAuth-Client-Attestation-Challenge':attestationRetryData.challenge}:{}),body:{error:attestationRetryData.error}})" />
+        </send>
+      </onentry>
+    </final>
     <state id="authenticate">
       <invoke id="authenticate" src="client-auth.scxml">
         <param name="cfg" expr="cfg" />
@@ -44,6 +52,11 @@
       <transition event="done.invoke.authenticate" cond="_event.data.error==='temporarily_unavailable'" target="failure" />
       <transition event="done.invoke.authenticate" cond="_event.data.ok" target="grantPolicy">
         <assign location="client" expr="_event.data.client" />
+      </transition>
+      <!-- draft-ietf-oauth-attestation-based-client-auth 8: use_fresh_attestation,
+           or use_attestation_challenge with a fresh challenge. -->
+      <transition event="done.invoke.authenticate" cond="_event.data.error==='use_fresh_attestation' || _event.data.error==='use_attestation_challenge'" target="attestationRetry">
+        <assign location="attestationRetryData" expr="_event.data" />
       </transition>
       <transition event="done.invoke.authenticate" target="invalidClient" />
     </state>
