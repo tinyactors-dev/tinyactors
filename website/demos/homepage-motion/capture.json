@@ -1,0 +1,52 @@
+[
+  {
+    "fraction": 0,
+    "event": null,
+    "caption": "The socket is open.",
+    "status": "Connected",
+    "state": "online"
+  },
+  {
+    "fraction": 0.2,
+    "event": "socket.closed",
+    "caption": "The socket drops. The draft stays put.",
+    "status": "Reconnecting",
+    "state": {
+      "recovering": "waiting"
+    }
+  },
+  {
+    "fraction": 0.35,
+    "event": "retry.elapsed",
+    "caption": "The chart asks for a new socket.",
+    "status": "Connecting",
+    "state": {
+      "recovering": "dialing"
+    }
+  },
+  {
+    "fraction": 0.49,
+    "event": "socket.failed",
+    "caption": "The attempt fails. The chart waits and tries again.",
+    "status": "Reconnecting",
+    "state": {
+      "recovering": "waiting"
+    }
+  },
+  {
+    "fraction": 0.65,
+    "event": "retry.elapsed",
+    "caption": "A second attempt starts.",
+    "status": "Connecting",
+    "state": {
+      "recovering": "dialing"
+    }
+  },
+  {
+    "fraction": 0.8,
+    "event": "socket.opened",
+    "caption": "The socket opens. The editor is back online.",
+    "status": "Connected",
+    "state": "online"
+  }
+]

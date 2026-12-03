@@ -326,6 +326,12 @@ module Website
     assets.join('site.css').write([*design, ROOT.join('style/site.css').read].join("\n"))
     preview_styles = ROOT.join('style/previews')
     FileUtils.cp_r(preview_styles, assets.join('previews')) if preview_styles.directory?
+    motion = ROOT.join('demos/homepage-motion')
+    motion.glob('{*,prototypes/*}.{mjs,css,json,scxml,jpg}').each do |file|
+      target = assets.join('previews/motion', file.relative_path_from(motion))
+      FileUtils.mkdir_p(target.dirname)
+      FileUtils.cp(file, target)
+    end
     FileUtils.cp_r(DESIGN.join('assets/fonts'), assets.join('fonts'))
     # The content's images (an author's portrait), served at /assets/images/.
     FileUtils.cp_r(CONTENT.join('images'), assets.join('images')) if CONTENT.join('images').directory?

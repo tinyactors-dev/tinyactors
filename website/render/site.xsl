@@ -218,6 +218,11 @@
           <link rel="stylesheet" href="/assets/previews/{@design}.css?v={$version}"/>
           <link rel="stylesheet" href="/assets/previews/visuals.css?v={$version}"/>
           <script type="module" src="/assets/components/preview-motion.mjs?v={$version}"></script>
+          <link rel="stylesheet" href="/vendor/scxmljs/dist/themes/tinyactors.css"/>
+          <xsl:for-each select="('scenes', 'reconnect-visuals', 'capacity-visuals', 'property-visuals', 'prototypes/studio', 'prototypes/gallery')">
+            <link rel="stylesheet" href="/assets/previews/motion/{.}.css"/>
+          </xsl:for-each>
+          <script type="module" src="/assets/previews/motion/prototypes/studio.mjs"></script>
         </xsl:if>
         <!-- The vendored packages by their names, as a reader's code imports them (mise/website.rb, VENDOR). -->
         <script type="importmap">{$importmap}</script>
@@ -255,12 +260,20 @@
       </head>
       <!-- A page that is one application fills the window: its body has the class style/site.css lays out as an app page. -->
       <body>
-        <xsl:if test="@design"><xsl:attribute name="data-design" select="@design"/></xsl:if>
+        <xsl:if test="@design">
+          <xsl:attribute name="data-design" select="@design"/>
+          <xsl:attribute name="data-motion-review" select="'true'"/>
+        </xsl:if>
         <xsl:if test="s:app"><xsl:attribute name="class">page--app</xsl:attribute></xsl:if>
         <a class="skip" href="#main">Skip to content</a>
         <xsl:call-template name="header">
           <xsl:with-param name="current" select="."/>
         </xsl:call-template>
+        <xsl:if test="@design">
+          <nav class="prototype-review-nav" aria-label="Design previews">
+            <a href="/preview/designs/">All designs</a>
+          </nav>
+        </xsl:if>
         <main id="main">
           <xsl:choose>
             <xsl:when test="s:command-nav">

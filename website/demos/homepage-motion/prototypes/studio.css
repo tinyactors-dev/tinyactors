@@ -1,0 +1,11 @@
+.prototype-motion {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-block: clamp(1.3rem, 3vw, 2.8rem);
+}
+.prototype-motion > .motion { border: 1px solid var(--motion-rule); }
+.prototype-motion .motion__ant-video { height: auto; }
+@media (max-width: 700px) {
+  .prototype-motion { margin-block: 1.25rem; }
+}

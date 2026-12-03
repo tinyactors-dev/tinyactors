@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="connection" initial="online">
+  <state id="online">
+    <transition event="socket.closed" target="recovering"/>
+  </state>
+  <state id="recovering" initial="waiting">
+    <onentry><send id="grace" event="grace.elapsed" delay="30s"/></onentry>
+    <onexit><cancel sendid="grace"/></onexit>
+    <transition event="grace.elapsed" target="offline"/>
+    <state id="waiting">
+      <onentry><send id="backoff" event="retry.elapsed" delay="2s"/></onentry>
+      <onexit><cancel sendid="backoff"/></onexit>
+      <transition event="retry.elapsed" target="dialing"/>
+    </state>
+    <state id="dialing">
+      <onentry><send type="urn:socket" event="socket.open"/></onentry>
+      <transition event="socket.failed" target="waiting"/>
+      <transition event="socket.opened" target="online"/>
+    </state>
+  </state>
+  <state id="offline">
+    <transition event="retry.requested" target="recovering"/>
+  </state>
+</scxml>

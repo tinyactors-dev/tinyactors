@@ -1,0 +1,116 @@
+.motion--reconnect .motion__pairing {
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  gap: clamp(1.2rem, 3.2vw, 3rem);
+  padding: clamp(1rem, 2.4vw, 2rem);
+}
+.motion--reconnect .motion__editor-workspace {
+  display: grid;
+  min-width: 0;
+  gap: 1.25rem;
+  padding-inline: .5rem;
+}
+.motion--reconnect .motion__editor {
+  box-shadow: none;
+  transform: translateX(var(--reconnect-shock, 0));
+}
+.motion--reconnect .motion__editor-head {
+  color: var(--motion-muted);
+  font: 600 .83rem/1.2 var(--motion-mono);
+}
+.motion--reconnect .motion__draft {
+  align-items: flex-start;
+  font-size: clamp(.85rem, 2vw, 1.1rem);
+  min-height: 7rem;
+  padding: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.motion--reconnect .motion__status {
+  color: var(--motion-ochre);
+  border-top: 1px solid var(--motion-rule);
+  background: #f5eee0;
+}
+.motion--reconnect .motion__status i {
+  background: currentColor;
+  flex: 0 0 auto;
+}
+.motion--reconnect[data-connection="online"] .motion__status {
+  background: var(--motion-green-bg);
+  color: var(--motion-green);
+}
+.motion--reconnect[data-impact] .motion__status {
+  background: #f2e4df;
+  color: var(--motion-red);
+}
+.motion__socket {
+  --socket-ink: var(--motion-red);
+  border: 1px solid var(--motion-rule);
+  background: var(--motion-paper);
+  padding: .8rem 1rem .25rem;
+}
+.motion--reconnect[data-connection="online"] .motion__socket { --socket-ink: var(--motion-green); }
+.motion--reconnect[data-connection="dialing"] .motion__socket { --socket-ink: var(--motion-ochre); }
+.motion__socket-diagram {
+  display: block;
+  width: 100%;
+  max-height: 6rem;
+  overflow: visible;
+}
+.motion__socket-diagram path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.motion__socket-circuit,
+.motion__socket-gap {
+  stroke: var(--socket-ink);
+  stroke-width: 2;
+}
+.motion--reconnect[data-connection="online"] .motion__socket-gap,
+.motion--reconnect[data-connection="dialing"] .motion__socket-gap,
+.motion--reconnect[data-connection="broken"] .motion__socket-circuit { display: none; }
+.motion--reconnect[data-connection="dialing"] .motion__socket-circuit { stroke-dasharray: 4 5; }
+.motion__socket-endpoint {
+  stroke: var(--motion-ink);
+  stroke-width: 1.5;
+}
+.motion__socket-packet { fill: var(--socket-ink); stroke: var(--motion-paper); stroke-width: .8; }
+.motion__socket-signal { stroke: var(--socket-ink); stroke-width: 1.5; }
+.motion--reconnect[data-connection="broken"] .motion__socket-signal { visibility: hidden; }
+
+.motion--reconnect .motion__chart-header {
+  min-height: 2.65rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  padding: .65rem .85rem;
+  gap: .3rem .6rem;
+  border-bottom: 1px solid var(--motion-rule);
+}
+.motion--reconnect .motion__chart-header code {
+  color: var(--motion-muted);
+  font: .78rem var(--motion-mono);
+}
+.motion--reconnect[data-impact] .motion__chart-header code { color: var(--motion-red); }
+.motion--reconnect .motion__chart-frame {
+  height: clamp(23rem, 43vw, 32rem);
+  background: #f5f1e7;
+}
+@media (max-width: 700px) {
+  .motion--reconnect .motion__pairing { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+  .motion--reconnect .motion__editor-workspace { padding-inline: .3rem; gap: .7rem; }
+  .motion--reconnect .motion__draft { min-height: 4.5rem; padding: 1rem; }
+  .motion--reconnect .motion__chart-frame { height: 23rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motion--reconnect .motion__editor { transform: none; }
+  .motion__socket-packet { display: none; }
+}
+
+/* The event prefix inherits the chip's foreground when a transition fires. */
+.motion--reconnect scxml-view::part(fired edge-label) {
+  --x-fg2: var(--motion-green);
+  color: var(--motion-green);
+  background: var(--motion-green-bg);
+  border-color: var(--motion-green);
+}

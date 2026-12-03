@@ -1,0 +1,41 @@
+.motion {
+  --motion-paper: #faf8ef;
+  --motion-ink: #232b24;
+  --motion-muted: #595b4f;
+  --motion-rule: #c5bfad;
+  --motion-green: #225942;
+  --motion-green-bg: #e0eadc;
+  --motion-ochre: #94632c;
+  --motion-red: #963b3b;
+  --motion-mono: var(--font-mono, ui-monospace, monospace);
+  --motion-sans: var(--font-sans, system-ui, sans-serif);
+  font: 1rem/1.45 var(--motion-sans);
+  color: var(--motion-ink);
+  background: var(--motion-paper);
+}
+.motion [hidden] { display: none !important; }
+.motion__panel-label { display: block; font: 600 .77rem/1.2 var(--motion-mono); color: var(--motion-muted); }
+.motion__footer { min-height: 3.8rem; border-top: 1px solid var(--motion-rule); padding: 1rem 1.4rem; display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
+.motion__ant-video { display: block; width: 100%; object-fit: contain; }
+.motion__pairing { display: grid; grid-template-columns: minmax(0, .85fr) auto minmax(0, 1.15fr); align-items: center; padding: 1.5rem; }
+.motion__editor, .motion__chart { background: var(--motion-paper); border: 1px solid var(--motion-rule); }
+.motion__editor { box-shadow: .35rem .35rem 0 #e7e1d2; }
+.motion__editor-head { padding: .8rem 1rem; border-bottom: 1px solid var(--motion-rule); }
+.motion__editor-head { font-size: .85rem; font-weight: 650; }
+.motion__draft { display: flex; gap: .8rem; align-items: baseline; margin: 0; min-height: 8rem; padding: 1.1rem; font: .92rem var(--motion-mono); }
+.motion__prompt-mark { color: var(--motion-green); }
+.motion__status { display: flex; align-items: center; gap: .55rem; padding: .7rem 1rem; background: #f0ecdf; border-top: 1px solid var(--motion-rule); font-size: .85rem; }
+.motion__status i { width: .56rem; height: .56rem; border-radius: 50%; background: var(--motion-ochre); }
+.motion__chart-frame { height: 410px; overflow: hidden; display: grid; place-items: center; }
+.motion__chart-frame scxml-view { --scxml-color-scheme: light; display: block; }
+.token { display: inline-block; flex: 0 0 auto; width: 1em; height: 1em; background: #37704f; }
+.token--circle { border-radius: 50%; }
+.token--diamond { background: #b27937; transform: rotate(45deg) scale(.8); }
+.token--square { background: #527187; border-radius: 2px; }
+@media (max-width: 700px) {
+  .motion__pairing { grid-template-columns: minmax(0, 1fr); gap: .45rem; padding: .7rem; }
+  .motion__editor { box-shadow: none; }
+  .motion__draft { min-height: auto; }
+  .motion__chart-frame { height: 325px; }
+  .motion__footer { padding-inline: .75rem; flex-wrap: wrap; }
+}

@@ -1,0 +1,335 @@
+{
+  "deadline": 30,
+  "cases": [
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "return",
+          "at": 2
+        }
+      ],
+      "result": {
+        "state": "online",
+        "remaining": 0,
+        "failed": false
+      }
+    },
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "failed",
+          "at": 4
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "result": {
+        "state": "offline",
+        "remaining": 0,
+        "failed": false
+      }
+    },
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "drop",
+          "at": 2
+        },
+        {
+          "kind": "drop",
+          "at": 6
+        },
+        {
+          "kind": "failed",
+          "at": 9
+        },
+        {
+          "kind": "return",
+          "at": 13
+        }
+      ],
+      "result": {
+        "state": "online",
+        "remaining": 0,
+        "failed": false
+      }
+    },
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "failed",
+          "at": 3
+        },
+        {
+          "kind": "failed",
+          "at": 6
+        },
+        {
+          "kind": "failed",
+          "at": 8
+        }
+      ],
+      "result": {
+        "state": "offline",
+        "remaining": 0,
+        "failed": false
+      }
+    },
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "drop",
+          "at": 1
+        },
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "result": {
+        "state": "offline",
+        "remaining": 7,
+        "failed": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "drop",
+          "at": 1
+        },
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "candidate": [
+        {
+          "kind": "drop",
+          "at": 1
+        },
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "keep": false,
+      "index": 0,
+      "result": {
+        "state": {
+          "recovering": "dialing"
+        },
+        "remaining": 7,
+        "failed": false
+      }
+    },
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "drop",
+          "at": 1
+        },
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "candidate": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "keep": true,
+      "index": 1,
+      "result": {
+        "state": "offline",
+        "remaining": 7,
+        "failed": true
+      }
+    },
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "candidate": [
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "keep": false,
+      "index": 0,
+      "result": {
+        "state": {
+          "recovering": "dialing"
+        },
+        "remaining": 7,
+        "failed": false
+      }
+    },
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "candidate": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "keep": false,
+      "index": 1,
+      "result": {
+        "state": "offline",
+        "remaining": 0,
+        "failed": false
+      }
+    },
+    {
+      "inputs": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "return",
+          "at": 3
+        },
+        {
+          "kind": "drop",
+          "at": 7
+        }
+      ],
+      "candidate": [
+        {
+          "kind": "drop",
+          "at": 0
+        },
+        {
+          "kind": "return",
+          "at": 3
+        }
+      ],
+      "keep": false,
+      "index": 2,
+      "result": {
+        "state": "online",
+        "remaining": 0,
+        "failed": false
+      }
+    }
+  ],
+  "smallest": [
+    {
+      "kind": "drop",
+      "at": 0
+    },
+    {
+      "kind": "return",
+      "at": 3
+    },
+    {
+      "kind": "drop",
+      "at": 7
+    }
+  ],
+  "failure": {
+    "state": "offline",
+    "remaining": 7,
+    "failed": true
+  },
+  "fixed": {
+    "state": {
+      "recovering": "dialing"
+    },
+    "remaining": 7,
+    "failed": false
+  }
+}

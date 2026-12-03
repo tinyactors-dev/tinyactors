@@ -1,0 +1,83 @@
+.capacity-illustration {
+  display: block;
+  width: 100%;
+  height: clamp(24rem, 42vw, 33rem);
+  background-image: var(--bg-grid);
+}
+.capacity-illustration polygon, .capacity-illustration path,
+.capacity-illustration rect, .capacity-illustration circle {
+  vector-effect: non-scaling-stroke;
+}
+.capacity-actor, .capacity-unit {
+  --capacity-top: #d3e2cc;
+  --capacity-left: #a4bf9e;
+  --capacity-right: #779e80;
+}
+.capacity-actor--ochre {
+  --capacity-top: #eddfbc;
+  --capacity-left: #dabe87;
+  --capacity-right: #b79964;
+}
+.capacity-actor--slate {
+  --capacity-top: #dae0e1;
+  --capacity-left: #acb8bb;
+  --capacity-right: #8b9b9e;
+}
+.capacity-face { stroke: var(--motion-green); stroke-width: .8; }
+.capacity-face--top { fill: var(--capacity-top); }
+.capacity-face--left { fill: var(--capacity-left); }
+.capacity-face--right { fill: var(--capacity-right); }
+.capacity-unit .capacity-face { stroke: var(--motion-paper); stroke-width: .75; }
+.capacity-unit {
+  --capacity-top: #c0d0ad;
+  --capacity-left: #577f61;
+  --capacity-right: #8fac83;
+}
+.capacity-shell .capacity-face {
+  fill: #e9eee3;
+  fill-opacity: .38;
+  stroke: #637368;
+  stroke-dasharray: 4 3;
+}
+.capacity-icon {
+  fill: none;
+  stroke: var(--motion-ink);
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.capacity-terminal rect { fill: var(--motion-paper); stroke: var(--motion-muted); }
+.capacity-terminal text, .capacity-network-label {
+  fill: var(--motion-muted);
+  font: 500 14px var(--motion-mono);
+}
+.capacity-traces path {
+  fill: none;
+  stroke: var(--motion-green);
+  stroke-opacity: .6;
+  stroke-width: 1.35;
+}
+.capacity-packet {
+  fill: var(--motion-green);
+  stroke: var(--motion-paper);
+  stroke-width: 1;
+}
+.capacity-packet--request {
+  fill: var(--motion-paper);
+  stroke: var(--motion-green);
+  stroke-width: 1.75;
+}
+.capacity-port { fill: var(--motion-green); stroke: var(--motion-paper); stroke-width: 1; }
+.capacity-network .capacity-traces path { stroke-opacity: .82; }
+.capacity-process-label {
+  fill: var(--motion-ink);
+  font: 600 16px var(--motion-sans);
+}
+.capacity-caption { justify-content: center; text-align: center; }
+
+@media (max-width: 700px) {
+  .capacity-illustration { height: clamp(16rem, 72vw, 25rem); }
+  .capacity-terminal text, .capacity-network-label { font-size: 19px; }
+  .capacity-process-label { font-size: 22px; }
+  .capacity-caption { min-height: 4.875rem; }
+}
