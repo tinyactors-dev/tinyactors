@@ -76,8 +76,8 @@
     <rect class="ta-leaf" x="1037.7" y="1522" width="115.2" height="34" rx="17"/>
     <rect class="ta-leaf" x="1040.2" y="1524.5" width="110.2" height="29" rx="14.5"/>
     <text class="ta-name" x="1095.3" y="1542" text-anchor="middle">useDpopNonce</text>
-    <rect class="ta-leaf" x="4020.1" y="1522" width="130.4" height="34" rx="7"/>
-    <text class="ta-name" x="4031.1" y="1542">dpopThumbprint</text>
+    <rect class="ta-leaf" x="4012.3" y="1522" width="146" height="34" rx="7"/>
+    <text class="ta-name" x="4023.3" y="1542">dpopThumbprint</text>
     <rect class="ta-leaf" x="3918.3" y="1658" width="334" height="34" rx="7"/>
     <text class="ta-name" x="3929.3" y="1678">dpopReplay</text>
     <rect class="ta-leaf" x="6281.7" y="1804" width="480" height="34" rx="7"/>
@@ -226,7 +226,7 @@
     <path class="ta-edge" d="M1744.5,628 L1744.5,722 L1821.5,722 L1821.5,848 L1707.4,848 L1707.4,994 L1593.3,994 L1593.3,1150 L1479.2,1150 L1479.2,1326 L1365,1326 L1365,1482 L1250.9,1482 L1250.9,1618 L1136.8,1618 L1136.8,1754 L994.1,1754 L994.1,1804" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M2132.5,786 L2132.5,838 L2672.5,838 L2672.5,888" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1872,786 L1872,858 L1729.8,858 L1729.8,1004 L1613.3,1004 L1613.3,1160 L1499.2,1160 L1499.2,1336 L1385,1336 L1385,1492 L1270.9,1492 L1270.9,1628 L1156.8,1628 L1156.8,1764 L1012.7,1764 L1012.7,1804" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M2854.7,922 L2854.7,974 L3025.7,974 L3025.7,1140 L3378.9,1140 L3378.9,1306 L3732.1,1306 L3732.1,1462 L4030.1,1462 L4030.1,1522" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M2854.7,922 L2854.7,974 L3025.7,974 L3025.7,1140 L3378.9,1140 L3378.9,1306 L3732.1,1306 L3732.1,1462 L4022.3,1462 L4022.3,1522" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M2573.5,922 L2573.5,1014 L1917.1,1014 L1917.1,1170 L1173.4,1170 L1173.4,1210" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M2757.7,922 L2757.7,1044" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M2900.7,1078 L2900.7,1130 L4085.3,1130 L4085.3,1210" marker-end="url(#tinyactors-arrow)"/>
@@ -426,7 +426,7 @@
     <rect class="ta-pill" x="2645.4" y="524" width="277" height="20" rx="10"/>
     <text class="ta-event" x="2653.4" y="538">
       <tspan>jwt-decode.ok</tspan>
-      <tspan class="ta-condition">[dpopProofShape(_event…]</tspan>
+      <tspan class="ta-condition">[_event.data.conforms=…]</tspan>
     </text>
     <rect class="ta-pill" x="2532.4" y="524" width="107" height="20" rx="10"/>
     <text class="ta-event" x="2540.4" y="538">
@@ -495,9 +495,9 @@
     <text class="ta-event" x="2045.3" y="1414">
       <tspan>insert.ok</tspan>
     </text>
-    <rect class="ta-pill" x="4052.3" y="1568" width="66" height="20" rx="10"/>
-    <text class="ta-event" x="4060.3" y="1582">
-      <tspan>hash.ok</tspan>
+    <rect class="ta-pill" x="4018.3" y="1568" width="134" height="20" rx="10"/>
+    <text class="ta-event" x="4026.3" y="1582">
+      <tspan>jwk-thumbprint.ok</tspan>
     </text>
     <rect class="ta-pill" x="4124.3" y="1704" width="236" height="20" rx="10"/>
     <text class="ta-event" x="4132.3" y="1718">

@@ -177,7 +177,7 @@
     <rect class="ta-pill" x="1014.5" y="640" width="250" height="20" rx="10"/>
     <text class="ta-event" x="1022.5" y="654">
       <tspan>verify.ok</tspan>
-      <tspan class="ta-condition">[accessClaimsShape(_ev…]</tspan>
+      <tspan class="ta-condition">[_event.data.conforms=…]</tspan>
     </text>
     <rect class="ta-pill" x="936.5" y="662.2" width="80" height="20" rx="10"/>
     <text class="ta-event" x="944.5" y="676.2">
