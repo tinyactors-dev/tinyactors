@@ -935,11 +935,11 @@ static void test_generated_ids_unique_across_adopt(void) {
     world_close(&w);
 }
 
-/* An isolated session (its scripts declare globals) after an upgrade: the new
- * chart's declarations stay (var, function, let, const), and the previous
- * bindings (error.platform.upgrade's data) hold no functions — they are code
- * the new chart re-creates, and a payload with one could not be stored (the
- * session's _event, snapshots). */
+/* A session whose scripts declare globals, after an upgrade: the new chart's
+ * declarations stay (var, function, let, const), and the previous bindings
+ * (error.platform.upgrade's data) are its variables, var, let and const, and
+ * no functions: those are the chart's code, and a payload with one could not
+ * be stored (the session's _event, snapshots). */
 static const char *ISO =
     ESSC("initial='s'><datamodel><data id='box' expr='({n: 0})'/></datamodel>"
          "<script>var total = 0; let seen = []; const unit = 2;"
@@ -973,7 +973,7 @@ static void test_isolated_session_upgrade(void) {
     event.target = b;
     CHECK_EQUAL(ta_system_send(w.system[1], &event), TA_OK);
     run(&w);
-    CHECK_STR(w.log, "2 1 1;box,total;4 2 2;"); /* lexical bindings are re-declared, not bindings */
+    CHECK_STR(w.log, "2 1 1;box,seen,total,unit;4 2 2;");
     world_close(&w);
 }
 

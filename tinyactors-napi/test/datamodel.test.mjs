@@ -62,11 +62,11 @@ test('the scope refuses an undeclared assignment, a system variable and _event',
       <transition event="error.execution" target="x"><log label="event" expr="_event.name"/></transition>
     </state>
     <state id="x">
-      <onentry><script>undeclaredToo = 2</script></onentry>
+      <onentry><script>'use strict'; undeclaredToo = 2</script></onentry>
       <transition event="error.execution" target="y"><log label="script" expr="typeof undeclaredToo"/></transition>
     </state>
     <state id="y">
-      <onentry><script>_name = 'y'</script><assign location="v" expr="v + 1"/></onentry>
+      <onentry><script>'use strict'; _name = 'y'</script><assign location="v" expr="v + 1"/></onentry>
       <transition event="error.execution" target="z"><log label="name" expr="v"/></transition>
     </state>
     <final id="z"/>`);

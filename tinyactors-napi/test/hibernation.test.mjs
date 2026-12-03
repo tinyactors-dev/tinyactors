@@ -509,7 +509,9 @@ test('sweep, hibernate and wake refuse numbers out of range', async () => {
 });
 
 test('a function declared in a transition\'s script, and a \'use strict\' that starts one, hibernate and wake', async () => {
-  // a chart-level var is a variable of the session; f is the script's at each run
+  // a chart-level var is a variable of the session. native: f is the script's at
+  // each run. quickjs: a script is global code, so f is the session's, a function,
+  // which no blob holds: hibernate refuses, naming it, and the actor stays resident
   const chart = scxml('blocks', `
     <script>var n = 0;</script>
     <state id="s">
@@ -523,12 +525,16 @@ test('a function declared in a transition\'s script, and a \'use strict\' that s
   const session = host.spawn(host.chart('blocks'));
   host.send(session, 'go');
   await host.idle();
-  store.put(session, host.hibernate(session)); // f is the script's again at each run: not stored
+  const hibernate = () => {
+    if (DATAMODEL !== 'quickjs') return store.put(session, host.hibernate(session));
+    throws(() => host.hibernate(session), (error) => /'f'.*function/.test(error.message), 'f is not stored');
+  };
+  hibernate();
   host.send(session, 'go');
   await host.idle();
   host.send(session, 'strict');
   await host.idle();
-  store.put(session, host.hibernate(session));
+  hibernate();
   host.send(session, 'go');
   await host.idle();
   host.close();

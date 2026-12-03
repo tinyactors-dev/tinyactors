@@ -25,6 +25,7 @@ static int ecmascript_open(ecmascript_system *t, const char *chart,
     ta_system_config config;
     memset(&config, 0, sizeof config);
     config.size = sizeof config;
+    config.max_actors = 1100; /* test_session_heap's population */
     size_t need;
     ta_system_layout(&t->image, &config, &need);
     t->memory = malloc(need);
@@ -321,8 +322,8 @@ static void test_traced_values_are_let_go(void) {
 }
 
 /* Shared realm (default): ten invoked children of one parent each keep their
- * own variables; implicit globals are errors; In() resolves per session; the
- * same system costs a fraction of the isolated heap. */
+ * own variables; an implicit global is the session's own; In() resolves per
+ * session; the same system costs a fraction of the isolated heap. */
 static size_t realm_run(uint32_t realm, char *log, size_t capacity) {
     static char chart[16384];
     size_t n = (size_t)snprintf(chart, sizeof chart, "%s",
@@ -365,20 +366,12 @@ static void test_shared_realm(void) {
     char shared_log[512], iso_log[512];
     size_t shared = realm_run(TA_DATAMODEL_ECMASCRIPT_REALM_AUTO, shared_log, sizeof shared_log);
     size_t iso = realm_run(TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED, iso_log, sizeof iso_log);
-    /* shared: both implicit globals fail (error.execution) and nothing leaked */
-    CHECK(strcmp(shared_log, "err=undefined/undefined;err=undefined/undefined;") == 0);
-    if (strcmp(shared_log, "err=undefined/undefined;err=undefined/undefined;"))
-        fprintf(stderr, "  shared log: %s\n", shared_log);
-    CHECK(strcmp(iso_log, "") == 0);  /* isolated: sloppy globals of the session's own */
+    /* both realms: sloppy globals are the session's own */
+    CHECK(strcmp(shared_log, "") == 0);
+    if (strcmp(shared_log, "")) fprintf(stderr, "  shared log: %s\n", shared_log);
+    CHECK(strcmp(iso_log, "") == 0);
     CHECK(iso > shared + 10 * 30000); /* > 30 KB saved per session (a context is ~54 KB) */
     fprintf(stderr, "  heap: shared %zu B, isolated %zu B (11 sessions)\n", shared, iso);
-}
-
-/* Is the session's realm the shared one? (its global object is frozen) */
-static const char *realm_of(ecmascript_system *t) {
-    return ecmascript_eval(
-        t, "(function () { 'use strict'; try { globalThis.__p = 1; return 'isolated'; } "
-           "catch (e) { return 'shared'; } })()");
 }
 
 /* payload_eval of a session variable reads it (no compiling); anything else is
@@ -392,7 +385,6 @@ static void test_eval_variables(void) {
            "<state id='a'/>"),
         NULL));
     ecmascript_run(&t);
-    CHECK(strcmp(realm_of(&t), "\"shared\"") == 0);
     CHECK(strcmp(ecmascript_eval(&t, "n"), "2") == 0);
     CHECK(strcmp(ecmascript_eval(&t, "obj"), "{\"k\":[1,2],\"s\":\"x\"}") == 0);
     char undef[64];
@@ -405,9 +397,6 @@ static void test_eval_variables(void) {
     ecmascript_close(&t);
 }
 
-/* What a script declares is asked of the engine: names declared at the top
- * level keep the chart isolated (and visible to later expressions); names in
- * blocks, nested functions, comments, strings or regular expressions do not. */
 /* A <script> in executable content runs in a block: its top-level let,
  * const and class are its own at each run, so it runs again (it failed with
  * a redeclaration from its second run), and they make the chart declare
@@ -431,7 +420,6 @@ static void test_executable_scripts_run_again(void) {
         ecmascript_run(&t);
         CHECK(strcmp(ecmascript_eval(&t, "n"), "3") == 0);
         CHECK(strcmp(ecmascript_eval(&t, "errors"), "0") == 0);
-        CHECK(strcmp(realm_of(&t), realm ? "\"isolated\"" : "\"shared\"") == 0);
         ecmascript_close(&t);
     }
     ecmascript_system t;
@@ -443,11 +431,12 @@ static void test_executable_scripts_run_again(void) {
     CHECK(strcmp(ecmascript_eval(&t, "n"), "2") == 0);
     CHECK(strcmp(ecmascript_eval(&t, "seen"), "3") == 0); /* the session's var */
     CHECK(strcmp(ecmascript_eval(&t, "errors"), "0") == 0);
-    CHECK(strcmp(realm_of(&t), "\"isolated\"") == 0);
     ecmascript_close(&t);
 }
 
-static void test_toplevel_declarations_isolate(void) {
+/* What a chart-level script declares at the top level is the session's (and
+ * visible to later expressions); names in blocks and nested functions are not. */
+static void test_toplevel_declarations(void) {
     ecmascript_system t;
     CHECK(ecmascript_open(&t,
                           SC("initial='a'><script>var x = 2; const y = 3; /* let z */ "
@@ -455,7 +444,6 @@ static void test_toplevel_declarations_isolate(void) {
                           NULL));
     ecmascript_run(&t);
     CHECK(strcmp(ecmascript_eval(&t, "x * y"), "6") == 0);
-    CHECK(strcmp(realm_of(&t), "\"isolated\"") == 0);
     ecmascript_close(&t);
     CHECK(ecmascript_open(&t,
                           SC("initial='a'><datamodel><data id='x' expr='1'/></datamodel>"
@@ -463,9 +451,8 @@ static void test_toplevel_declarations_isolate(void) {
                              ".length; // var</script><state id='a'/>"),
                           NULL));
     ecmascript_run(&t);
-    CHECK(strcmp(ecmascript_eval(&t, "x"), "2") == 0); /* shared: data written through the scope */
-    CHECK(strcmp(ecmascript_eval(&t, "typeof globalThis.x"), "\"undefined\"") == 0);
-    CHECK(strcmp(realm_of(&t), "\"shared\"") == 0);
+    CHECK(strcmp(ecmascript_eval(&t, "x"), "2") == 0);
+    CHECK(strcmp(ecmascript_eval(&t, "globalThis.x"), "2") == 0); /* the session's global */
     ecmascript_close(&t);
     /* block-scoped and function-local declarations: no global names */
     CHECK(
@@ -478,7 +465,6 @@ static void test_toplevel_declarations_isolate(void) {
                         NULL));
     ecmascript_run(&t);
     CHECK(strcmp(ecmascript_eval(&t, "r"), "30") == 0);
-    CHECK(strcmp(realm_of(&t), "\"shared\"") == 0);
     ecmascript_close(&t);
     /* a sloppy-mode function in a block is also a global var (Annex B) */
     CHECK(ecmascript_open(&t,
@@ -486,7 +472,6 @@ static void test_toplevel_declarations_isolate(void) {
                              "<state id='a'/>"),
                           NULL));
     ecmascript_run(&t);
-    CHECK(strcmp(realm_of(&t), "\"isolated\"") == 0);
     CHECK(strcmp(ecmascript_eval(&t, "g()"), "1") == 0);
     ecmascript_close(&t);
 }
@@ -561,9 +546,138 @@ static void check_store_state(ecmascript_system *t, const char *total, const cha
     CHECK_JS(t, "typeof dead", "<error>"); /* still uninitialized */
 }
 
+/* ecmascript_eval for the actor `actor` */
+static const char *eval_actor(ecmascript_system *t, uint32_t actor, const char *expression) {
+    static char buffer[1024];
+    ta_actor_info actor_info;
+    actor_info.size = sizeof actor_info;
+    if (ta_actor_info_get(t->system, actor, &actor_info) != TA_OK) return "<gone>";
+    if (eval_text(t->ecmascript, actor_info.datamodel_instance,
+                  (ta_string_view){expression, (uint32_t)strlen(expression)}, buffer,
+                  sizeof buffer) == (size_t)-1)
+        return "<error>";
+    return buffer;
+}
+
+static void send_to(ecmascript_system *t, uint32_t actor, const char *name) {
+    ta_event_in event;
+    memset(&event, 0, sizeof event);
+    event.size = sizeof event;
+    event.target = actor;
+    event.name = (ta_string_view){name, (uint32_t)strlen(name)};
+    CHECK_EQUAL(ta_system_send(t->system, &event), TA_OK);
+    ecmascript_run(t);
+}
+
+#define CHECK_AT(t, actor, expr, want)                                                             \
+    do {                                                                                           \
+        const char *ta__g = eval_actor((t), (actor), (expr));                                      \
+        CHECK(strcmp(ta__g, (want)) == 0);                                                         \
+        if (strcmp(ta__g, (want))) fprintf(stderr, "  %s: got %s, want %s\n", expr, ta__g, want);  \
+    } while (0)
+
+/* Sessions of one chart are globals of one context. A chart-level var is
+ * each session's own (a counter per session); a chart-level function is
+ * made once and writes the calling session's <data> by name (the sudoku
+ * pattern). Where it differs from a context per session
+ * (docs/research/quickjs-session-globals.md): a property set on a helper is
+ * every session's, the helper is not the session's own property, and a
+ * change to a builtin is every session's. An isolated session has none of
+ * the three. */
+static void test_sessions_share_a_chart(void) {
+    static const char chart[] =
+        SC("initial='a'><datamodel><data id='n' expr='0'/></datamodel>"
+           "<script>var counter = 0;\n"
+           "function helper() { counter = counter + 1; return counter; }\n"
+           "function bump(by) { n = n + by; return n; }</script>"
+           "<state id='a'><transition event='go'><script>helper(); bump(2);</script>"
+           "</transition></state>");
+    for (uint32_t realm = 0; realm < 2; realm++) {
+        ta_datamodel_ecmascript_config config = {sizeof config, 0, 0, 0, realm, NULL, 0,
+                                                 TA_DATAMODEL_ECMASCRIPT_CLOCK_ENGINE};
+        ecmascript_system t;
+        CHECK(ecmascript_open(&t, chart, &config));
+        ecmascript_run(&t);
+        uint32_t one = ecmascript_actor(&t), two = 0;
+        CHECK_EQUAL(ta_system_spawn(t.system, &(ta_spawn){0, 0, {"two", 3}, 0, {NULL, 0}}, &two),
+                    TA_OK);
+        ecmascript_run(&t);
+        send_to(&t, one, "go");
+        send_to(&t, one, "go");
+        send_to(&t, two, "go");
+        CHECK_AT(&t, one, "counter", "2");
+        CHECK_AT(&t, two, "counter", "1");
+        CHECK_AT(&t, one, "n", "4");
+        CHECK_AT(&t, two, "n", "2");
+        CHECK_AT(&t, one, "Object.prototype.hasOwnProperty.call(globalThis, 'helper')", "false");
+        CHECK_AT(&t, one, "Object.prototype.hasOwnProperty.call(globalThis, 'counter')", "true");
+        CHECK_AT(&t, one, "(helper.calls = 7)", "7");
+        CHECK_AT(&t, two, "typeof helper.calls", realm ? "\"undefined\"" : "\"number\"");
+        CHECK_AT(&t, one, "(Array.prototype.leak = 1)", "1");
+        CHECK_AT(&t, two, "typeof [].leak", realm ? "\"undefined\"" : "\"number\"");
+        CHECK_AT(&t, one, "delete Array.prototype.leak", "true");
+        CHECK_AT(&t, one, "globalThis.n", "4");
+        ecmascript_close(&t);
+    }
+}
+
+/* Each <script> function a chart declares is made once: a thousand sessions
+ * of a chart with a hundred functions cost a few hundred bytes each, not
+ * the functions' thousands. */
+static void test_session_heap(void) {
+    static char chart[65536];
+    size_t n = (size_t)snprintf(chart, sizeof chart, "%s",
+                                "<scxml xmlns='http://www.w3.org/2005/07/scxml' "
+                                "datamodel='ecmascript' initial='a'><datamodel>"
+                                "<data id='client' expr='\"c1\"'/><data id='scope' "
+                                "expr='\"read write\"'/><data id='log' expr='[]'/></datamodel>"
+                                "<script>");
+    for (int k = 0; k < 100; k++)
+        n += (size_t)snprintf(chart + n, sizeof chart - n,
+                              "function rule%d(s) { var parts = String(s).split(' '); "
+                              "return parts.indexOf('r%d') >= 0 ? %d : parts.length; }\n",
+                              k, k, k);
+    snprintf(chart + n, sizeof chart - n, "%s",
+             "</script><state id='a'><transition event='go'>"
+             "<script>log.push(rule7(scope));</script></transition></state></scxml>");
+    ecmascript_system t;
+    CHECK(ecmascript_open(&t, chart, NULL));
+    ecmascript_run(&t);
+    JSRuntime *runtime = (JSRuntime *)ta_datamodel_ecmascript_js_runtime(t.ecmascript);
+    enum { SESSIONS = 1000 };
+    char name[32];
+    uint32_t actor = 0;
+    for (int k = 0; k < 10; k++) { /* warm: the chart's expressions compiled once */
+        snprintf(name, sizeof name, "warm%d", k);
+        CHECK_EQUAL(ta_system_spawn(t.system,
+                                    &(ta_spawn){0, 0, {name, (uint32_t)strlen(name)}, 0, {NULL, 0}},
+                                    &actor),
+                    TA_OK);
+    }
+    ecmascript_run(&t);
+    JS_RunGC(runtime);
+    size_t before = ta_datamodel_ecmascript_heap_bytes(t.ecmascript);
+    for (int k = 0; k < SESSIONS; k++) {
+        snprintf(name, sizeof name, "s%d", k);
+        CHECK_EQUAL(ta_system_spawn(t.system,
+                                    &(ta_spawn){0, 0, {name, (uint32_t)strlen(name)}, 0, {NULL, 0}},
+                                    &actor),
+                    TA_OK);
+        if (k % 100 == 99) ecmascript_run(&t);
+    }
+    ecmascript_run(&t);
+    JS_RunGC(runtime);
+    size_t per_session = (ta_datamodel_ecmascript_heap_bytes(t.ecmascript) - before) / SESSIONS;
+    fprintf(stderr, "  QuickJS heap per session: %zu B (100 functions, 3 <data>)\n", per_session);
+    CHECK(per_session < 2048);
+    send_to(&t, actor, "go");
+    CHECK_AT(&t, actor, "log[0]", "2");
+    ecmascript_close(&t);
+}
+
 /* A script in executable content runs in a block: a function it declares is
- * still the session's (Annex B), and the session can be stored with it; its
- * 'use strict' applies to the whole script */
+ * still the session's (Annex B), and a session holding a function stays
+ * resident; its 'use strict' applies to the whole script */
 static void test_executable_script_functions_and_strict(void) {
     static const char *const declares = "function f() { return n * 7; } n = n + 1;";
     static const char *const strict = "'use strict'; w = 1; n = n + 1;";
@@ -578,7 +692,7 @@ static void test_executable_script_functions_and_strict(void) {
         CHECK_JS(&t, "n", "3");
         CHECK_JS(&t, "errors", "0");
         CHECK_JS(&t, "f()", "21");
-        CHECK_EQUAL(ecmascript_store(&t), TA_OK);
+        CHECK_EQUAL(ecmascript_store(&t), TA_ERROR_UNSUPPORTED);
         CHECK_JS(&t, "f()", "21");
         CHECK_JS(&t, "n", "3");
         ecmascript_close(&t);
@@ -647,15 +761,12 @@ static void test_store_refuses_precisely(void) {
             "var ok = 1;\n"
             "const helper = (x) => x * 2;</script><state id='a'/></scxml>",
             "variable 'helper' cannot be stored: it holds a function (line 4)",
-            "write `function helper(...) {...}`");
+            "at the top level of a chart-level <script>, where it is the chart's");
     refused(SC("initial='a'><script>var handlers = { go: function () {} };</script>"
                "<state id='a'/>"),
             "variable 'handlers' cannot be stored: handlers.go is a function (line 1)", NULL);
     refused(SC("initial='a'><script>class Shape {}</script><state id='a'/>"),
             "variable 'Shape' cannot be stored: it is a class", NULL);
-    refused(SC("initial='a'><script>function P() {} P.prototype.area = function () {};</script>"
-               "<state id='a'/>"),
-            "function 'P' cannot be stored: P.prototype.area was added", NULL);
     refused(SC("initial='a'><script>var err = new Error('x');</script><state id='a'/>"),
             "variable 'err' cannot be stored: err is an Error object", NULL);
     refused(SC("initial='a'><datamodel><data id='m' expr='new Map([[1, [Promise.resolve()]]])'/>"
@@ -1229,9 +1340,11 @@ int main(void) {
     RUN(test_traced_values_are_let_go);
     RUN(test_shared_realm);
     RUN(test_eval_variables);
-    RUN(test_toplevel_declarations_isolate);
+    RUN(test_toplevel_declarations);
     RUN(test_executable_scripts_run_again);
     RUN(test_executable_script_functions_and_strict);
+    RUN(test_sessions_share_a_chart);
+    RUN(test_session_heap);
     RUN(test_store_declarations);
     RUN(test_store_refuses_precisely);
     RUN(test_snapshot_isolated);

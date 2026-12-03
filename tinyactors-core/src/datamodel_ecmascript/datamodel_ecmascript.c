@@ -1,14 +1,14 @@
 /* datamodel_ecmascript.c — SCXML ECMAScript datamodel on quickjs-ng (no I/O).
  *
  * Mapping (SCXML 1.0 §B.2):
- *   - one JSContext per session; <data> ids and system variables are
- *     properties of its global object;
+ *   - a session is a global object of its own in the datamodel's one
+ *     context; <data> ids and system variables are its properties;
  *   - _sessionid, _name, _ioprocessors are read-only; _event is read-only
  *     and only exists once the first event has been processed;
- *   - value expressions compile once per session to `function(){return(e)}`;
+ *   - value expressions compile once per chart to `function(){return(e)}`;
  *     locations compile to strict setters (assigning an undeclared location
  *     or a read-only system variable throws -> error.execution);
- *   - <script> compiles once per session to global code;
+ *   - <script> compiles once per chart to global code;
  *   - <content>/<data> text is JSON-parsed if possible, otherwise a string;
  *   - In('id') is a global function answered by the SCXML kernel;
  *   - payloads are JS values shared by all sessions of the runtime.
@@ -24,60 +24,61 @@
 
 #include "quickjs.h"
 
-/* Realms. An isolated session owns a JSContext (~54 KB of builtins). A shared
- * session is a scope object (~0.4 KB) in one locked-down context per
- * datamodel: its expressions are compiled once per chart as
- * function(__s){ with(__s){ ... } }, so identifiers resolve to the session's
- * <data>, system variables and _event before the (frozen) builtins. Charts
- * whose scripts declare top-level names (var/let/const/function/class) need a
- * real global scope per session and stay isolated. What a script declares is
- * asked of the engine (chart_analyze), not guessed from its text. */
+/* Realms. The shared realm is one context per datamodel holding the
+ * builtins, In(), the clocks and the XML DOM. A chart has one object in it,
+ * a global whose prototype is the realm's global object: its chart-level
+ * <script>s run once on that object, so their function declarations are made
+ * once per chart. A session is a global whose prototype is its chart's
+ * object, with a let/const record of its own; it is swapped in as the
+ * context's global (JS_SwapGlobals, our patch of quickjs) for every entry
+ * that runs code for the session. So the session's var, let, const and
+ * <data> are its own, and the chart's functions are shared and see the
+ * session's globals. TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED gives each
+ * session a context of its own (~54 KB of builtins), with its chart's object
+ * in it, for charts that must not share builtins. */
 
-/* A top-level function declaration of a chart's <script>: the function it
- * creates closes over the global scope only, so storing a session keeps its
- * name and re-runs the declaration on restore. */
-typedef struct ecmascript_function_declaration {
-    JSAtom name;
-    uint32_t script;      /* expr id: compiled as "<script:N>" */
-    int32_t line, column; /* of the function, as Function.prototype.lineNumber/columnNumber */
-    int strict;           /* its script is strict code */
-    char *source;         /* the declaration's source text */
-} ecmascript_function_declaration;
+/* Where a chart's code runs: a context, the chart's code compiled in it,
+ * and the chart's object and lexical record. */
+typedef struct ecmascript_code {
+    JSContext *context;       /* the shared realm, or an isolated session's own */
+    JSValue *getter, *setter; /* per expression: compiled at its first evaluation */
+    JSValue global;           /* the chart's object: JS_UNDEFINED until prepared */
+    JSValue global_var;       /* the lexical record its scripts' let/const went to */
+    int owns_context;         /* an isolated session's: freed with the code */
+} ecmascript_code;
 
 typedef struct ecmascript_chart {
     const ta_image *image;
     uint64_t hash; /* the image's content hash */
     uint32_t chart, binding, expression_count;
-    uint32_t segment; /* the host's segment of its attachment: a snapshot names it with chart */
-    int shared;
-    JSValue *getter, *setter; /* shared charts: compiled once, in the shared context */
-    uint32_t refs;            /* systems attached (attach/detach) */
-    uint32_t instance_count;  /* live sessions of this chart */
+    uint32_t segment;        /* the host's segment of its attachment: a snapshot names it with chart */
+    ecmascript_code code;    /* in the shared realm (context NULL until a session needs it) */
+    uint32_t refs;           /* systems attached (attach/detach) */
+    uint32_t instance_count; /* live sessions of this chart */
     uint64_t idle_since; /* refs == instance_count == 0: when (ecmascript->clock), for eviction */
-    /* top-level declarations of the chart's <script>s (all scripts together) */
-    JSAtom *variables;     /* var and function names: properties of the global object */
-    JSAtom *lexical_names; /* let/const/class names: the global lexical scope */
-    ecmascript_function_declaration *functions;
-    uint32_t variable_count, lexical_name_count, function_count;
-    /* per expression, 1: a script in executable content that is strict code
-     * (its "use strict" goes before the block it runs in); NULL: none is */
-    unsigned char *strict_blocks;
 } ecmascript_chart;
 
 typedef struct ecmascript_instance {
-    JSContext *context; /* own context (isolated) or the shared context */
+    JSContext *context; /* code->context */
     ecmascript_chart *chart_context;
-    JSValue scope;        /* shared: the session's variables (JS_UNDEFINED when isolated) */
-    JSValue *getter;      /* isolated, per expr: compiled value function / script bytecode */
-    JSValue *setter;      /* isolated, per expr: compiled strict assignment function */
-    JSValue init;         /* invoke params (object) overriding <data>, or undefined */
-    JSValue declarations; /* isolated: functions re-created on restore, name -> [fn, script, line,
-                      column] (JS_UNDEFINED until one is) */
+    ecmascript_code *code; /* the chart's, or own (isolated) */
+    ecmascript_code own;   /* isolated: a context of the session's own */
+    JSValue global;        /* the session's global object */
+    JSValue global_var;    /* its let/const record */
+    JSValue init;          /* invoke params (object) overriding <data>, or undefined */
     ta_datamodel_environment *environment; /* valid during a datamodel call */
     char *string;                          /* last string returned to the core */
     int live;
     uint32_t next_free; /* slot free list */
 } ecmascript_instance;
+
+/* A session swapped in as its context's global (session_enter), and what
+ * it replaced. */
+typedef struct ecmascript_entry {
+    ecmascript_instance *instance;
+    ecmascript_instance *previous; /* ecmascript->current before */
+    JSValue global, global_var;    /* the context's pair while the session is in */
+} ecmascript_entry;
 
 typedef struct ecmascript_iterator {
     JSContext *context;
@@ -105,7 +106,6 @@ struct ta_datamodel_ecmascript {
     uint32_t chart_count, chart_capacity;
     uint32_t idle_count; /* charts nobody uses, kept for their compiled expressions */
     uint64_t clock;      /* idle order */
-    JSValue base;        /* names of a fresh global object, in aux (JS_UNDEFINED until used) */
     JSValue explain; /* finds what in a value cannot be stored, in aux (JS_UNDEFINED until used) */
     char error[512]; /* why the last serialize/snapshot failed */
     /* why the last evaluation failed (the vtable's failure): a
@@ -289,40 +289,38 @@ static int is_script(uint32_t kind) {
     return kind == TA_EXPRESSION_SCRIPT || kind == TA_EXPRESSION_GLOBAL_SCRIPT;
 }
 
-static JSValue *getter_slot(ecmascript_instance *instance, ta_expression expression) {
-    return instance->chart_context->shared ? &instance->chart_context->getter[expression]
-                                           : &instance->getter[expression];
+/* A <script> in executable content that begins with a "use strict"
+ * directive: its block is strict code, so the directive goes before it. */
+static int starts_strict(ta_string_view source) {
+    uint32_t i = 0;
+    while (i < source.length && (source.pointer[i] == ' ' || source.pointer[i] == '\t' ||
+                                 source.pointer[i] == '\n' || source.pointer[i] == '\r'))
+        i++;
+    static const char directive[] = "use strict";
+    uint32_t length = sizeof directive - 1;
+    if (i + length + 2 > source.length) return 0;
+    char quote = source.pointer[i];
+    return (quote == '\'' || quote == '"') &&
+           !memcmp(source.pointer + i + 1, directive, length) &&
+           source.pointer[i + 1 + length] == quote;
 }
 
 static JSValue get_getter(ecmascript_instance *instance, ta_expression expression) {
     if (expression >= instance->chart_context->expression_count)
         return JS_ThrowRangeError(instance->context, "bad expression id");
-    JSValue *slot = getter_slot(instance, expression);
+    JSValue *slot = &instance->code->getter[expression];
     if (JS_IsUndefined(*slot)) {
         uint32_t kind = 0;
         ta_string_view source = expression_source(instance, expression, &kind);
         JSValue f;
-        if (instance->chart_context
-                ->shared) { /* compiled once per chart; called with the session scope */
-            f = is_script(kind)
-                    ? eval_expression(instance->context,
-                                      "(function(__s){with(__s){(function(){'use strict';\n",
-                                      source, "\n})();}})", expression, JS_EVAL_TYPE_GLOBAL)
-                    : eval_expression(instance->context,
-                                      "(function(__s){with(__s){return (function(){'use strict';"
-                                      "return (\n",
-                                      trim_expression(source), "\n);})();}})", expression,
-                                      JS_EVAL_TYPE_GLOBAL);
-        } else if (is_script(kind)) {
-            /* one line down, as in the scratch analysis (chart_analyze): the
-             * positions of its function declarations are the same there; one
-             * in executable content in a block, so it runs again */
+        if (is_script(kind)) {
+            /* global code, one line down (function_line); one in executable
+             * content in a block, so its declarations stay its own */
             char file[32];
             int block = kind == TA_EXPRESSION_SCRIPT;
-            const unsigned char *strict = instance->chart_context->strict_blocks;
             snprintf(file, sizeof file, "<script:%u>", (unsigned)expression);
             f = eval_file(instance->context,
-                          !block ? "\n" : strict && strict[expression] ? "'use strict';{\n" : "{\n",
+                          !block ? "\n" : starts_strict(source) ? "'use strict';{\n" : "{\n",
                           source, block ? "\n}" : "", file,
                           JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
         } else {
@@ -338,16 +336,11 @@ static JSValue get_getter(ecmascript_instance *instance, ta_expression expressio
 static JSValue get_setter(ecmascript_instance *instance, ta_expression expression) {
     if (expression >= instance->chart_context->expression_count)
         return JS_ThrowRangeError(instance->context, "bad expression id");
-    JSValue *slot = instance->chart_context->shared ? &instance->chart_context->setter[expression]
-                                                    : &instance->setter[expression];
+    JSValue *slot = &instance->code->setter[expression];
     if (JS_IsUndefined(*slot)) {
         ta_string_view source = expression_source(instance, expression, NULL);
-        JSValue f =
-            instance->chart_context->shared
-                ? eval_expression(instance->context, "(function(__s,__ta_v){with(__s){(\n", source,
-                                  "\n) = __ta_v;}})", expression, JS_EVAL_TYPE_GLOBAL)
-                : eval_expression(instance->context, "(function(__ta_v){'use strict';(\n", source,
-                                  "\n) = __ta_v;})", expression, JS_EVAL_TYPE_GLOBAL);
+        JSValue f = eval_expression(instance->context, "(function(__ta_v){'use strict';(\n", source,
+                                    "\n) = __ta_v;})", expression, JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(f)) return f;
         *slot = f;
     }
@@ -505,12 +498,8 @@ static ta_status value_of(ta_datamodel_ecmascript *ecmascript, ecmascript_instan
         clear_exception(instance->context);
         return TA_ERROR_EXECUTION;
     }
-    ecmascript->current = instance;
     JSValue v;
-    if (instance->chart_context->shared) {
-        v = JS_Call(instance->context, f, JS_UNDEFINED, 1, (JSValueConst *)&instance->scope);
-        JS_FreeValue(instance->context, f);
-    } else if (is_script(kind)) {
+    if (is_script(kind)) {
         v = JS_EvalFunction(instance->context, f); /* consumes f */
     } else {
         v = JS_Call(instance->context, f, JS_UNDEFINED, 0, NULL);
@@ -524,45 +513,9 @@ static ta_status value_of(ta_datamodel_ecmascript *ecmascript, ecmascript_instan
     return TA_OK;
 }
 
-static int is_identifier(ta_string_view s);
-
-/* Shared realm: a location must start with one of the session's own variables
- * (SCXML: assigning to an undeclared location is error.execution; system
- * variables are read-only) — otherwise the assignment would land in the
- * shared global object. */
-static int shared_location_ok(ecmascript_instance *instance, ta_expression location) {
-    ta_string_view s = expression_source(instance, location, NULL);
-    while (s.length && (s.pointer[0] == ' ' || s.pointer[0] == '\t' || s.pointer[0] == '\n' ||
-                        s.pointer[0] == '\r')) {
-        s.pointer++;
-        s.length--;
-    }
-    uint32_t n = 0;
-    while (n < s.length &&
-           ((s.pointer[n] >= 'a' && s.pointer[n] <= 'z') ||
-            (s.pointer[n] >= 'A' && s.pointer[n] <= 'Z') || s.pointer[n] == '_' ||
-            s.pointer[n] == '$' || (n && s.pointer[n] >= '0' && s.pointer[n] <= '9')))
-        n++;
-    char name[256];
-    if (!n || n >= sizeof name) return 0;
-    memcpy(name, s.pointer, n);
-    name[n] = 0;
-    if (!strcmp(name, "_event") || !strcmp(name, "_sessionid") || !strcmp(name, "_name") ||
-        !strcmp(name, "_ioprocessors") || !strcmp(name, "In"))
-        return 0;
-    JSAtom a = JS_NewAtom(instance->context, name);
-    int own = JS_GetOwnProperty(instance->context, NULL, instance->scope, a);
-    JS_FreeAtom(instance->context, a);
-    return own;
-}
-
 /* Assign `v` (consumed) to location `loc`. */
 static ta_status assign_to(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
                            ta_expression location, JSValue v) {
-    if (instance->chart_context->shared && !shared_location_ok(instance, location)) {
-        JS_FreeValue(instance->context, v);
-        return TA_ERROR_EXECUTION;
-    }
     JSValue f = get_setter(instance, location);
     if (JS_IsException(f)) {
         clear_exception(instance->context);
@@ -571,14 +524,7 @@ static ta_status assign_to(ta_datamodel_ecmascript *ecmascript, ecmascript_insta
     }
     ecmascript->operations = 0;
     ecmascript->failure = TA_DATAMODEL_FAILURE_NONE;
-    ecmascript->current = instance;
-    JSValue r;
-    if (instance->chart_context->shared) {
-        JSValue args[2] = {instance->scope, v};
-        r = JS_Call(instance->context, f, JS_UNDEFINED, 2, args);
-    } else {
-        r = JS_Call(instance->context, f, JS_UNDEFINED, 1, (JSValueConst *)&v);
-    }
+    JSValue r = JS_Call(instance->context, f, JS_UNDEFINED, 1, (JSValueConst *)&v);
     JS_FreeValue(instance->context, f);
     JS_FreeValue(instance->context, v);
     if (JS_IsException(r)) {
@@ -600,7 +546,7 @@ static int is_identifier(ta_string_view s) {
     return 1;
 }
 
-/* <foreach> may introduce new variables for item/index. */
+/* <foreach> may introduce new variables for item/index: the session's own. */
 static void declare_if_missing(ecmascript_instance *instance, ta_expression location) {
     ta_string_view s = expression_source(instance, location, NULL);
     while (s.length && (s.pointer[0] == ' ' || s.pointer[0] == '\t' || s.pointer[0] == '\n')) {
@@ -611,20 +557,16 @@ static void declare_if_missing(ecmascript_instance *instance, ta_expression loca
                         s.pointer[s.length - 1] == '\n'))
         s.length--;
     if (!is_identifier(s)) return;
-    char name[256];
-    if (s.length >= sizeof name) return;
-    memcpy(name, s.pointer, s.length);
-    name[s.length] = 0;
-    JSValue g = instance->chart_context->shared ? JS_DupValue(instance->context, instance->scope)
-                                                : JS_GetGlobalObject(instance->context);
-    JSAtom a = JS_NewAtom(instance->context, name);
-    int has = instance->chart_context->shared ? JS_GetOwnProperty(instance->context, NULL, g, a)
-                                              : JS_HasProperty(instance->context, g, a);
-    if (has == 0)
-        JS_DefinePropertyValue(instance->context, g, a, JS_UNDEFINED,
+    JSAtom a = JS_NewAtomLen(instance->context, s.pointer, s.length);
+    if (a == JS_ATOM_NULL) {
+        clear_exception(instance->context);
+        return;
+    }
+    if (JS_GetOwnProperty(instance->context, NULL, instance->global_var, a) == 0 &&
+        JS_GetOwnProperty(instance->context, NULL, instance->global, a) == 0)
+        JS_DefinePropertyValue(instance->context, instance->global, a, JS_UNDEFINED,
                                JS_PROP_WRITABLE | JS_PROP_ENUMERABLE);
     JS_FreeAtom(instance->context, a);
-    JS_FreeValue(instance->context, g);
 }
 
 static ta_status to_string_out(ecmascript_instance *instance, JSValue v, int json_objects,
@@ -719,11 +661,9 @@ static void ecmascript_release(void *datamodel, ta_payload payload) {
 
 static JSValue js_in(JSContext *context, JSValueConst this_value, int argc, JSValueConst *argv) {
     (void)this_value;
-    /* isolated: the context's session; shared realm: the evaluating session */
-    ecmascript_instance *instance = (ecmascript_instance *)JS_GetContextOpaque(context);
-    if (!instance)
-        instance =
-            ((ta_datamodel_ecmascript *)JS_GetRuntimeOpaque(JS_GetRuntime(context)))->current;
+    /* the session swapped in (session_enter) */
+    ecmascript_instance *instance =
+        ((ta_datamodel_ecmascript *)JS_GetRuntimeOpaque(JS_GetRuntime(context)))->current;
     if (argc < 1 || !instance || !instance->environment) return JS_FALSE;
     size_t length;
     const char *s = JS_ToCStringLen(context, &length, argv[0]);
@@ -867,439 +807,12 @@ static int clocks_install(ta_datamodel_ecmascript *ecmascript, JSContext *contex
     return installed;
 }
 
-/* ---- what a chart's <script>s declare at the top level ---------------------------------
- * Shared-realm scripts run as a strict function body, so `var` and top-level
- * let/const/function/class would become locals instead of session globals
- * visible to later expressions: such charts keep isolated sessions. Storing an
- * isolated session needs those names too. Both are asked of the engine, in a
- * scratch context per script: the script is instantiated without running (a
- * `throw` ahead of its first statement: declarations are hoisted, nothing
- * executes); the scratch global object then holds its var and function names,
- * and its let/const/class names are those in their temporal dead zone. The
- * source text only proposes candidate names (every identifier-like run in it,
- * a superset); the engine decides. */
-
-/* names of a fresh global object (the builtins), as an object in aux */
-static int base_names(ta_datamodel_ecmascript *ecmascript) {
-    if (!JS_IsUndefined(ecmascript->base)) return 1;
-    JSContext *sc = JS_NewContext(ecmascript->runtime);
-    if (!sc) return 0;
-    JSValue g = JS_GetGlobalObject(sc), base = JS_NewObjectProto(ecmascript->auxiliary, JS_NULL);
-    JSPropertyEnum *props;
-    uint32_t n;
-    if (!JS_IsException(base) &&
-        JS_GetOwnPropertyNames(sc, &props, &n, g, JS_GPN_STRING_MASK) == 0) {
-        for (uint32_t i = 0; i < n; i++)
-            JS_DefinePropertyValue(ecmascript->auxiliary, base, props[i].atom, JS_TRUE,
-                                   JS_PROP_ENUMERABLE);
-        JS_FreePropertyEnum(sc, props, n);
-        ecmascript->base = base;
-    } else {
-        clear_exception(sc);
-        JS_FreeValue(ecmascript->auxiliary, base);
-    }
-    JS_FreeValue(sc, g);
-    JS_FreeContext(sc);
-    return !JS_IsUndefined(ecmascript->base);
-}
-
-static int base_has(ta_datamodel_ecmascript *ecmascript, JSAtom a) {
-    return JS_GetOwnProperty(ecmascript->auxiliary, NULL, ecmascript->base, a) == 1;
-}
-
-static int atom_in(const JSAtom *v, uint32_t n, JSAtom a) {
-    for (uint32_t i = 0; i < n; i++)
-        if (v[i] == a) return 1;
-    return 0;
-}
-
-static int atom_add(ta_datamodel_ecmascript *ecmascript, JSAtom **v, uint32_t *n, JSAtom a) {
-    if (atom_in(*v, *n, a)) return 1;
-    JSAtom *nv = (JSAtom *)realloc(*v, sizeof(JSAtom) * (*n + 1));
-    if (!nv) return 0;
-    *v = nv;
-    nv[(*n)++] = JS_DupAtom(ecmascript->auxiliary, a);
-    return 1;
-}
-
-/* length of a non-ASCII ECMAScript white space or line terminator at p (UTF-8), else 0 */
-static size_t js_space(const unsigned char *p, const unsigned char *end) {
-    size_t n = (size_t)(end - p);
-    if (n >= 2 && p[0] == 0xC2 && p[1] == 0xA0) return 2; /* U+00A0 */
-    if (n < 3) return 0;
-    if (p[0] == 0xE1 && p[1] == 0x9A && p[2] == 0x80) return 3; /* U+1680 */
-    if (p[0] == 0xE2 && p[1] == 0x80 &&
-        ((p[2] >= 0x80 && p[2] <= 0x8A) || p[2] == 0xA8 || p[2] == 0xA9 || p[2] == 0xAF))
-        return 3; /* U+2000-200A, U+2028, U+2029, U+202F */
-    if (p[0] == 0xE2 && p[1] == 0x81 && p[2] == 0x9F) return 3; /* U+205F */
-    if (p[0] == 0xE3 && p[1] == 0x80 && p[2] == 0x80) return 3; /* U+3000 */
-    if (p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) return 3; /* U+FEFF */
-    return 0;
-}
-
-static int hexval(unsigned char c) {
-    return c >= '0' && c <= '9'   ? c - '0'
-           : c >= 'a' && c <= 'f' ? c - 'a' + 10
-           : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                  : -1;
-}
-
-/* a \uXXXX or \u{X...} escape at p: its UTF-8 in out (returns bytes consumed, 0 if none) */
-static size_t uescape(const unsigned char *p, const unsigned char *end, char *out, size_t *olen) {
-    if (end - p < 3 || p[0] != '\\' || p[1] != 'u') return 0;
-    uint32_t cp = 0;
-    size_t i = 2;
-    if (p[2] == '{') {
-        for (i = 3; p + i < end && p[i] != '}'; i++) {
-            if (hexval(p[i]) < 0 || cp > 0x10FFFF) return 0;
-            cp = cp * 16 + (uint32_t)hexval(p[i]);
-        }
-        if (p + i >= end || i == 3 || cp > 0x10FFFF) return 0;
-        i++;
-    } else {
-        if (end - p < 6) return 0;
-        for (; i < 6; i++) {
-            if (hexval(p[i]) < 0) return 0;
-            cp = cp * 16 + (uint32_t)hexval(p[i]);
-        }
-    }
-    if (cp < 0x80) {
-        out[0] = (char)cp;
-        *olen = 1;
-    } else if (cp < 0x800) {
-        out[0] = (char)(0xC0 | (cp >> 6));
-        out[1] = (char)(0x80 | (cp & 63));
-        *olen = 2;
-    } else if (cp < 0x10000) {
-        out[0] = (char)(0xE0 | (cp >> 12));
-        out[1] = (char)(0x80 | ((cp >> 6) & 63));
-        out[2] = (char)(0x80 | (cp & 63));
-        *olen = 3;
-    } else {
-        out[0] = (char)(0xF0 | (cp >> 18));
-        out[1] = (char)(0x80 | ((cp >> 12) & 63));
-        out[2] = (char)(0x80 | ((cp >> 6) & 63));
-        out[3] = (char)(0x80 | (cp & 63));
-        *olen = 4;
-    }
-    return i;
-}
-
-/* Every identifier-like run of src (escapes decoded) onto array arr: a superset
- * of the names it declares. 0 if out of memory. */
-static int candidates(JSContext *context, ta_string_view source, JSValue arr) {
-    const unsigned char *p = (const unsigned char *)source.pointer, *end = p + source.length;
-    char *buffer = NULL;
-    size_t capacity = 0, length = 0;
-    uint32_t k = 0;
-    int ok = 1;
-    for (;;) {
-        char encoded[4];
-        size_t cl = 0, adv = 1;
-        if (p < end) {
-            unsigned char c = *p;
-            if (c >= 0x80) {
-                adv = js_space(p, end);
-                if (!adv) {
-                    adv = 1;
-                    encoded[0] = (char)c;
-                    cl = 1;
-                }
-            } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                       c == '_' || c == '$') {
-                encoded[0] = (char)c;
-                cl = 1;
-            } else if (c == '\\') {
-                size_t u = uescape(p, end, encoded, &cl);
-                if (u) adv = u;
-            }
-        }
-        if (cl) {
-            if (length + cl > capacity) {
-                size_t nc = capacity ? capacity * 2 : 64;
-                char *nb = (char *)realloc(buffer, nc);
-                if (!nb) {
-                    ok = 0;
-                    break;
-                }
-                buffer = nb;
-                capacity = nc;
-            }
-            memcpy(buffer + length, encoded, cl);
-            length += cl;
-        } else if (length) {
-            if (JS_SetPropertyUint32(context, arr, k++, JS_NewStringLen(context, buffer, length)) <
-                0) {
-                ok = 0;
-                break;
-            }
-            length = 0;
-        }
-        if (p >= end) break;
-        p += adv;
-    }
-    free(buffer);
-    return ok;
-}
-
-/* In a fresh scratch context, before any chart code is instantiated there (a
- * function declaration may replace any global): which of the names are in
- * their temporal dead zone, i.e. declared by let/const/class. */
-static const char PROBE_JS[] =
-    "(function(ev,RE,oc){return function(ns){var out=[],seen=oc(null);"
-    "for(var i=0;i<ns.length;i++){var n=ns[i];if(seen[n])continue;seen[n]=1;"
-    "try{ev('typeof '+n)}catch(e){if(e instanceof RE)out[out.length]=n}}return out}})"
-    "(eval,ReferenceError,Object.create)";
-
-static int function_in_file(JSContext *context, JSValueConst f, const char *file) {
-    JSValue v = JS_GetPropertyStr(context, f, "fileName");
-    const char *s = JS_IsString(v) ? JS_ToCString(context, v) : NULL;
-    int r = s && !strcmp(s, file);
-    if (s) JS_FreeCString(context, s);
-    JS_FreeValue(context, v);
-    clear_exception(context);
-    return r;
-}
-
 static int32_t int_prop(JSContext *context, JSValueConst o, const char *name) {
     int32_t r = 0;
     JSValue v = JS_GetPropertyStr(context, o, name);
     if (JS_ToInt32(context, &r, v) < 0) clear_exception(context);
     JS_FreeValue(context, v);
     return r;
-}
-
-static int fdecl_add(ta_datamodel_ecmascript *ecmascript, ecmascript_chart *chart, JSContext *sc,
-                     JSAtom a, JSValueConst f, uint32_t e, int strict) {
-    size_t length = 0;
-    const char *s = JS_ToCStringLen(sc, &length, f);
-    ecmascript_function_declaration *nf =
-        s ? (ecmascript_function_declaration *)realloc(chart->functions,
-                                                       sizeof(ecmascript_function_declaration) *
-                                                           (chart->function_count + 1))
-          : NULL;
-    char *source = nf ? (char *)malloc(length + 1) : NULL;
-    if (nf) chart->functions = nf;
-    if (!source) {
-        if (s) JS_FreeCString(sc, s);
-        clear_exception(sc);
-        return 0;
-    }
-    memcpy(source, s, length);
-    source[length] = 0;
-    JS_FreeCString(sc, s);
-    ecmascript_function_declaration *declaration = &chart->functions[chart->function_count++];
-    declaration->name = JS_DupAtom(ecmascript->auxiliary, a);
-    declaration->script = e;
-    declaration->line = int_prop(sc, f, "lineNumber"); /* as in the session: one line down */
-    declaration->column = int_prop(sc, f, "columnNumber");
-    declaration->strict = strict;
-    declaration->source = source;
-    return 1;
-}
-
-typedef struct ecmascript_scratch {
-    JSContext *context;
-    JSValue probe; /* PROBE_JS, made before any chart code */
-} ecmascript_scratch;
-
-static int scratch_new(ta_datamodel_ecmascript *ecmascript, ecmascript_scratch *scratch) {
-    scratch->context = JS_NewContext(ecmascript->runtime);
-    if (!scratch->context) return 0;
-    scratch->probe =
-        JS_Eval(scratch->context, PROBE_JS, sizeof PROBE_JS - 1, "<probe>", JS_EVAL_TYPE_GLOBAL);
-    if (!JS_IsException(scratch->probe)) return 1;
-    clear_exception(scratch->context);
-    JS_FreeContext(scratch->context);
-    scratch->context = NULL;
-    return 0;
-}
-
-static void scratch_free(ecmascript_scratch *scratch) {
-    if (!scratch->context) return;
-    JS_FreeValue(scratch->context, scratch->probe);
-    JS_FreeContext(scratch->context);
-    scratch->context = NULL;
-}
-
-/* Script e of the chart, instantiated in scratch context `sc` (which may hold
- * the chart's earlier scripts): 1 if it declares top-level names (recorded in
- * cc), 0 if not, -1 if out of memory, 2 if it conflicts with an earlier
- * script there (ask again in a fresh one). */
-static int analyze_script(ta_datamodel_ecmascript *ecmascript, ecmascript_chart *chart,
-                          ecmascript_scratch *scratch, uint32_t e, ta_string_view source) {
-    JSContext *sc = scratch->context;
-    char file[32];
-    snprintf(file, sizeof file, "<script:%u>", (unsigned)e);
-    /* as the session runs it (get_getter): one in executable content in a
-     * block, so its lexical declarations are not the global's */
-    ta_expression_info info;
-    int block = ta_image_expression(chart->image, (ta_chart_item){chart->chart, e}, &info) == TA_OK &&
-                info.kind == TA_EXPRESSION_SCRIPT;
-    JSValue c =
-        eval_file(sc, "", source, "", file, JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    if (JS_IsException(c)) { /* does not compile: never declares anything */
-        clear_exception(sc);
-        return 0;
-    }
-    JS_FreeValue(sc, c);
-    /* strict code (a "use strict" directive) cannot have a with statement */
-    c = eval_file(sc, "", source, "\n;with({}){}", file,
-                  JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    int strict = JS_IsException(c), strict_block = block && strict;
-    JS_FreeValue(sc, c);
-    clear_exception(sc);
-    /* instantiated, not run. A strict script in executable content in its
-     * block, as the session runs it: its functions are the block's. A sloppy
-     * one at the top level: its functions are the global's there, as Annex B
-     * makes them when the block runs, and so they have values to record */
-    JSValue r = eval_file(sc, strict_block ? "'use strict';throw 0;{\n"
-                              : strict && !block ? "'use strict';throw 0;\n"
-                                                 : "throw 0;\n",
-                          source, strict_block ? "\n}" : "", file, JS_EVAL_TYPE_GLOBAL);
-    JS_FreeValue(sc, r);
-    JSValue x = JS_GetException(sc);
-    int hoisted = JS_VALUE_GET_TAG(x) == JS_TAG_INT && JS_VALUE_GET_INT(x) == 0;
-    JS_FreeValue(sc, x);
-    if (!hoisted) return 2; /* a conflict, or (in a fresh context) it never instantiates */
-    int rc = 0;
-    JSValue g = JS_GetGlobalObject(sc);
-    JSPropertyEnum *props;
-    uint32_t n;
-    if (JS_GetOwnPropertyNames(sc, &props, &n, g, JS_GPN_STRING_MASK) < 0) {
-        clear_exception(sc);
-        JS_FreeValue(sc, g);
-        return -1;
-    }
-    for (uint32_t i = 0; i < n && rc >= 0; i++) {
-        JSValue v = JS_GetProperty(sc, g, props[i].atom);
-        int function = JS_IsFunction(sc, v) && function_in_file(sc, v, file);
-        if (function || !base_has(ecmascript, props[i].atom)) {
-            rc = atom_add(ecmascript, &chart->variables, &chart->variable_count, props[i].atom)
-                     ? 1
-                     : -1;
-            if (function && rc > 0 &&
-                !fdecl_add(ecmascript, chart, sc, props[i].atom, v, e, strict))
-                rc = -1;
-        }
-        JS_FreeValue(sc, v);
-    }
-    JS_FreePropertyEnum(sc, props, n);
-    JS_FreeValue(sc, g);
-    if (rc < 0 || block) return rc; /* a block's let, const and class are its own */
-    JSValue cands = JS_NewArray(sc);
-    JSValue lex = JS_IsException(cands) || !candidates(sc, source, cands)
-                      ? JS_EXCEPTION
-                      : JS_Call(sc, scratch->probe, JS_UNDEFINED, 1, (JSValueConst *)&cands);
-    JS_FreeValue(sc, cands);
-    int64_t nl = 0;
-    if (JS_IsException(lex) || JS_GetLength(sc, lex, &nl) < 0) {
-        rc = -1;
-    } else {
-        for (uint32_t i = 0; i < (uint32_t)nl && rc >= 0; i++) {
-            JSValue v = JS_GetPropertyUint32(sc, lex, i);
-            JSAtom a = JS_ValueToAtom(sc, v);
-            rc = a != JS_ATOM_NULL &&
-                         atom_add(ecmascript, &chart->lexical_names, &chart->lexical_name_count, a)
-                     ? 1
-                     : -1;
-            JS_FreeAtom(sc, a);
-            JS_FreeValue(sc, v);
-        }
-    }
-    JS_FreeValue(sc, lex);
-    clear_exception(sc);
-    return rc;
-}
-
-/* a declaration needs one of these keywords, literally (keywords have no escapes) */
-static int may_declare(ta_string_view s) {
-    static const char *const kw[] = {"var", "let", "const", "function", "class"};
-    for (uint32_t k = 0; k < 5; k++) {
-        size_t n = strlen(kw[k]);
-        for (uint32_t i = 0; i + n <= s.length; i++)
-            if (!memcmp(s.pointer + i, kw[k], n)) return 1;
-    }
-    return 0;
-}
-
-/* a "use strict" directive needs the words, literally (a directive has no escapes) */
-static int mentions_strict(ta_string_view s) {
-    for (uint32_t i = 0; i + 10 <= s.length; i++)
-        if (!memcmp(s.pointer + i, "use strict", 10)) return 1;
-    return 0;
-}
-
-/* Is script e strict code? 1 or 0, -1 if out of memory. Strict code cannot
- * have a with statement. */
-static int script_strict(ta_datamodel_ecmascript *ecmascript, ecmascript_scratch *scratch,
-                         uint32_t e, ta_string_view source) {
-    if (!scratch->context && !scratch_new(ecmascript, scratch)) return -1;
-    char file[32];
-    snprintf(file, sizeof file, "<script:%u>", (unsigned)e);
-    JSValue c = eval_file(scratch->context, "", source, "", file,
-                          JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    int compiles = !JS_IsException(c);
-    JS_FreeValue(scratch->context, c);
-    clear_exception(scratch->context);
-    if (!compiles) return 0; /* its error is the session's to raise */
-    c = eval_file(scratch->context, "", source, "\n;with({}){}", file,
-                  JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    int strict = JS_IsException(c);
-    JS_FreeValue(scratch->context, c);
-    clear_exception(scratch->context);
-    return strict;
-}
-
-static int strict_block_add(ecmascript_chart *chart, uint32_t e) {
-    if (!chart->strict_blocks)
-        chart->strict_blocks = (unsigned char *)calloc(chart->expression_count, 1);
-    if (!chart->strict_blocks) return 0;
-    chart->strict_blocks[e] = 1;
-    return 1;
-}
-
-/* *declares: does any <script> of the chart declare top-level names? */
-static ta_status chart_analyze(ta_datamodel_ecmascript *ecmascript, ecmascript_chart *chart,
-                               int *declares) {
-    *declares = 0;
-    ecmascript_scratch shared = {NULL, JS_UNDEFINED};
-    ta_status status = TA_OK;
-    for (uint32_t e = 0; e < chart->expression_count && status == TA_OK; e++) {
-        ta_expression_info info;
-        if (ta_image_expression(chart->image, (ta_chart_item){chart->chart, e}, &info) != TA_OK ||
-            !is_script(info.kind))
-            continue;
-        if (info.kind == TA_EXPRESSION_SCRIPT && mentions_strict(info.source)) {
-            int strict = script_strict(ecmascript, &shared, e, info.source);
-            if (strict < 0 || (strict && !strict_block_add(chart, e))) {
-                status = TA_ERROR_NO_MEMORY;
-                break;
-            }
-        }
-        if (!may_declare(info.source)) continue;
-        if (!base_names(ecmascript) || (!shared.context && !scratch_new(ecmascript, &shared))) {
-            status = TA_ERROR_NO_MEMORY;
-            break;
-        }
-        ecmascript->operations = 0;
-        ecmascript->failure = TA_DATAMODEL_FAILURE_NONE;
-        int r = analyze_script(ecmascript, chart, &shared, e, info.source);
-        if (r == 2) { /* alone, then */
-            ecmascript_scratch fresh;
-            if (!scratch_new(ecmascript, &fresh)) {
-                status = TA_ERROR_NO_MEMORY;
-                break;
-            }
-            r = analyze_script(ecmascript, chart, &fresh, e, info.source);
-            scratch_free(&fresh);
-            if (r == 2) r = 0; /* it never instantiates */
-        }
-        if (r < 0) status = TA_ERROR_NO_MEMORY;
-        if (r > 0) *declares = 1;
-    }
-    scratch_free(&shared);
-    return status;
 }
 
 /* The document line of a function defined by chart code (0: unknown). */
@@ -1320,60 +833,166 @@ static uint32_t function_line(JSContext *context, const ecmascript_chart *chart,
     return info.line + (uint32_t)(ln - 2);
 }
 
-/* The shared realm: one context per datamodel with In() and the XML DOM
- * prelude installed, then the global object frozen so a session cannot
- * create or replace globals seen by other sessions. Builtin prototypes stay
- * mutable (freezing them breaks ordinary code through the "override
- * mistake"); charts that do not trust each other should use
- * TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED. */
-static JSContext *shared_realm(ta_datamodel_ecmascript *ecmascript) {
-    if (ecmascript->shared) return ecmascript->shared;
+/* globalThis in a chart: the global swapped in, the session's. */
+static JSValue js_global_this(JSContext *context, JSValueConst this_value, int argc,
+                              JSValueConst *argv) {
+    (void)this_value, (void)argc, (void)argv;
+    return JS_GetGlobalObject(context);
+}
+
+/* A realm: a context with In(), the clocks the config asks for, the XML DOM
+ * prelude, and a globalThis that is the session's. Builtins stay mutable
+ * (freezing them breaks ordinary code through the "override mistake"):
+ * charts that do not trust each other should use
+ * TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED. NULL if out of memory. */
+static JSContext *realm_new(ta_datamodel_ecmascript *ecmascript) {
     JSContext *context = JS_NewContext(ecmascript->runtime);
     if (!context) return NULL;
     JSValue g = JS_GetGlobalObject(context);
     JS_DefinePropertyValueStr(context, g, "In", JS_NewCFunction(context, js_in, "In", 1), 0);
+    JSAtom global_this = JS_NewAtom(context, "globalThis");
+    int defined = global_this != JS_ATOM_NULL &&
+                  JS_DefinePropertyGetSet(context, g, global_this,
+                                          JS_NewCFunction(context, js_global_this, "globalThis", 0),
+                                          JS_UNDEFINED, JS_PROP_CONFIGURABLE) >= 0;
+    JS_FreeAtom(context, global_this);
     JS_FreeValue(context, g);
-    if (!clocks_install(ecmascript, context)) {
+    if (!defined || !clocks_install(ecmascript, context)) {
+        clear_exception(context);
         JS_FreeContext(context);
         return NULL;
     }
-    static const char lock[] = "Object.freeze(globalThis);";
     JSValue r = JS_Eval(context, XML_PRELUDE, sizeof XML_PRELUDE - 1, "<xml>", JS_EVAL_TYPE_GLOBAL);
-    if (!JS_IsException(r)) {
-        JS_FreeValue(context, r);
-        r = JS_Eval(context, lock, sizeof lock - 1, "<lock>", JS_EVAL_TYPE_GLOBAL);
-    }
     if (JS_IsException(r)) {
         clear_exception(context);
         JS_FreeContext(context);
         return NULL;
     }
     JS_FreeValue(context, r);
-    ecmascript->shared = context;
     return context;
+}
+
+/* The shared realm, made at its first use. */
+static JSContext *shared_realm(ta_datamodel_ecmascript *ecmascript) {
+    if (!ecmascript->shared) ecmascript->shared = realm_new(ecmascript);
+    return ecmascript->shared;
+}
+
+/* A chart's code in `context`: its expressions not compiled yet, its object
+ * not made. 0 if out of memory (nothing left allocated). */
+static int code_open(ecmascript_code *code, JSContext *context, uint32_t expression_count) {
+    code->getter = (JSValue *)malloc(sizeof(JSValue) * (expression_count + 1));
+    code->setter = (JSValue *)malloc(sizeof(JSValue) * (expression_count + 1));
+    if (!code->getter || !code->setter) {
+        free(code->getter);
+        free(code->setter);
+        code->getter = code->setter = NULL;
+        return 0;
+    }
+    for (uint32_t i = 0; i < expression_count; i++)
+        code->getter[i] = code->setter[i] = JS_UNDEFINED;
+    code->context = context;
+    code->global = code->global_var = JS_UNDEFINED;
+    return 1;
+}
+
+static void code_free(JSRuntime *runtime, ecmascript_code *code, uint32_t expression_count) {
+    if (!code->context) return;
+    for (uint32_t e = 0; code->getter && e < expression_count; e++) {
+        JS_FreeValueRT(runtime, code->getter[e]);
+        JS_FreeValueRT(runtime, code->setter[e]);
+    }
+    free(code->getter);
+    free(code->setter);
+    JS_FreeValueRT(runtime, code->global);
+    JS_FreeValueRT(runtime, code->global_var);
+    if (code->owns_context) JS_FreeContext(code->context);
+    memset(code, 0, sizeof *code);
+}
+
+/* Swaps the session in as its context's global; session_leave swaps it
+ * back. In() reads ecmascript->current. Entries nest. */
+static void session_enter(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
+                          ecmascript_entry *entry) {
+    entry->instance = instance;
+    entry->previous = ecmascript->current;
+    entry->global = JS_DupValue(instance->context, instance->global);
+    entry->global_var = JS_DupValue(instance->context, instance->global_var);
+    JS_SwapGlobals(instance->context, &entry->global, &entry->global_var);
+    ecmascript->current = instance;
+}
+
+static void session_leave(ta_datamodel_ecmascript *ecmascript, ecmascript_entry *entry) {
+    JSContext *context = entry->instance->context;
+    JS_SwapGlobals(context, &entry->global, &entry->global_var);
+    JS_FreeValue(context, entry->global);
+    JS_FreeValue(context, entry->global_var);
+    ecmascript->current = entry->previous;
+}
+
+/* Swaps in the session `handle` names, if it lives: 1 when entered. */
+static int session_open(ta_datamodel_ecmascript *ecmascript, uint64_t handle,
+                        ecmascript_entry *entry) {
+    ecmascript_instance *instance = I(ecmascript, handle);
+    if (!instance || !instance->live) return 0;
+    session_enter(ecmascript, instance, entry);
+    return 1;
+}
+
+/* The chart's object: made once, its chart-level <script>s run on it, so
+ * their function declarations are made once and every session of the chart
+ * inherits them. What the scripts do besides declaring stays on the chart's
+ * object, which a session shadows when its own run of the scripts makes its
+ * variables; an exception there is the session's to raise. 0 if out of
+ * memory. */
+static int code_prepare(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance) {
+    ecmascript_code *code = instance->code;
+    if (!JS_IsUndefined(code->global)) return 1;
+    JSContext *context = code->context;
+    JSValue base = JS_GetGlobalObject(context);
+    JSValue global = JS_NewObjectProto(context, base);
+    JS_FreeValue(context, base);
+    JSValue global_var = JS_NewGlobalVarRecord(context);
+    if (JS_IsException(global) || JS_IsException(global_var)) {
+        clear_exception(context);
+        JS_FreeValue(context, global);
+        JS_FreeValue(context, global_var);
+        return 0;
+    }
+    code->global = global;
+    code->global_var = global_var;
+    ecmascript_chart *chart = instance->chart_context;
+    ecmascript_entry entry = {NULL, ecmascript->current, JS_DupValue(context, global),
+                              JS_DupValue(context, global_var)};
+    JS_SwapGlobals(context, &entry.global, &entry.global_var);
+    ecmascript->current = NULL; /* In() is false here: no session runs */
+    ta_datamodel_environment *environment = ecmascript->environment;
+    ecmascript->environment = NULL; /* the chart's, charged to no actor */
+    for (uint32_t e = 0; e < chart->expression_count; e++) {
+        uint32_t kind = 0;
+        expression_source(instance, e, &kind);
+        if (kind != TA_EXPRESSION_GLOBAL_SCRIPT) continue;
+        ecmascript->operations = 0;
+        JSValue f = get_getter(instance, e);
+        JSValue r = JS_IsException(f) ? f : JS_EvalFunction(context, f);
+        if (JS_IsException(r))
+            drop_exception(context); /* the session's run raises it */
+        else
+            JS_FreeValue(context, r);
+    }
+    ecmascript->environment = environment;
+    ecmascript->failure = TA_DATAMODEL_FAILURE_NONE;
+    JS_SwapGlobals(context, &entry.global, &entry.global_var);
+    JS_FreeValue(context, entry.global);
+    JS_FreeValue(context, entry.global_var);
+    ecmascript->current = entry.previous;
+    return 1;
 }
 
 /* ---- vtable ---------------------------------------------------------------------------- */
 
 static void chart_free(ta_datamodel_ecmascript *ecmascript, ecmascript_chart *chart) {
-    for (uint32_t e = 0; chart->getter && e < chart->expression_count; e++) {
-        JS_FreeValueRT(ecmascript->runtime, chart->getter[e]);
-        JS_FreeValueRT(ecmascript->runtime, chart->setter[e]);
-    }
-    free(chart->getter);
-    free(chart->setter);
-    for (uint32_t i = 0; i < chart->variable_count; i++)
-        JS_FreeAtomRT(ecmascript->runtime, chart->variables[i]);
-    for (uint32_t i = 0; i < chart->lexical_name_count; i++)
-        JS_FreeAtomRT(ecmascript->runtime, chart->lexical_names[i]);
-    for (uint32_t i = 0; i < chart->function_count; i++) {
-        JS_FreeAtomRT(ecmascript->runtime, chart->functions[i].name);
-        free(chart->functions[i].source);
-    }
-    free(chart->variables);
-    free(chart->lexical_names);
-    free(chart->functions);
-    free(chart->strict_blocks);
+    code_free(ecmascript->runtime, &chart->code, chart->expression_count);
     free(chart);
 }
 
@@ -1444,20 +1063,7 @@ static ta_status ecmascript_attach(void *datamodel, const ta_datamodel_chart *ch
     chart_state->segment = chart->segment;
     chart_state->binding = chart->binding;
     chart_state->expression_count = ta_image_expression_count(chart->image, chart->chart);
-    int declares = 0;
-    if (chart_analyze(ecmascript, chart_state, &declares) != TA_OK)
-        return TA_ERROR_NO_MEMORY; /* freed with the datamodel */
-    chart_state->shared = ecmascript->realm == TA_DATAMODEL_ECMASCRIPT_REALM_AUTO && !declares;
-    if (chart_state->shared) {
-        chart_state->getter =
-            (JSValue *)malloc(sizeof(JSValue) * (chart_state->expression_count + 1));
-        chart_state->setter =
-            (JSValue *)malloc(sizeof(JSValue) * (chart_state->expression_count + 1));
-        if (!chart_state->getter || !chart_state->setter)
-            return TA_ERROR_NO_MEMORY; /* freed with the datamodel */
-        for (uint32_t i = 0; i < chart_state->expression_count; i++)
-            chart_state->getter[i] = chart_state->setter[i] = JS_UNDEFINED;
-    }
+    chart_state->code.global = chart_state->code.global_var = JS_UNDEFINED;
     *context = chart_state;
     return TA_OK;
 }
@@ -1475,55 +1081,59 @@ static void def_ro(JSContext *context, JSValueConst obj, const char *name, JSVal
     JS_DefinePropertyValueStr(context, obj, name, v, JS_PROP_ENUMERABLE);
 }
 
-/* The session's realm: a scope object in the shared context, or a context of
- * its own with In(). 0 if out of memory (nothing left allocated). */
+static int record_empty(JSContext *context, JSValueConst record) {
+    JSPropertyEnum *props;
+    uint32_t n;
+    if (JS_GetOwnPropertyNames(context, &props, &n, record, JS_GPN_STRING_MASK) < 0) {
+        clear_exception(context);
+        return 0;
+    }
+    JS_FreePropertyEnum(context, props, n);
+    return n == 0;
+}
+
+/* The session's global: in its chart's code in the shared realm, or in a
+ * context of its own (isolated), its chart's object prepared there.
+ * 0 if out of memory (nothing left allocated). */
 static int instance_realm(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
                           ecmascript_chart *chart) {
     instance->chart_context = chart;
-    instance->scope = instance->init = instance->declarations = JS_UNDEFINED;
-    if (chart->shared) {
-        instance->context = shared_realm(ecmascript);
-        if (!instance->context) return 0;
-        /* null prototype: only the session's own names shadow the builtins */
-        JSValue s = JS_NewObjectProto(instance->context, JS_NULL);
-        if (JS_IsException(s)) return 0;
-        instance->scope = s;
-        return 1;
+    instance->init = instance->global = instance->global_var = JS_UNDEFINED;
+    if (ecmascript->realm == TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED) {
+        JSContext *context = realm_new(ecmascript);
+        if (!context) return 0;
+        if (!code_open(&instance->own, context, chart->expression_count)) {
+            JS_FreeContext(context);
+            return 0;
+        }
+        instance->own.owns_context = 1;
+        instance->code = &instance->own;
+    } else {
+        if (!chart->code.context) {
+            JSContext *context = shared_realm(ecmascript);
+            if (!context || !code_open(&chart->code, context, chart->expression_count)) return 0;
+        }
+        instance->code = &chart->code;
     }
-    instance->context = JS_NewContext(ecmascript->runtime);
-    instance->getter = (JSValue *)malloc(sizeof(JSValue) * (chart->expression_count + 1));
-    instance->setter = (JSValue *)malloc(sizeof(JSValue) * (chart->expression_count + 1));
-    if (!instance->context || !instance->getter || !instance->setter) {
-        if (instance->context) JS_FreeContext(instance->context);
-        free(instance->getter);
-        free(instance->setter);
-        instance->context = NULL;
-        instance->getter = instance->setter = NULL;
-        return 0;
+    instance->context = instance->code->context;
+    if (code_prepare(ecmascript, instance)) {
+        instance->global = JS_NewObjectProto(instance->context, instance->code->global);
+        /* a chart whose scripts declare no global let or const: no session
+         * makes one (a script in executable content runs in a block), so
+         * its sessions share the chart's empty record */
+        instance->global_var = record_empty(instance->context, instance->code->global_var)
+                                   ? JS_DupValue(instance->context, instance->code->global_var)
+                                   : JS_NewGlobalVarRecord(instance->context);
+        if (!JS_IsException(instance->global) && !JS_IsException(instance->global_var)) return 1;
+        clear_exception(instance->context);
     }
-    for (uint32_t i = 0; i < chart->expression_count; i++)
-        instance->getter[i] = instance->setter[i] = JS_UNDEFINED;
-    JS_SetContextOpaque(instance->context, instance);
-    JSValue g = JS_GetGlobalObject(instance->context);
-    JS_DefinePropertyValueStr(instance->context, g, "In",
-                              JS_NewCFunction(instance->context, js_in, "In", 1),
-                              JS_PROP_CONFIGURABLE);
-    JS_FreeValue(instance->context, g);
-    if (!clocks_install(ecmascript, instance->context)) {
-        JS_FreeContext(instance->context);
-        free(instance->getter);
-        free(instance->setter);
-        instance->context = NULL;
-        instance->getter = instance->setter = NULL;
-        return 0;
-    }
-    return 1;
-}
-
-/* the object holding the session's variables (owned by the caller) */
-static JSValue instance_variables(ecmascript_instance *instance) {
-    return instance->chart_context->shared ? JS_DupValue(instance->context, instance->scope)
-                                           : JS_GetGlobalObject(instance->context);
+    JS_FreeValue(instance->context, instance->global);
+    JS_FreeValue(instance->context, instance->global_var);
+    instance->global = instance->global_var = JS_UNDEFINED;
+    code_free(ecmascript->runtime, &instance->own, chart->expression_count);
+    instance->code = NULL;
+    instance->context = NULL;
+    return 0;
 }
 
 static ta_status ecmascript_create(void *datamodel, const ta_datamodel_start *start_,
@@ -1554,7 +1164,7 @@ static ta_status ecmascript_create(void *datamodel, const ta_datamodel_start *st
     chart_use(ecmascript, chart, 1);
     if (!instance_realm(ecmascript, instance, chart)) goto nomem;
     JSContext *context = instance->context;
-    JSValue g = instance_variables(instance);
+    JSValue g = instance->global;
     def_ro(context, g, "_sessionid",
            JS_NewStringLen(context, variables->sessionid.pointer, variables->sessionid.length));
     def_ro(context, g, "_name",
@@ -1587,7 +1197,6 @@ static ta_status ecmascript_create(void *datamodel, const ta_datamodel_start *st
         ta_image_data(chart->image, (ta_chart_item){chart->chart, i}, &data_info);
         JS_DefinePropertyValueStr(context, g, data_info.id.pointer, JS_UNDEFINED, JS_PROP_C_W_E);
     }
-    JS_FreeValue(context, g);
     instance->init = JS_DupValue(context, payload_get(ecmascript, init));
     ecmascript_release(ecmascript, init); /* the init payload reference is passed to us */
     instance->live = 1;
@@ -1606,22 +1215,13 @@ nomem:
 static void instance_free(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance) {
     if (!instance || !instance->live) return;
     JS_FreeValue(instance->context, instance->init);
-    JS_FreeValue(instance->context, instance->declarations);
+    JS_FreeValue(instance->context, instance->global);
+    JS_FreeValue(instance->context, instance->global_var);
     free(instance->string);
     instance->string = NULL;
-    if (instance->chart_context->shared) {
-        JS_FreeValue(instance->context, instance->scope); /* the shared context stays */
-    } else {
-        for (uint32_t i = 0; i < instance->chart_context->expression_count; i++) {
-            JS_FreeValue(instance->context, instance->getter[i]);
-            JS_FreeValue(instance->context, instance->setter[i]);
-        }
-        free(instance->getter);
-        free(instance->setter);
-        JS_FreeContext(instance->context);
-    }
-    instance->getter = instance->setter = NULL;
-    instance->scope = JS_UNDEFINED;
+    code_free(ecmascript->runtime, &instance->own, instance->chart_context->expression_count);
+    instance->init = instance->global = instance->global_var = JS_UNDEFINED;
+    instance->code = NULL;
     instance->context = NULL;
     instance->live = 0;
     if (ecmascript->current == instance) ecmascript->current = NULL;
@@ -1670,10 +1270,7 @@ static ta_status ecmascript_init_data_(void *datamodel, uint64_t handle,
         status = value_of(ecmascript, instance, data_info.expression, &v);
         if (status != TA_OK) v = JS_UNDEFINED;
     }
-    JSValue g = instance->chart_context->shared ? JS_DupValue(instance->context, instance->scope)
-                                                : JS_GetGlobalObject(instance->context);
-    JS_SetPropertyStr(instance->context, g, data_info.id.pointer, v);
-    JS_FreeValue(instance->context, g);
+    JS_SetPropertyStr(instance->context, instance->global, data_info.id.pointer, v);
     instance->environment = NULL;
     return status;
 }
@@ -1704,10 +1301,8 @@ static ta_status ecmascript_bind_event_(void *datamodel, uint64_t handle,
     if (view->size >= sizeof *view && view->raw.length)
         JS_SetPropertyStr(context, o, "raw",
                           JS_NewStringLen(context, view->raw.pointer, view->raw.length));
-    JSValue g = instance->chart_context->shared ? JS_DupValue(context, instance->scope)
-                                                : JS_GetGlobalObject(context);
-    JS_DefinePropertyValueStr(context, g, "_event", o, JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE);
-    JS_FreeValue(context, g);
+    JS_DefinePropertyValueStr(context, instance->global, "_event", o,
+                              JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE);
     return TA_OK;
 }
 
@@ -1762,8 +1357,12 @@ static ta_status ecmascript_assign_string(const ta_datamodel_call *call, ta_expr
     uint64_t handle = call->instance;
     ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)datamodel;
     ENTER(ecmascript, handle, NULL);
-    return assign_to(ecmascript, instance, location,
-                     JS_NewStringLen(instance->context, v.pointer, v.length));
+    ecmascript_entry entry;
+    session_enter(ecmascript, instance, &entry);
+    ta_status status = assign_to(ecmascript, instance, location,
+                                 JS_NewStringLen(instance->context, v.pointer, v.length));
+    session_leave(ecmascript, &entry);
+    return status;
 }
 
 static ta_status ecmascript_script_(void *datamodel, uint64_t handle,
@@ -1851,6 +1450,8 @@ static ta_status ecmascript_foreach_item(const ta_datamodel_call *call,
     ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)datamodel;
     ENTER(ecmascript, handle, NULL);
     ecmascript_iterator *iterator = &ecmascript->iterations[iter - 1];
+    ecmascript_entry entry;
+    session_enter(ecmascript, instance, &entry);
     declare_if_missing(instance, item);
     ta_status status =
         assign_to(ecmascript, instance, item, JS_DupValue(instance->context, iterator->items[i]));
@@ -1858,6 +1459,7 @@ static ta_status ecmascript_foreach_item(const ta_datamodel_call *call,
         declare_if_missing(instance, index);
         status = assign_to(ecmascript, instance, index, JS_NewInt32(instance->context, (int32_t)i));
     }
+    session_leave(ecmascript, &entry);
     return status;
 }
 
@@ -1919,30 +1521,21 @@ static ta_status ecmascript_capture_(void *datamodel, uint64_t handle,
 }
 
 /* ---- storing sessions: hibernation, export, snapshots ------------------------------------
- * A shared-realm session stores its scope (its variables and _event; system
- * variables come back from the system on wake) as one QuickJS object blob.
- * An isolated session stores its global state — [1, chart hash, state] with
- * state = { g: [[name, value, flags]] global object properties the chart made
- * (<data>, var, implicit globals, _event), f: [[name, script, line, column]]
- * function declarations, re-run on restore, l: [[name, kind, value]] global
- * let/const/class bindings (kind 0: uninitialized, 1: let, 2: const),
- * s: system variables (snapshots), i: invoke params }. JS_WriteObject keeps
- * the object graph (shared references, cycles, Date/Map/Set/typed arrays);
- * what it cannot write — a function other than an unchanged top-level
- * function declaration, an Error, a Promise... — is TA_ERROR_UNSUPPORTED, and
- * ta_datamodel_ecmascript_last_error names the variable (and the line). Changes to
- * builtins are not stored. */
+ * A session is stored as [3, chart hash, state] with state = { g: [[name,
+ * value, flags]] the own properties of its global (<data>, var, implicit
+ * globals, _event), l: [[name, kind, value]] its global let/const bindings
+ * (kind 0: uninitialized, 1: let, 2: const), s: system variables
+ * (snapshots), i: invoke params }. The chart's object is not stored: its
+ * functions come back with the chart. JS_WriteObject keeps the object graph
+ * (shared references, cycles, Date/Map/Set/typed arrays); what it cannot
+ * write (a function, an Error, a Promise...) is TA_ERROR_UNSUPPORTED, and
+ * ta_datamodel_ecmascript_last_error names the variable (and the line).
+ * Changes to builtins are not stored. */
+
+enum { SESSION_FORMAT = 3, SNAPSHOT_FORMAT = 3 };
 
 static int is_sysvar(const char *n) {
     return !strcmp(n, "_sessionid") || !strcmp(n, "_name") || !strcmp(n, "_ioprocessors");
-}
-
-#define RESTORE_TEMPORARY "__ta_restore__"
-
-/* globals of an isolated session that are the datamodel's, not the chart's */
-static int is_internal(const char *n) {
-    return is_sysvar(n) || !strcmp(n, "In") || !strcmp(n, "__ta_xml") ||
-           !strcmp(n, RESTORE_TEMPORARY);
 }
 
 static void set_error(ta_datamodel_ecmascript *ecmascript, const char *format, ...) {
@@ -1962,18 +1555,6 @@ static uint32_t u32_at(JSContext *context, JSValueConst arr, uint32_t i) {
     if (JS_ToUint32(context, &v, x) < 0) clear_exception(context);
     JS_FreeValue(context, x);
     return v;
-}
-
-static int32_t i32_at(JSContext *context, JSValueConst arr, uint32_t i) {
-    int32_t v = 0;
-    JSValue x = JS_GetPropertyUint32(context, arr, i);
-    if (JS_ToInt32(context, &v, x) < 0) clear_exception(context);
-    JS_FreeValue(context, x);
-    return v;
-}
-
-static void push(JSContext *context, JSValueConst arr, uint32_t *n, JSValue v) {
-    JS_SetPropertyUint32(context, arr, (*n)++, v);
 }
 
 static JSValue tuple(JSContext *context, int n, JSValue *v) { /* consumes v */
@@ -2106,8 +1687,9 @@ static int explain_var(ta_datamodel_ecmascript *ecmascript, JSContext *context,
             self ? "it" : "", at);
     } else if (kind == 0 && self) {
         set_error(ecmascript,
-                  "variable '%s' cannot be stored: it holds a function%s; only top-level function "
-                  "declarations are stored (re-created on restore): write `function %s(...) {...}`",
+                  "variable '%s' cannot be stored: it holds a function%s; a session stores no "
+                  "functions: declare `function %s(...) {...}` at the top level of a chart-level "
+                  "<script>, where it is the chart's",
                   name, at, name);
     } else if (kind == 0) {
         set_error(ecmascript,
@@ -2153,568 +1735,6 @@ static void explain_entries(ta_datamodel_ecmascript *ecmascript, JSContext *cont
     clear_exception(context);
 }
 
-static void explain_object(ta_datamodel_ecmascript *ecmascript, JSContext *context,
-                           const ecmascript_chart *chart, JSValueConst o) {
-    JSPropertyEnum *props;
-    uint32_t n;
-    if (ecmascript->error[0] ||
-        JS_GetOwnPropertyNames(context, &props, &n, o, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
-        clear_exception(context);
-        return;
-    }
-    for (uint32_t i = 0; i < n && !ecmascript->error[0]; i++) {
-        const char *name = JS_AtomToCString(context, props[i].atom);
-        JSValue v = JS_GetProperty(context, o, props[i].atom);
-        if (name) explain_var(ecmascript, context, chart, name, v);
-        JS_FreeValue(context, v);
-        if (name) JS_FreeCString(context, name);
-    }
-    JS_FreePropertyEnum(context, props, n);
-    clear_exception(context);
-}
-
-/* Global code built from a name (an identifier: probes and restores). */
-static JSValue eval_name(JSContext *context, const char *pre, const char *name, const char *mid,
-                         const char *post) {
-    size_t n = strlen(pre) + 2 * strlen(name) + strlen(mid) + strlen(post) + 1;
-    char *buffer = (char *)malloc(n);
-    if (!buffer) return JS_ThrowOutOfMemory(context);
-    int length = snprintf(buffer, n, "%s%s%s%s%s", pre, name, mid, mid[0] ? name : "", post);
-    JSValue r = JS_Eval(context, buffer, (size_t)length, "<store>", JS_EVAL_TYPE_GLOBAL);
-    free(buffer);
-    return r;
-}
-
-/* State of the global lexical binding `name` of an isolated session: -1 none,
- * 0 uninitialized, 1 let/class, 2 const (*v: its value). Probed with global
- * code that changes nothing: `delete name` is false only for a lexical binding
- * (a configurable global property it deletes instead is put back). */
-static int lex_probe(ta_datamodel_ecmascript *ecmascript, JSContext *context, JSValueConst g,
-                     JSAtom a, const char *name, JSValue *v) {
-    *v = JS_UNDEFINED;
-    JSPropertyDescriptor d;
-    int has = JS_GetOwnProperty(context, &d, g, a);
-    if (has < 0) {
-        clear_exception(context);
-        return -1;
-    }
-    if (has && !(d.flags & JS_PROP_CONFIGURABLE)) { /* then `let name` would have failed */
-        free_descriptor(context, &d);
-        return -1;
-    }
-    ecmascript->operations = 0;
-    ecmascript->failure = TA_DATAMODEL_FAILURE_NONE;
-    JSValue r = eval_name(context, "delete ", name, "", "");
-    int gone = JS_IsException(r) ? 1 : JS_ToBool(context, r);
-    JS_FreeValue(context, r);
-    clear_exception(context);
-    if (gone) {
-        if (has && (d.flags & JS_PROP_GETSET)) {
-            JS_DefinePropertyGetSet(context, g, a, d.getter, d.setter,
-                                    d.flags & (JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE));
-            JS_FreeValue(context, d.value);
-        } else if (has) {
-            JS_DefinePropertyValue(context, g, a, d.value, d.flags & JS_PROP_C_W_E);
-            JS_FreeValue(context, d.getter);
-            JS_FreeValue(context, d.setter);
-        }
-        return -1;
-    }
-    if (has) free_descriptor(context, &d);
-    r = eval_name(context, "typeof ", name, "", "");
-    if (JS_IsException(r)) {
-        clear_exception(context);
-        return 0;
-    }
-    JS_FreeValue(context, r);
-    *v = eval_name(context, "", name, "", "");
-    if (JS_IsException(*v)) {
-        clear_exception(context);
-        *v = JS_UNDEFINED;
-        return 0;
-    }
-    r = eval_name(context, "", name, "=", "");
-    int is_const = JS_IsException(r);
-    JS_FreeValue(context, r);
-    clear_exception(context);
-    return is_const ? 2 : 1;
-}
-
-/* The declaration that made function f, the value of global `a` — by running
- * its script (its position), or re-created on restore (in->declarations) — or NULL. */
-static const ecmascript_function_declaration *function_declared(ecmascript_instance *instance,
-                                                                JSAtom a, JSValueConst f) {
-    JSContext *context = instance->context;
-    uint32_t script = NONE;
-    int32_t line = 0, col = 0;
-    if (JS_IsObject(instance->declarations)) {
-        JSValue e = JS_GetProperty(context, instance->declarations, a);
-        if (JS_IsArray(e)) {
-            JSValue x = JS_GetPropertyUint32(context, e, 0);
-            if (JS_IsStrictEqual(context, x, f)) {
-                script = u32_at(context, e, 1);
-                line = i32_at(context, e, 2);
-                col = i32_at(context, e, 3);
-            }
-            JS_FreeValue(context, x);
-        }
-        JS_FreeValue(context, e);
-    }
-    if (script == NONE) {
-        JSValue fv = JS_GetPropertyStr(context, f, "fileName");
-        const char *s = JS_IsString(fv) ? JS_ToCString(context, fv) : NULL;
-        unsigned id;
-        if (s && sscanf(s, "<script:%u>", &id) == 1) {
-            script = id;
-            line = int_prop(context, f, "lineNumber");
-            col = int_prop(context, f, "columnNumber");
-        }
-        if (s) JS_FreeCString(context, s);
-        JS_FreeValue(context, fv);
-        clear_exception(context);
-    }
-    for (uint32_t i = 0; i < instance->chart_context->function_count; i++) {
-        const ecmascript_function_declaration *declaration = &instance->chart_context->functions[i];
-        if (declaration->name == a && declaration->script == script && declaration->line == line &&
-            declaration->column == col)
-            return declaration;
-    }
-    return NULL;
-}
-
-/* Is function f still as its declaration made it? If not: 1, what = the
- * property added (e.g. "f.prototype.m"). */
-static int function_changed(JSContext *context, JSValueConst f, const char *name, char *what,
-                            size_t capacity) {
-    JSValue proto = JS_UNDEFINED, obj = JS_DupValue(context, f);
-    int changed = 0;
-    for (int level = 0; level < 2 && !changed && JS_IsObject(obj); level++) {
-        JSPropertyEnum *p;
-        uint32_t n;
-        if (JS_GetOwnPropertyNames(context, &p, &n, obj, JS_GPN_STRING_MASK | JS_GPN_SYMBOL_MASK) <
-            0) {
-            clear_exception(context);
-            snprintf(what, capacity, "%s", name);
-            changed = 1;
-            break;
-        }
-        for (uint32_t i = 0; i < n && !changed; i++) {
-            const char *k = JS_AtomToCString(context, p[i].atom);
-            int ok;
-            if (level == 0) {
-                ok = k && (!strcmp(k, "length") || !strcmp(k, "name") || !strcmp(k, "prototype"));
-            } else { /* the prototype object: only its constructor, f */
-                JSValue c = JS_GetProperty(context, obj, p[i].atom);
-                ok = k && !strcmp(k, "constructor") && JS_IsStrictEqual(context, c, f);
-                JS_FreeValue(context, c);
-            }
-            if (!ok) {
-                snprintf(what, capacity, "%s%s.%s", name, level ? ".prototype" : "", k ? k : "?");
-                changed = 1;
-            }
-            if (k) JS_FreeCString(context, k);
-        }
-        JS_FreePropertyEnum(context, p, n);
-        if (level == 0) proto = JS_GetPropertyStr(context, f, "prototype");
-        JS_FreeValue(context, obj);
-        obj = level == 0 ? proto : JS_UNDEFINED;
-    }
-    JS_FreeValue(context, obj);
-    clear_exception(context);
-    return changed;
-}
-
-/* An isolated session's state (see above) as an object in its context.
- * TA_ERROR_UNSUPPORTED (ecmascript->error says why) if part of it cannot be stored. */
-static ta_status iso_capture(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
-                             int with_system, JSValue *out) {
-    JSContext *context = instance->context;
-    const ecmascript_chart *chart = instance->chart_context;
-    *out = JS_UNDEFINED;
-    if (!base_names(ecmascript)) return TA_ERROR_NO_MEMORY;
-    JSValue g = JS_GetGlobalObject(context);
-    JSValue gv = JS_NewArray(context), fv = JS_NewArray(context), lv = JS_NewArray(context);
-    uint32_t ng = 0, nf = 0, nl = 0;
-    ta_status status = TA_OK;
-    JSPropertyEnum *props = NULL;
-    uint32_t n = 0;
-    if (JS_GetOwnPropertyNames(context, &props, &n, g, JS_GPN_STRING_MASK) < 0) {
-        clear_exception(context);
-        status = TA_ERROR_NO_MEMORY;
-    }
-    for (uint32_t i = 0; i < n && status == TA_OK; i++) {
-        JSAtom a = props[i].atom;
-        const char *name = JS_AtomToCString(context, a);
-        if (!name) {
-            status = TA_ERROR_NO_MEMORY;
-            break;
-        }
-        JSPropertyDescriptor d;
-        int has = 0;
-        if (!is_internal(name) &&
-            (!base_has(ecmascript, a) || atom_in(chart->variables, chart->variable_count, a) ||
-             is_data_id(chart, name)))
-            has = JS_GetOwnProperty(context, &d, g, a);
-        if (has < 0) {
-            clear_exception(context);
-        } else if (has && (d.flags & JS_PROP_GETSET)) {
-            set_error(ecmascript,
-                      "variable '%s' cannot be stored: it is an accessor property (get/set)", name);
-            status = TA_ERROR_UNSUPPORTED;
-        } else if (has && JS_IsFunction(context, d.value)) {
-            const ecmascript_function_declaration *declaration =
-                function_declared(instance, a, d.value);
-            char what[160];
-            if (!declaration) {
-                if (!explain_var(ecmascript, context, chart, name, d.value))
-                    set_error(ecmascript, "variable '%s' cannot be stored: it holds a function",
-                              name);
-                status = TA_ERROR_UNSUPPORTED;
-            } else if (function_changed(context, d.value, name, what, sizeof what)) {
-                set_error(ecmascript,
-                          "function '%s' cannot be stored: %s was added after its declaration "
-                          "(only unchanged top-level function declarations are re-created)",
-                          name, what);
-                status = TA_ERROR_UNSUPPORTED;
-            } else {
-                JSValue t[4] = {JS_NewString(context, name),
-                                JS_NewUint32(context, declaration->script),
-                                JS_NewInt32(context, declaration->line),
-                                JS_NewInt32(context, declaration->column)};
-                push(context, fv, &nf, tuple(context, 4, t));
-            }
-        } else if (has) {
-            JSValue t[3] = {JS_NewString(context, name), JS_DupValue(context, d.value),
-                            JS_NewInt32(context, d.flags & JS_PROP_C_W_E)};
-            push(context, gv, &ng, tuple(context, 3, t));
-        }
-        if (has > 0) free_descriptor(context, &d);
-        JS_FreeCString(context, name);
-    }
-    JS_FreePropertyEnum(context, props, n);
-    for (uint32_t i = 0; i < chart->lexical_name_count && status == TA_OK; i++) {
-        const char *name = JS_AtomToCString(context, chart->lexical_names[i]);
-        JSValue v = JS_UNDEFINED;
-        int kind = name ? lex_probe(ecmascript, context, g, chart->lexical_names[i], name, &v) : -1;
-        if (kind > 0 && JS_IsFunction(context, v)) {
-            if (!explain_var(ecmascript, context, chart, name, v))
-                set_error(ecmascript, "variable '%s' cannot be stored: it holds a function", name);
-            status = TA_ERROR_UNSUPPORTED;
-        } else if (kind >= 0) {
-            JSValue t[3] = {JS_NewString(context, name), JS_NewInt32(context, kind), v};
-            v = JS_UNDEFINED;
-            push(context, lv, &nl, tuple(context, 3, t));
-        }
-        JS_FreeValue(context, v);
-        if (name) JS_FreeCString(context, name);
-    }
-    if (status != TA_OK) {
-        JS_FreeValue(context, gv);
-        JS_FreeValue(context, fv);
-        JS_FreeValue(context, lv);
-        JS_FreeValue(context, g);
-        return status;
-    }
-    JSValue state = JS_NewObject(context);
-    JS_SetPropertyStr(context, state, "g", gv);
-    JS_SetPropertyStr(context, state, "f", fv);
-    JS_SetPropertyStr(context, state, "l", lv);
-    if (with_system) {
-        JSValue s = JS_NewObject(context);
-        static const char *const system_variable_names[] = {"_sessionid", "_name", "_ioprocessors"};
-        for (int k = 0; k < 3; k++)
-            JS_SetPropertyStr(context, s, system_variable_names[k],
-                              JS_GetPropertyStr(context, g, system_variable_names[k]));
-        JS_SetPropertyStr(context, state, "s", s);
-    }
-    JS_SetPropertyStr(context, state, "i", JS_DupValue(context, instance->init));
-    JS_FreeValue(context, g);
-    *out = state;
-    return TA_OK;
-}
-
-/* a name from a stored state, safe to put in global code: an identifier */
-static int ident_ok(const char *s) {
-    if (!*s || (*s >= '0' && *s <= '9')) return 0;
-    const unsigned char *p = (const unsigned char *)s, *end = p + strlen(s);
-    for (; p < end; p++)
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
-              *p == '_' || *p == '$' || (*p >= 0x80 && !js_space(p, end))))
-            return 0;
-    return 1;
-}
-
-/* Re-run declaration d in an isolated session and remember the function. */
-static int function_recreate(ecmascript_instance *instance,
-                             const ecmascript_function_declaration *declaration) {
-    JSContext *context = instance->context;
-    char file[32];
-    snprintf(file, sizeof file, "<script:%u>", (unsigned)declaration->script);
-    ta_string_view source = {declaration->source, (uint32_t)strlen(declaration->source)};
-    JSValue r = eval_file(context, declaration->strict ? "'use strict';" : "", source, "", file,
-                          JS_EVAL_TYPE_GLOBAL);
-    if (JS_IsException(r)) {
-        clear_exception(context);
-        return 0;
-    }
-    JS_FreeValue(context, r);
-    JSValue g = JS_GetGlobalObject(context), f = JS_GetProperty(context, g, declaration->name);
-    JS_FreeValue(context, g);
-    if (!JS_IsFunction(context, f)) {
-        JS_FreeValue(context, f);
-        clear_exception(context);
-        return 0;
-    }
-    if (JS_IsUndefined(instance->declarations))
-        instance->declarations = JS_NewObjectProto(context, JS_NULL);
-    JSValue t[4] = {f, JS_NewUint32(context, declaration->script),
-                    JS_NewInt32(context, declaration->line),
-                    JS_NewInt32(context, declaration->column)};
-    return JS_SetProperty(context, instance->declarations, declaration->name,
-                          tuple(context, 4, t)) >= 0;
-}
-
-/* Put a stored state into a fresh session. iso: the isolated format (else an
- * object of variables, as shared sessions store); migrating: written for
- * another version of the chart (lexical bindings come back as properties the
- * migration can drop, functions as the new chart declares them); system: the
- * state carries the system variables (a snapshot). */
-static ta_status apply_state(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
-                             JSValueConst state, int iso, int migrating, int system) {
-    JSContext *context = instance->context;
-    ecmascript_chart *chart = instance->chart_context;
-    ecmascript->operations = 0;
-    ecmascript->failure = TA_DATAMODEL_FAILURE_NONE;
-    int isolated = !chart->shared;
-    JSValue vars = instance_variables(instance);
-    ta_status status = TA_OK;
-    if (!iso) {
-        JSPropertyEnum *props;
-        uint32_t n;
-        if (JS_GetOwnPropertyNames(context, &props, &n, state,
-                                   JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
-            clear_exception(context);
-            JS_FreeValue(context, vars);
-            return TA_ERROR_INVALID;
-        }
-        JSAtom event = JS_NewAtom(context, "_event");
-        for (uint32_t i = 0; i < n; i++) {
-            const char *name = JS_AtomToCString(context, props[i].atom);
-            int sv = name && is_sysvar(name);
-            if (name) JS_FreeCString(context, name);
-            if (sv && !system) continue; /* the system supplied them */
-            int ro = sv || props[i].atom == event;
-            JS_DefinePropertyValue(context, vars, props[i].atom,
-                                   JS_GetProperty(context, state, props[i].atom),
-                                   ro ? JS_PROP_ENUMERABLE | (sv ? 0 : JS_PROP_CONFIGURABLE)
-                                      : JS_PROP_C_W_E); /* as created by <data> */
-        }
-        JS_FreeAtom(context, event);
-        JS_FreePropertyEnum(context, props, n);
-        JS_FreeValue(context, vars);
-        return TA_OK;
-    }
-    JSValue gv = JS_GetPropertyStr(context, state, "g"),
-            fv = JS_GetPropertyStr(context, state, "f"),
-            lv = JS_GetPropertyStr(context, state, "l");
-    int64_t n = 0;
-    /* global object properties */
-    JS_GetLength(context, gv, &n);
-    for (uint32_t i = 0; i < (uint32_t)n; i++) {
-        JSValue e = JS_GetPropertyUint32(context, gv, i);
-        JSValue nv = JS_GetPropertyUint32(context, e, 0);
-        JSAtom a = JS_ValueToAtom(context, nv);
-        int flags = i32_at(context, e, 2) & JS_PROP_C_W_E;
-        const char *name = JS_ToCString(context, nv);
-        if (name && !strcmp(name, "_event"))
-            flags = JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE; /* read-only */
-        else if (!isolated || (migrating && !atom_in(chart->variables, chart->variable_count, a)))
-            flags = JS_PROP_C_W_E;
-        if (a != JS_ATOM_NULL && name && !is_internal(name))
-            JS_DefinePropertyValue(context, vars, a, JS_GetPropertyUint32(context, e, 1), flags);
-        if (name) JS_FreeCString(context, name);
-        JS_FreeAtom(context, a);
-        JS_FreeValue(context, nv);
-        JS_FreeValue(context, e);
-    }
-    /* function declarations, re-run */
-    n = 0;
-    JS_GetLength(context, fv, &n);
-    for (uint32_t i = 0; i < (uint32_t)n && isolated && status == TA_OK; i++) {
-        JSValue e = JS_GetPropertyUint32(context, fv, i), nv = JS_GetPropertyUint32(context, e, 0);
-        JSAtom a = JS_ValueToAtom(context, nv);
-        uint32_t script = u32_at(context, e, 1);
-        int32_t line = i32_at(context, e, 2), col = i32_at(context, e, 3);
-        const ecmascript_function_declaration *declaration = NULL;
-        for (uint32_t k = 0; k < chart->function_count && !declaration; k++)
-            if (chart->functions[k].name == a && chart->functions[k].script == script &&
-                chart->functions[k].line == line && chart->functions[k].column == col)
-                declaration = &chart->functions[k];
-        for (uint32_t k = 0; k < chart->function_count && !declaration && migrating; k++)
-            if (chart->functions[k].name == a)
-                declaration = &chart->functions[k]; /* as the new chart declares it */
-        if (declaration ? !function_recreate(instance, declaration) : !migrating)
-            status = TA_ERROR_INVALID;
-        JS_FreeAtom(context, a);
-        JS_FreeValue(context, nv);
-        JS_FreeValue(context, e);
-    }
-    /* global lexical bindings: re-declared with their values */
-    n = 0;
-    JS_GetLength(context, lv, &n);
-    char *tdz = NULL, *declaration_text = NULL;
-    size_t tl = 0, dl = 0;
-    uint32_t nv_ = 0;
-    JSValue values = JS_NewArray(context);
-    for (uint32_t i = 0; i < (uint32_t)n && status == TA_OK; i++) {
-        JSValue e = JS_GetPropertyUint32(context, lv, i), nv = JS_GetPropertyUint32(context, e, 0);
-        int kind = i32_at(context, e, 1);
-        const char *name = JS_ToCString(context, nv);
-        if (!name || !ident_ok(name)) {
-            status = TA_ERROR_INVALID;
-        } else if (!isolated || migrating) {
-            JSAtom a = JS_NewAtom(context, name);
-            if (kind > 0)
-                JS_DefinePropertyValue(context, vars, a, JS_GetPropertyUint32(context, e, 2),
-                                       JS_PROP_C_W_E);
-            JS_FreeAtom(context, a);
-        } else {
-            char **buffer = kind > 0 ? &declaration_text : &tdz;
-            size_t *length = kind > 0 ? &dl : &tl;
-            size_t need = *length + strlen(name) + 64;
-            char *nb = (char *)realloc(*buffer, need);
-            if (!nb) {
-                status = TA_ERROR_NO_MEMORY;
-            } else {
-                *buffer = nb;
-                if (kind > 0) {
-                    *length += (size_t)snprintf(nb + *length, need - *length,
-                                                "%s %s=" RESTORE_TEMPORARY "[%u];",
-                                                kind == 2 ? "const" : "let", name, (unsigned)nv_);
-                    JS_SetPropertyUint32(context, values, nv_++,
-                                         JS_GetPropertyUint32(context, e, 2));
-                } else {
-                    *length += (size_t)snprintf(nb + *length, need - *length, "let %s;", name);
-                }
-            }
-        }
-        if (name) JS_FreeCString(context, name);
-        JS_FreeValue(context, nv);
-        JS_FreeValue(context, e);
-    }
-    if (status == TA_OK && tdz) { /* uninitialized for good: declared, never initialized */
-        ta_string_view s = {tdz, (uint32_t)tl};
-        JSValue r = eval_file(context, "throw 0;\n", s, "", "<store>", JS_EVAL_TYPE_GLOBAL);
-        JS_FreeValue(context, r);
-        JSValue x = JS_GetException(context);
-        if (!(JS_VALUE_GET_TAG(x) == JS_TAG_INT && JS_VALUE_GET_INT(x) == 0))
-            status = TA_ERROR_INVALID;
-        JS_FreeValue(context, x);
-    }
-    if (status == TA_OK && declaration_text) {
-        ta_string_view s = {declaration_text, (uint32_t)dl};
-        JS_DefinePropertyValueStr(context, vars, RESTORE_TEMPORARY, JS_DupValue(context, values),
-                                  JS_PROP_C_W_E);
-        JSValue r = eval_file(context, "", s, "", "<store>", JS_EVAL_TYPE_GLOBAL);
-        if (JS_IsException(r)) status = TA_ERROR_INVALID;
-        JS_FreeValue(context, r);
-        JSAtom a = JS_NewAtom(context, RESTORE_TEMPORARY);
-        JS_DeleteProperty(context, vars, a, 0);
-        JS_FreeAtom(context, a);
-    }
-    clear_exception(context);
-    free(tdz);
-    free(declaration_text);
-    JS_FreeValue(context, values);
-    /* system variables (snapshots), invoke params */
-    JSValue s = JS_GetPropertyStr(context, state, "s");
-    if (system && JS_IsObject(s)) {
-        static const char *const names[] = {"_sessionid", "_name", "_ioprocessors"};
-        for (int k = 0; k < 3; k++)
-            def_ro(context, vars, names[k], JS_GetPropertyStr(context, s, names[k]));
-    }
-    JS_FreeValue(context, s);
-    JSValue init = JS_GetPropertyStr(context, state, "i");
-    if (!JS_IsUndefined(init)) {
-        JS_FreeValue(context, instance->init);
-        instance->init = init;
-    }
-    JS_FreeValue(context, gv);
-    JS_FreeValue(context, fv);
-    JS_FreeValue(context, lv);
-    JS_FreeValue(context, vars);
-    return status;
-}
-
-/* A shared session's variables and _event, as one object. */
-static JSValue scope_capture(ecmascript_instance *instance) {
-    JSContext *context = instance->context;
-    JSPropertyEnum *props;
-    uint32_t n;
-    if (JS_GetOwnPropertyNames(context, &props, &n, instance->scope,
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0)
-        return JS_EXCEPTION;
-    JSValue o = JS_NewObject(context);
-    for (uint32_t i = 0; i < n; i++) {
-        const char *name = JS_AtomToCString(context, props[i].atom);
-        int skip = !name || is_sysvar(name);
-        if (name) JS_FreeCString(context, name);
-        if (!skip)
-            JS_DefinePropertyValue(context, o, props[i].atom,
-                                   JS_GetProperty(context, instance->scope, props[i].atom),
-                                   JS_PROP_C_W_E);
-    }
-    JS_FreePropertyEnum(context, props, n);
-    return o;
-}
-
-/* The session's state as one value in its context: shared, [2, the object of
- * its variables, its invoke params]; isolated, [1, chart hash, state]. The
- * invoke params are state: late binding applies them to <data> of states
- * entered later (docs/durability.md). */
-static ta_status session_value(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
-                               int with_system, JSValue *out) {
-    JSContext *context = instance->context;
-    if (instance->chart_context->shared) {
-        JSValue vars = scope_capture(instance);
-        if (JS_IsException(vars)) {
-            clear_exception(context);
-            return TA_ERROR_NO_MEMORY;
-        }
-        JSValue t[3] = {JS_NewInt32(context, 2), vars, JS_DupValue(context, instance->init)};
-        *out = tuple(context, 3, t);
-        return TA_OK;
-    }
-    JSValue state;
-    ta_status status = iso_capture(ecmascript, instance, with_system, &state);
-    if (status != TA_OK) return status;
-    char hex[24];
-    hex_hash(instance->chart_context->hash, hex);
-    JSValue t[3] = {JS_NewInt32(context, 1), JS_NewString(context, hex), state};
-    *out = tuple(context, 3, t);
-    return TA_OK;
-}
-
-/* ecmascript->error after a session value failed to write */
-static void explain_session(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
-                            JSValueConst v) {
-    JSContext *context = instance->context;
-    if (instance->chart_context->shared) {
-        JSValue vars = JS_GetPropertyUint32(context, v, 1);
-        explain_object(ecmascript, context, instance->chart_context, vars);
-        JS_FreeValue(context, vars);
-    } else {
-        JSValue state = JS_GetPropertyUint32(context, v, 2),
-                gv = JS_GetPropertyStr(context, state, "g"),
-                lv = JS_GetPropertyStr(context, state, "l");
-        explain_entries(ecmascript, context, instance->chart_context, gv, 1);
-        explain_entries(ecmascript, context, instance->chart_context, lv, 2);
-        JS_FreeValue(context, lv);
-        JS_FreeValue(context, gv);
-        JS_FreeValue(context, state);
-    }
-}
-
 /* Room for `length` bytes of output (datamodel.h: the view a call gives);
  * NULL if malloc refused. */
 static unsigned char *output_room(ta_datamodel_ecmascript *ecmascript, size_t length) {
@@ -2739,63 +1759,227 @@ static ta_status output_keep(ta_datamodel_ecmascript *ecmascript, ta_bytes bytes
     return TA_OK;
 }
 
-static ta_status ecmascript_serialize(const ta_datamodel_call *call, ta_bytes *out) {
-    void *datamodel = call->datamodel;
-    uint64_t handle = call->instance;
-    ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)datamodel;
-    ecmascript_instance *instance = I(ecmascript, handle);
-    *out = (ta_bytes){0, 0};
-    ecmascript->error[0] = 0;
-    if (!instance || !instance->live) return TA_ERROR_INVALID;
+/* The session's state (above) as an object in its context. */
+static ta_status session_state(ecmascript_instance *instance, int with_system, JSValue *out) {
+    JSContext *context = instance->context;
+    JSValue state = JS_NewObject(context), g = JS_NewArray(context), l = JS_NewArray(context);
+    ta_status status = TA_OK;
+    JSPropertyEnum *props;
+    uint32_t n, k = 0;
+    if (JS_GetOwnPropertyNames(context, &props, &n, instance->global, JS_GPN_STRING_MASK) < 0) {
+        status = TA_ERROR_NO_MEMORY;
+        n = 0;
+        props = NULL;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        const char *name = JS_AtomToCString(context, props[i].atom);
+        int system = name && is_sysvar(name);
+        if (name) JS_FreeCString(context, name);
+        JSPropertyDescriptor d;
+        if (system || JS_GetOwnProperty(context, &d, instance->global, props[i].atom) != 1)
+            continue;
+        JSValue value = d.flags & JS_PROP_GETSET ? JS_DupValue(context, d.getter)
+                                                 : JS_DupValue(context, d.value);
+        JSValue t[3] = {JS_AtomToString(context, props[i].atom), value,
+                        JS_NewInt32(context, d.flags & JS_PROP_C_W_E)};
+        free_descriptor(context, &d);
+        JS_SetPropertyUint32(context, g, k++, tuple(context, 3, t));
+    }
+    if (props) JS_FreePropertyEnum(context, props, n);
+    k = 0;
+    if (status == TA_OK &&
+        JS_GetOwnPropertyNames(context, &props, &n, instance->global_var, JS_GPN_STRING_MASK) == 0) {
+        for (uint32_t i = 0; i < n; i++) {
+            JSPropertyDescriptor d;
+            if (JS_GetOwnProperty(context, &d, instance->global_var, props[i].atom) != 1) continue;
+            int uninitialized = JS_IsUninitialized(d.value);
+            int kind = uninitialized ? 0 : d.flags & JS_PROP_WRITABLE ? 1 : 2;
+            JSValue t[3] = {JS_AtomToString(context, props[i].atom), JS_NewInt32(context, kind),
+                            uninitialized ? JS_UNDEFINED : JS_DupValue(context, d.value)};
+            free_descriptor(context, &d);
+            JS_SetPropertyUint32(context, l, k++, tuple(context, 3, t));
+        }
+        JS_FreePropertyEnum(context, props, n);
+    } else if (status == TA_OK) {
+        status = TA_ERROR_NO_MEMORY;
+    }
+    clear_exception(context);
+    JS_SetPropertyStr(context, state, "g", g);
+    JS_SetPropertyStr(context, state, "l", l);
+    JS_SetPropertyStr(context, state, "i", JS_DupValue(context, instance->init));
+    if (with_system) {
+        static const char *const names[] = {"_sessionid", "_name", "_ioprocessors"};
+        JSValue s = JS_NewObject(context);
+        for (uint32_t i = 0; i < 3; i++)
+            JS_SetPropertyStr(context, s, names[i],
+                              JS_GetPropertyStr(context, instance->global, names[i]));
+        JS_SetPropertyStr(context, state, "s", s);
+    }
+    if (status != TA_OK) {
+        JS_FreeValue(context, state);
+        return status;
+    }
+    *out = state;
+    return TA_OK;
+}
+
+/* [3, chart hash, state] in the session's context. */
+static ta_status session_value(ecmascript_instance *instance, int with_system, JSValue *out) {
+    JSContext *context = instance->context;
+    JSValue state;
+    ta_status status = session_state(instance, with_system, &state);
+    if (status != TA_OK) return status;
+    char hex[24];
+    hex_hash(instance->chart_context->hash, hex);
+    JSValue t[3] = {JS_NewInt32(context, SESSION_FORMAT), JS_NewString(context, hex), state};
+    *out = tuple(context, 3, t);
+    return TA_OK;
+}
+
+/* ecmascript->error after a session's state failed to write */
+static void explain_session(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
+                            JSValueConst state) {
+    JSContext *context = instance->context;
+    JSValue gv = JS_GetPropertyStr(context, state, "g"), lv = JS_GetPropertyStr(context, state, "l");
+    explain_entries(ecmascript, context, instance->chart_context, gv, 1);
+    explain_entries(ecmascript, context, instance->chart_context, lv, 2);
+    JS_FreeValue(context, lv);
+    JS_FreeValue(context, gv);
+}
+
+/* The session's state written out: a blob in its context's terms, or
+ * TA_ERROR_UNSUPPORTED with ecmascript->error saying why. *bytes is
+ * js_free'd by the caller. */
+static ta_status session_write(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
+                               int with_system, ta_bytes *bytes) {
     JSContext *context = instance->context;
     JSValue o;
-    ta_status status = session_value(ecmascript, instance, 0, &o);
+    ta_status status = session_value(instance, with_system, &o);
     if (status != TA_OK) return status;
     size_t sz = 0;
-    uint8_t *bytes = write_obj(ecmascript, context, o, &sz);
-    if (!bytes) {
+    uint8_t *written = write_obj(ecmascript, context, o, &sz);
+    if (!written) {
         clear_exception(context);
-        explain_session(ecmascript, instance, o);
+        JSValue state = JS_GetPropertyUint32(context, o, 2);
+        explain_session(ecmascript, instance, state);
+        JS_FreeValue(context, state);
         if (!ecmascript->error[0])
             set_error(ecmascript, "the session's variables cannot be stored together");
-        JS_FreeValue(context, o);
-        return TA_ERROR_UNSUPPORTED;
+        status = TA_ERROR_UNSUPPORTED;
     }
     JS_FreeValue(context, o);
-    status = output_keep(ecmascript, (ta_bytes){bytes, sz}, out);
-    js_free(context, bytes);
+    *bytes = (ta_bytes){written, sz};
     return status;
 }
 
-/* A session value read back in the session's context into it. */
-static ta_status apply_value(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
-                             JSValueConst o, int system) {
+static ta_status ecmascript_serialize(const ta_datamodel_call *call, ta_bytes *out) {
+    ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)call->datamodel;
+    ecmascript_instance *instance = I(ecmascript, call->instance);
+    *out = (ta_bytes){0, 0};
+    ecmascript->error[0] = 0;
+    if (!instance || !instance->live) return TA_ERROR_INVALID;
+    ta_bytes bytes;
+    ta_status status = session_write(ecmascript, instance, 0, &bytes);
+    if (status != TA_OK) return status;
+    status = output_keep(ecmascript, bytes, out);
+    js_free(instance->context, (void *)bytes.pointer);
+    return status;
+}
+
+/* Whether the session's chart declares `name`: a <data> id, or a name its
+ * chart-level scripts made on the chart's object or in its record. */
+static int chart_declares(ecmascript_instance *instance, JSAtom name) {
     JSContext *context = instance->context;
-    if (!JS_IsArray(o))
-        return JS_IsObject(o) ? apply_state(ecmascript, instance, o, 0, 0, system)
-                              : TA_ERROR_INVALID;
-    if (u32_at(context, o, 0) == 2) { /* shared: [2, variables, invoke params] */
-        JSValue vars = JS_GetPropertyUint32(context, o, 1),
-                init = JS_GetPropertyUint32(context, o, 2);
-        ta_status status = JS_IsObject(vars) ? apply_state(ecmascript, instance, vars, 0, 0, system)
-                                             : TA_ERROR_INVALID;
-        if (status == TA_OK) {
-            JS_FreeValue(context, instance->init);
-            instance->init = init;
-        } else {
-            JS_FreeValue(context, init);
-        }
-        JS_FreeValue(context, vars);
-        clear_exception(context);
-        return status;
+    const char *text = JS_AtomToCString(context, name);
+    int declared = text && is_data_id(instance->chart_context, text);
+    if (text) JS_FreeCString(context, text);
+    if (!declared) declared = JS_GetOwnProperty(context, NULL, instance->code->global, name) == 1;
+    if (!declared)
+        declared = JS_GetOwnProperty(context, NULL, instance->code->global_var, name) == 1;
+    clear_exception(context);
+    return declared;
+}
+
+/* A session's state read back into it. `migrating`: the state is another
+ * chart's, so its names are all variables (writable) and a binding the new
+ * chart does not declare lexically is a property of the global. */
+static ta_status apply_state(ecmascript_instance *instance, JSValueConst state, int migrating,
+                             int system) {
+    JSContext *context = instance->context;
+    JSValue gv = JS_GetPropertyStr(context, state, "g"), lv = JS_GetPropertyStr(context, state, "l");
+    ta_status status = JS_IsArray(gv) && JS_IsArray(lv) ? TA_OK : TA_ERROR_INVALID;
+    int64_t n = 0;
+    if (status == TA_OK) JS_GetLength(context, gv, &n);
+    JSAtom event = JS_NewAtom(context, "_event");
+    for (uint32_t i = 0; i < (uint32_t)n && status == TA_OK; i++) {
+        JSValue e = JS_GetPropertyUint32(context, gv, i), nv = JS_GetPropertyUint32(context, e, 0);
+        JSAtom a = JS_IsString(nv) ? JS_ValueToAtom(context, nv) : JS_ATOM_NULL;
+        int flags = (int)u32_at(context, e, 2) & JS_PROP_C_W_E;
+        if (a == event)
+            flags = JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE; /* read-only */
+        else if (migrating)
+            flags = JS_PROP_C_W_E;
+        if (a == JS_ATOM_NULL ||
+            JS_DefinePropertyValue(context, instance->global, a,
+                                   JS_GetPropertyUint32(context, e, 1), flags) < 0)
+            status = TA_ERROR_INVALID;
+        JS_FreeAtom(context, a);
+        JS_FreeValue(context, nv);
+        JS_FreeValue(context, e);
     }
+    JS_FreeAtom(context, event);
+    n = 0;
+    if (status == TA_OK) JS_GetLength(context, lv, &n);
+    for (uint32_t i = 0; i < (uint32_t)n && status == TA_OK; i++) {
+        JSValue e = JS_GetPropertyUint32(context, lv, i), nv = JS_GetPropertyUint32(context, e, 0);
+        JSAtom a = JS_IsString(nv) ? JS_ValueToAtom(context, nv) : JS_ATOM_NULL;
+        uint32_t kind = u32_at(context, e, 1);
+        JSValue value = kind ? JS_GetPropertyUint32(context, e, 2) : JS_UNINITIALIZED;
+        int lexical = !migrating ||
+                      JS_GetOwnProperty(context, NULL, instance->code->global_var, a) == 1;
+        int defined;
+        if (a == JS_ATOM_NULL || kind > 2)
+            defined = (JS_FreeValue(context, value), -1);
+        else if (lexical)
+            defined = JS_DefinePropertyValue(
+                context, instance->global_var, a, value,
+                JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE | (kind == 1 ? JS_PROP_WRITABLE : 0));
+        else if (kind)
+            defined = JS_DefinePropertyValue(context, instance->global, a, value, JS_PROP_C_W_E);
+        else
+            defined = 0; /* never initialized, and not the new chart's */
+        if (defined < 0) status = TA_ERROR_INVALID;
+        JS_FreeAtom(context, a);
+        JS_FreeValue(context, nv);
+        JS_FreeValue(context, e);
+    }
+    JSValue s = JS_GetPropertyStr(context, state, "s");
+    if (status == TA_OK && system && JS_IsObject(s)) {
+        static const char *const names[] = {"_sessionid", "_name", "_ioprocessors"};
+        for (uint32_t k = 0; k < 3; k++)
+            def_ro(context, instance->global, names[k], JS_GetPropertyStr(context, s, names[k]));
+    }
+    JS_FreeValue(context, s);
+    JSValue init = JS_GetPropertyStr(context, state, "i");
+    JS_FreeValue(context, instance->init);
+    instance->init = init;
+    clear_exception(context);
+    JS_FreeValue(context, gv);
+    JS_FreeValue(context, lv);
+    return status;
+}
+
+/* A session value, [3, chart hash, state], read back into the session. */
+static ta_status apply_value(ecmascript_instance *instance, JSValueConst o, int system) {
+    JSContext *context = instance->context;
+    if (!JS_IsArray(o) || u32_at(context, o, 0) != SESSION_FORMAT) return TA_ERROR_INVALID;
     JSValue hv = JS_GetPropertyUint32(context, o, 1), state = JS_GetPropertyUint32(context, o, 2);
     const char *hex = JS_ToCString(context, hv);
     char mine[24];
     hex_hash(instance->chart_context->hash, mine);
     ta_status status = TA_ERROR_INVALID;
-    if (u32_at(context, o, 0) == 1 && hex && JS_IsObject(state))
-        status = apply_state(ecmascript, instance, state, 1, strcmp(hex, mine) != 0, system);
+    if (hex && JS_IsObject(state))
+        status = apply_state(instance, state, strcmp(hex, mine) != 0, system);
     if (hex) JS_FreeCString(context, hex);
     JS_FreeValue(context, hv);
     JS_FreeValue(context, state);
@@ -2803,21 +1987,24 @@ static ta_status apply_value(ta_datamodel_ecmascript *ecmascript, ecmascript_ins
     return status;
 }
 
+/* A session's blob, read in its own context and applied. */
+static ta_status apply_blob(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
+                            ta_bytes blob, int system) {
+    JS_UpdateStackTop(ecmascript->runtime);
+    JSValue o = JS_ReadObject(instance->context, blob.pointer, blob.length, JS_READ_OBJ_REFERENCE);
+    ta_status status = JS_IsException(o) ? TA_ERROR_INVALID : apply_value(instance, o, system);
+    clear_exception(instance->context);
+    JS_FreeValue(instance->context, o);
+    return status;
+}
+
 static ta_status ecmascript_deserialize(void *datamodel, const ta_datamodel_start *start,
                                         uint64_t *out) {
-    const void *buffer = start->state.pointer;
-    size_t length = start->state.length;
     ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)datamodel;
     ta_datamodel_start fresh = {start->chart_context, start->system_variables, 0, {0, 0}};
     ta_status status = ecmascript_create(datamodel, &fresh, out);
     if (status != TA_OK) return status;
-    ecmascript_instance *instance = I(ecmascript, *out);
-    JSContext *context = instance->context;
-    JS_UpdateStackTop(ecmascript->runtime);
-    JSValue o = JS_ReadObject(context, (const uint8_t *)buffer, length, JS_READ_OBJ_REFERENCE);
-    status = JS_IsException(o) ? TA_ERROR_INVALID : apply_value(ecmascript, instance, o, 0);
-    clear_exception(context);
-    JS_FreeValue(context, o);
+    status = apply_blob(ecmascript, I(ecmascript, *out), start->state, 0);
     if (status != TA_OK) ecmascript_destroy(&(ta_datamodel_call){datamodel, *out, 0});
     return status;
 }
@@ -2862,9 +2049,8 @@ static ta_status ecmascript_payload_deserialize(void *datamodel, ta_bytes blob, 
 }
 
 /* Live migration: the restored variables are the previous bindings (returned
- * as one object, the data of error.platform.upgrade); variables the new chart
- * does not declare are removed from the session (an isolated session keeps
- * what cannot be removed: var and function declarations). */
+ * as one object, the data of error.platform.upgrade); variables the new
+ * chart does not declare are removed from the session. */
 static ta_status ecmascript_migrate_(void *datamodel, uint64_t handle,
                                      ta_datamodel_environment *environment, ta_payload *bindings) {
     ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)datamodel;
@@ -2872,50 +2058,36 @@ static ta_status ecmascript_migrate_(void *datamodel, uint64_t handle,
     instance->environment = NULL;
     *bindings = 0;
     JSContext *context = instance->context;
-    if (!instance->chart_context->shared && !base_names(ecmascript)) return TA_ERROR_NO_MEMORY;
-    JSValue vars = instance_variables(instance);
-    JSPropertyEnum *props;
-    uint32_t n;
-    if (JS_GetOwnPropertyNames(context, &props, &n, vars,
-                               JS_GPN_STRING_MASK |
-                                   (instance->chart_context->shared ? JS_GPN_ENUM_ONLY : 0)) < 0) {
-        clear_exception(context);
-        JS_FreeValue(context, vars);
-        return TA_ERROR_EXECUTION;
-    }
     JSValue o = JS_NewObject(context);
-    for (uint32_t i = 0; i < n; i++) {
-        JSAtom a = props[i].atom;
-        const char *name = JS_AtomToCString(context, a);
-        if (!name) continue;
-        int mine = !is_internal(name) && strcmp(name, "_event") != 0;
-        if (mine && !instance->chart_context->shared) /* the chart's, not a builtin */
-            mine = !base_has(ecmascript, a) || atom_in(instance->chart_context->variables,
-                                                       instance->chart_context->variable_count, a);
-        if (mine) {
-            /* functions are top-level declarations (anything else could not have been
-             * stored): code the new chart re-creates, not bindings — and a payload
-             * holding one could not be stored (snapshot, the session's _event) */
-            JSValue v = JS_GetProperty(context, vars, a);
-            if (JS_IsFunction(context, v))
-                JS_FreeValue(context, v);
-            else
-                JS_DefinePropertyValue(context, o, a, v, JS_PROP_C_W_E);
-            /* what the new chart does not declare goes (its <data>, and for an isolated
-             * session its scripts' var/function/let/const/class names, stay) */
-            if (!is_data_id(instance->chart_context, name) &&
-                (instance->chart_context->shared ||
-                 (!atom_in(instance->chart_context->variables,
-                           instance->chart_context->variable_count, a) &&
-                  !atom_in(instance->chart_context->lexical_names,
-                           instance->chart_context->lexical_name_count, a))))
-                JS_DeleteProperty(context, vars, a, 0);
+    JSValue holders[2] = {instance->global_var, instance->global};
+    for (uint32_t h = 0; h < 2; h++) {
+        JSPropertyEnum *props;
+        uint32_t n;
+        if (JS_GetOwnPropertyNames(context, &props, &n, holders[h], JS_GPN_STRING_MASK) < 0) {
+            clear_exception(context);
+            JS_FreeValue(context, o);
+            return TA_ERROR_EXECUTION;
         }
-        JS_FreeCString(context, name);
+        for (uint32_t i = 0; i < n; i++) {
+            JSAtom a = props[i].atom;
+            const char *name = JS_AtomToCString(context, a);
+            if (!name) continue;
+            int mine = !is_sysvar(name) && strcmp(name, "_event") != 0;
+            JS_FreeCString(context, name);
+            if (!mine) continue;
+            JSPropertyDescriptor d;
+            if (JS_GetOwnProperty(context, &d, holders[h], a) != 1) continue;
+            /* functions are code, not bindings, and a payload holding one
+             * could not be stored */
+            if (!(d.flags & JS_PROP_GETSET) && !JS_IsUninitialized(d.value) &&
+                !JS_IsFunction(context, d.value))
+                JS_DefinePropertyValue(context, o, a, JS_DupValue(context, d.value), JS_PROP_C_W_E);
+            free_descriptor(context, &d);
+            if (!chart_declares(instance, a)) JS_DeleteProperty(context, holders[h], a, 0);
+        }
+        JS_FreePropertyEnum(context, props, n);
     }
     clear_exception(context);
-    JS_FreePropertyEnum(context, props, n);
-    JS_FreeValue(context, vars);
     *bindings = payload_new(ecmascript, o);
     if (*bindings) return TA_OK;
     JS_FreeValue(context, o);
@@ -3356,41 +2528,26 @@ static ta_status ecmascript_from_wire(void *datamodel, ta_bytes cbor, ta_payload
                                                      out);
 }
 
-/* An expression in a session: a variable of a shared-realm session is read
- * (a host storing <data> after every event; no compiling: the scope has a
- * null prototype, so an own name is what with(__s) would find, literals
- * excepted); anything else is evaluated in the session's scope. */
+/* An expression evaluated in a session, its global swapped in: an own
+ * variable is read directly (a host storing <data> after every event: no
+ * compiling), anything else is compiled and run. */
 static JSValue eval_in_session(ta_datamodel_ecmascript *ecmascript, ecmascript_instance *instance,
                                ta_string_view expression) {
-    ecmascript->current = instance;
-    JSAtom a = JS_ATOM_NULL;
-    char name[256];
-    if (instance->chart_context->shared && is_identifier(expression) &&
-        expression.length < sizeof name) {
-        memcpy(name, expression.pointer, expression.length);
-        name[expression.length] = 0;
-        if (strcmp(name, "true") && strcmp(name, "false") && strcmp(name, "null") &&
-            strcmp(name, "this"))
-            a = JS_NewAtom(instance->context, name);
+    if (is_identifier(expression)) {
+        JSAtom a = JS_NewAtomLen(instance->context, expression.pointer, expression.length);
         if (a != JS_ATOM_NULL &&
-            JS_GetOwnProperty(instance->context, NULL, instance->scope, a) != 1) {
+            JS_GetOwnProperty(instance->context, NULL, instance->global, a) == 1) {
+            JSValue v = JS_GetProperty(instance->context, instance->global, a);
             JS_FreeAtom(instance->context, a);
-            a = JS_ATOM_NULL;
+            return v;
         }
-    }
-    if (a != JS_ATOM_NULL) {
-        JSValue v = JS_GetProperty(instance->context, instance->scope, a);
         JS_FreeAtom(instance->context, a);
-        return v;
+        clear_exception(instance->context);
     }
-    if (!instance->chart_context->shared)
-        return eval_wrapped(instance->context, "(\n", expression, "\n)", JS_EVAL_TYPE_GLOBAL);
-    JSValue f = eval_wrapped(instance->context, "(function(__s){with(__s){return (\n", expression,
-                             "\n);}})", JS_EVAL_TYPE_GLOBAL);
-    JSValue v = JS_IsException(f)
-                    ? f
-                    : JS_Call(instance->context, f, JS_UNDEFINED, 1, (JSValueConst *)&instance->scope);
-    JS_FreeValue(instance->context, f);
+    ecmascript_entry entry;
+    session_enter(ecmascript, instance, &entry);
+    JSValue v = eval_wrapped(instance->context, "(\n", expression, "\n)", JS_EVAL_TYPE_GLOBAL);
+    session_leave(ecmascript, &entry);
     return v;
 }
 
@@ -3416,13 +2573,17 @@ ta_payload ta_datamodel_ecmascript_payload_eval(ta_datamodel_ecmascript *ecmascr
     return payload;
 }
 
-/* Vtable entries that evaluate JavaScript run with ecmascript->environment set, so the
- * interrupt handler charges their work to the actor's fuel. */
+/* Vtable entries that evaluate JavaScript run with ecmascript->environment
+ * set, so the interrupt handler charges their work to the actor's fuel, and
+ * with the session's global swapped in. */
 #define WITH_ENVIRONMENT(call)                                                                     \
     ta_datamodel_ecmascript *es_ = (ta_datamodel_ecmascript *)datamodel;                           \
     ta_datamodel_environment *prev_ = es_->environment;                                            \
     es_->environment = environment;                                                                \
+    ecmascript_entry entry_;                                                                       \
+    int entered_ = session_open(es_, handle, &entry_);                                             \
     ta_status st_ = call;                                                                          \
+    if (entered_) session_leave(es_, &entry_);                                                     \
     es_->environment = prev_;                                                                      \
     return st_
 static ta_status ecmascript_init_data(const ta_datamodel_call *call, uint32_t declaration) {
@@ -3654,7 +2815,7 @@ ta_datamodel_ecmascript *ta_datamodel_ecmascript_new(const ta_datamodel_ecmascri
     ecmascript->random_state = effective.random_seed ? random_state_of(effective.random_seed) : 0;
     ecmascript->time_source = effective.clock;
     JS_SetRuntimeOpaque(ecmascript->runtime, ecmascript);
-    ecmascript->base = ecmascript->explain = JS_UNDEFINED;
+    ecmascript->explain = JS_UNDEFINED;
     ecmascript->payload_free = ecmascript->iteration_free = ecmascript->free_slot = NONE;
     ecmascript->auxiliary = JS_NewContext(ecmascript->runtime);
     if (!ecmascript->auxiliary || !clocks_install(ecmascript, ecmascript->auxiliary)) {
@@ -3683,7 +2844,6 @@ void ta_datamodel_ecmascript_free(ta_datamodel_ecmascript *ecmascript) {
     for (uint32_t i = 0; i < ecmascript->chart_count; i++)
         chart_free(ecmascript, ecmascript->charts[i]);
     if (ecmascript->shared) JS_FreeContext(ecmascript->shared);
-    JS_FreeValue(ecmascript->auxiliary, ecmascript->base);
     JS_FreeValue(ecmascript->auxiliary, ecmascript->explain);
     JS_FreeContext(ecmascript->auxiliary);
     JS_FreeRuntime(ecmascript->runtime);
@@ -3717,10 +2877,11 @@ const char *ta_datamodel_ecmascript_last_error(const ta_datamodel_ecmascript *ec
 
 /* ---- snapshot / restore of the whole datamodel ------------------------------------------ */
 
-/* { i: [[handle, hash, chart, scope, init]], p: [[handle, refs, value]], t: [[handle, items]] }
- * An isolated session's scope is an ArrayBuffer: its own blob, written in its
- * own context (its values belong to its realm), with its system variables and
- * invoke params inside. */
+/* { v: 3, i: [[handle, hash, chart, state, segment]], p: [[handle, refs, value]],
+ *   t: [[handle, items]], r: random state }. A session's state is its state
+ * object (above) in the shared realm; an isolated session's is an
+ * ArrayBuffer: its own blob, written in its own context (its values belong
+ * to its realm). */
 ta_status ta_datamodel_ecmascript_snapshot(ta_datamodel_ecmascript *ecmascript, ta_buffer *out) {
     out->length = 0;
     ecmascript->error[0] = 0;
@@ -3733,59 +2894,43 @@ ta_status ta_datamodel_ecmascript_snapshot(ta_datamodel_ecmascript *ecmascript, 
     for (uint32_t i = 0; i < ecmascript->instance_count && status == TA_OK; i++) {
         ecmascript_instance *instance = ecmascript->instances[i];
         if (!instance || !instance->live) continue;
-        JSValue scope = JS_UNDEFINED, init = JS_UNDEFINED;
-        if (instance->chart_context->shared) {
-            scope = JS_DupValue(context, instance->scope);
-            init = JS_DupValue(context, instance->init);
-        } else {
-            JSValue v;
-            size_t sz = 0;
-            uint8_t *bytes = NULL;
-            status = session_value(ecmascript, instance, 1, &v);
+        JSValue state = JS_UNDEFINED;
+        if (instance->code->owns_context) {
+            ta_bytes bytes;
+            status = session_write(ecmascript, instance, 1, &bytes);
             if (status != TA_OK) break;
-            if (!(bytes = write_obj(ecmascript, instance->context, v, &sz))) {
-                clear_exception(instance->context);
-                explain_session(ecmascript, instance, v);
-                if (!ecmascript->error[0])
-                    set_error(ecmascript, "the session's variables cannot be stored together");
-                status = TA_ERROR_UNSUPPORTED;
-            }
-            JS_FreeValue(instance->context, v);
-            if (!bytes) break;
-            scope = JS_NewArrayBufferCopy(context, bytes, sz);
-            js_free(instance->context, bytes);
+            state = JS_NewArrayBufferCopy(context, bytes.pointer, bytes.length);
+            js_free(instance->context, (void *)bytes.pointer);
+        } else {
+            status = session_state(instance, 1, &state);
+            if (status != TA_OK) break;
         }
         char hex[24];
         hex_hash(instance->chart_context->hash, hex);
-        JSValue e = JS_NewArray(context);
-        JS_SetPropertyUint32(context, e, 0, JS_NewUint32(context, i + 1));
-        JS_SetPropertyUint32(context, e, 1, JS_NewString(context, hex));
-        JS_SetPropertyUint32(context, e, 2, JS_NewUint32(context, instance->chart_context->chart));
-        JS_SetPropertyUint32(context, e, 3, scope);
-        JS_SetPropertyUint32(context, e, 4, init);
-        JS_SetPropertyUint32(context, e, 5, JS_NewUint32(context, instance->chart_context->segment));
-        JS_SetPropertyUint32(context, instances, k++, e);
+        JSValue t[5] = {JS_NewUint32(context, i + 1), JS_NewString(context, hex),
+                        JS_NewUint32(context, instance->chart_context->chart), state,
+                        JS_NewUint32(context, instance->chart_context->segment)};
+        JS_SetPropertyUint32(context, instances, k++, tuple(context, 5, t));
     }
     k = 0;
     for (uint32_t i = 0; i < ecmascript->payload_count; i++) {
         if (!ecmascript->payload_refs[i]) continue;
-        JSValue e = JS_NewArray(context);
-        JS_SetPropertyUint32(context, e, 0, JS_NewUint32(context, i + 1));
-        JS_SetPropertyUint32(context, e, 1, JS_NewUint32(context, ecmascript->payload_refs[i]));
-        JS_SetPropertyUint32(context, e, 2, JS_DupValue(context, ecmascript->payloads[i]));
-        JS_SetPropertyUint32(context, pays, k++, e);
+        JSValue t[3] = {JS_NewUint32(context, i + 1),
+                        JS_NewUint32(context, ecmascript->payload_refs[i]),
+                        JS_DupValue(context, ecmascript->payloads[i])};
+        JS_SetPropertyUint32(context, pays, k++, tuple(context, 3, t));
     }
     k = 0;
     for (uint32_t i = 0; i < ecmascript->iteration_count; i++) {
         ecmascript_iterator *iterator = &ecmascript->iterations[i];
         if (!iterator->items) continue;
-        JSValue items = JS_NewArray(context), e = JS_NewArray(context);
+        JSValue items = JS_NewArray(context);
         for (uint32_t j = 0; j < iterator->count; j++)
             JS_SetPropertyUint32(context, items, j, JS_DupValue(context, iterator->items[j]));
-        JS_SetPropertyUint32(context, e, 0, JS_NewUint32(context, i + 1));
-        JS_SetPropertyUint32(context, e, 1, items);
-        JS_SetPropertyUint32(context, iters, k++, e);
+        JSValue t[2] = {JS_NewUint32(context, i + 1), items};
+        JS_SetPropertyUint32(context, iters, k++, tuple(context, 2, t));
     }
+    JS_SetPropertyStr(context, o, "v", JS_NewInt32(context, SNAPSHOT_FORMAT));
     JS_SetPropertyStr(context, o, "i", instances);
     JS_SetPropertyStr(context, o, "p", pays);
     JS_SetPropertyStr(context, o, "t", iters);
@@ -3798,8 +2943,12 @@ ta_status ta_datamodel_ecmascript_snapshot(ta_datamodel_ecmascript *ecmascript, 
             clear_exception(context);
             for (uint32_t i = 0; i < ecmascript->instance_count && !ecmascript->error[0]; i++) {
                 ecmascript_instance *instance = ecmascript->instances[i];
-                if (instance && instance->live && instance->chart_context->shared)
-                    explain_object(ecmascript, context, instance->chart_context, instance->scope);
+                JSValue state;
+                if (!instance || !instance->live || instance->code->owns_context ||
+                    session_state(instance, 0, &state) != TA_OK)
+                    continue;
+                explain_session(ecmascript, instance, state);
+                JS_FreeValue(context, state);
             }
             if (!ecmascript->error[0])
                 set_error(ecmascript, "the datamodel's payloads cannot be stored");
@@ -3857,6 +3006,14 @@ ta_status ta_datamodel_ecmascript_restore(ta_datamodel_ecmascript *ecmascript, t
         JS_FreeValue(context, o);
         return TA_ERROR_INVALID;
     }
+    JSValue format = JS_GetPropertyStr(context, o, "v");
+    int32_t version = 0;
+    if (JS_ToInt32(context, &version, format) < 0) clear_exception(context);
+    JS_FreeValue(context, format);
+    if (version != SNAPSHOT_FORMAT) { /* another release's: refused, never misread */
+        JS_FreeValue(context, o);
+        return TA_ERROR_INVALID;
+    }
     ta_status status = TA_OK;
     JSValue instances = JS_GetPropertyStr(context, o, "i"),
             pays = JS_GetPropertyStr(context, o, "p"), iters = JS_GetPropertyStr(context, o, "t");
@@ -3866,7 +3023,8 @@ ta_status ta_datamodel_ecmascript_restore(ta_datamodel_ecmascript *ecmascript, t
     for (uint32_t k = 0; k < (uint32_t)n && status == TA_OK; k++) {
         JSValue e = JS_GetPropertyUint32(context, instances, k),
                 hv = JS_GetPropertyUint32(context, e, 1);
-        uint32_t handle = u32_at(context, e, 0), chart = u32_at(context, e, 2), segment = u32_at(context, e, 5);
+        uint32_t handle = u32_at(context, e, 0), chart = u32_at(context, e, 2),
+                 segment = u32_at(context, e, 4);
         const char *hex = JS_ToCString(context, hv);
         ecmascript_chart *chart_state = hex ? chart_by_hash(ecmascript, (chart_name){hex, chart, segment}) : NULL;
         if (hex) JS_FreeCString(context, hex);
@@ -3905,22 +3063,16 @@ ta_status ta_datamodel_ecmascript_restore(ta_datamodel_ecmascript *ecmascript, t
             break;
         }
         instance->live = 1;
-        JSValue scope = JS_GetPropertyUint32(context, e, 3);
+        JSValue state = JS_GetPropertyUint32(context, e, 3);
         size_t blen = 0;
-        uint8_t *blob = JS_GetArrayBuffer(context, &blen, scope);
+        uint8_t *blob = JS_GetArrayBuffer(context, &blen, state);
         if (blob) { /* an isolated session's own blob, read in its own realm */
-            JS_UpdateStackTop(ecmascript->runtime);
-            JSValue v = JS_ReadObject(instance->context, blob, blen, JS_READ_OBJ_REFERENCE);
-            status = JS_IsException(v) ? TA_ERROR_INVALID : apply_value(ecmascript, instance, v, 1);
-            clear_exception(instance->context);
-            JS_FreeValue(instance->context, v);
+            status = apply_blob(ecmascript, instance, (ta_bytes){blob, blen}, 1);
         } else {
             clear_exception(context);
-            status = apply_state(ecmascript, instance, scope, 0, 0, 1);
-            JS_FreeValue(instance->context, instance->init);
-            instance->init = JS_GetPropertyUint32(context, e, 4);
+            status = JS_IsObject(state) ? apply_state(instance, state, 0, 1) : TA_ERROR_INVALID;
         }
-        JS_FreeValue(context, scope);
+        JS_FreeValue(context, state);
         JS_FreeValue(context, e);
     }
     ecmascript->free_slot = NONE; /* rebuild the free list from the tombstones */
