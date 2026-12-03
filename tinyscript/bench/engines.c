@@ -26,7 +26,7 @@ static double seconds(void)
     return (double)time.tv_sec + (double)time.tv_nsec / 1e9;
 }
 
-static double run_tinyscript(tinyscript *engine)
+__attribute__((noinline)) static double run_tinyscript(tinyscript *engine)
 {
     static const uint8_t main_name[] = "main";
     ta_tinyscript_invoke_request request = {
@@ -40,7 +40,7 @@ static double run_tinyscript(tinyscript *engine)
     return outcome.number;
 }
 
-static double run_quickjs(quickjs *engine)
+__attribute__((noinline)) static double run_quickjs(quickjs *engine)
 {
     double value;
     JSValue result = JS_Call(engine->context, engine->function, JS_UNDEFINED, 0, NULL);
@@ -86,7 +86,10 @@ static double measure(tinyscript *engine, quickjs *reference, double expected)
 
 int main(int count, char **arguments)
 {
-    if (count != 2) return 1;
+    if (count != 2 && count != 3) return 1;
+    const char *profile = count == 3 ? arguments[2] : NULL;
+    if (profile != NULL && strcmp(profile, "tinyscript") != 0 && strcmp(profile, "quickjs") != 0)
+        return 1;
     size_t length;
     unsigned char *source = read_source(arguments[1], &length);
     const ta_tinyscript_source input = {
@@ -126,6 +129,22 @@ int main(int count, char **arguments)
     JSValue main_function = JS_GetPropertyStr(context, namespace, "main");
     double quickjs_prepare = (seconds() - begin) * 1000;
     quickjs reference = {context, main_function};
+    if (profile != NULL) {
+        double result = strcmp(profile, "tinyscript") == 0 ? run_tinyscript(&engine) : run_quickjs(&reference);
+        printf("%.17g\n", result);
+        JS_FreeValue(context, main_function);
+        JS_FreeValue(context, namespace);
+        JS_FreeValue(context, loaded);
+        JS_FreeValue(context, module);
+        JS_FreeContext(context);
+        JS_FreeRuntime(runtime);
+        free(invocation_memory);
+        free(module_memory);
+        free(image);
+        free(scratch);
+        free(source);
+        return 0;
+    }
     double expected = run_quickjs(&reference);
     double tinyscript_times[MEASUREMENTS];
     double quickjs_times[MEASUREMENTS];

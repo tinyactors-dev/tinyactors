@@ -19,8 +19,7 @@ typedef struct {
     tinyparse_parser *parser;
 } ta_scan_operation;
 
-struct ta_scanner {
-    ta_compilation *compilation;
+struct ta_tinyscript_compiler {
     tinyparse_engine *engine;
     tinyparse_grammar *grammar;
 };
@@ -57,9 +56,10 @@ static bool ta_scan_one(ta_scan_operation operation)
     }
 }
 
-bool ta_scan(ta_scanner *scanner, ta_tokens *output, uint32_t index)
+bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
 {
-    ta_compilation *compilation = scanner->compilation;
+    ta_compilation *compilation = request.compilation;
+    uint32_t index = request.source;
     const ta_bytes text = compilation->request->sources[index].text;
     tinyparse_parser *parser = NULL;
     if ((text.length != 0 && text.data == NULL) || text.length > UINT32_MAX ||
@@ -80,20 +80,20 @@ bool ta_scan(ta_scanner *scanner, ta_tokens *output, uint32_t index)
         tinyparse_parser_free(parser);
         return false;
     }
-    bool good = ta_scan_one((ta_scan_operation){compilation, output, index, parser});
+    bool good = ta_scan_one((ta_scan_operation){compilation, request.output, index, parser});
     tinyparse_parser_free(parser);
     return good;
 }
 
-ta_scanner *ta_scanner_open(ta_compilation *compilation)
+ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size)
 {
-    ta_scanner *scanner = ta_allocate(&compilation->arena, sizeof *scanner, _Alignof(ta_scanner));
+    ta_tinyscript_compiler *scanner = ta_allocate(arena, sizeof *scanner, _Alignof(ta_tinyscript_compiler));
     if (scanner == NULL) return NULL;
-    size_t available = compilation->arena.capacity - compilation->arena.used;
-    size_t grant_size = available / 2;
-    void *grant = ta_allocate(&compilation->arena, grant_size, 16);
+    size_t available = arena->capacity - arena->used;
+    if (grant_size > available) grant_size = available >= 16 ? available - 16 : 0;
+    void *grant = ta_allocate(arena, grant_size, 16);
     if (grant == NULL) return NULL;
-    *scanner = (ta_scanner){ .compilation = compilation, .engine = tinyparse_open((tinyparse_configuration){
+    *scanner = (ta_tinyscript_compiler){ .engine = tinyparse_open((tinyparse_configuration){
         .memory = { .base = grant, .size = grant_size },
     }) };
     if (scanner->engine == NULL ||
@@ -102,4 +102,14 @@ ta_scanner *ta_scanner_open(ta_compilation *compilation)
             &scanner->grammar) != TINYPARSE_OK)
         return NULL;
     return scanner;
+}
+
+
+ta_tinyscript_status ta_tinyscript_compiler_init(ta_tinyscript_buffer workspace,
+                                                ta_tinyscript_compiler **compiler)
+{
+    if (workspace.data == NULL || compiler == NULL) return TA_TINYSCRIPT_INVALID;
+    ta_arena arena = {workspace.data, workspace.capacity, 0};
+    *compiler = ta_scanner_open(&arena, workspace.capacity);
+    return *compiler == NULL ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
 }

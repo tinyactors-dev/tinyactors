@@ -10,7 +10,7 @@
       <xsl:value-of select="'    [' || @code || '] = { &quot;' || @name || '&quot;, TA_' || upper-case(@operand) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
-    <xsl:text>enum ta_capability_type { TA_CAPABILITY_NUMBER_TO_VOID, TA_CAPABILITY_BYTES_TO_VOID, TA_CAPABILITY_VOID_TO_NUMBER };&#10;</xsl:text>
+    <xsl:text>enum ta_capability_type { TA_CAPABILITY_NUMBER_TO_VOID, TA_CAPABILITY_BYTES_TO_VOID, TA_CAPABILITY_VOID_TO_NUMBER, TA_CAPABILITY_NUMBER_TO_NUMBER };&#10;</xsl:text>
     <xsl:text>static const struct { const char *name; uint8_t type; } ta_capabilities[] = {&#10;</xsl:text>
     <xsl:for-each select="capabilities/capability">
       <xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_CAPABILITY_' || upper-case(translate(@type, '-', '_')) || ' },&#10;'"/>

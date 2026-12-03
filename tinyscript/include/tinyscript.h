@@ -16,6 +16,8 @@ typedef enum {
     TA_TINYSCRIPT_YIELD,
     TA_TINYSCRIPT_EFFECT,
     TA_TINYSCRIPT_DONE,
+    TA_TINYSCRIPT_SUSPENDED,
+    TA_TINYSCRIPT_THROWN,
 } ta_tinyscript_status;
 
 typedef struct {
@@ -66,6 +68,7 @@ typedef enum {
     TA_TINYSCRIPT_LOG_ARGUMENTS,
     TA_TINYSCRIPT_CLOCK_NOW,
     TA_TINYSCRIPT_RANDOM_NEXT,
+    TA_TINYSCRIPT_YIELD_NUMBER,
 } ta_tinyscript_effect_kind;
 
 typedef struct {
@@ -77,6 +80,15 @@ typedef struct {
     uint64_t request;
 } ta_tinyscript_outcome;
 
+typedef struct ta_tinyscript_compiler ta_tinyscript_compiler;
+
+/* The compiler retains its workspace. Use separate scratch for compile_with,
+ * and serialize calls to a compiler. Already emitted images are independent. */
+ta_tinyscript_status ta_tinyscript_compiler_init(ta_tinyscript_buffer workspace,
+                                                ta_tinyscript_compiler **compiler);
+ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler,
+                                                const ta_tinyscript_compile_request *request,
+                                                ta_tinyscript_compile_result *result);
 ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *request,
                                           ta_tinyscript_compile_result *result);
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
@@ -87,6 +99,20 @@ ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome);
 ta_tinyscript_status ta_tinyscript_ack(ta_tinyscript_invocation *invocation);
+typedef enum {
+    TA_TINYSCRIPT_NEXT,
+    TA_TINYSCRIPT_RETURN,
+    TA_TINYSCRIPT_THROW,
+} ta_tinyscript_resume_kind;
+
+typedef struct {
+    uint32_t kind;
+    uint64_t request;
+    double number;
+} ta_tinyscript_resume_request;
+
+ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *invocation,
+                                         const ta_tinyscript_resume_request *request);
 ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation, uint64_t request,
                                         double number);
 ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *module,

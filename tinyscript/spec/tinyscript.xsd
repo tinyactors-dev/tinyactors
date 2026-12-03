@@ -15,7 +15,7 @@
             <xs:attribute name="name" use="required"/>
             <xs:attribute name="interface" use="required"/>
             <xs:attribute name="type" use="required"><xs:simpleType><xs:restriction base="xs:string">
-              <xs:enumeration value="number-to-void"/><xs:enumeration value="bytes-to-void"/><xs:enumeration value="void-to-number"/>
+              <xs:enumeration value="number-to-void"/><xs:enumeration value="bytes-to-void"/><xs:enumeration value="void-to-number"/><xs:enumeration value="number-to-number"/>
             </xs:restriction></xs:simpleType></xs:attribute>
           </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>

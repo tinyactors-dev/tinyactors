@@ -25,11 +25,16 @@ for command-line arguments. The equivalent JavaScript convention is
 `main(args)`. In this profile the arguments can be joined using a literal
 separator and passed to `console.log`.
 
-The CLI supplies artifact imports for logging, clock and random. A caller
+The CLI supplies artifact imports for logging, clock, random, and numeric yield. A caller
 using another WebAssembly engine supplies those imports with the same
 signatures. Logging string imports receive an offset and length in the
 artifact's initial data. The C runtime publishes effects and accepts explicit
 replies for `Date.now()` and `Math.random()`.
+
+`examples/batches` exports a numeric generator. The C runtime parks the
+invocation on `yield` and lets the host choose when and with what value to
+resume it. On a conventional WASM host, the `yield_number` import is an
+ordinary call whose return value becomes the value of the `yield` expression.
 
 `examples/order-id` runs an anchored ASCII regular expression over
 `args[0]`. The compiler constructs a DFA and emits a WASM loop over its
@@ -52,18 +57,20 @@ distinguishes partial implementation, planned work, and deliberate exclusions.
 
 The executable profile includes scalar numbers and booleans, local bindings,
 numeric expressions, direct function calls, named imports, if/else, while,
-and host output. The compiler deliberately restricts argument and return
+classic for loops, break and continue, and host output. The compiler deliberately restricts argument and return
 representations, assignment, lexical shadowing, and decimal literals. The
 effect API, WASM loader and interpreter are implemented in freestanding C.
 `-g` emits a standard function name section. Source maps and DWARF are
-planned. Generators, general objects and collections, general regex APIs,
-and an SCXML datamodel adapter are planned.
+planned. Generator objects and iteration protocols, general objects and
+collections, general regex APIs, and an SCXML datamodel adapter are planned.
 
 ## Embed
 
 See [the public C header](include/tinyscript.h). The compiler consumes
 named source bytes and a scratch region and writes a caller-owned WASM
-image. Prepare borrows the image and retains its separate workspace.
+image. Hosts that compile repeatedly can retain the parsed grammar with
+`ta_tinyscript_compiler_init` and `ta_tinyscript_compile_with`. Prepare borrows
+the image and retains its separate workspace.
 Each invocation has its own execution workspace and can share a prepared
 module. Fuel counts decoded WASM operations. An invocation that publishes
 an effect remains parked until acknowledged. Effect text borrows the
@@ -75,11 +82,18 @@ Wrong or stale replies leave execution parked. The embedder owns all buffers.
 ```sh
 make -C tinyscript test
 make -C tinyscript bench
+make -C tinyscript callgrind
 ```
 
 QuickJS-ng is linked only to the benchmark executable. Both engines compile
 the same JavaScript, check the same numerical answer, and time the median of
 11 warm executions. The harness reports cold compilation and preparation
 separately. The two samples exercise a numeric loop with and without a
-helper call. Results describe those workloads and the tested machine. The compiler inlines eligible straight-line scalar
-helpers into their callers, removing their WASM call and frame setup.
+helper call. The Callgrind target checks the same answer and collects retired
+instructions only inside each warm invocation. It writes the raw profiles
+under `build/benchmark/callgrind/`. Set `VALGRIND` to use a specific executable.
+
+The compiler inlines eligible straight-line scalar helpers, removing the
+WASM call and frame setup. Preparation resolves locals, constants, and
+temporaries for straight-line scalar regions, avoiding operand stack traffic
+during execution. See [the benchmark results](bench/RESULTS.md).

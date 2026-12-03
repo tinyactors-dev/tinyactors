@@ -14,7 +14,7 @@ enum {
     TA_NUMBER = 0x7c,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,
-    TA_IMPORT_COUNT = 5,
+    TA_IMPORT_COUNT = 6,
     TA_MAX_PARAMETERS = 16,
     TA_MAX_LOCALS = 128,
     TA_MAX_FUNCTIONS = 256,
@@ -55,6 +55,7 @@ typedef struct {
     uint8_t result_type;
     bool exported;
     bool arguments_main;
+    bool generator;
     ta_bytes code;
 } ta_function;
 
@@ -81,9 +82,14 @@ void ta_write_text(ta_writer *writer, const char *text);
 void ta_write_decimal(ta_writer *writer, uint32_t value);
 void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
              ta_tinyscript_diagnostic diagnostic);
-typedef struct ta_scanner ta_scanner;
-ta_scanner *ta_scanner_open(ta_compilation *compilation);
-bool ta_scan(ta_scanner *scanner, ta_tokens *output, uint32_t source);
+typedef struct {
+    ta_compilation *compilation;
+    ta_tokens *output;
+    uint32_t source;
+} ta_scan_request;
+
+ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size);
+bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request);
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
 
 typedef struct { uint32_t transitions; uint32_t accepting; } ta_regex_table;

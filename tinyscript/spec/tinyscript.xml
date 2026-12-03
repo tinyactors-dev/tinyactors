@@ -4,9 +4,13 @@
     <section title="Audience">Embedders load prepared chart helpers and standalone tools on native or WebAssembly hosts. Authors and agents can compile familiar source and inspect the artifact.</section>
     <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
     <section title="Compilation">Tinyparse scans source with a packed grammar. Binding and expression lowering use C. SXML checks the catalogue and emits the instruction register and reference.</section>
+    <section title="Compiler facts">The planned compiler accepts embedder-neutral descriptions of inputs and storage: field names, value representations, mutability, and module visibility. SCXML can supply these for a datamodel, and standalone hosts can supply the same descriptions. TypeScript annotations feed specialization only where the compiler proves the representation or installs a boundary check. An unchecked assertion, an any type, or a declaration file alone supplies no runtime guarantee. The current compiler accepts narrow scalar annotations and does not expose a facts API.</section>
+    <section title="Heap and identity">The scalar profile uses caller-owned arenas and has no JavaScript heap. The planned managed heap uses image-relative handles, immutable image objects, and a tracing collector for mutable objects. Root sets include host handles, active frames, and suspended frames. Weak collections require an ephemeron pass to a fixed point before sweeping. Host-visible collection timing is excluded. No collector is implemented in this profile.</section>
+    <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. The planned object protocol must implement iterator lookup, iterator closing on early exit, and generator next, throw, and return completions through finally blocks. Suspension is represented separately from a host effect reply.</section>
     <section title="Effects">The core has no ambient filesystem, clock, output or random source. An effect parks an invocation until the embedder acknowledges it. Clock and random require a typed reply. The effect carries an invocation-local request number.</section>
     <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
-    <section title="Target">The first profile implements a numerical and command-line subset. ECMAScript conformance, SCXML interoperability, resumable generators and a complete JavaScript object model require additional work.</section>
+    <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
+    <section title="Target">The first profile implements a numerical and command-line subset. ECMAScript conformance, SCXML interoperability, generator objects and a complete JavaScript object model require additional work.</section>
     <section title="Performance">Measure cold compile, prepare and steady-state invocation separately. Compare the same program and result against QuickJS. Prefer shared code, known bindings, typed locals and eliminating host crossings over instruction tuning.</section>
   </design>
   <sources>
@@ -79,7 +83,6 @@
     <feature name="WeakSet" area="built-in" status="planned">Weak membership with object and eligible symbol keys.</feature>
     <feature name="WebAssembly" area="built-in" status="excluded">Guest code does not get direct access to the underlying artifact engine.</feature>
     <feature name="console" area="built-in" status="partial">Host-mediated log for a numeric expression, a string literal, or main argument joining.</feature>
-    <feature name="contributors.txt" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="decodeURI" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="decodeURIComponent" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="encodeURI" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -96,12 +99,12 @@
     <feature name="function" area="language" status="partial">Named scalar functions, typed numeric parameters, local bindings and direct calls.</feature>
     <feature name="module" area="language" status="partial">Exports and explicit named imports over the supplied source set.</feature>
     <feature name="let and const" area="language" status="partial">Function-local numeric and boolean bindings; initialization precedes use.</feature>
-    <feature name="control flow" area="language" status="partial">Return, if/else, while, comparisons and structured branches.</feature>
+    <feature name="control flow" area="language" status="partial">Return, if/else, while, classic for, break, continue, and short-circuit logic on booleans.</feature>
     <feature name="assignments" area="language" status="partial">Simple and compound numeric assignments, with const write refusal.</feature>
     <feature name="number operations" area="language" status="partial">Addition, subtraction, multiplication, division, unary minus and comparisons.</feature>
     <feature name="TypeScript" area="language" status="partial">Erasable number and boolean annotations and main argument annotations. No bundled type checker.</feature>
     <feature name="string values" area="language" status="partial">Literal strings and command-line argument joining for console output.</feature>
-    <feature name="generators" area="language" status="planned">Resumable frames, delegated yield and completion through finally.</feature>
+    <feature name="generators" area="language" status="partial">Embeddable generator exports support numeric yield and resume, including early return or throw without cleanup. Delegated yield, generator objects and completion through finally are planned.</feature>
     <feature name="iteration" area="language" status="planned">Iterator protocol and iterator closing for loops, spread and destructuring.</feature>
     <feature name="objects" area="language" status="planned">Identity, descriptors, symbol keys, prototypes, getters and setters.</feature>
     <feature name="classes" area="language" status="planned">Class construction, inheritance and private fields after the object model.</feature>
@@ -119,15 +122,14 @@
     <feature name="async_function*" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="await_using" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="block" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="break" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="break" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="class" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="const" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="continue" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="contributors.txt" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="continue" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="debugger" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="do...while" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="export" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="for" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="for" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="for-await...of" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="for...in" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="for...of" area="statements" status="planned">Outside the first executable profile.</feature>
@@ -158,27 +160,27 @@
     <feature name="Bitwise_XOR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Comma_operator" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Conditional_operator" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Decrement" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Decrement" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Destructuring" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Division" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Division_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Equality" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Exponentiation" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Exponentiation_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Function_call" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Function_call" area="operators" status="partial">Direct calls to known scalar functions. Dynamic dispatch, receivers, and callable values are planned.</feature>
     <feature name="Greater_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Greater_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Grouping" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Increment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Grouping" area="operators" status="partial">Parenthesized expressions in the scalar profile.</feature>
+    <feature name="Increment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Inequality" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Left_shift" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Left_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Less_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Less_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Logical_AND" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Logical_AND" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Logical_AND_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Logical_NOT" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Logical_OR" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Logical_OR" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Logical_OR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Multiplication" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Multiplication_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -205,7 +207,6 @@
     <feature name="async_function*" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="await" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="class" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="contributors.txt" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="delete" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="function" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="function*" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -220,20 +221,24 @@
     <feature name="this" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="typeof" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="void" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="yield" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Generator objects and unwind semantics are planned.</feature>
     <feature name="yield*" area="operators" status="planned">Outside the first executable profile.</feature>
   </features>
   <modules>
     <module path="grammar/tokens.scm" layer="tool">Packed tinyparse scanner grammar.</module>
     <module path="tools/pack.c" layer="tool">Build-only grammar packer.</module>
     <module path="spec/tinyscript.xml" layer="tool">Source catalogue, API inventory and instruction numbers.</module>
+    <module path="spec/tinyscript.xsd" layer="tool">SXML schema for the catalogue.</module>
+    <module path="spec/validate.xq" layer="tool">SXML cross-entry validation for the developer inventory.</module>
     <module path="spec/instructions.xsl" layer="tool">SXML transform for the C opcode register.</module>
+    <module path="spec/reference.xsl" layer="tool">SXML transform for the human-readable reference.</module>
     <module path="src/source.c" layer="compiler">Tinyparse token projection and original source locations.</module>
     <module path="src/compiler.c" layer="compiler">Binding, scalar types, arithmetic and structured WASM lowering.</module>
     <module path="src/regex.c" layer="compiler">Compile anchored ASCII regular expressions to DFA tables.</module>
     <module path="src/emit.c" layer="compiler">Standard binary sections, LEB128 and optional debug names.</module>
     <module path="src/wasm.c" layer="runtime">Decoder, structural validation, disassembly and interpreter.</module>
     <module path="src/common.c" layer="runtime">Supplied memory and byte handling.</module>
+    <module path="src/internal.h" layer="runtime">Private compiler and runtime declarations.</module>
     <module path="tools/main.c" layer="host">Directory and file resolution, CLI dispatch, platform effects.</module>
     <module path="include/tinyscript.h" layer="public">Standalone C functions and caller-owned buffers.</module>
   </modules>
@@ -242,11 +247,14 @@
     <dependency name="tinyparse">Tokenizer generation and compiler front end</dependency>
   </dependencies>
   <api>
+    <function name="ta_tinyscript_compiler_init">Load the packed grammar once in retained compiler memory.</function>
+    <function name="ta_tinyscript_compile_with">Compile with a reusable compiler and separate operation scratch.</function>
     <function name="ta_tinyscript_compile">Compile supplied source modules into caller-owned WebAssembly bytes.</function>
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
     <function name="ta_tinyscript_ack">Accept the current output effect and allow the invocation to continue.</function>
+    <function name="ta_tinyscript_resume">Continue a suspended numeric generator, or close it with a return or throw completion.</function>
     <function name="ta_tinyscript_reply">Supply a number to the current clock or random request and allow the invocation to continue.</function>
     <function name="ta_tinyscript_disassemble">Render decoded standard instructions into a caller-owned byte buffer.</function>
   </api>
@@ -256,6 +264,7 @@
     <capability id="2" name="log_arguments" interface="console.write" type="bytes-to-void"/>
     <capability id="3" name="clock_now" interface="clock.now" type="void-to-number"/>
     <capability id="4" name="random_next" interface="random.next" type="void-to-number"/>
+    <capability id="5" name="yield_number" interface="generator.yield" type="number-to-number"/>
   </capabilities>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
