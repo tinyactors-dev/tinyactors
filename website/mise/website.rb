@@ -465,7 +465,7 @@ module Website
       vendored = version
       target = SITE.join('vendor/tinyactors-wasm')
       FileUtils.mkdir_p(target)
-      %w[index.mjs lib tinyactors.wasm LICENSE].each { |entry| FileUtils.cp_r(package.join(entry), target) }
+      %w[index.mjs init.mjs lib tinyactors.wasm LICENSE].each { |entry| FileUtils.cp_r(package.join(entry), target) }
     end
     puts "website: #{examples.size} live examples, @tinyactors/wasm #{vendored}" unless examples.empty?
     presence!(vendored)

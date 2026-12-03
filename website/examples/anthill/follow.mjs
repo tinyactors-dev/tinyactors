@@ -33,10 +33,11 @@ export function followPanel(text, { onStop, onAnother, compact = false }) {
   const element = el('aside', { class: 'anthill__follow', 'aria-label': 'The ant you follow', hidden: '' },
     el('div', { class: 'anthill__follow-head' }, title, another, ...(compact ? [] : [stop])), ...contents);
   const chart = liveChart(text, frame);
-  let events = [], following = false;
+  let events = [], following = false, previousPath, previousHealth, previousOutside;
 
   return {
     element,
+    get ready() { return chart.ready; },
     /** Starts showing the ant in `slot` of colony `colony`. */
     follow(slot, colony) {
       element.hidden = false;
@@ -45,6 +46,7 @@ export function followPanel(text, { onStop, onAnother, compact = false }) {
       events = [];
       title.textContent = `Ant ${number.format(slot + 1)}, hill ${colony + 1}`;
       state.textContent = 'Asking its host…';
+      previousPath = undefined;
       log.replaceChildren();
       another.hidden = !compact;
     },
@@ -64,11 +66,17 @@ export function followPanel(text, { onStop, onAnother, compact = false }) {
         another.hidden = false;
         return;
       }
-      chart.show(report.value, received);
+      const path = statePath(report.value);
+      if (received.length || path !== previousPath || !compact) chart.show(report.value, received);
       const hp = report.variables?.hp;
-      state.replaceChildren(el('code', {}, statePath(report.value)),
-        ...(typeof hp === 'number' ? [' · ', el('code', {}, `hp = ${hp}`)] : []),
-        report.outside ? '' : ' · in the hill');
+      if (path !== previousPath || hp !== previousHealth || report.outside !== previousOutside) {
+        state.replaceChildren(el('code', {}, path),
+          ...(typeof hp === 'number' ? [' · ', el('code', {}, `hp = ${hp}`)] : []),
+          report.outside ? '' : ' · in the hill');
+        previousPath = path;
+        previousHealth = hp;
+        previousOutside = report.outside;
+      }
     },
     hide() {
       element.hidden = true;

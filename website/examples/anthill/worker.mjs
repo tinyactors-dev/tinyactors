@@ -48,9 +48,12 @@ function watchMemory() {
   WebAssembly.Instance = Watched;
 }
 
-async function start({ population, colony: index, seed, offset, rest, port }) {
+async function start({ population, colony: index, seed, offset, rest, port, compiledModule }) {
   watchMemory();
-  const [tinyactors, { createColony }] = await Promise.all([import('/vendor/tinyactors-wasm/index.mjs'), import('./world.mjs')]);
+  // The homepage compiles once and shares the module between both colonies.
+  const runtime = compiledModule ? '/vendor/tinyactors-wasm/init.mjs' : '/vendor/tinyactors-wasm/index.mjs';
+  const [tinyactors, { createColony }] = await Promise.all([import(runtime), import('./world.mjs')]);
+  if (compiledModule) await tinyactors.init(compiledModule);
   const charts = { ant: await text('ant'), queen: await text('queen') };
   colony = await createColony(tinyactors, { charts, population, colony: index, seed, offset, rest });
   const base = memory?.buffer.byteLength ?? null; // the module and an empty host, before any ant

@@ -15,7 +15,7 @@ import { CELL, EXTENT, SPEEDS, poseFrame, poseRow } from './sprites.mjs';
  * memory never shrinks. pause(true) holds both colonies where they are,
  * pause(false) lets them go on from there.
  */
-export function launch({ population, rest, renderer, onProgress, onReady, onFrame, onError, onMessage }) {
+export function launch({ population, rest, renderer, compiledModule, onProgress, onReady, onFrame, onError, onMessage }) {
   const workers = HILLS.map(() => new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' }));
   const field = {
     workers, renderer, population, ready: false, stopped: false, stats: null, speed: 1, messages: 0, perMessage: null,
@@ -48,7 +48,7 @@ export function launch({ population, rest, renderer, onProgress, onReady, onFram
     };
     worker.onerror = (event) => onError?.(event.message);
     const port = colony === 0 ? channel.port1 : channel.port2;
-    worker.postMessage({ start: true, population: population / 2, colony, seed, offset: colony * (population / 2), rest, port }, [port]);
+    worker.postMessage({ start: true, population: population / 2, colony, seed, offset: colony * (population / 2), rest, port, compiledModule }, [port]);
   });
   return field;
 }
@@ -89,9 +89,10 @@ export const ants = (field) => field.stats.colonies.reduce((sum, c) => sum + c.w
 export const now = (field) => field.sim + Math.min(0.1, ((performance.now() - field.wall) / 1000) * field.speed);
 
 /** A WebGL canvas draws at the screen's pixels; the 2D fallback at the field's. */
-export function fit(canvas, sharp) {
+export function fit(canvas, sharp, maxWidth = Infinity) {
   if (!sharp) return;
-  const width = Math.round(canvas.clientWidth * devicePixelRatio), height = Math.round(canvas.clientHeight * devicePixelRatio);
+  const ratio = Math.min(devicePixelRatio, maxWidth / canvas.clientWidth);
+  const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
   if (width && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
 }
 

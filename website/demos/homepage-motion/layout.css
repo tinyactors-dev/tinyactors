@@ -461,7 +461,6 @@ main #start {
   width: min(100%, 30rem);
 }
 .field-guide-motion--ant .anthill__scene {
-  --field-chart-height: clamp(35rem, 47vw, 44rem);
   min-height: calc(var(--field-chart-height) + 4.5rem);
 }
 .field-guide-motion--ant .anthill__status:not([data-error]) { display: none; }
@@ -657,6 +656,7 @@ main #start {
 }
 
 .hero__exhibit {
+  --field-chart-height: clamp(35rem, 47vw, 44rem);
   position: relative;
   align-self: center;
   justify-self: center;
@@ -672,7 +672,7 @@ main #start {
 }
 .hero__exhibit-chart {
   width: 100%;
-  height: clamp(29rem, 41vw, 39.5rem);
+  height: var(--field-chart-height);
   background: url('./ant-chart.webp') center / contain no-repeat;
 }
 .hero__exhibit [aria-busy] { cursor: progress; }
@@ -684,7 +684,7 @@ main #start {
 .field-guide-anthill-backdrop:not([data-ready]) { visibility: hidden; }
 
 @media (min-width: 880px) {
-  .hero__exhibit { grid-area: 1 / 2 / span 5; justify-self: end; }
+  .hero__exhibit { grid-area: 1 / 2 / span 5; justify-self: end; min-height: calc(var(--field-chart-height) + 5.5rem); }
   .hero {
     background: var(--field-soft) url('./ant-field-light.webp') center / cover no-repeat;
   }
@@ -694,4 +694,8 @@ main #start {
 @media (max-width: 879px) {
   .hero__exhibit { grid-column: 1 / -1; }
   .hero__exhibit-chart { display: none; }
+}
+
+@media (max-width: 700px) {
+  .hero__exhibit { min-height: 8rem; }
 }

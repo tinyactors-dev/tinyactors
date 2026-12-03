@@ -32,13 +32,27 @@ function plate(name) {
   return wrapper;
 }
 
+async function anthillModule() {
+  const response = await fetch('/vendor/tinyactors-wasm/tinyactors.wasm');
+  if (!response.ok) throw new Error('Could not load the anthill runtime');
+  if (response.headers.get('content-type') === 'application/wasm' && WebAssembly.compileStreaming) {
+    return WebAssembly.compileStreaming(response);
+  }
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+async function anthillSprites() {
+  const image = new Image();
+  image.src = new URL('./ant-atlas.webp', import.meta.url);
+  try { await image.decode(); return image; }
+  catch { return undefined; }
+}
+
 const start = document.querySelector('[data-start-anthill]');
-start.addEventListener('click', async (event) => {
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || start.dataset.failed !== undefined) return;
-  event.preventDefault();
+async function startAnthill() {
   if (start.hasAttribute('aria-busy')) return;
   start.setAttribute('aria-busy', 'true');
-  start.textContent = 'Starting the anthill…';
+  start.textContent = 'Loading the live anthill…';
 
   const wrapper = plate('ant');
   const backdrop = document.createElement('div');
@@ -55,15 +69,18 @@ start.addEventListener('click', async (event) => {
     start.textContent = 'Open the full anthill';
   };
   try {
-    const [{ mount }] = await Promise.all([import('/examples/anthill/page.mjs'), chartStyle()]);
+    const [{ mount }, compiledModule, bakedSprites] = await Promise.all([
+      import('/examples/anthill/page.mjs'), anthillModule(), anthillSprites(), chartStyle(),
+    ]);
     document.querySelector('.hero').prepend(backdrop);
     cover.after(wrapper);
     await mount(wrapper, {
       compact: true, fixedPopulation: 20, initialRest: 0,
       followOffset: 0, followZoom: 9, stageTarget: backdrop,
+      compiledModule, bakedSprites,
       onError: fail,
       onFollow() {
-        if (cover.hidden) return;
+        if (cover.hidden || start.dataset.failed !== undefined) return;
         wrapper.dataset.ready = '';
         backdrop.dataset.ready = '';
         if (document.activeElement === start) {
@@ -73,7 +90,28 @@ start.addEventListener('click', async (event) => {
       },
     });
   } catch (error) { fail(error); }
+}
+start.addEventListener('click', (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || start.dataset.failed !== undefined) return;
+  event.preventDefault();
+  startAnthill();
 });
+
+const nearHero = new IntersectionObserver(([entry]) => {
+  if (!entry.isIntersecting) return;
+  nearHero.disconnect();
+  // Let the page present its own content before fetching the simulation.
+  const afterPaint = async () => {
+    await document.fonts.ready;
+    requestAnimationFrame(() => {
+      if ('requestIdleCallback' in window) requestIdleCallback(startAnthill, { timeout: 500 });
+      else setTimeout(startAnthill);
+    });
+  };
+  if (document.readyState === 'complete') afterPaint();
+  else addEventListener('load', afterPaint, { once: true });
+}, { rootMargin: '120px' });
+nearHero.observe(start.closest('.hero__exhibit'));
 
 function exhibit(name, selector, position, title, load, controlsAbove = false) {
   const anchor = document.querySelector(selector);

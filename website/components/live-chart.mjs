@@ -91,15 +91,16 @@ export function liveChart(text, frame) {
   for (const [name, value] of Object.entries({ interactive: 'false', announce: 'off', warnings: 'off' })) view.setAttribute(name, value);
   frame.append(view);
   view.addEventListener('scxml-load', () => fit(view, frame));
-  new ResizeObserver(() => fit(view, frame)).observe(frame);
   let mirror = null;
+  let ready;
   const chart = {
     view,
+    get ready() { return ready; },
     /** A new actor: nothing lit until show(). */
     restart() {
       mirror = new Mirror(model);
       view.session = mirror;
-      fit(view, frame);
+      ready = fit(view, frame);
     },
     /** The actor is in `value` (actor.state's), after receiving the events named in `received`. */
     show(value, received = []) {

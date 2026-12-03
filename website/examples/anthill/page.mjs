@@ -28,7 +28,7 @@ const FOLLOW_ZOOM = 8; // the least zoom while following, so the ant is seen
 export async function mount(root, {
   initialPopulation = DEFAULT, fixedPopulation, initialRest = REST,
   followOffset = .19, followZoom = FOLLOW_ZOOM, allowSoftwareWebGL = false, compact = false,
-  stageTarget, onFollow, onError,
+  stageTarget, bakedSprites, compiledModule, onFollow, onError,
 } = {}) {
   if (fixedPopulation !== undefined && (!Number.isInteger(fixedPopulation) || fixedPopulation < 2 || fixedPopulation % 2 !== 0 || fixedPopulation > POPULATIONS.at(-1))) {
     throw new RangeError('Set an even population between 2 and 4,000,000 ants');
@@ -103,7 +103,7 @@ export async function mount(root, {
   showRest();
 
   const antArtwork = await (await fetch('/assets/brand/ant.svg')).text();
-  const sprites = await atlas(antArtwork, colors.colony);
+  const sprites = bakedSprites ?? await atlas(antArtwork, colors.colony);
   const closeUp = followRig(antArtwork, stage);
   const paint = terrain.getContext('2d');
   const plates = HILLS.map((_, colony) => mound(60 + colony));
@@ -156,7 +156,6 @@ export async function mount(root, {
     const display = await showPanel();
     if (world !== state || request !== requests) return;
     display.follow(slot, colony);
-    onFollow?.();
     state.follow = { slot, colony, report: null };
     state.workers.forEach((worker, c) => worker.postMessage({ follow: c === colony ? slot : null }));
     state.renderer.focus(slot);
@@ -173,9 +172,15 @@ export async function mount(root, {
   }
   function followed(state, report) {
     if (!state.follow || report.slot !== state.follow.slot) return;
+    const first = !state.follow.report && !state.follow.ended;
     if (report.ended) state.follow.ended = true; // the view stays where it died
     else state.follow.report = report;
     panel?.show(report);
+    if (first && panel && onFollow) {
+      panel.ready.then(() => {
+        if (world === state && state.follow?.slot === report.slot) onFollow();
+      });
+    }
   }
 
   function begin() {
@@ -197,7 +202,7 @@ export async function mount(root, {
     terrain.after(canvas);
     status.textContent = `Hatching ${number.format(count)} ants…`;
     const current = world = launch({
-      population: count, rest: RESTS[restSlider.value], renderer,
+      population: count, rest: RESTS[restSlider.value], renderer, compiledModule,
       onProgress: (done) => { status.textContent = `Hatching ${number.format(count)} ants… ${Math.round(done * 100)}%`; },
       onError: (error) => {
         status.textContent = `The simulation stopped: ${error}`;
@@ -229,6 +234,7 @@ export async function mount(root, {
   function settle() {
     view.cx = clamp(view.cx, WIDTH / 2 / view.scale, WIDTH - WIDTH / 2 / view.scale);
     view.cy = clamp(view.cy, HEIGHT / 2 / view.scale, HEIGHT - HEIGHT / 2 / view.scale);
+    if (compact) return;
     zoomLevel.textContent = `${view.scale < 10 ? view.scale.toFixed(1).replace(/\.0$/, '') : Math.round(view.scale)}×`;
     zoomOut.disabled = view.scale <= 1;
     zoomIn.disabled = view.scale >= MAX_ZOOM;
@@ -339,7 +345,7 @@ export async function mount(root, {
 
   // The hills' and the field's numbers, after every frame of both colonies.
   function show(state) {
-    if (!state.ready) return;
+    if (compact || !state.ready) return;
     const { stats } = state;
     const ants = antsOf(state);
     hills.replaceChildren(...stats.colonies.map((c, i) => el('span', { class: `anthill__hill anthill__hill--${i + 1}` },
@@ -352,7 +358,7 @@ export async function mount(root, {
 
   // Once a second, each cost chart takes its latest value.
   let frames = 0;
-  setInterval(() => {
+  if (!compact) setInterval(() => {
     const state = world;
     if (!state?.ready) { frames = 0; return; }
     costs.actors.push(antsOf(state) + 2);
@@ -364,13 +370,19 @@ export async function mount(root, {
     frames = 0;
   }, 1000);
 
-  function draw() {
+  const narrow = matchMedia('(max-width: 700px)');
+  let lastFrame = 0;
+  function draw(time) {
     requestAnimationFrame(draw);
     if (!visible || (stageTarget && !stage.clientWidth)) return;
+    const compactMobile = compact && narrow.matches;
+    if (compactMobile && time - lastFrame < 32) return;
+    lastFrame = time;
+    const maxWidth = compactMobile ? WIDTH : Infinity;
     frames++;
     const state = world;
     if (state?.ready) {
-      fit(state.canvas, state.renderer.kind === 'webgl');
+      fit(state.canvas, state.renderer.kind === 'webgl', maxWidth);
       // The simulation's time now: the last frame's, moved on by the wall
       // clock at the simulation's speed, never past the next frame.
       const t = now(state);
@@ -385,7 +397,7 @@ export async function mount(root, {
       }
       state.renderer.draw(t, state.antSize, view);
     }
-    fit(terrain, true);
+    fit(terrain, true, maxWidth);
     paint.setTransform(1, 0, 0, 1, 0, 0);
     paint.clearRect(0, 0, terrain.width, terrain.height);
     const xScale = view.scale * terrain.width / WIDTH, yScale = view.scale * terrain.height / HEIGHT;
