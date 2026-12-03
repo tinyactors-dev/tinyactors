@@ -3,14 +3,19 @@
 **Status:** Accepted (2026-12-03). The maintainer decided the principle and
 decisions 1 to 7 below. Decisions 8 to 14 answer the open questions
 that followed. Decision 4's mechanism was revised after a fresh agent's
-refutation ("Refutation of decision 4"). Nothing is open. The work has not
+refutation ("Refutation of decision 4"). Decision 14 was revised after a
+spike of QuickJS's module loader: QuickJS loads `.mjs` modules too, and
+the compiler only records a declaration. One question is open there: a
+conflict between the bindings' rule that a host has no resolver and the
+resolver QuickJS's datamodel needs at `chart_attach`. The work has not
 started. The options
 considered before the principle are kept in "Discarded alternatives".
 
 **Touches:**
 
-- tinyactors-core: the vendoring task, `third_party/quickjs-ng` and
-  `src/datamodel_ecmascript/`;
+- tinyactors-core: the vendoring task, `third_party/quickjs-ng`,
+  `src/datamodel_ecmascript/`, `src/compile/` and the command line's
+  `run` and `serve` (`tools/tinyactors/`);
 - tinyactors-napi: `src/datamodel/`, `src/compile.c`, `src/host.c`,
   `wasm/lib/`, `lib/convenience.mjs`, `index.d.ts`, the tests, the
   examples, the README, `docs/guide/` and `AGENTS.md`;
@@ -250,47 +255,99 @@ chart.
         resolver as it is read (`tinyactors-cpython/src/compile.c:119-120`),
         so errors come at compile time, and its `def`s become the chart's
         methods. Decision 6 removes this.
-    - **The rule, decided in the compiler** and written into the image,
-      so that an image means the same in every binding: images are
-      bytes, and one compiled by Python runs under Node.
+    - **The rule, decided in the compiler, which stays dumb** (the
+      maintainer, 2026-12-03: "keep the compiler necessarily dumb"; the
+      datamodel abstraction does the work). The compiler reads a suffix
+      and records a declaration. It does not look at the chart's
+      datamodel, does not call the resolver for a module, and parses no
+      JavaScript or Python. `tinyactors compile` makes the same image as
+      every binding does, and an image compiled by Python runs under
+      Node.
 
-      | The chart's datamodel | `src` ends in | Then |
+      | `src` ends in | On | Then |
       |---|---|---|
-      | `"ecmascript"` | `.mjs` | a compile error, for now: QuickJS would need a loader that finds a module's imports in the image (below) |
-      | `"ecmascript"` | anything else | today's meaning: the text, run as global code for each session |
-      | a runtime's (`"node"`, `"browser"`, `"python"`, `"cloudflare"`) | a module suffix: `.mjs`; `.py` | a module declaration: the image keeps the name as written and the chart's file, as a new expression kind (`TA_EXPRESSION_MODULE`), and the resolver is not called |
-      | a runtime's | anything else (`.js`) | the text, run as a function body for each session (decision 5) |
-      | any | any, on a `<script>` in executable content | a module suffix is a compile error: a module is declared at the chart's top level only |
+      | a module suffix: `.mjs`; `.py` | a chart-level `<script>` | a module declaration: the image keeps the name as written and the chart's file, as a new expression kind (`TA_EXPRESSION_MODULE`); the resolver is not called |
+      | anything else (`.js`) | a chart-level `<script>` | today's meaning: the resolver's text is the script |
+      | a module suffix | a `<script>` in executable content | a compile error: a module is declared at the chart's top level only |
 
       The table of module suffixes is core's, short and extended by a
-      commit (a `.rb` for a later binding). A suffix names a language,
-      and a binding refuses at `chart_attach` a module whose suffix it
-      cannot load (`"node"` and a `.py` file).
+      commit (a `.rb` for a later binding). A suffix names a language, and
+      each datamodel refuses at `chart_attach` a module whose suffix it
+      cannot load: QuickJS a `.py`, `"node"` a `.py`, `"python"` a `.mjs`.
+      What a `.js` text means is the datamodel's: global code for each
+      session on QuickJS, a function body in a runtime's (decision 5).
     - **The name** a chart calls a module by is its file's base name
       (`lib/pricing.mjs` is `pricing`). The compiler refuses one that is
       not an identifier, and the host refuses two files with one base
       name.
-    - **Loading is the application's, before the host:**
-      - `await importModules(compiled, dir)` in the convenience layer
-        imports each declared file relative to its chart, confined to
-        `dir` as `compileDir`'s resolver is, and returns the map for
-        `modules`;
-      - Python's `import_modules` imports with `importlib`;
-      - a Worker passes a map of static imports.
-    - **What a chart sees:** the host's whole `modules` map (decision
-      11), whatever it declares. A chart's declaration adds a check: a
-      declared module missing from the host's map is refused at
-      `chart_attach`, naming the chart and the file. A chart that
-      declares nothing calls what the host has, and finds a missing one
-      at evaluation.
-    - **QuickJS and `.mjs`, later:** QuickJS evaluates modules
-      (`JS_EVAL_TYPE_MODULE`), but a module's own `import`s need a loader
-      (`JS_SetModuleLoaderFunc`) that finds them in the image. The
-      compiler cannot list them without parsing JavaScript. One way is
-      for the compile call to compile each module with QuickJS
-      (`JS_EVAL_FLAG_COMPILE_ONLY`) and fetch what it requests. That is
-      for a proposal of its own; until then `.mjs` is refused there, with
-      a message that says so.
+    - **Each datamodel loads what its charts declare, at `chart_attach`:**
+      - **QuickJS** (`"ecmascript"`) loads a `.mjs` with the engine's own
+        module loader. `ta_datamodel_ecmascript_config` gains a resolver,
+        a `ta_resolve_function` and its context: the compile call's type,
+        so `ta_runtime_resolve` serves the command line and a binding
+        passes the resolver its compile call takes. At `chart_attach` the
+        datamodel calls it for the declared file, relative to the chart's
+        file, and compiles the text as a module
+        (`JS_EVAL_TYPE_MODULE`). The engine then asks for each `import`
+        through the hook (`JS_SetModuleLoaderFunc2`,
+        `third_party/quickjs-ng/quickjs.h:1225`), and the hook calls the
+        same resolver relative to the importing file. The engine parses;
+        nothing of ours reads JavaScript. A file that cannot be read, a
+        syntax error and a missing import refuse the attach, with the
+        engine's message naming the file. The resolver is called only at
+        `chart_attach` (a host's creation, `addImage`, a restore), never
+        in a run, so it is not the run-time fetch that `TA_EFFECT_REQUEST`
+        stands for, which stays decided later.
+      - **A runtime's datamodel** loads nothing itself: the application
+        imports the files before the host. `await importModules(compiled,
+        dir)` in the convenience layer imports each declared file relative
+        to its chart, confined to `dir` as `compileDir`'s resolver is, and
+        returns the map for `modules`; Python's `import_modules` imports
+        with `importlib`; a Worker passes a map of static imports. A
+        declared module missing from the host's map is refused at
+        `chart_attach`, naming the chart and the file.
+    - **What a chart sees:** on a runtime's datamodel, the host's whole
+      `modules` map (decision 11), whatever it declares; a chart that
+      declares nothing finds a missing module at evaluation. On QuickJS,
+      the modules its chart declares, each as a read-only namespace on the
+      chart's object, the sessions' prototype (decision 3).
+    - **What a QuickJS module is,** from the spike (Evidence):
+      - **one instance per host:** the engine keeps a module per context,
+        and decision 3 makes one context per host, so a module's top-level
+        bindings are shared by every session of every chart that declares
+        it. A second chart declaring the same file loads nothing.
+      - **its functions see the calling session's names:** a global name
+        in a module (`tries`) is looked up on the context's global at each
+        call, which is the session's while it runs. A module's function
+        reads and writes the calling session's `<data>` by name, and
+        `this` is the module's namespace, not the session as in a
+        runtime's datamodel (decision 4).
+      - **strict:** a write to a name no session declares throws a
+        `ReferenceError`, the evaluation's `error.execution`, as a
+        strict expression's does. A chart cannot replace a module's
+        export.
+      - **not in a blob or a snapshot:** hibernation writes a session's
+        own names, and a session variable that holds a module's function
+        cannot be stored (`JS_WriteObject`: "unsupported object class"),
+        so the session stays resident, as with any function today. A
+        restore attaches the charts again (`datamodel_ecmascript.h:160-170`),
+        which reads and evaluates the modules again: their top-level state
+        starts over, from the files as they are at the restore. The README
+        says that state which must survive belongs in `<data>`.
+    - **A conflict between two rules, named:** both bindings' rule "the
+      resolver lives only at compile time: the Host has none"
+      (`tinyactors-napi/AGENTS.md`, "Layers and the resolver";
+      `tinyactors-cpython/AGENTS.md`, "What not to build") against this
+      decision, which gives QuickJS's datamodel a resolver at
+      `chart_attach`. Recommended: the resolver is an option of the
+      QuickJS datamodel (`quickjs: {resolver}` in Node, which has the
+      `quickjs` option already; its counterpart in Python), not of the
+      host, called only while a chart is attached, and the rule is
+      reworded to "the host fetches nothing in a run". The alternatives,
+      not chosen: the compiler puts the module's text in the image (it
+      would have to parse imports, or allow a module of one file only),
+      or the application passes the texts (it cannot know a module's
+      imports without parsing either).
 
 ## How it will be built
 
@@ -342,7 +399,11 @@ Adopted.
      - core's compiler reads the suffix of a chart-level `<script src>`
        and writes a module declaration (`TA_EXPRESSION_MODULE`: the name
        as written and the chart's file) into the image, with the
-       refusals of decision 14's table;
+       refusals of decision 14's table, and nothing else;
+     - QuickJS's datamodel takes a resolver in its config and loads a
+       chart's declared `.mjs` and its imports at `chart_attach` through
+       the loader hook; `tinyactors run` and `serve` pass
+       `ta_runtime_resolve`, the bindings their compile resolvers;
      - `modules` on the Host in both bindings, typed in `index.d.ts` and
        listed in each `docs/api-map.md`, with `importModules` and
        `import_modules`;
@@ -360,6 +421,12 @@ Adopted.
        - a call to the host from a module is refused;
      - core's compile tests for each row of decision 14's table, and an
        image with a declaration read back by `ta_image_expression`;
+     - core's tests of a QuickJS chart with a module: its imports loaded
+       through the resolver, a missing import and a syntax error refusing
+       the attach, two sessions reading and writing their own `<data>`
+       from one module function, the module's state shared by them, a
+       hibernation and a snapshot round trip (its state starts over), and
+       the W3C suite unchanged;
      - `importModules` under node, bun and in Chromium, confined to its
        directory;
      - a declared module missing from the host's map refused at
@@ -1121,6 +1188,22 @@ lets a host hold millions of them.
   realm or in a `vm` context, and a bound async function, each read their
   own tag; a plain function that returns a promise reads
   `[object Function]`.
+- QuickJS modules (`docs/research/quickjs-session-globals/modules.c`,
+  2026-12-03, clang 22 against a copy of the vendored quickjs-ng 0.17.0
+  with `quickjs.patch`): a chart's module `pricing.mjs` importing
+  `./tax.mjs` and `./util/round.mjs`, which imports `../tax.mjs` again,
+  was loaded through `JS_SetModuleLoaderFunc2` with two calls of the
+  hook, each import once, the names resolved relative to the importing
+  file by the engine's default normalizer; a second chart declaring the
+  same file made no call; a missing import refused with "could not load
+  module 'charts/lib/missing.mjs'". With two session globals swapped in
+  turn, a module function read 0 and 10, and wrote 1, 2 and 11, each
+  session's own `tries`; a module-level counter counted both sessions'
+  calls; an undeclared write threw a `ReferenceError`; a chart's write to
+  `pricing.total` was ignored in sloppy code and a `TypeError` in strict;
+  `JS_WriteObject` of a module function failed with "unsupported object
+  class". What a restore does with module state was read from
+  `datamodel_ecmascript.h`, not run.
 - Cloudflare Workers and code generation: the web standards page and the
   compatibility flags of Cloudflare's documentation (read 2026-12-03),
   not tried on a Worker.
