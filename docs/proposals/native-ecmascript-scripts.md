@@ -1,6 +1,6 @@
 # The native "ecmascript" datamodel: scripts as JavaScript runs them
 
-**Status:** Proposed (the page design refuted; decision 1 recommended)
+**Status:** Proposed (option H recommended; the page design and option G refuted)
 
 **Touches:** tinyactors-napi (`src/datamodel/realm.js`, `src/datamodel/datamodel.c`,
 `src/datamodel/realms.c`, `src/compile.c`, `wasm/lib/datamodel.mjs`, `wasm/lib/compile.mjs`,
@@ -171,6 +171,162 @@ host stays.
 Each of these steps needs to know the declarations without running the
 script. That is why `declarations` was introduced, and why it parses by
 trial.
+
+## What users write: Qt, XState and this repository
+
+Before choosing a meaning, three sources were read (2026-12-03):
+
+- **Qt SCXML's examples** (github.com/qt/qtscxml, `dev` and `5.15`):
+  - Chart-level scripts hold helper functions only, never state; state is
+    always `<data>`.
+  - The helpers read and write `<data>` by free name: sudoku's `play()`
+    pushes onto `undoStack` and assigns `currentState`.
+  - Scripts in executable content are one-line calls of a helper.
+  - No example uses a top-level `var` as state.
+  - The C++ datamodel makes the same split: methods are the helpers and
+    members are the state.
+- **XState** (stately.ai docs; the xstate examples; coder/coder):
+  - Logic stays with the machine, mostly inline: guards, assigns and
+    small helpers.
+  - The application supplies effects (actors, services) by name.
+  - Context is JSON: "you cannot persist functions, classes, or other
+    non-serializable values".
+- **This repository:**
+  - 160 of 395 charts have scripts.
+  - 93 of those scripts load a `.js` file with `src`. The shared ones
+    dominate: `policy.js` in 33 charts, `server-common.js` in 32.
+  - Top-level `var`s are mostly constants.
+  - elevator-control keeps its helpers in `<data>`. Today's helpers cannot
+    see session variables, so they take everything as arguments, and that
+    keeps every car actor from hibernating.
+
+What this rules out:
+
+- **The application supplying helpers by name** (an option E): neither Qt
+  nor XState moves logic out of the chart, and effects already come from
+  the application through services and I/O processors.
+- **Helpers that cannot see the session**, which is today's rule: Qt's
+  sudoku pattern fails on today's native datamodel (measured on the
+  addon) and passes on quickjs.
+
+## Option G, refuted: a chart-level script is the chart's module
+
+The script runs once for each chart, its top-level names all belong to the
+chart, and helpers see the session through a proxy. A fresh agent's
+refutation (`refute3/`) confirmed these breaks:
+
+1. **W3C 303 fails.** A `var` in executable content is local, so the
+   `<data>` keeps 2.
+2. **A chart-level `var` becomes a frozen constant**, while W3C 304 says it
+   is "accessed like any other part of the data model".
+3. **Module state is shared across sessions and lost on hibernation.**
+4. **Helpers cannot see `_event`, `In()`, `_sessionid` or `_name`** unless
+   the proxy names them.
+5. **An async helper resumes after its evaluation** with no session, which
+   is an unhandled rejection.
+6. **A chart-level script that writes `<data>` throws at load.** Both
+   elevator-control charts do this.
+7. **Builtin-named helpers are missed** (`function escape`), because only
+   new keys are compared.
+
+Fixes 1 to 3 turn G back into SCXML's meaning: chart-level statements run
+for each session, and a script's variables are the session's. That meaning
+is the Python binding's.
+
+## Option H (recommended): the Python binding's model, in JavaScript
+
+The `"python"` datamodel already has the meaning that Qt's users and
+XState's users expect, with path:line evidence in
+`tinyactors-cpython/src/datamodel/support.py`:
+
+- its `def`s are the chart's methods, compiled once for each chart
+  (support.py:710, 753-762);
+- the methods read and write the session's variables by free name, and see
+  `_event` and `In()` (support.py:535, 546-550, 598-599);
+- a script's other statements run for each session, and every name a
+  script assigns is a session variable, `None` until set, carried by
+  hibernation, migration and snapshots (support.py:721-735;
+  `tests/test_datamodel.py:28-59`).
+
+It reaches this by rewriting each name with Python's own `ast`. JavaScript
+has no parser in the standard library, and the binding may not write one.
+H reaches the same meaning with the engine:
+
+1. **Names: one reading by the engine** (option A's reading, cached by
+   text), comparing property values before and after, not only keys, so a
+   helper named like a builtin is found.
+2. **A chart-level script's functions and classes are the chart's
+   helpers**, made once for each chart.
+   - Each helper is made again from its own text
+     (`Function.prototype.toString`), inside `with (proxy)` and
+     `with (helpers)`. No sibling declaration of its script shadows the
+     session's names, and helpers call each other by name.
+   - The proxy, one for each chart, answers for the chart's session names:
+     `<data>`, the scripts' variables, `_event`, `_sessionid`, `_name`,
+     `_ioprocessors` and `In`. It forwards to the session being evaluated.
+3. **Every other top-level name of a script is a session variable**: `var`,
+   and at chart level `let` and `const`, which are written back after the
+   run. They hibernate as `<data>` does. A script's statements run for each
+   session, chart-level ones when it starts, as SCXML says and as today.
+4. **Scripts in executable content and all expressions** are strict
+   functions inside `with (scope)`, as today, including their `var`s (W3C
+   303).
+5. **Refused at load: async functions and generators as helpers**, which
+   would resume with no session. Python refuses `await` and `yield` the same
+   way.
+
+What H changes against today:
+
+- the trial parsing goes, so compiling policy.js falls from 2.6 s to 44 ms
+  and attaching from 0.9 s to 2 ms;
+- the refusal of `let` and `const` and its compile warnings go: chart-level
+  ones are session variables, as Python's assignments are;
+- helpers see the session, which reverses the rule "helpers see no session
+  variable" and its tests.
+
+Results on the same charts, prototypes (`options/mini.mjs`, option
+`python`), today's prototype matching the real addon on each chart:
+
+| Chart | Today | 1 | D | E | G | **H** | Python binding | QuickJS |
+|---|---|---|---|---|---|---|---|---|
+| W3C 302/304: a chart-level `var` | ✓ | ✓ | ✗ | ✗ | ✓ | **✓** | ✓ | ✓ |
+| W3C 303: a script's `var` on `<data>` | ✓ | ✓ | ✗ | ✗ | ✗ | **✓** | ✓ (as `Var1 = 1`) | ✓ |
+| W3C 452: a chart-level constructor | ⊘ | ⊘ | ✗ | ✗ | ⊘ | **⊘** | (no `class`) | ✗ |
+| W3C 456 | ✓ | ✓ | ✓ | ✓ | ✓ | **✓** | ✓ | ✓ |
+| A helper in a `cond` | ✓ | ✓ | ✗ | ✓ | ✓ | **✓** | ✓ | ✓ |
+| A helper and a `const` beside it | ✗ | ✗ | ✗ | ✓ | ✓ | **✓** | ✓ | ✓ |
+| Helpers calling each other, reading a sibling `const` | ✗ | ✗ | ✗ | — | ✓ | **✓** | ✓ | — |
+| Qt sudoku: a helper writes `<data>` by name | ✗ | ✗ | ✗ | ✗ | ✓ | **✓** | ✓ | ✓ |
+| A helper counting in a chart-level `var`, per session | ✗ | ✗ | ✗ | — | ✗ | **✓** | ✓ | — |
+| A counter in a chart-level `var` | ✓ | ✓ | ✗ | ✗ | ✗ | **✓** | ✓ | ✓ |
+| elevator-control: a helper in `<data>` | ⊘ | ⊘ | ⊘ | ⊘ | ✗ | **⊘** | — | ⊘ |
+| policy.js | ✓ | ✓ | ✗ | ✓ | ✓ | **✓** | — | ✓ |
+
+Legend: ✓ passes, ✗ fails, ⊘ passes but the session cannot hibernate,
+— not run. The Python column is the Python agent's run of the same charts
+written in Python, on the built extension. Under H, elevator-control can
+write its helpers as functions over `<data>`, which hibernate.
+
+Costs and open questions:
+
+- **A free-name read through the proxy costs about 175 ns, against 1 ns as
+  an argument** (refutation), only inside helpers. That is 0.1 to 0.3 µs a
+  helper call in `spike8.mjs`.
+- **Each helper is compiled twice when a chart attaches**: 168 for
+  policy.js, 2 ms in total.
+- **In a Worker the reading has no fresh global** (`realms.mjs:8-10`).
+  Either keep today's trial parse there, or carry the names from the
+  compile call. Unverified.
+- **A helper kept in `<data>`** (a closure) still resolves through the
+  proxy to the session evaluating it. That is safe only because copying
+  refuses functions, so no closure leaves its chart.
+- **Differences from Python that remain:**
+  - a `def` in executable content is a chart method in Python, while a
+    `function` there is the run's own in H;
+  - Python refuses `class`, `lambda` and `try`, a choice of its
+    allow-list.
+  
+  Neither changes what a chart means for state.
 
 ## Option A: keep the meaning, make the analysis fast
 
@@ -368,37 +524,15 @@ lets a host hold millions of them.
 
 ## Decisions
 
-1. **Read a script as a page reads it, and keep what it means today**
-   (recommended). This is option A without its fallbacks, because the
-   reading becomes the definition:
-   - The engine lists a script's declarations by instantiating it as
-     strict global code in a scratch context: one parse, cached by the
-     script's text.
-   - A top-level `return` or `new.target` is then a syntax error at
-     compile time, as it is in a `<script>` on a page. No chart in the
-     suite, the examples or corpo-oauth has one.
-   - A `var` named like a builtin (`var Object`) stays the script's own
-     rather than the session's.
-   - Statements still run for each session inside `with (scope)`, so
-     `<data>`, `_sessionid` and `In()` work in a chart-level script, as
-     SCXML and `examples/elevator-control` need.
-   - Functions stay the chart's helpers, and a `var` stays the session's.
-   - It deletes `parses`, the candidates' regular expression and the
-     trial parsing, and fixes the Unicode-escape bug. The compile call
-     falls from about 30 s to milliseconds on the lab image, and so does
-     each native host's attach.
-   - Still open: the wasm package's scratch global on a page (an
-     iframe) and in a Worker.
-2. The page design, after fixes for each refuted point. It loses
-   per-session statements, and a `let` or `class` stays shared and
-   writable, so it meets fewer expectations than today.
-3. Option C: make quickjs the default.
-4. Leave it, and document `{datamodel: "quickjs"}` for charts with large
-   scripts.
-5. Option D: a script is a function body. Its meaning is the smallest,
-   and it deletes the most code. Four of the six W3C script tests become
-   native deviations, every chart with helpers is rewritten, and a
-   session that keeps helpers in `<data>` can no longer hibernate.
+1. **H: the Python binding's model in the native datamodel** (recommended).
+   Chart helpers see the session; a script's variables are the session's;
+   statements run for each session. The engine reads the names. The Python
+   binding needs no change. W3C 302, 303, 304, 452 and 456 keep passing.
+   It changes the rule and tests "helpers see no session variable" and
+   "let, const and class refused", and the compile warnings go.
+2. Option 1 only: today's meaning, fast. Qt's sudoku pattern keeps
+   failing, and helpers keep taking everything as arguments.
+3. G, D, E or quickjs as the default: each refuted or more costly above.
 
 ## Refutation
 
@@ -473,7 +607,9 @@ A second fresh agent checked the page design on 2026-12-03
   - `spike4.mjs` is `realm.js`'s `declarations`, copied and timed.
   - `refute/cmp.mjs` is the refutation's comparison.
   - `spike5.mjs` is the page design.
-  - `spike6.mjs` is option D.
+  - `spike6.mjs` is option D; `spike7.mjs` and `spike8.mjs` the session proxy and its cost.
+  - `options/` runs every option on the same charts: `real.mjs` (the addon, native and quickjs), `mini.mjs` (prototypes), `scenarios.mjs`.
+  - `refute3/` is G's refutation; `python/t.py` the Python binding's run.
   - `spike.mjs` and `spike2.mjs` are option B: the contexts' memory, a
     sloppy against a strict `with`, and the freeze.
 - Code: the paths above, read at `e361833c`.
