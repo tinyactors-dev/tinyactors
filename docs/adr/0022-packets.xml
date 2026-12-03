@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The work packets of ADR 0022 ("ecmascript" is QuickJS; each runtime has
-     a datamodel of its own). Schema: docs/adr/packets.rng.
+     a datamodel of its own). Structure: docs/adr/packets.xsd; the rules
+     between elements (references, every surface changed by a packet, no
+     cycle in `after`, a breaking surface in a `!` commit, a landed
+     packet's record): docs/adr/packets.sch.
 
-     Check:
-       xmllint - -noout - -relaxng docs/adr/packets.rng docs/adr/0022-packets.xml
-     Surfaces no packet names (should print []):
-       python3 -c 'import xml.etree.ElementTree as e; d=e.parse("docs/adr/0022-packets.xml");
-         used={s for p in d.iter("packet") for s in (p.get("surfaces") or "").split()};
-         print([s.get("id") for s in d.iter("surface") if s.get("id") not in used])'
+     Check both with sxml:
+       sxml validate - -schema=docs/adr/packets.xsd - -schematron=docs/adr/packets.sch docs/adr/0022-packets.xml
      (without the spaces between the dashes).
 
      Edit with XML tools or one element at a time, and check after each

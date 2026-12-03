@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The structure of an ADR's work packets (docs/adr/NNNN-packets.xml).
+     The rules between elements (what each reference names, every surface
+     changed by a packet, no cycle in `after`, a breaking surface in a `!`
+     commit) are in docs/adr/packets.sch.
+
+     Check a file with sxml:
+       sxml validate - -schema=docs/adr/packets.xsd - -schematron=docs/adr/packets.sch docs/adr/NNNN-packets.xml
+     (without the spaces between the dashes; xmllint's - -schema checks
+     this file too, not the Schematron).
+
+     A packet is one piece of work a session can take and finish: what it
+     touches, how the thing works today, how it works once the packet is
+     done (written in the present tense, as if built), the steps, and the
+     checks that say it is done. Packets are ordered by phases; `after`
+     names the packets that must land first. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:element name="packets">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="paragraphs"/>
+        <xs:element name="rules" type="rules"/>
+        <xs:element name="surfaces" type="surfaces"/>
+        <xs:element name="phases" type="phases"/>
+        <xs:element name="questions" type="questions"/>
+        <xs:element name="candidates" type="candidates"/>
+        <xs:element name="out-of-scope" type="items"/>
+      </xs:sequence>
+      <xs:attribute name="adr" type="xs:string" use="required"/>
+      <xs:attribute name="title" type="xs:string" use="required"/>
+      <xs:attribute name="status" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="accepted"/>
+            <xs:enumeration value="in-progress"/>
+            <xs:enumeration value="done"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="updated" type="xs:date" use="required"/>
+      <xs:attribute name="proposal" type="xs:string" use="required"/>
+      <xs:attribute name="read-at" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- Prose: text with code, paths and references to ids in the file. -->
+  <xs:complexType name="prose" mixed="true">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="code" type="xs:string"/>
+      <xs:element name="path" type="xs:string"/>
+      <xs:element name="ref">
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="xs:string">
+              <xs:attribute name="to" type="xs:IDREF" use="required"/>
+            </xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
+      </xs:element>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="paragraphs">
+    <xs:sequence>
+      <xs:element name="p" type="prose" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="items">
+    <xs:sequence>
+      <xs:element name="item" type="prose" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- What holds for every packet: commits, tests, refutation. -->
+  <xs:complexType name="rules">
+    <xs:sequence>
+      <xs:element name="rule" maxOccurs="unbounded">
+        <xs:complexType mixed="true">
+          <xs:complexContent>
+            <xs:extension base="prose">
+              <xs:attribute name="id" type="xs:ID" use="required"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- Every public or stored item the ADR changes, once. -->
+  <xs:complexType name="surfaces">
+    <xs:sequence>
+      <xs:element name="product" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="surface" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="item" type="prose"/>
+                  <xs:element name="change" type="prose"/>
+                </xs:sequence>
+                <xs:attribute name="id" type="xs:ID" use="required"/>
+                <xs:attribute name="breaking" use="required">
+                  <xs:simpleType>
+                    <xs:restriction base="xs:token">
+                      <xs:enumeration value="yes"/>
+                      <xs:enumeration value="no"/>
+                      <xs:enumeration value="format"/>
+                      <xs:enumeration value="behaviour"/>
+                    </xs:restriction>
+                  </xs:simpleType>
+                </xs:attribute>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+          <xs:attribute name="name" type="xs:string" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="phases">
+    <xs:sequence>
+      <xs:element name="phase" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="goal" type="prose"/>
+            <xs:element name="packet" type="packet" maxOccurs="unbounded"/>
+            <xs:element name="gate" type="prose"/>
+          </xs:sequence>
+          <xs:attribute name="id" type="xs:ID" use="required"/>
+          <xs:attribute name="title" type="xs:string" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="ids">
+    <xs:restriction base="xs:IDREFS"/>
+  </xs:simpleType>
+
+  <xs:complexType name="packet">
+    <xs:sequence>
+      <xs:element name="title" type="xs:string"/>
+      <xs:element name="now" type="prose"/>
+      <xs:element name="then" type="prose"/>
+      <xs:element name="work">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="step" type="prose" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="done-when">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="check" maxOccurs="unbounded">
+              <xs:complexType mixed="true">
+                <xs:complexContent>
+                  <xs:extension base="prose">
+                    <xs:attribute name="kind" use="required">
+                      <xs:simpleType>
+                        <xs:restriction base="xs:token">
+                          <xs:enumeration value="test"/>
+                          <xs:enumeration value="suite"/>
+                          <xs:enumeration value="command"/>
+                          <xs:enumeration value="measure"/>
+                          <xs:enumeration value="grep"/>
+                          <xs:enumeration value="doc"/>
+                          <xs:enumeration value="review"/>
+                        </xs:restriction>
+                      </xs:simpleType>
+                    </xs:attribute>
+                  </xs:extension>
+                </xs:complexContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <!-- the projects whose `mise run test` the commit runs (root AGENTS.md, "What a change reruns") -->
+      <xs:element name="reruns" type="xs:string"/>
+      <xs:element name="unverified" type="prose" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:ID" use="required"/>
+    <xs:attribute name="status" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:token">
+          <xs:enumeration value="todo"/>
+          <xs:enumeration value="doing"/>
+          <xs:enumeration value="done"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="component" type="xs:string" use="required"/>
+    <!-- the decisions of the ADR it carries out, by number: "3 17" -->
+    <xs:attribute name="decisions" type="xs:string" use="required"/>
+    <xs:attribute name="after" type="ids"/>
+    <xs:attribute name="surfaces" type="ids"/>
+    <!-- the commit subject's type and scope: "refactor(core)!" -->
+    <xs:attribute name="commit" type="xs:string" use="required"/>
+    <xs:attribute name="landed" type="xs:string"/>
+  </xs:complexType>
+
+  <!-- Conflicts and gaps found while writing the packets, for the maintainer. -->
+  <xs:complexType name="questions">
+    <xs:sequence>
+      <xs:element name="question" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="ask" type="prose"/>
+            <xs:element name="option" maxOccurs="unbounded">
+              <xs:complexType mixed="true">
+                <xs:complexContent>
+                  <xs:extension base="prose">
+                    <xs:attribute name="n" type="xs:string" use="required"/>
+                    <xs:attribute name="recommended">
+                      <xs:simpleType>
+                        <xs:restriction base="xs:token">
+                          <xs:enumeration value="yes"/>
+                        </xs:restriction>
+                      </xs:simpleType>
+                    </xs:attribute>
+                  </xs:extension>
+                </xs:complexContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+          <xs:attribute name="id" type="xs:ID" use="required"/>
+          <xs:attribute name="blocks" type="ids" use="required"/>
+          <xs:attribute name="status" use="required">
+            <xs:simpleType>
+              <xs:restriction base="xs:token">
+                <xs:enumeration value="open"/>
+                <xs:enumeration value="decided"/>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- Work the ADR makes possible and does not decide. -->
+  <xs:complexType name="candidates">
+    <xs:sequence>
+      <xs:element name="candidate" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="title" type="xs:string"/>
+            <xs:element name="serves" type="prose"/>
+            <xs:element name="what" type="prose"/>
+            <xs:element name="costs" type="prose"/>
+            <xs:element name="unverified" type="prose" minOccurs="0"/>
+          </xs:sequence>
+          <xs:attribute name="id" type="xs:ID" use="required"/>
+          <xs:attribute name="opportunity" type="xs:string" use="required"/>
+          <xs:attribute name="needs" type="ids"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>
