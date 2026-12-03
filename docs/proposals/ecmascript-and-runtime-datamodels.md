@@ -10,7 +10,7 @@ travel in the image; a runtime's chart is bespoke, so its modules are
 the host's. "What changes on the surface" lists every public item the
 decisions change; its four questions are decided (decisions 16 to 19),
 and "Opportunities" lists what owning the portable datamodel in core
-makes possible (16 items). One question is open: decision 15's default. The work has not
+makes possible (16 items). Decision 15's default is decided too. The work has not
 started. The options
 considered before the principle are kept in "Discarded alternatives".
 
@@ -387,13 +387,11 @@ chart.
       modules. A host for charts it does not trust registers
       `ecmascript` only (`iot-rules`, the QuickJS guide), and the README
       says so.
-    - **Open: the default when it is absent.** Recommended: every
-      datamodel the package has (`ecmascript` and the runtime's), since
-      the common host runs the application's own charts, with the guide
-      and the README making an untrusted host list `ecmascript` alone.
-      The alternative, `ecmascript` alone by default, is safe for an
-      untrusted chart, and every application with a runtime chart then
-      names its datamodels.
+    - **Absent, it is `ecmascript` alone** (the maintainer, 2026-12-03):
+      safe for an untrusted chart by default, and an application with
+      runtime charts names its datamodels (`datamodels: {node: {}}`).
+      Today's Node host, which gets the native datamodel when it names
+      none, changes meaning: its upgrading text says to add the option.
 16. **A version-1 image is still read** (the maintainer, 2026-12-03): it
     is a version-2 image with an empty module table, so stored images,
     and the snapshots that hold them, keep working.
@@ -469,7 +467,7 @@ changelog (root `AGENTS.md`, "Releases and changelogs").
 
 | Item | Change | Breaking |
 |---|---|---|
-| `HostOptions.datamodel` (`'native' \| 'quickjs'`, `index.d.ts:486-491`) and `HostOptions.quickjs` (`QuickJSOptions`) | replaced by `HostOptions.datamodels` (decision 15); `QuickJSOptions` gains `realm` | yes |
+| `HostOptions.datamodel` (`'native' \| 'quickjs'`, `index.d.ts:486-491`) and `HostOptions.quickjs` (`QuickJSOptions`) | replaced by `HostOptions.datamodels` (decision 15), `ecmascript` alone when absent, so a host of native charts adds `datamodels: {node: {}}`; `QuickJSOptions` gains `realm` | yes |
 | `HostOptions.modules` | new (decision 4) | no |
 | `Host.restore(snapshot, charts, options)` | `datamodels` must hold every datamodel the snapshot's charts use; the snapshot's state holds both datamodels' rows | yes, for stored snapshots |
 | `host.quickjsHeapBytes`, `quickjsHeapBlocks` | defined on every open host, no longer `undefined` on a native one | behaviour |
@@ -495,7 +493,7 @@ nothing from the network: the texts are in the image.
 | Item | Change | Breaking |
 |---|---|---|
 | `Host(..., modules=)` | new (decisions 4, 6 and 9) | no |
-| `Host(..., datamodels=)` | new (decision 15): the datamodels a host registers, `"ecmascript"`'s with QuickJS's limits; today every host registers both | no |
+| `Host(..., datamodels=)` | new (decision 15): the datamodels a host registers, `"ecmascript"`'s with QuickJS's limits, `"ecmascript"` alone when absent; today every host registers both, so a host of `"python"` charts adds `datamodels={"python": {}}` | yes |
 | `def` in a `"python"` script; a `.py` `src` rewritten in the resolver (`src/compile.c:105-120`) | refused; a `.py` `src` is statements, rewritten with the chart's other code | yes |
 | `compile_charts`' diagnostics of a `.py` file | come when the chart is attached instead of at compile time | behaviour |
 | QuickJS's limits | none settable today (`src/host.c:759` passes the defaults); `datamodels={"ecmascript": {...}}` (decisions 15 and 18) | no |
