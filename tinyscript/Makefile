@@ -74,3 +74,7 @@ build/benchmark/%.o: $(QUICKJS)/%.c | build/benchmark
 
 build/benchmark/engines: bench/engines.c build/libtinyscript.a $(QUICKJS_OBJ)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -I$(QUICKJS) $^ -lm -pthread -o $@
+
+.PHONY: callgrind
+callgrind: build/benchmark/engines
+	sh bench/callgrind.sh ./build/benchmark/engines build/benchmark/callgrind

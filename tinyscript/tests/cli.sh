@@ -8,7 +8,7 @@ test "$("$binary" run examples/cli -- hello world)" = 'hello world'
 "$binary" compile -g --entrypoint index.ts --out "$scratch/build/" examples/cli
 test "$("$binary" run "$scratch/build/index.wasm" -- hello world)" = 'hello world'
 "$binary" disassemble "$scratch/build/index.wasm" > "$scratch/assembly"
-grep -q 'func 5 main' "$scratch/assembly"
+grep -q 'func 6 main' "$scratch/assembly"
 grep -q 'call 2' "$scratch/assembly"
 test "$("$binary" run examples/retry)" = 16
 printf '%s\n' 'export function main() { return 1.5 * (3 + 2); }' > "$scratch/number.js"
@@ -35,3 +35,19 @@ test "$("$binary" run "$scratch/graph")" = 12
 printf '%s\n' 'export function main() { if (false) { return 12; } }' > "$scratch/bad-return.js"
 if "$binary" run "$scratch/bad-return.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'all normal paths' "$scratch/error"
+cat > "$scratch/for.js" <<'SOURCE'
+export function main() {
+  let total = 0;
+  for (let index = 0; index < 8; index++) {
+    if (index === 2 || index === 4) {
+      continue;
+    }
+    if (index === 7) {
+      break;
+    }
+    total += index;
+  }
+  return total;
+}
+SOURCE
+test "$("$binary" run "$scratch/for.js")" = 15

@@ -32,10 +32,11 @@ static void ta_types(ta_writer *writer, const ta_image *image)
 {
     static const uint8_t number[] = {TA_NUMBER};
     static const uint8_t text[] = {TA_BOOLEAN, TA_BOOLEAN};
-    ta_write_unsigned(writer, image->count + 3);
+    ta_write_unsigned(writer, image->count + 4);
     ta_type(writer, (ta_bytes){number, sizeof number}, TA_VOID);
     ta_type(writer, (ta_bytes){text, sizeof text}, TA_VOID);
     ta_type(writer, (ta_bytes){0}, TA_NUMBER);
+    ta_type(writer, (ta_bytes){number, sizeof number}, TA_NUMBER);
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
         ta_type(writer, (ta_bytes){function->parameter_types, function->parameter_count}, function->result_type);
@@ -137,7 +138,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_section(&module, 2, &body);
     ta_write_unsigned(&body, image->count);
     for (uint32_t index = 0; index < image->count; ++index)
-        ta_write_unsigned(&body, index + 3);
+        ta_write_unsigned(&body, index + 4);
     ta_section(&module, 3, &body);
     ta_write_byte(&body, 1);
     ta_write_byte(&body, 0);
