@@ -504,10 +504,10 @@ main #start {
 }
 .hero:has(> .field-guide-anthill-backdrop) .field-guide-motion--ant {
   justify-self: end;
-  width: min(100%, 26rem);
+  width: min(100%, 30rem);
 }
 .field-guide-motion--ant .anthill__scene {
-  --field-chart-height: clamp(22rem, 34vw, 31rem);
+  --field-chart-height: clamp(35rem, 47vw, 44rem);
   min-height: calc(var(--field-chart-height) + 4.5rem);
 }
 .field-guide-motion--ant .anthill__status:not([data-error]) { display: none; }
@@ -526,6 +526,8 @@ main #start {
 .field-guide-motion--ant scxml-view {
   --scxml-color-scheme: light;
   --scxml-bg: var(--vellum-50);
+  --scxml-surface-2: var(--vellum-150);
+  --scxml-surface-3: var(--vellum-200);
   --scxml-fg: var(--graphite-900);
   --scxml-fg-muted: var(--graphite-600);
   --scxml-fg-subtle: var(--graphite-600);
@@ -550,6 +552,11 @@ main #start {
 .field-guide-motion--capacity .capacity-illustration { height: clamp(17rem, 27vw, 26rem); }
 .field-guide-motion--capacity .capacity-caption { display: grid; gap: .28rem; }
 .field-guide-motion--capacity .capacity-caption strong { font-family: var(--font-serif); font-size: 1.13rem; }
+.field-guide-motion--capacity .capacity-memory-link {
+  color: var(--pine-600);
+  font: 600 1em var(--font-mono);
+  white-space: nowrap;
+}
 .field-guide-motion--capacity .capacity-terminal .ta-schematic-node { stroke: var(--instrument-ink); }
 .field-guide-motion--capacity .capacity-terminal text,
 .field-guide-motion--capacity .capacity-network-label { fill: var(--instrument-ink); }
@@ -582,15 +589,20 @@ main #start {
   stroke: var(--motion-muted);
   stroke-dasharray: 4 3;
 }
-.field-guide-motion--deploy :is(.deploy-divider, .deploy-trace) {
+.field-guide-motion--deploy :is(.deploy-chart-wire, .deploy-trace) {
   fill: none;
   stroke: var(--motion-rule);
   vector-effect: non-scaling-stroke;
 }
 .field-guide-motion--deploy .deploy-trace.is-current { stroke: var(--motion-green); stroke-width: 1.7; }
-.field-guide-motion--deploy .deploy-chip-text { font: 500 15px var(--font-mono); fill: var(--instrument-ink); }
+.field-guide-motion--deploy :is(.deploy-chart-title, .deploy-address) { font: 500 17px var(--font-mono); fill: var(--instrument-ink); }
 .field-guide-motion--deploy .deploy-host-label { font: 500 19px var(--font-serif); fill: var(--instrument-ink); }
-.field-guide-motion--deploy .deploy-actor .ta-schematic-node { fill: var(--pine-100); }
+.field-guide-motion--deploy .deploy-sheet { fill: var(--vellum-150); }
+.field-guide-motion--deploy .deploy-actor-case { stroke: var(--pine-600); }
+.field-guide-motion--deploy .deploy-state { fill: var(--instrument-paper); stroke: var(--motion-muted); }
+.field-guide-motion--deploy .deploy-state.is-active { fill: var(--pine-100); stroke: var(--pine-600); stroke-width: 1.5; }
+.field-guide-motion--deploy .deploy-running-dot { fill: var(--pine-600); }
+.field-guide-motion--deploy .deploy-packet { stroke: var(--instrument-paper); stroke-width: 1.5; }
 .field-guide-motion--deploy .deploy-caption { font-family: var(--font-mono); font-size: .85rem; justify-content: center; text-align: center; }
 
 @media (min-width: 880px) {
@@ -612,6 +624,5 @@ main #start {
   .field-guide-anthill-backdrop { display: none; }
 }
 @media (max-width: 520px) {
-  .field-guide-motion--deploy .deploy-chip-text { font-size: 17px; }
   .field-guide-motion--property .pt-steps button { padding: .4rem; }
 }

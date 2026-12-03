@@ -141,7 +141,7 @@ function connectProcess(parent, drafting) {
 /** Three actors pass messages for a session, which is the unit repeated in one process. */
 export function capacityScene(host, {
   seconds = 19, depth = 6, connection = 'WebSocket session', openingSeconds = seconds * .79,
-  fillSeconds, drafting = false,
+  fillSeconds, drafting = false, memoryBenchmark,
 } = {}) {
   if (!Number.isInteger(depth) || depth < 2 || depth > 10) throw new RangeError('Use a cube depth of 2–10');
   const root = stage(host, 'capacity', 'WebSocket, request-response and Redis subscription actors combine into one session. Many browsers keep separate sessions in the same process, exchanging messages through the process and with Redis.');
@@ -199,7 +199,10 @@ export function capacityScene(host, {
   picture.append(process, exploded);
   const footer = node('div', 'motion__footer capacity-caption');
   const caption = node('span');
-  if (drafting) footer.append(node('strong', 'capacity-layer-key', 'Each layer is a statechart-backed actor'));
+  const key = drafting || memoryBenchmark ? node('strong', 'capacity-layer-key') : null;
+  if (key) footer.append(key);
+  const benchmark = memoryBenchmark && node('a', 'capacity-memory-link', memoryBenchmark.value);
+  if (benchmark) benchmark.href = memoryBenchmark.href;
   footer.append(caption);
   root.append(picture, footer);
 
@@ -247,9 +250,14 @@ export function capacityScene(host, {
     visibleUnits = count;
     if (count === 1) units[0].style.opacity = String(ease((t - .69) / .02));
     if (count > 1) units[0].style.opacity = '1';
+    const showMemory = benchmark && t >= .71;
     const currentCaption = t < .47 ? 'WebSocket · request / response · Redis subscription'
       : t < .71 ? `One ${connection}` : 'New connections add more sessions';
-    if (previousCaption !== currentCaption) caption.textContent = currentCaption;
+    if (previousCaption !== currentCaption) {
+      if (key) key.textContent = showMemory ? 'Small actors make room for more sessions' : 'Each layer is a statechart-backed actor';
+      if (showMemory) caption.replaceChildren(benchmark, ' ', memoryBenchmark.context);
+      else caption.textContent = currentCaption;
+    }
     previousCaption = currentCaption;
   });
 }

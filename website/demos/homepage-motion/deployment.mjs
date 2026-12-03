@@ -7,43 +7,64 @@ const descriptions = [
   'Migrate export.7 to v2 at the same address.',
 ];
 
-function label(value, x, y, className = '') {
-  const text = svg('text', { x, y, class: className, 'text-anchor': 'middle' });
+function label(value, x, y, className) {
+  const text = svg('text', { x, y, class: className });
   text.textContent = value;
   return text;
 }
 
-function chip(value, x, y, width, className = '') {
-  const mark = svg('g', { class: className, transform: `translate(${x} ${y})` });
-  const pins = 'M8-4v-5m9 5v-5m9 5v-5m0 43v5m-9-5v5m-9-5v5';
-  mark.append(
-    svg('rect', { x: 0, y: -4, width, height: 38, rx: 1, class: 'ta-schematic-node' }),
-    svg('path', { d: pins, class: 'ta-schematic-glyph' }),
-    label(value, width / 2, 20, 'deploy-chip-text'),
-  );
-  return mark;
+function position(x, y) {
+  return 'translate(' + x + ' ' + y + ')';
 }
 
-/** The two chart versions and the actors they host remain visible during each step. */
+// Open state nodes show the rules stored in a chart definition.
+function chartSheet(value, x, y) {
+  const sheet = svg('g', { transform: position(x, y) });
+  sheet.append(
+    svg('path', { d: 'M0 0H142L156 14V38H0ZM142 0V14H156', class: 'ta-schematic-node deploy-sheet' }),
+    svg('path', { d: 'M17 25L30 13H40M36 9L40 13L36 17', class: 'deploy-chart-wire' }),
+    svg('circle', { cx: 15, cy: 26, r: 3.25, class: 'deploy-state' }),
+    svg('circle', { cx: 44, cy: 13, r: 3.25, class: 'deploy-state' }),
+    label(value, 56, 24, 'deploy-chart-title'),
+  );
+  return sheet;
+}
+
+// An actor has an address and its own current state, marked in pine.
+function runningActor(address, x, y, active) {
+  const actor = svg('g', { class: 'deploy-actor', transform: position(x, y) });
+  const states = [26, 78, 130];
+  actor.append(
+    svg('rect', { width: 156, height: 66, rx: 1, class: 'ta-schematic-node deploy-actor-case' }),
+    svg('path', { d: 'M0 28H156M35 46H68M64 42L68 46L64 50M88 46H121M117 42L121 46L117 50', class: 'deploy-chart-wire' }),
+    svg('circle', { cx: 15, cy: 14, r: 3.5, class: 'deploy-running-dot' }),
+    label(address, 26, 19, 'deploy-address'),
+    ...states.map((cx, i) => svg('circle', { cx, cy: 46, r: 7, class: i === active ? 'deploy-state is-active' : 'deploy-state' })),
+    svg('circle', { cx: states[active], cy: 46, r: 2.5, class: 'deploy-running-dot' }),
+    svg('circle', { cy: 14, r: 3, class: 'ta-schematic-pad' }),
+  );
+  return actor;
+}
+
 export function deploymentScene(host, { seconds = 13 } = {}) {
-  const root = stage(host, 'deployment', 'Load a chart, start a new actor, route a message to the old actor, then migrate it.');
-  const picture = svg('svg', { viewBox: '0 0 560 302', class: 'deploy-plate ta-instrument__grid', 'aria-hidden': 'true' });
-  const hostLine = svg('rect', { x: 22, y: 80, width: 516, height: 209, rx: 1, class: 'deploy-host' });
-  const boundary = svg('path', { d: 'M280 117V265', class: 'deploy-divider' });
-  const incoming = chip('Compiled chart v2', 335, 24, 164);
-  const oldVersion = chip('Chart v1', 74, 135, 134);
-  const newVersion = chip('Chart v2', 352, 135, 134);
-  const actor = chip('export.7', 74, 208, 134, 'deploy-actor');
-  const spawned = chip('export.8', 352, 208, 134, 'deploy-actor');
+  const root = stage(host, 'deployment', 'The running host keeps both chart versions. Pine marks each actor’s current state. During migration, export.7 keeps its address and its state.');
+  const picture = svg('svg', { viewBox: '0 0 560 326', class: 'deploy-plate ta-instrument__grid', 'aria-hidden': 'true' });
+  const boundary = svg('rect', { x: 26, y: 66, width: 508, height: 244, rx: 1, class: 'deploy-host' });
+  const incoming = chartSheet('Chart v2', 344, 12);
+  const oldVersion = chartSheet('Chart v1', 60, 106);
+  const newVersion = chartSheet('Chart v2', 344, 106);
+  const actor = runningActor('export.7', 60, 167, 1);
+  const spawned = runningActor('export.8', 344, 167, 0);
   const paths = [
-    'M419 59V135',
-    'M419 170V204',
-    'M22 223H74',
-    'M208 223H283L323 263H352',
+    'M422 50V106',
+    'M422 144V167',
+    'M8 181H60',
+    'M216 181H266L282 197V231L302 251H344',
   ].map(d => svg('path', { d, class: 'deploy-trace' }));
-  const pulse = svg('circle', { r: 5.2, class: 'ta-schematic-pad' });
-  picture.append(hostLine, boundary, label('One running host', 280, 105, 'deploy-host-label'),
-    incoming, ...paths, oldVersion, newVersion, actor, spawned, pulse);
+  const pulse = svg('circle', { r: 4.5, class: 'deploy-running-dot deploy-packet' });
+  picture.append(boundary, label('One running host', 48, 91, 'deploy-host-label'), incoming,
+    svg('path', { d: 'M138 144V167M500 125H518V242L509 251H500', class: 'deploy-trace' }),
+    ...paths, oldVersion, newVersion, spawned, actor, pulse);
   const footer = node('div', 'motion__footer deploy-caption');
   footer.setAttribute('role', 'status');
   root.append(picture, footer);
@@ -52,7 +73,7 @@ export function deploymentScene(host, { seconds = 13 } = {}) {
     const index = Math.min(3, Math.floor(progress * 4));
     const beat = progress * 4 - index;
     const migrated = index === 3 ? ease((beat - .34) / .44) : 0;
-    actor.setAttribute('transform', `translate(${74 + 278 * migrated} ${208 + 40 * migrated})`);
+    actor.setAttribute('transform', position(60 + 284 * migrated, 167 + 70 * migrated));
     newVersion.style.opacity = String(index > 0 ? 1 : .25 + .75 * ease((beat - .37) / .32));
     spawned.style.opacity = String(index > 1 ? 1 : index === 1 ? ease((beat - .4) / .25) : 0);
     paths.forEach((path, i) => path.classList.toggle('is-current', i === index));
