@@ -1,0 +1,655 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<homepage-link-audit date="2026-12-03" origin="https://tinyactors.dev" source="website/content/pages/home.xml" source-revision="1492787f">
+  <method>Opened the public homepage in Chromium on desktop and mobile, inventoried rendered anchors, selected all install tabs, and reviewed exact URLs and fragments in Chromium. Repeated links share a destination record and retain their distinct link labels and placements. Claim links were followed from their homepage controls where possible. Tested meaningful interactions and distinguished browser execution, recorded output, code and reference text. The audit does not recursively follow destination links or run the displayed shell commands. Unverified means the destination could not be read in this session.</method>
+  <page url="/" source="website/content/pages/home.xml" title="tinyactors · Verifiable logic for live systems">
+    <destination fragment="main" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="skip-link" label="Skip to content" section="main">On-page navigation.</incoming>
+      <evidence medium="navigation">The skip link has a visible main target.</evidence>
+    </destination>
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="tinyactors">Site navigation.</incoming>
+      <evidence medium="navigation">The brand wordmark opens the homepage with the expected headline.</evidence>
+    </destination>
+    <destination fragment="use-cases" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="section-heading" label="What to build with tinyactors" section="use-cases">On-page navigation.</incoming>
+      <evidence medium="navigation">The heading link targets the visible What to build with tinyactors section on the homepage.</evidence>
+    </destination>
+    <destination fragment="capacity" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="section-heading" label="Run millions of actors in one process" section="capacity">On-page navigation.</incoming>
+      <evidence medium="navigation">The heading link targets the visible Run millions of actors in one process section on the homepage.</evidence>
+    </destination>
+    <destination fragment="simulation" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="section-heading" label="Simulate your system deterministically" section="simulation">On-page navigation.</incoming>
+      <evidence medium="navigation">The heading link targets the visible Simulate your system deterministically section on the homepage.</evidence>
+    </destination>
+    <destination fragment="updates" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="section-heading" label="Deploy application logic in milliseconds" section="updates">On-page navigation.</incoming>
+      <evidence medium="navigation">The heading link targets the visible Deploy application logic in milliseconds section on the homepage.</evidence>
+    </destination>
+    <destination fragment="runtimes" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="section-heading" label="Use the runtime you already have" section="runtimes">On-page navigation.</incoming>
+      <evidence medium="navigation">The heading link targets the visible Use the runtime you already have section on the homepage.</evidence>
+    </destination>
+    <destination fragment="tools" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="section-heading" label="Tools for development and production" section="tools">On-page navigation.</incoming>
+      <evidence medium="navigation">The heading link targets the visible Tools for development and production section on the homepage.</evidence>
+    </destination>
+    <destination fragment="deployment" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="section-heading" label="Embed tinyactors in your application" section="deployment">On-page navigation.</incoming>
+      <evidence medium="navigation">The heading link targets the visible Embed tinyactors in your application section on the homepage.</evidence>
+    </destination>
+    <destination fragment="questions" http-status="200" fragment-visible="true" verdict="navigation">
+      <incoming surface="section-heading" label="Frequently asked questions" section="questions">On-page navigation.</incoming>
+      <evidence medium="navigation">The heading link targets the visible Frequently asked questions section on the homepage.</evidence>
+    </destination>
+  </page>
+  <page url="/docs/" source="website/content/pages/docs.xml" title="Documentation · tinyactors">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Docs">Site navigation.</incoming>
+      <incoming surface="header" label="Overview">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Docs">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Overview">Site navigation.</incoming>
+      <evidence medium="reference">The documentation index routes readers to starting points, task guides, command-line tools and API references.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/" source="website/content/pages/guides.xml" title="Guides · tinyactors">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Guides">Site navigation.</incoming>
+      <incoming surface="header" label="All guides">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Guides">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="All guides">Site navigation.</incoming>
+      <evidence medium="reference">The guide index groups writing and testing, integrations, production operations, and browser or Worker embedding.</evidence>
+    </destination>
+  </page>
+  <page url="/cli/" source="website/content/pages/cli.xml" title="Overview · tinyactors CLI">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="CLI">Site navigation.</incoming>
+      <incoming surface="header" label="Overview">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="CLI">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Overview">Site navigation.</incoming>
+      <evidence medium="code">Shows installation commands and routes to the tutorial, workflow guides and reference.</evidence>
+    </destination>
+  </page>
+  <page url="/recipes/" source="website/content/pages/recipes.xml" title="Recipes · tinyactors">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Recipes">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Recipes">Site navigation.</incoming>
+      <evidence medium="reference">The index presents tasks such as a session gateway, workflows, two hosts over a socket and customer-defined rules.</evidence>
+    </destination>
+    <destination fragment="workflows" http-status="200" fragment-visible="true" verdict="partial">
+      <incoming surface="homepage" label="Background jobs" section="use-cases" verdict="partial">Put retries, timeouts and cancellation in the job statechart.</incoming>
+      <incoming surface="homepage" label="Multi-step workflows" section="use-cases" verdict="direct">Coordinate approvals, deadlines and work waiting on other services.</incoming>
+      <evidence medium="reference">Document review demonstrates parallel approvals, waits and an SLA. Order fulfillment invokes payment and shipment. The scheduled job is the fourth example, with explicit cancellation left to linked source.</evidence>
+      <finding id="job-entry" priority="medium">
+        <gap>The same general workflow anchor serves two different jobs. A visitor following Background jobs must find the scheduled-job example and then open source for cancellation.</gap>
+        <change file="website/content/pages/recipes.xml" select="//*[@id='workflows']" scope="destination">Give the scheduler its own heading and show retry, timeout and cancellation there. Point Background jobs at its specific fragment.</change>
+      </finding>
+    </destination>
+    <destination fragment="sessions" http-status="200" fragment-visible="true" verdict="direct">
+      <incoming surface="homepage" label="Sessions and connections" section="use-cases">Give each session its own state, limits and timers.</incoming>
+      <evidence medium="reference">The rate-limited gateway uses an actor per session with a token bucket, an in-flight cap and timeouts. Source is a second click.</evidence>
+    </destination>
+    <destination fragment="realtime" http-status="200" fragment-visible="true" verdict="mismatch">
+      <incoming surface="homepage" label="Real-time applications" section="use-cases">Track subscriptions and connection state as clients join, leave and reconnect.</incoming>
+      <evidence medium="reference">The landing section covers recovery of a turn-based game, including turn timers, snapshots plus a journal, and a matchmaking queue. It does not show subscriptions, clients joining or leaving, or reconnect behavior.</evidence>
+      <finding id="realtime-evidence" priority="high">
+        <gap>The page does not answer the connection lifecycle claim in the card.</gap>
+        <change file="website/content/pages/recipes.xml" select="//*[@id='realtime']" scope="destination">Lead with a concrete connection and subscription lifecycle. The existing chat lab can carry the reconnect part. Show join, leave and subscription effects explicitly if keeping the full homepage claim.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/when-to-use/" source="website/content/pages/when-to-use.xml" title="When to use tinyactors">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Compare">Site navigation.</incoming>
+      <incoming surface="header" label="When to use">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Compare">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="When to use">Site navigation.</incoming>
+      <evidence medium="reference">The fit overview covers portable charts, host ownership, limits and API maturity. It links to each comparison and includes snapshot layout constraints.</evidence>
+      <finding id="xstate-import-credit" priority="low">
+        <gap>The comparison overview only mentions SCXML inspiration, while the detailed comparison notes experimental XState v6 SCXML import.</gap>
+        <change file="website/content/pages/when-to-use.xml" select="//*[@id='compare']" scope="destination">Link and align the XState capability descriptions.</change>
+      </finding>
+    </destination>
+    <destination fragment="crash" http-status="200" fragment-visible="true" verdict="partial">
+      <incoming surface="homepage" label="recovery options" section="questions">Determine what must be saved and how to rebuild actors after a process stops.</incoming>
+      <evidence medium="reference">The page lists several recovery paths, including rebuilding from application records and Host.restore from saved snapshots.</evidence>
+      <finding id="restart-contract" priority="high">
+        <gap>Snapshot restore is presented as a front-line recovery option. The homepage tells readers to save domain records and deadlines, and the stated intended use of snapshots is inspection and live code updates.</gap>
+        <change file="website/content/pages/when-to-use.xml" select="//*[@id='crash']" scope="destination">Lead with the application-owned restart contract, including records, deadlines and delivery/replay assumptions. Apply the same framing to comparison pages.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/anthill/" source="website/content/pages/anthill.xml" title="A million ants in your browser">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Demo">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Demo">Site navigation.</incoming>
+      <evidence medium="interactive">At a bounded population of 1,000 plus two queens, the colony ran with live rates and memory. Follow an ant was selected but the panel did not open during the observed interval. The page also includes chart source and a fixed-seed Node example.</evidence>
+      <finding id="anthill-follow-feedback" priority="medium">
+        <gap>Follow mode gives little feedback while waiting for an ant, which can hide the running chart.</gap>
+        <change file="website/content/pages/anthill.xml" select="//*[@id='watch']" scope="destination">Give the reader an immediate path to highlight one ant and see its current state and most recent event.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="https://github.com/tinyactors-dev/tinyactors" title="GitHub - tinyactors-dev/tinyactors · GitHub">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="GitHub">Site navigation.</incoming>
+      <incoming surface="footer" label="Source">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="GitHub">Site navigation.</incoming>
+      <evidence medium="reference">The public repository opened and showed the code tree, README and release navigation.</evidence>
+    </destination>
+  </page>
+  <page url="/docs/quickstart/" source="website/content/pages/quickstart.xml" title="Quickstart · tinyactors">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="Quickstart">Site navigation.</incoming>
+      <incoming surface="homepage" label="Start building" section="hero">Install a runtime and run the first actor.</incoming>
+      <incoming surface="homepage" label="Start building" section="start">Install a runtime and run the first actor.</incoming>
+      <incoming surface="presence-menu" label="Quickstart">Site navigation.</incoming>
+      <evidence medium="interactive">The install and program tabs sync across Node/Bun, browser, Python and C. The order example shows the first failed charge and a retry. Diagram loads and accepts Add a notebook, checkout and declined.</evidence>
+      <finding id="quickstart-run" priority="medium">
+        <gap>The first program is credible, but copyable run instructions are buried or absent for several platforms and the interactive diagram is behind a tab.</gap>
+        <change file="website/content/pages/quickstart.xml" select="//*[@id='run']" scope="destination">Put runnable shell commands above each program and label the Diagram tab with a short suggested interaction.</change>
+      </finding>
+    </destination>
+    <destination fragment="run" http-status="200" fragment-visible="true" verdict="mismatch">
+      <incoming surface="homepage" label="C" section="runtimes">Embed the core in a native application.</incoming>
+      <evidence medium="interactive">The C card scrolls to the right section but opens the Node.js and Bun program. Selecting C manually reveals the SCXML and C files, diagram and linker command comment.</evidence>
+      <finding id="c-first-screen" priority="high">
+        <gap>A platform-specific link opens another platform's instructions.</gap>
+        <change file="website/content/pages/quickstart.xml" select="//*[@id='run']" scope="destination">Implement a shareable C selection and link the card to it. Put configure, build and run steps before source.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/docs/statecharts/" source="website/content/pages/statecharts.xml" title="Statecharts and actors in ten minutes">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="Statecharts in ten minutes">Site navigation.</incoming>
+      <incoming surface="homepage" label="Read how statecharts work" section="questions">Learn what states, events and transitions mean in application logic.</incoming>
+      <incoming surface="presence-menu" label="Statecharts in ten minutes">Site navigation.</incoming>
+      <evidence medium="interactive">Drive the order and Diagram open a chart preview. Add a notebook, checkout, charged and shipped moved it through cart, paying, and parallel fulfillment states. The definitions and chart explain the concept.</evidence>
+      <finding id="statechart-first-view" priority="low">
+        <gap>The first interactive view is behind tabs and uses SCXMLJS for the chart preview.</gap>
+        <change file="website/content/pages/statecharts.xml" select="/*" scope="destination">Expose the order diagram earlier and identify which runtime drives the preview.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/chat/" source="website/content/pages/chat.xml" title="Build a team chat with tinyactors">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Tutorial: a team chat">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Tutorial: a team chat">Site navigation.</incoming>
+      <evidence medium="interactive">Sent a message to #general, then migrated nine actors with zero failures using the live tutorial controls and opened the SCXML diagram. This is reusable runtime evidence for the homepage migration claim.</evidence>
+    </destination>
+  </page>
+  <page url="/docs/agents/" source="website/content/pages/docs-agents.xml" title="Build with a coding agent · tinyactors">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="With a coding agent">Site navigation.</incoming>
+      <incoming surface="homepage" label="Build with a coding agent" section="hero">Give a coding agent access to the project documentation and workflow for writing and testing charts.</incoming>
+      <incoming surface="homepage" label="Coding agent support" section="tools">Give an agent the documentation and skill for writing and testing charts.</incoming>
+      <incoming surface="homepage" label="Build with a coding agent" section="start">Give a coding agent access to the project documentation and workflow for writing and testing charts.</incoming>
+      <incoming surface="presence-menu" label="With a coding agent">Site navigation.</incoming>
+      <evidence medium="interactive">The connection section supplies a read-only MCP endpoint, a working copy control for the Claude registration command, a named skill, and a workflow for writing and testing statecharts. The CLI example shows preview and source.</evidence>
+      <finding id="agent-first-job" priority="medium">
+        <gap>The only concrete registration example is Claude and the starter prompt supplies a generic checkout.</gap>
+        <change file="website/content/pages/docs-agents.xml" select="//*[@id='connect']" scope="destination">Document relevant setup options and link a copyable skill-backed prompt that asks for a real job, a rule and a replayable simulation.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/architecture/" source="website/content/pages/architecture.xml" title="Architecture">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="Architecture">Site navigation.</incoming>
+      <incoming surface="homepage" label="Read the architecture" section="deployment">See how the host embeds in a process and delegates outside work to application handlers.</incoming>
+      <incoming surface="presence-menu" label="Architecture">Site navigation.</incoming>
+      <evidence medium="reference">Architecture diagrams explain the embedding boundary and application-provided I/O, and distinguish one host from communication between multiple hosts.</evidence>
+      <evidence medium="interactive">The Atlas loaded after initialization. A search for ta_host_add_image opened its function view with 17 callees. That demonstrates implementation exploration. The placement and I/O claim is answered by the architecture diagrams and prose.</evidence>
+    </destination>
+  </page>
+  <page url="/docs/node/" source="website/content/pages/docs-node.xml" title="@tinyactors/node API · tinyactors">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="header" label="Node.js API">Site navigation.</incoming>
+      <incoming surface="homepage" label="Node.js and Bun" section="runtimes">Install the native binding for JavaScript and TypeScript on either runtime.</incoming>
+      <incoming surface="homepage" label="package supports Node.js and Bun" section="questions">The same package works on Node.js and Bun.</incoming>
+      <incoming surface="presence-menu" label="Node.js API">Site navigation.</incoming>
+      <evidence medium="reference">The generated API reference exposes Host, Actor, options and signatures, and its section navigation works. The first screen gives neither install commands nor an explicit Bun compatibility statement.</evidence>
+      <finding id="node-bun-entry" priority="high">
+        <gap>Both a runtime installation link and a Bun FAQ citation lead to an API index.</gap>
+        <change file="website/content/pages/docs-node.xml" select="/*" scope="destination">Add install commands and supported Node/Bun platforms or link the homepage to a platform-selected quickstart or package install section.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/docs/python/" source="website/content/pages/docs-python.xml" title="Python API · tinyactors">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="header" label="Python API">Site navigation.</incoming>
+      <incoming surface="homepage" label="Python" section="runtimes">Run a host through the Python binding.</incoming>
+      <incoming surface="presence-menu" label="Python API">Site navigation.</incoming>
+      <evidence medium="reference">The generated reference explains compile_charts, Host and Actor and its Host anchor works. The first screen lacks pip installation, wheel requirements and a first host program.</evidence>
+      <finding id="python-first-host" priority="medium">
+        <gap>A visitor who wants to run a host gets API details before setup.</gap>
+        <change file="website/content/pages/docs-python.xml" select="/*" scope="destination">Add a first-host path and supported Python/platform prerequisites, or link to a Python-selected quickstart.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/changelog/" source="website/content/pages/changelog.xml" title="tinyactors changelog">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Changelog">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Changelog">Site navigation.</incoming>
+      <evidence medium="reference">The changelog indexes the current release by runtime and shows summary and upgrade details.</evidence>
+    </destination>
+    <destination fragment="node-0-4-0" http-status="200" fragment-visible="true" verdict="direct">
+      <incoming surface="homepage" label="What changed" section="hero">Read the release notes for the runtime and version shown.</incoming>
+      <evidence medium="reference">Selects Node.js and Bun at 0.4.0 with Summary and Upgrading sections.</evidence>
+    </destination>
+    <destination fragment="python-0-4-0" http-status="200" fragment-visible="true" verdict="direct">
+      <incoming surface="homepage" label="What changed" section="hero">Read the release notes for the runtime and version shown.</incoming>
+      <evidence medium="reference">Selects Python 0.4.0 and shows Summary and Upgrading sections.</evidence>
+    </destination>
+    <destination fragment="wasm-0-4-0" http-status="200" fragment-visible="true" verdict="direct">
+      <incoming surface="homepage" label="What changed" section="hero">Read the release notes for the runtime and version shown.</incoming>
+      <evidence medium="reference">Selects WebAssembly 0.4.0 and shows Summary and Upgrading sections.</evidence>
+    </destination>
+    <destination fragment="c-0-5-0" http-status="200" fragment-visible="true" verdict="direct">
+      <incoming surface="homepage" label="What changed" section="hero">Read the release notes for the runtime and version shown.</incoming>
+      <evidence medium="reference">Selects core 0.5.0 and shows its Summary and Upgrading sections.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/charts/" source="website/content/guides/charts.xml" title="Writing charts">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Writing charts">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Writing charts">Site navigation.</incoming>
+      <evidence medium="code">A JavaScript chart-writing guide covers variables, event input, helper functions and actor-to-actor sends.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/testing/" source="website/content/guides/testing.xml" title="Testing your charts">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="Testing your charts">Site navigation.</incoming>
+      <incoming surface="homepage" label="Control time and service replies" section="simulation">Reproduce timeouts and retries with a simulated clock and supplied handlers.</incoming>
+      <incoming surface="presence-menu" label="Testing your charts">Site navigation.</incoming>
+      <evidence medium="code">The payment example drives simulated time and application-supplied handlers. Test source and output show charge attempts at 0, 30 and 60 seconds, giving up after no reply, and timer cancellation on early reply.</evidence>
+      <finding id="testing-exhibit" priority="medium">
+        <gap>The landing asks the reader to interpret source and output before experiencing deterministic time and replies.</gap>
+        <change file="website/content/guides/testing.xml" select="//*[@id='a-test']" scope="destination">Reuse the payment chart with Advance 30 seconds, Reply and Reset, and visibly record attempts, pending timers and the outcome.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/guides/quickjs/" source="website/content/guides/quickjs.xml" title="The quickjs sandbox">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="The quickjs sandbox">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="The quickjs sandbox">Site navigation.</incoming>
+      <evidence medium="code">Explains selecting the QuickJS datamodel and constraining memory, loops and execution time.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/io-processors/" source="website/content/guides/io-processors.xml" title="I/O processors">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="header" label="I/O processors">Site navigation.</incoming>
+      <incoming surface="homepage" label="Connect your services" section="deployment">Wire chart-emitted requests to handlers that connect to application infrastructure.</incoming>
+      <incoming surface="presence-menu" label="I/O processors">Site navigation.</incoming>
+      <evidence medium="code">Shows SCXML sends, registered processors, and immediate or asynchronous replies. Examples use in-program prices or simulated delivery.</evidence>
+      <finding id="service-wiring" priority="medium">
+        <gap>Connect your services opens a guide that names infrastructure but does not show wiring to an external service or database.</gap>
+        <change file="website/content/guides/io-processors.xml" select="//*[@id='charts-send-events']" scope="destination">Use one chart with both an application-provided external client and a deterministic stand-in. Show the effect and reply together.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/guides/services/" source="website/content/guides/services.xml" title="Invoked services">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Invoked services">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Invoked services">Site navigation.</incoming>
+      <evidence medium="code">Shows invoked-service lifecycle across state entry, later events and asynchronous completion.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/other-systems/" source="website/content/guides/other-systems.xml" title="Other systems">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="Other systems">Site navigation.</incoming>
+      <incoming surface="homepage" label="transport between hosts" section="questions">Provide a transport across hosts while owning actor placement and failover.</incoming>
+      <incoming surface="presence-menu" label="Other systems">Site navigation.</incoming>
+      <evidence medium="code">The guide maps addresses to transport across two hosts, including TCP and error.communication. It demonstrates transport. Placement and failover remain application responsibilities.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/missing-actors/" source="website/content/guides/missing-actors.xml" title="When the actor is not there">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="When the actor is not there">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="When the actor is not there">Site navigation.</incoming>
+      <evidence medium="code">Explains absent actor handling and choosing hibernation, lazy spawn or other policies according to lifecycle.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/capacity/" source="website/content/guides/capacity.xml" title="Capacity and memory">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Capacity and memory">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Capacity and memory">Site navigation.</incoming>
+      <evidence medium="code">Explains pool inspection and memory configuration, with sizing guidance for a known population.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/hibernation/" source="website/content/guides/hibernation.xml" title="Hibernation">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="Hibernation">Site navigation.</incoming>
+      <incoming surface="homepage" label="Actor hibernation" section="tools">Move idle actor state out of memory through an application-provided store.</incoming>
+      <incoming surface="presence-menu" label="Hibernation">Site navigation.</incoming>
+      <evidence medium="code">Explains a resident bound, a host-provided store and actor wake-up on work, with examples of store and host responsibilities.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/migration/" source="website/content/guides/migration.xml" title="Migration">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="Migration">Site navigation.</incoming>
+      <incoming surface="homepage" label="Read the migration guide" section="updates">Learn how to load a chart version and explicitly move existing actors.</incoming>
+      <incoming surface="presence-menu" label="Migration">Site navigation.</incoming>
+      <evidence medium="code">Shows versions coexisting in a running host, explicit migration, and validation, with examples and separately reported load and move timings.</evidence>
+    </destination>
+    <destination fragment="why-migrate" http-status="200" fragment-visible="true" verdict="direct">
+      <incoming surface="homepage" label="move them" section="updates">Choose when to migrate existing actors after loading a new chart version.</incoming>
+      <evidence medium="reference">Explains why loading a chart changes new actors only and why existing actors move by explicit migration.</evidence>
+      <finding id="migration-exhibit" priority="medium">
+        <gap>Static code carries the old state into a new version, but there is no runnable proof here of v1 and v2 coexisting before an actor moves under the same address.</gap>
+        <change file="website/content/guides/migration.xml" select="//*[@id='why-migrate']" scope="destination">Link a runnable host demonstration with one v1 actor, a newly started v2 actor and a message to the stable address after migration.</change>
+      </finding>
+    </destination>
+    <destination fragment="load-time" http-status="200" fragment-visible="true" verdict="direct">
+      <incoming surface="homepage" label="Node.js benchmark" section="updates">At least 95 of 100 trials loaded a precompiled chart and started its first actor in under a millisecond, with migration measured separately.</incoming>
+      <evidence medium="benchmark">Provides a Node.js load-and-first-spawn measurement for a precompiled image with a 100-trial distribution. Existing actor migration is measured separately.</evidence>
+      <finding id="activation-scope" priority="medium">
+        <gap>The guide reports a median of 0.18 ms and p95 of 0.95 ms. Compilation, transfer and existing actor migration are excluded. The guide does not publish per-trial samples or a direct count under 1 ms.</gap>
+        <change file="website/content/guides/migration.xml" select="//*[@id='load-time']" scope="destination">Link the harness and raw measurements. Use the measured p95 and label the interval as in-process activation.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/guides/snapshots/" source="website/content/guides/snapshots.xml" title="Snapshots">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Snapshots">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Snapshots">Site navigation.</incoming>
+      <evidence medium="code">Shows how to capture an idle host and inspect or run a copy on an independently controlled clock.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/journal/" source="website/content/guides/journal.xml" title="Journal and replay">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Journal and replay">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Journal and replay">Site navigation.</incoming>
+      <evidence medium="code">Walks through recording and replaying inputs and idempotent charging. Its crash story should be reconciled with the application-owned restart contract.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/workers/" source="website/content/guides/workers.xml" title="Run actors in a Cloudflare Worker">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="In a Cloudflare Worker">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="In a Cloudflare Worker">Site navigation.</incoming>
+      <evidence medium="code">Shows how to embed a host in a Durable Object and where the example writes state across requests.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/inspection/" source="website/content/guides/inspection.xml" title="Inspecting a host">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="header" label="Inspecting a host">Site navigation.</incoming>
+      <incoming surface="homepage" label="Live inspection" section="tools">Read active states, variables, mailbox and delayed sends.</incoming>
+      <incoming surface="presence-menu" label="Inspecting a host">Site navigation.</incoming>
+      <evidence medium="code">Shows live inspection of active states, variables, mailbox depth and delayed sends through the host read interface.</evidence>
+      <finding id="mailbox-depth" priority="medium">
+        <gap>The example exposes the count of queued messages. The homepage wording can suggest live inspection of message bodies.</gap>
+        <change file="website/content/pages/home.xml" select="//*[@id='tools']" scope="homepage">Say mailbox depth. Link captured message inspection separately if exposing mailbox contents is part of the reader path.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/guides/telemetry/" source="website/content/guides/telemetry.xml" title="Telemetry">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Telemetry">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Telemetry">Site navigation.</incoming>
+      <evidence medium="code">Includes the collector setup, exporting spans, flush timing and metrics API. It is the closer reference for metrics than the interactive landing page.</evidence>
+    </destination>
+  </page>
+  <page url="/guides/browser/" source="website/content/guides/browser.xml" title="In the browser">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="In the browser">Site navigation.</incoming>
+      <incoming surface="homepage" label="Browsers guide" section="hero">Read how to run charts in a browser.</incoming>
+      <incoming surface="homepage" label="Browser" section="runtimes">Run charts in the browser with WebAssembly.</incoming>
+      <incoming surface="presence-menu" label="In the browser">Site navigation.</incoming>
+      <evidence medium="code">Shows the WebAssembly package import, expected console output, a dedicated Worker and Content Security Policy constraints. The examples can be copied.</evidence>
+      <finding id="wasm-run" priority="medium">
+        <gap>The browser-capable landing demonstrates the feature in code only.</gap>
+        <change file="website/content/guides/browser.xml" select="//*[@id='same-api']" scope="destination">Offer a short live WebAssembly run or a browser-selected link to the runnable quickstart.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/cli/tutorial/" source="website/content/pages/cli-tutorial.xml" title="Tutorial · tinyactors CLI">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Tutorial">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Tutorial">Site navigation.</incoming>
+      <evidence medium="recorded">The tutorial compiles an order chart, catches an unhandled event, fixes it and traces the path to shipped.</evidence>
+    </destination>
+  </page>
+  <page url="/cli/guides/ci/" source="website/content/pages/cli-ci.xml" title="CI checks · tinyactors CLI">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="header" label="CI checks">Site navigation.</incoming>
+      <incoming surface="homepage" label="Chart checks in CI" section="tools">Compile and check charts and compare versions before deploying.</incoming>
+      <incoming surface="presence-menu" label="CI checks">Site navigation.</incoming>
+      <evidence medium="recorded">The wizard-like previews show actual command outputs for compile, check, lint, formatting and semantic diff. A removed paying state is shown as one breaking change. The browser switches fixture views, with no arbitrary chart execution.</evidence>
+    </destination>
+  </page>
+  <page url="/cli/guides/scripting/" source="website/content/pages/cli-protocol.xml" title="JSON-RPC scripting · tinyactors CLI">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="JSON-RPC scripting">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="JSON-RPC scripting">Site navigation.</incoming>
+      <evidence medium="code">Shows starting a host, answering chart sends and advancing the clock through the command-line protocol.</evidence>
+    </destination>
+  </page>
+  <page url="/cli/guides/snapshots/" source="website/content/pages/cli-snapshots.xml" title="Offline snapshots · tinyactors CLI">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Offline snapshots">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Offline snapshots">Site navigation.</incoming>
+      <evidence medium="recorded">Shows offline queries against a captured host or hibernation blob, including segments and active states.</evidence>
+    </destination>
+  </page>
+  <page url="/cli/commands/" source="website/content/pages/cli-commands.xml" title="Reference · tinyactors CLI">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Reference">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Reference">Site navigation.</incoming>
+      <evidence medium="reference">The command reference lists command families, shared options and individual command pages.</evidence>
+    </destination>
+  </page>
+  <page url="/cli/cheatsheet/" source="website/content/pages/cli-cheatsheet.xml" title="Cheat sheet · tinyactors CLI">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="Cheat sheet">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="Cheat sheet">Site navigation.</incoming>
+      <evidence medium="reference">Task-based command snippets cover compilation, validation, graph inspection and version comparison.</evidence>
+    </destination>
+  </page>
+  <page url="/cli/why/" source="website/content/pages/cli-why.xml" title="CLI and libraries · tinyactors CLI">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="header" label="CLI and libraries">Site navigation.</incoming>
+      <incoming surface="presence-menu" label="CLI and libraries">Site navigation.</incoming>
+      <evidence medium="recorded">Explains when to use the standalone command and shows checks, version diff and offline inspection.</evidence>
+    </destination>
+  </page>
+  <page url="/compare/temporal/" source="website/content/pages/compare-temporal.xml" title="tinyactors compared with Temporal">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="header" label="Temporal">Site navigation.</incoming>
+      <incoming surface="homepage" label="Compare tinyactors with Temporal" section="questions">Contrast Temporal's persisted workflow history with in-process statecharts and application-owned durable state.</incoming>
+      <incoming surface="presence-menu" label="Temporal">Site navigation.</incoming>
+      <evidence medium="reference">The main comparison distinguishes Temporal's durable workflow history from charts running in your own process. The crash section presents snapshot restore as a recovery path.</evidence>
+      <evidence medium="interactive">The payment Diagram showed charging with attempts=1, clickable timeout and charged events, and the outbound charge payload. The 1,000-case experiment is recorded output.</evidence>
+      <finding id="temporal-recovery" priority="medium">
+        <gap>The crash framing overstates the role of snapshots relative to the homepage ownership boundary.</gap>
+        <change file="website/content/pages/compare-temporal.xml" select="//*[@id='crash']" scope="destination">State the application-owned restart contract and scope snapshots to inspection and live code updates.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/compare/durable-objects/" source="website/content/pages/compare-durable-objects.xml" title="tinyactors compared with Durable Objects">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="header" label="Durable Objects">Site navigation.</incoming>
+      <incoming surface="homepage" label="Compare tinyactors with Durable Objects" section="questions">Contrast globally addressable objects with attached storage against application-owned routing and state.</incoming>
+      <incoming surface="presence-menu" label="Durable Objects">Site navigation.</incoming>
+      <evidence medium="reference">The comparison explains Cloudflare-managed global object identity and attached storage versus application routing and storage. The crash section presents recovering from a snapshot.</evidence>
+      <evidence medium="interactive">The payment Diagram ran with controls and showed the outgoing charge. The 10,000-actor upgrade is supplied as code and captured output.</evidence>
+      <finding id="durable-objects-recovery" priority="medium">
+        <gap>The crash comparison obscures which durable records and deadlines the application must own.</gap>
+        <change file="website/content/pages/compare-durable-objects.xml" select="//*[@id='crash']" scope="destination">Show how the application rebuilds actors from its own durable records and deadlines.</change>
+      </finding>
+      <finding id="counter-fixture-citation" priority="low">
+        <gap>The page quotes about 530 B for a different counter workload than the homepage’s 197 B WebSocket fixture.</gap>
+        <change file="website/content/pages/compare-durable-objects.xml" select="//*[@id='state']" scope="destination">Label and link both fixtures so readers can understand why the numbers differ.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/compare/rivet/" source="website/content/pages/compare-rivet.xml" title="tinyactors compared with Rivet">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="header" label="Rivet">Site navigation.</incoming>
+      <incoming surface="homepage" label="Compare tinyactors with Rivet" section="questions">Contrast managed actor placement and storage against an embedded host for statechart actors.</incoming>
+      <incoming surface="presence-menu" label="Rivet">Site navigation.</incoming>
+      <evidence medium="reference">The comparison distinguishes Rivet's process placement and actor storage from tinyactors embedding and chart data. The crash comparison uses snapshot recovery framing.</evidence>
+      <evidence medium="interactive">The payment Diagram ran with selectable events and an outgoing charge payload. The page shows migration output without running a migration in the browser.</evidence>
+      <finding id="rivet-recovery" priority="medium">
+        <gap>The restart column gives snapshots a durability role inconsistent with the intended positioning.</gap>
+        <change file="website/content/pages/compare-rivet.xml" select="//*[@id='crash']" scope="destination">Explain application-owned records, deadlines and placement during recovery.</change>
+      </finding>
+      <finding id="rivet-timing-scope" priority="medium">
+        <gap>The heading about tests waiting for real schedules generalizes beyond its cited claim about the scheduler.</gap>
+        <change file="website/content/pages/compare-rivet.xml" select="//*[@id='tests']" scope="destination">Scope the heading to scheduled-event testing.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/compare/xstate/" source="website/content/pages/compare-xstate.xml" title="tinyactors compared with XState">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="header" label="XState">Site navigation.</incoming>
+      <incoming surface="homepage" label="Compare tinyactors with XState" section="questions">Understand separate chart data, additional host languages, and loading a chart version in a running host.</incoming>
+      <incoming surface="presence-menu" label="XState">Site navigation.</incoming>
+      <evidence medium="reference">The page explains charts authored as separate data, runtime choice and live chart version loading. Its crash comparison presents restoration of the last snapshot.</evidence>
+      <evidence medium="interactive">Runtime tabs expose the four host source variants and a chart preview with clickable events and live variables.</evidence>
+      <finding id="xstate-recovery" priority="medium">
+        <gap>The recovery note risks turning an otherwise useful comparison into a persistence claim.</gap>
+        <change file="website/content/pages/compare-xstate.xml" select="//*[@id='crash']" scope="destination">Describe recovery using application-owned durable state while keeping chart snapshots for inspection and live updates.</change>
+      </finding>
+      <finding id="xstate-deep-persistence" priority="medium">
+        <gap>The line about XState persisting one actor overlooks deep persistence of child actors.</gap>
+        <change file="website/content/pages/compare-xstate.xml" select="//*[@id='state']" scope="destination">Contrast the scope of an actor-tree snapshot with host-wide lifecycle tools and retain the credit for XState deterministic testing.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/assets/homepage/websocket-capacity.json" source="website/demos/homepage-motion/websocket-capacity.json">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="homepage" label="Per started WebSocket actor in Node.js" section="hero">The measured process-memory increase was approximately 197 B per started WebSocket actor.</incoming>
+      <incoming surface="homepage" label="WebSocket actors measured in one process" section="hero">The Node.js process hosted four million started WebSocket chart actors.</incoming>
+      <incoming surface="homepage" label="memory benchmark" section="capacity">The benchmark started four million online WebSocket chart actors in Node.js with tracing. Sockets, requests and Redis use additional memory.</incoming>
+      <evidence medium="benchmark">The capture reports 787,292,160 process bytes at four million already-online WebSocket chart actors in Node.js with tracing. That is approximately 197 B per actor. Sockets, request processing and Redis are outside the workload. A direct click exposes raw JSON.</evidence>
+      <finding id="benchmark-reader" priority="medium">
+        <gap>The numbers are supported, but readers have to interpret the capture themselves.</gap>
+        <change file="website/content/pages/home.xml" select="//*[@id='capacity']" scope="homepage">Point the hero stats and memory benchmark at a readable results section showing the denominator and scope, and give the raw capture as a secondary link.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="https://github.com/tinyactors-dev/tinyactors-napi" title="GitHub - tinyactors-dev/tinyactors-napi · GitHub">
+    <destination fragment="readme" http-status="200" verdict="direct">
+      <incoming surface="homepage" label="Node.js and Bun guide" section="hero">Read how to install and start using the package on Node.js or Bun.</incoming>
+      <evidence medium="code">The package README lists npm, pnpm and Bun installation, platform qualifications, a first order program and expected output.</evidence>
+    </destination>
+  </page>
+  <page url="https://github.com/tinyactors-dev/tinyactors-cpython" title="GitHub - tinyactors-dev/tinyactors-cpython · GitHub">
+    <destination fragment="readme" http-status="200" verdict="direct">
+      <incoming surface="homepage" label="Python guide" section="hero">Read how to install and start using the Python package.</incoming>
+      <evidence medium="code">The package README lists pip installation, CPython 3.13 or later and available wheel platforms, plus a working host example with expected output.</evidence>
+    </destination>
+  </page>
+  <page url="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-core/docs/embedding.md" source="tinyactors-core/docs/embedding.md" title="tinyactors/tinyactors-core/docs/embedding.md at main · tinyactors-dev/tinyactors · GitHub">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="homepage" label="C guide" section="hero">Read how to embed the C runtime whose source archive is in the install command.</incoming>
+      <evidence medium="code">The embedding document explains images, the event loop, effect acknowledgement and the link boundary.</evidence>
+      <finding id="c-download-to-program" priority="medium">
+        <gap>The install card's download command does not lead to a single configure, build and run path.</gap>
+        <change file="website/content/pages/home.xml" select="/*/*:hero" scope="homepage">Link the C install slot to a platform-selected native quickstart once its run path is available.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/performance/" source="website/content/pages/performance.xml" title="Memory, capacity and performance">
+    <destination fragment="scale" http-status="200" fragment-visible="true" verdict="mismatch">
+      <incoming surface="homepage" label="Read the scaling results" section="capacity">See scaling evidence for the capacity claim beside the four-million-WebSocket benchmark.</incoming>
+      <evidence medium="benchmark">The landing table measures operation costs in hosts populated mainly with hibernated counter actors, with only 1,000 resident. It does not show the four-million resident WebSocket run.</evidence>
+      <finding id="scale-workload" priority="high">
+        <gap>The phrasing implies that the adjacent WebSocket capacity claim is backed by these results. The linked table covers a different workload.</gap>
+        <change file="website/content/pages/performance.xml" select="//*[@id='scale']" scope="destination">Publish a distinct resident WebSocket benchmark section with the artifact and assumptions. Point the homepage action at that section.</change>
+      </finding>
+    </destination>
+    <destination fragment="lab" http-status="200" fragment-visible="true" verdict="direct">
+      <incoming surface="homepage" label="Measure on your device" section="capacity">Run a measurement of actor capacity or operation costs on this device.</incoming>
+      <evidence medium="interactive">The browser performance lab lets visitors run real WebAssembly measurements on their own device for operations such as allocating capacity, spawning counters and sending messages. That is a different runtime and workload from the homepage Node.js capture.</evidence>
+      <finding id="lab-workload" priority="low">
+        <gap>The link placement could lead readers to expect a reproduction of the Node.js run.</gap>
+        <change file="website/content/pages/performance.xml" select="//*[@id='lab']" scope="destination">State the browser workload next to the controls and cross-link the Node.js benchmark and reproducer.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/property-testing/" source="website/content/pages/property-testing.xml" title="Property testing a statechart">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="homepage" label="Check a rule across many runs" section="simulation">Generate event sequences and assert a property for each run.</incoming>
+      <evidence medium="interactive">The live WebAssembly example returned two charges and paid for silence then answer. The seeded search found a failure, and shrinking found the empty response sequence that still caused four charges and failed. Its trace shows the extra 90-second retry.</evidence>
+      <evidence medium="interactive">Selecting trace time 30 s exposed the charge and next timer. Selecting 120 s showed the transition from charging to failed.</evidence>
+      <finding id="property-result-placement" priority="medium">
+        <gap>The judgment and smallest example are below code and trace terminology.</gap>
+        <change file="website/content/pages/property-testing.xml" select="/*" scope="destination">Put the sequence, expected rule, actual outcome and shrink result before trace detail.</change>
+      </finding>
+      <finding id="property-search-progress" priority="medium">
+        <gap>Two 45-second waits displayed only Running. A separate 1,000-case run completed in 31.6 seconds.</gap>
+        <change file="website/content/pages/property-testing.xml" select="//*[@id='search']" scope="destination">Show searched cases and elapsed time, allow cancellation, and consider moving the search off the interface thread.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/telemetry/" source="website/content/pages/telemetry.xml" title="Telemetry: every step is a span">
+    <destination http-status="200" verdict="partial">
+      <incoming surface="homepage" label="OpenTelemetry" section="tools">Follow events and transitions across actors with traces, logs and metrics.</incoming>
+      <evidence medium="interactive">The actual WebAssembly payment run shows a 30-second retry and a trace tree, including two charges and paid for silence then answer.</evidence>
+      <finding id="telemetry-breadth" priority="medium">
+        <gap>The clickable proof shows traces from one actor. The homepage advertises traces, logs and metrics across actors.</gap>
+        <change file="website/content/pages/telemetry.xml" select="/*" scope="destination">Add a small two-actor scenario with matching trace, log and metric evidence, or signal which signals the visitor can inspect in the existing demo.</change>
+      </finding>
+    </destination>
+  </page>
+  <page url="/inspector/" source="website/content/pages/inspector.xml" title="Snapshot inspector">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="homepage" label="Snapshot inspector" section="tools">Open a captured host in the browser and inspect state at capture time.</incoming>
+      <evidence medium="interactive">The browser loaded the sample snapshot with 51 actors and a 281 KB segment. Memory, Chart and Traces switched successfully, and the sample trace journal exposed 903 records.</evidence>
+    </destination>
+  </page>
+  <page url="https://www.erlang.org/doc/system/ref_man_processes.html" title="Processes — Erlang System Documentation v29.1.3">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="homepage" label="Erlang processes" section="questions">Erlang processes model communicating stateful units with behavior in the host language.</incoming>
+      <evidence medium="reference">The primary reference describes Erlang process behavior and message passing.</evidence>
+    </destination>
+  </page>
+  <page url="https://doc.akka.io/libraries/akka-core/current/typed/actors.html" title="Introduction to Actors • Akka core">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="homepage" label="Akka actors" section="questions">Akka actors model communicating stateful units with behavior in the host language.</incoming>
+      <evidence medium="reference">The official introduction describes typed actors, messages, state and behavior in Scala or Java.</evidence>
+    </destination>
+  </page>
+  <page url="https://learn.microsoft.com/en-us/dotnet/orleans/overview" title="Orleans overview - .NET | Microsoft Learn">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="homepage" label="Orleans grains" section="questions">Orleans grains model communicating stateful units with behavior in the host language.</incoming>
+      <evidence medium="reference">Microsoft describes virtual actors as grains, including identity, behavior and managed activation.</evidence>
+    </destination>
+  </page>
+  <page url="https://github.com/tinyactors-dev/tinyactors/blob/main/LICENSE" source="LICENSE" title="tinyactors/LICENSE at main · tinyactors-dev/tinyactors · GitHub">
+    <destination http-status="200" verdict="direct">
+      <incoming surface="homepage" label="source is MIT-licensed" section="questions">Verify the source license.</incoming>
+      <evidence medium="reference">The repository license page identifies the MIT License and displays its terms.</evidence>
+    </destination>
+  </page>
+  <page url="https://x.com/_dhamidi">
+    <destination verdict="unverified">
+      <incoming surface="footer" label="_dhamidi">Site navigation.</incoming>
+      <evidence medium="navigation">Chromium did not receive a usable response for the profile in this environment. The profile's public availability is unverified.</evidence>
+    </destination>
+  </page>
+  <page url="https://ampcode.com/" title="Amp: Coding agent and dev environment built for the frontier">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="footer" label="Amp">Site navigation.</incoming>
+      <evidence medium="reference">The footer link resolves to Amp's public product homepage.</evidence>
+    </destination>
+  </page>
+  <page url="https://www.w3.org/TR/scxml/" title="State Chart XML (SCXML): State Machine Notation for Control Abstraction">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="footer" label="SCXML">Site navigation.</incoming>
+      <evidence medium="reference">The footer link resolves to the W3C SCXML Recommendation with a table of contents.</evidence>
+    </destination>
+  </page>
+  <page url="https://www.npmjs.com/package/@tinyactors/node" title="Just a moment...">
+    <destination http-status="403" resolved="https://www.npmjs.com/package/@tinyactors/node?__cf_chl_rt_tk=tuwsAWv2hzcEcvCAf7jRNdPDYAIuzmf9fFq5EIg9kEg-1796316685-1.0.1.1-etDwSvMoOVeqTwb3MQyjCS.VvPsfDraP0qLL0wY1Oi4" verdict="unverified">
+      <incoming surface="footer" label="npm">Site navigation.</incoming>
+      <evidence medium="navigation">The browser received HTTP 403 from the linked package page. The landing was not readable in this session.</evidence>
+    </destination>
+  </page>
+  <page url="https://pypi.org/project/tinyactors/" title="tinyactors · PyPI">
+    <destination http-status="200" verdict="navigation">
+      <incoming surface="footer" label="PyPI">Site navigation.</incoming>
+      <evidence medium="reference">The registry landing showed tinyactors 0.4.0, installation notes, a first program and package metadata.</evidence>
+    </destination>
+  </page>
+</homepage-link-audit>

@@ -63,6 +63,26 @@ an answer that selects nothing. `status` is "proposed" for a writer's
 reading and "confirmed" once the maintainer agrees. The links in
 `ideal.xml` today are all proposed.
 
+## Homepage link audit
+
+[Homepage links](audits/homepage-links.xml) records the public landing page
+as read on 3 December 2026. A page groups its exact destinations, including
+fragments. Incoming links retain their labels and placements. A link can
+have its own verdict when it makes a different promise from another link
+to the same destination.
+
+A direct destination answers the claim, a partial destination leaves
+some of it unsupported, and a mismatch answers a different question.
+Navigation links are reviewed for orientation. Unverified links could
+not be read in the audit browser. Evidence describes what a reader can
+observe. Each proposed change has a stable finding ID, priority, file
+and XPath relative to that file.
+
+```sh
+mise exec -- sxml validate --schema=schema/homepage-links.xsd audits/homepage-links.xml
+mise exec -- sxml xquery --context-item=audits/homepage-links.xml --expression='//finding[@priority = "high"]'
+```
+
 ## Tasks
 
 ```sh

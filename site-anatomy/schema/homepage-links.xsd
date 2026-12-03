@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="verdict">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="direct"/>
+      <xs:enumeration value="partial"/>
+      <xs:enumeration value="mismatch"/>
+      <xs:enumeration value="navigation"/>
+      <xs:enumeration value="unverified"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="textWithMedia">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="medium" use="required">
+          <xs:simpleType>
+            <xs:restriction base="xs:token">
+              <xs:enumeration value="interactive"/>
+              <xs:enumeration value="recorded"/>
+              <xs:enumeration value="benchmark"/>
+              <xs:enumeration value="code"/>
+              <xs:enumeration value="reference"/>
+              <xs:enumeration value="navigation"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:attribute>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:complexType name="direction">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="file" type="xs:string" use="required"/>
+        <xs:attribute name="select" type="xs:string" use="required"/>
+        <xs:attribute name="scope" use="required">
+          <xs:simpleType>
+            <xs:restriction base="xs:token">
+              <xs:enumeration value="destination"/>
+              <xs:enumeration value="homepage"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:attribute>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:element name="homepage-link-audit">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="method" type="xs:string"/>
+        <xs:element name="page" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="destination" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="incoming" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:simpleContent>
+                          <xs:extension base="xs:string">
+                            <xs:attribute name="label" type="xs:string" use="required"/>
+                            <xs:attribute name="surface" type="xs:token" use="required"/>
+                            <xs:attribute name="section" type="xs:token"/>
+                            <xs:attribute name="verdict" type="verdict"/>
+                          </xs:extension>
+                        </xs:simpleContent>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="evidence" type="textWithMedia" maxOccurs="unbounded"/>
+                    <xs:element name="finding" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="gap" type="xs:string"/>
+                          <xs:element name="change" type="direction" maxOccurs="unbounded"/>
+                        </xs:sequence>
+                        <xs:attribute name="id" type="xs:ID" use="required"/>
+                        <xs:attribute name="priority" use="required">
+                          <xs:simpleType>
+                            <xs:restriction base="xs:token">
+                              <xs:enumeration value="high"/>
+                              <xs:enumeration value="medium"/>
+                              <xs:enumeration value="low"/>
+                            </xs:restriction>
+                          </xs:simpleType>
+                        </xs:attribute>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="fragment" type="xs:string"/>
+                  <xs:attribute name="verdict" type="verdict" use="required"/>
+                  <xs:attribute name="http-status" type="xs:positiveInteger"/>
+                  <xs:attribute name="resolved" type="xs:anyURI"/>
+                  <xs:attribute name="fragment-visible" type="xs:boolean"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="url" type="xs:anyURI" use="required"/>
+            <xs:attribute name="source" type="xs:string"/>
+            <xs:attribute name="title" type="xs:string"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="date" type="xs:date" use="required"/>
+      <xs:attribute name="origin" type="xs:anyURI" use="required"/>
+      <xs:attribute name="source" type="xs:string" use="required"/>
+      <xs:attribute name="source-revision" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
