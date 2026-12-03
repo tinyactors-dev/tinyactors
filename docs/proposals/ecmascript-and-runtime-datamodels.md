@@ -7,7 +7,8 @@ refutation ("Refutation of decision 4"). Decision 14 was revised after a
 spike of QuickJS's module loader and the maintainer's framing of the
 two kinds of chart: `"ecmascript"` is the portable one, so its modules
 travel in the image; a runtime's chart is bespoke, so its modules are
-the host's. Nothing is open. The work has not
+the host's. "What changes on the surface" lists every public item the
+decisions change; four questions about it are open there. The work has not
 started. The options
 considered before the principle are kept in "Discarded alternatives".
 
@@ -352,6 +353,162 @@ chart.
         which evaluates the image's modules again: their top-level state
         starts over, with the same code. The README says that state which
         must survive belongs in `<data>`.
+
+## What changes on the surface
+
+Every public item the decisions change, by product, read at `d025f6c3`.
+"Breaking" means a caller or a stored file has to change; each lands with
+`!` in its commit subject and an Upgrading text in its component's
+changelog (root `AGENTS.md`, "Releases and changelogs").
+
+### Who notices first
+
+- **A Node.js or Bun application with `"ecmascript"` charts** (34 chart
+  files under `tinyactors-napi/examples` declare `"ecmascript"`; all but
+  `iot-rules`' run on the native datamodel today).
+  Its charts move from V8 to QuickJS without a change to the chart:
+  - evaluations are bounded by QuickJS's defaults (`maxOps` 10,000
+    interrupt checks, about 10^8 operations; a 1 GiB heap for the host's
+    engine, `datamodel_ecmascript.h:121-127`), so a long evaluation that
+    ran before ends in `error.execution`;
+  - a value read from a chart is converted at the boundary instead of
+    copied between realms, and hibernation stores what QuickJS can
+    (`Date`, `Map`, cycles), not only the value table;
+  - code that used the native datamodel's reach (`typeof process`) finds
+    nothing: the chart is sandboxed;
+  - the cost per actor and per event changes; the published tables are
+    rerun (step 6).
+
+  An application that wants V8, its own values and its own functions
+  moves the chart to `"node"` and its helpers into modules.
+- **A Python application whose charts use `<script src="x.py">` with
+  `def`s** (`tinyactors-cpython/examples/chat`, `chat-tutorial` steps 3
+  to 9): the `def`s move into a module given with `modules=`, and the
+  chart calls `workspace.join(...)` where it called `join(...)`.
+- **Anyone holding compiled images or snapshots** (`.tai` files, a
+  snapshot's images): see "Images", below.
+
+### Core (`tinyactors-core`)
+
+| Item | Change | Breaking |
+|---|---|---|
+| `third_party/quickjs-ng`, `mise run vendor-quickjs` | the release plus `quickjs.patch`; `AGENTS.md`'s "never edit" becomes "never edit by hand" | no |
+| `ta_datamodel_ecmascript_config.realm`, `TA_DATAMODEL_ECMASCRIPT_REALM_AUTO` and `_ISOLATED` | `AUTO` no longer chooses: every session is a global object in the shared context (decision 3), and the analysis that chose goes. `ISOLATED`, a context per session, stays for charts that must not share builtins. Open question 2: rename `AUTO` | if renamed |
+| the header's prose (`datamodel_ecmascript.h:1-60`): realms, hibernation of "isolated sessions" | rewritten: a session's own globals and its `let`/`const` record are what a blob holds; module namespaces are the chart's and never stored | no |
+| `TA_EXPRESSION_MODULE` (`image.h`, beside `TA_EXPRESSION_GLOBAL_SCRIPT`) | new: a chart's declaration of a module | no |
+| the image's module table and its readers (`ta_image_module`, the name decided with the code) | new: the texts, keyed by the resolver's name | no |
+| `TA_IMAGE_VERSION` (`src/image/records.h:21`) | 1 becomes 2 (open question 1: whether 1 is still read) | yes, for stored images |
+| `ta_compile_charts`, `ta_compile_system` | no new parameter: a `.mjs` `src` is resolved as any `src` is and stored in the module table; the refusals of decision 14's table | no |
+| `ta_datamodel_ecmascript_new` | its runtime and auxiliary context are made at creation (`datamodel_ecmascript.c:3642-3659`), so every host that registers QuickJS pays for them, now every Node host too. Open question 4: make them at the first chart attached | no |
+| `ta_datamodel_ecmascript_snapshot`, `_restore` | sessions written as decision 3 makes them; a module's state is not written | the state's format |
+| `docs/durability.md`, `docs/architecture.md`, `docs/layout.md` | the ECMAScript rows rewritten; `mise run layout` unchanged | no |
+
+### The command line (`tinyactors`)
+
+| Item | Change | Breaking |
+|---|---|---|
+| `compile`, `check` | an `"ecmascript"` chart's `.mjs` files go into the image; an import the image lacks or a syntax error in a module is found when the image is attached, so `check` attaches the image to report them | no |
+| `inspect`, `disassemble` | show the module table and each chart's declarations | no |
+| `run`, `serve`, `snapshot`, the inspector and the simulations the website shows | run what they ran: they register QuickJS only, so they run portable charts, modules included, and refuse a `"node"` or `"python"` chart at attach, as they refused a `"python"` chart before. A Node chart that stays `"ecmascript"` keeps every tool; one moved to `"node"` keeps the static ones (`compile`, `check`, `lint`, `graph`, `diff`, `inspect`) | for a chart moved to `"node"` |
+| `--realm auto\|isolated` (`program.c:131-155`, `docs/cli.md:718-733`) | follows `realm` (open question 2) | if renamed |
+
+### Node.js and Bun (`@tinyactors/node`)
+
+| Item | Change | Breaking |
+|---|---|---|
+| `HostOptions.datamodel` (`'native' \| 'quickjs'`, `index.d.ts:486-491`) | removed: a host registers QuickJS and `"node"`, and a chart's `datamodel` picks | yes |
+| `HostOptions.quickjs` (`QuickJSOptions`) | applies to every `"ecmascript"` chart of the host, no longer only to a quickjs host | behaviour |
+| `HostOptions.modules` | new (decision 4) | no |
+| `Host.restore(snapshot, charts, options)` | no `datamodel` to match; the snapshot's state holds both datamodels' rows | yes, for stored snapshots |
+| `host.quickjsHeapBytes`, `quickjsHeapBlocks` | defined on every open host, no longer `undefined` on a native one | behaviour |
+| `compileCharts` and `compileDir` (`warningsAsErrors`) | the warnings for a script's top-level declarations go (decision 5); the syntax check parses an `"ecmascript"` chart's expressions with QuickJS and a `"node"` chart's with the engine; a `.mjs` `src` is stored | behaviour |
+| `Snapshot.datamodel` and the snapshot's packed state (`index.d.ts:1553-1559`) | the state is `{"quickjs": ..., "node": ...}`, as Python's holds both | the state's format |
+| the native datamodel's rules in `AGENTS.md` ("The native "ecmascript" datamodel", its rule tests) | rewritten for `"node"`: no declarations analysis, scripts as function bodies, modules | no |
+| `docs/guide/quickjs.md` | from "pick a datamodel for the host" to "`"ecmascript"` charts are sandboxed; set the limits"; `charts.md` gains modules and `"node"`; `capacity.md`, `hibernation.md`, `migration.md`, `snapshots.md` rerun or reworded | no |
+| `docs/api-map.md`, `tools/parity.mjs` | `modules` added, `datamodel` removed | no |
+| the MCP package (`tinyactors-napi/mcp/index.mjs:227`) | stops passing `datamodel` to the host it copies | no |
+| examples | each chart stays `"ecmascript"` or moves to `"node"` with its helpers in a module (step 5); `elevator-control` first | no |
+
+### The browser (`@tinyactors/wasm`)
+
+As Node's, with `"browser"` and `"node"` (decision 10). One difference
+users meet: under a Content-Security-Policy without `'unsafe-eval'`, a
+`"browser"` chart cannot compile its expressions, and only portable charts
+run, which is the case the `quickjs` option served before
+(`docs/guide/browser.md`). A page's QuickJS charts with modules need
+nothing from the network: the texts are in the image.
+
+### Python (`tinyactors`)
+
+| Item | Change | Breaking |
+|---|---|---|
+| `Host(..., modules=)` | new (decisions 4, 6 and 9) | no |
+| `def` in a `"python"` script; a `.py` `src` rewritten in the resolver (`src/compile.c:105-120`) | refused; a `.py` `src` is statements, rewritten with the chart's other code | yes |
+| `compile_charts`' diagnostics of a `.py` file | come when the chart is attached instead of at compile time | behaviour |
+| QuickJS's limits | none settable today (`src/host.c:759` passes the defaults). Sandboxing is a feature in Python as in Node, so open question 3: a `quickjs=` option | if added |
+| `quickjs_heap_bytes`, `quickjs_heap_blocks` | unchanged | no |
+| README ("Charts in Python", "Limits", "Memory", "Performance"), `docs/api-map.md`, `docs/guide/missing-actors.md` | modules, the sandbox, the rerun numbers | no |
+| examples `chat`, `chat-tutorial` | their `.py` files become modules | no |
+
+### The suite (`tinyactors-test`) and core's conformance tool
+
+| Item | Change | Breaking |
+|---|---|---|
+| `docs/driver.md`: `datamodel` (`"quickjs"`, `"native"`) and `realm` params of `scenario.run`, `w3c.run`, `host.create` | `"native"` becomes the runtime's name; `realm` follows open question 2 | for adapters |
+| the W3C suite | runs on QuickJS only, in every binding | no |
+| `ta-conform` (`tools/conform/datamodel.c`) | `realm` as above | no |
+| scenarios | a few for modules: a module in the image, its imports, its state across sessions, a `.mjs` refused by a runtime's datamodel | no |
+
+### The website, the support server and the glossary
+
+- **Guides** (`website/content/guides/`): `quickjs.xml`, `browser.xml`,
+  `capacity.xml`, `hibernation.xml`, `migration.xml`, `snapshots.xml`,
+  `testing-recipes.xml`, `workers.xml` and `charts.xml` name the native
+  datamodel or the host's `datamodel` option; `pages/performance.xml`,
+  `docs-node.xml` and `docs-python.xml` too; the CLI pages follow
+  `--realm`.
+- **`tinyactors-support`**: the skill `using-tinyactors`
+  (`references/choices.md` has a table "native or quickjs"; `concepts.md`,
+  `pitfalls.md`, `designing-actors.md`, both getting-started references)
+  and `lib/charts.mjs`; its own charts are checked by its tests.
+- **`GLOSSARY.md`**: "Datamodel" rewritten (a portable datamodel and the
+  runtimes' datamodels); new terms: "host module", "module table",
+  "portable chart", "runtime datamodel".
+- **Root `AGENTS.md` and both bindings' `AGENTS.md`**: the rules named in
+  decisions 4 to 6, and the resolver rule, which stays as it is.
+
+### Images, snapshots and blobs
+
+- **Images:** version 2 holds the module table. A version-1 image is
+  refused unless open question 1 says otherwise; then every stored `.tai`
+  file is compiled again.
+- **Snapshots** hold their images, so the same applies to them; their
+  datamodels' state also changes format (Node's holds both datamodels).
+- **Blobs** from before the change are refused when they hold a name the
+  chart does not declare (decision 13).
+
+### Open questions
+
+1. **Read version-1 images?** A version-1 image is a version-2 image with
+   an empty module table, so reading both is a few lines in
+   `src/image/image.c:330`. Recommended: read both, so stored images and
+   snapshots of charts with no script variables keep working. The
+   alternative refuses them, which "before 1.0" allows.
+2. **Rename `REALM_AUTO`?** It no longer chooses anything. Recommended:
+   `TA_DATAMODEL_ECMASCRIPT_REALM_SHARED`, `--realm shared`, and the
+   driver's `"shared"`; the cost is a rename in core, the command line,
+   the driver and both bindings' adapters. The alternative keeps `auto`
+   with a new meaning.
+3. **A `quickjs=` option on Python's `Host`?** Node has
+   `quickjs: {maxOps, memoryLimit, stackLimit}`; Python has none, and its
+   `"ecmascript"` charts are the sandboxed ones. Recommended, for parity:
+   `quickjs={"max_ops": ..., "memory_limit": ..., "stack_limit": ...}`,
+   one new keyword over `ta_datamodel_ecmascript_config`. A new binding
+   API is the maintainer's to ask for.
+4. **Make QuickJS's runtime at the first chart attached?** Every Node host
+   now registers QuickJS, and today's datamodel makes its runtime and a
+   context at creation. Recommended: lazily, with no API change, after
+   measuring what an unused one costs a host (unmeasured).
 
 ## How it will be built
 
