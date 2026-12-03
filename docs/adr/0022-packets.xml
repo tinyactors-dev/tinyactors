@@ -801,7 +801,7 @@
         <reruns>tinyactors-napi, tinyactors-cpython, website</reruns>
       </packet>
 
-      <packet id="g4-records" status="todo" component="root" decisions="" after="a1-vendor" surfaces="s-records s-mcp-core" commit="docs">
+      <packet id="g4-records" status="done" component="root" decisions="" after="a1-vendor" surfaces="s-records s-mcp-core" commit="docs" landed="2e631c12">
         <title>The roadmap, the proposal's status and core's MCP catalog</title>
         <now>The proposal is Accepted; the roadmap has no step for it; <path>tinyactors-core/mcp/tools.json</path>' descriptions name the native datamodel where they mention one.</now>
         <then>When packet <ref to="a1-vendor">a1</ref> starts, the root <path>ROADMAP.md</path> gains a step whose items are these phases, linking this file; the proposal's status becomes "Adopted → ADR 0022", as does its row in <path>docs/proposals/README.md</path>. Core's MCP catalog says <code>"node"</code> and <code>"python"</code> where it names a runtime datamodel.</then>
