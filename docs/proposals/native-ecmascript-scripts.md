@@ -53,9 +53,19 @@ binding works the same way:
   session in one context with a global object of its own, and makes a
   chart's function declarations once per chart. That cost **240 B per
   session** for `policy.js` with the same results, and three
-  differences, which the note lists. It needs a QuickJS-ng API that does
-  not exist yet (about 30 lines), upstream or under a changed vendoring
-  policy: the maintainer's decision.
+  differences, which the note lists. Neither QuickJS-ng (main, and
+  v0.18.0) nor Bellard's QuickJS has an API for this (checked
+  2026-12-03).
+- **The QuickJS patch is kept locally** (the maintainer, 2026-12-03):
+  [`quickjs.patch`](../research/quickjs-session-globals/quickjs.patch),
+  about 30 lines against QuickJS-ng v0.17.0. It adds a global object per
+  session (`JS_SwapGlobals`, `JS_NewGlobalVarRecord`), and helpers made
+  once per chart (`JS_DefineGlobalFunction` skips a declaration that the
+  global's prototype already holds from the same bytecode). It is kept
+  as a patch, not applied to `tinyactors-core/third_party/` and not sent
+  upstream. Applying it when this proposal is built changes the rule
+  that the vendored tree is never edited; the vendored tree would then
+  be the release plus this patch.
 
 ## A design that was refuted: an image is a page
 
