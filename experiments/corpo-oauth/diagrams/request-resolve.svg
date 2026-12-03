@@ -64,7 +64,7 @@
     <text class="ta-name" x="1481.6" y="1138">keySource</text>
     <rect class="ta-leaf" x="1480.1" y="1314" width="428" height="34" rx="7"/>
     <text class="ta-name" x="1491.1" y="1334">fetchKeys</text>
-    <rect class="ta-leaf" x="1334.6" y="1520" width="92.4" height="34" rx="7"/>
+    <rect class="ta-leaf" x="1334.6" y="1520" width="402" height="34" rx="7"/>
     <text class="ta-name" x="1345.6" y="1540">selectKey</text>
     <rect class="ta-leaf" x="1209.1" y="1726" width="480" height="34" rx="7"/>
     <text class="ta-name" x="1220.1" y="1746">signature</text>
@@ -93,33 +93,33 @@
     <path class="ta-edge" d="M1338.5,2532 L1338.5,2594 L1184.2,2594 L1184.2,2604" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M905.5,2532 L905.5,2604" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M139.8,182 L139.8,316" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M208.4,182 L208.4,306 L1050.7,306 L1050.7,464 L970,464 L970,580 L889.3,580 L889.3,736 L808.6,736 L808.6,882 L727.9,882 L727.9,1048 L647.2,1048 L647.2,1214 L566.5,1214 L566.5,1410 L485.8,1410 L485.8,1626 L405.2,1626 L405.2,1854 L324.5,1854 L324.5,2090 L243.8,2090 L243.8,2296 L205.2,2296 L205.2,2472 L166.7,2472 L166.7,2484" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M276.9,182 L276.9,286 L1100.2,286 L1100.2,454 L1074.1,454 L1074.1,570 L1047.9,570 L1047.9,726 L1021.7,726 L1021.7,872 L995.6,872 L995.6,1038 L969.4,1038 L969.4,1204 L943.3,1204 L943.3,1400 L917.1,1400 L917.1,1616 L891,1616 L891,1844 L864.8,1844 L864.8,2080 L838.7,2080 L838.7,2286 L1116.7,2286 L1116.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M208.4,182 L208.4,306 L1050.7,306 L1050.7,464 L970,464 L970,580 L889.3,580 L889.3,736 L808.6,736 L808.6,882 L727.9,882 L727.9,1048 L647.2,1048 L647.2,1214 L566.5,1214 L566.5,1420 L485.8,1420 L485.8,1616 L405.2,1616 L405.2,1854 L324.5,1854 L324.5,2090 L243.8,2090 L243.8,2296 L205.2,2296 L205.2,2472 L166.7,2472 L166.7,2484" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M276.9,182 L276.9,286 L1100.2,286 L1100.2,454 L1074.1,454 L1074.1,570 L1047.9,570 L1047.9,726 L1021.7,726 L1021.7,872 L995.6,872 L995.6,1038 L969.4,1038 L969.4,1204 L943.3,1204 L943.3,1410 L917.1,1410 L917.1,1606 L891,1606 L891,1844 L864.8,1844 L864.8,2080 L838.7,2080 L838.7,2286 L1116.7,2286 L1116.7,2406" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M414.1,182 L414.1,266 L1365.2,266 L1365.2,316" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M482.7,182 L482.7,256 L1628.2,256 L1628.2,484" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M345.5,182 L345.5,276 L1110.2,276 L1110.2,444 L1084.1,444 L1084.1,560 L1057.9,560 L1057.9,716 L1031.7,716 L1031.7,862 L1005.6,862 L1005.6,1028 L979.4,1028 L979.4,1194 L953.3,1194 L953.3,1390 L927.1,1390 L927.1,1606 L901,1606 L901,1834 L874.8,1834 L874.8,2070 L848.7,2070 L848.7,2276 L1126.7,2276 L1126.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M345.5,182 L345.5,276 L1110.2,276 L1110.2,444 L1084.1,444 L1084.1,560 L1057.9,560 L1057.9,716 L1031.7,716 L1031.7,862 L1005.6,862 L1005.6,1028 L979.4,1028 L979.4,1194 L953.3,1194 L953.3,1400 L927.1,1400 L927.1,1596 L901,1596 L901,1834 L874.8,1834 L874.8,2070 L848.7,2070 L848.7,2276 L1126.7,2276 L1126.7,2406" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1595.2,350 L1595.2,424 L1638.2,424 L1638.2,484" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1285.2,350 L1285.2,474 L1166.3,474 L1166.3,590 L1131.4,590 L1131.4,756 L1096.5,756 L1096.5,902 L1061.7,902 L1061.7,1068 L1026.8,1068 L1026.8,1234 L991.9,1234 L991.9,1430 L957,1430 L957,1646 L922.1,1646 L922.1,1874 L894.8,1874 L894.8,2110 L868.7,2110 L868.7,2326 L1174.7,2326 L1174.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1285.2,350 L1285.2,474 L1166.3,474 L1166.3,590 L1131.4,590 L1131.4,756 L1096.5,756 L1096.5,902 L1061.7,902 L1061.7,1068 L1026.8,1068 L1026.8,1234 L991.9,1234 L991.9,1440 L957,1440 L957,1636 L922.1,1636 L922.1,1874 L894.8,1874 L894.8,2110 L868.7,2110 L868.7,2326 L1174.7,2326 L1174.7,2406" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1588.8,518 L1588.8,610 L1326.4,610 L1326.4,630" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1400.8,518 L1400.8,600 L1529.4,600 L1529.4,766 L1431.4,766 L1431.4,912 L1354.6,912 L1354.6,1078 L1277.9,1078 L1277.9,1244 L1201.2,1244 L1201.2,1440 L1124.4,1440 L1124.4,1666 L1047.7,1666 L1047.7,1904 L1060.4,1904 L1060.4,2130 L908.7,2130 L908.7,2346 L1214.7,2346 L1214.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1400.8,518 L1400.8,600 L1529.4,600 L1529.4,766 L1431.4,766 L1431.4,912 L1354.6,912 L1354.6,1078 L1277.9,1078 L1277.9,1244 L1201.2,1244 L1201.2,1450 L1124.4,1450 L1124.4,1656 L1047.7,1656 L1047.7,1904 L1060.4,1904 L1060.4,2130 L908.7,2130 L908.7,2346 L1214.7,2346 L1214.7,2406" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1772.8,518 L1772.8,620 L1616,620 L1616,786" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1473.2,664 L1473.2,786" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1195.4,664 L1195.4,892 L1147.9,892 L1147.9,1058 L1100.7,1058 L1100.7,1224 L1053.5,1224 L1053.5,1420 L1006.3,1420 L1006.3,1636 L959.1,1636 L959.1,1864 L914.8,1864 L914.8,2100 L888.7,2100 L888.7,2316 L1164.7,2316 L1164.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1195.4,664 L1195.4,892 L1147.9,892 L1147.9,1058 L1100.7,1058 L1100.7,1224 L1053.5,1224 L1053.5,1430 L1006.3,1430 L1006.3,1626 L959.1,1626 L959.1,1864 L914.8,1864 L914.8,2100 L888.7,2100 L888.7,2316 L1164.7,2316 L1164.7,2406" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1654.2,820 L1654.2,932 L1563.6,932 L1563.6,942" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1473.2,820 L1473.2,922 L1780.6,922 L1780.6,1098 L1439.8,1098 L1439.8,1264 L1336.1,1264 L1336.1,1460 L1232.3,1460 L1232.3,1686 L1128.6,1686 L1128.6,1934 L1100.4,1934 L1100.4,2140 L948.7,2140 L948.7,2356 L1224.7,2356 L1224.7,2406" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1464.6,976 L1464.6,1088 L1350,1088 L1350,1254 L1250.6,1254 L1250.6,1450 L1151.3,1450 L1151.3,1676 L1067.7,1676 L1067.7,1924 L1027.4,1924 L1027.4,1984" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1473.2,820 L1473.2,922 L1780.6,922 L1780.6,1098 L1439.8,1098 L1439.8,1264 L1336.1,1264 L1336.1,1470 L1232.3,1470 L1232.3,1676 L1128.6,1676 L1128.6,1934 L1100.4,1934 L1100.4,2140 L948.7,2140 L948.7,2356 L1224.7,2356 L1224.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1464.6,976 L1464.6,1088 L1350,1088 L1350,1254 L1250.6,1254 L1250.6,1460 L1151.3,1460 L1151.3,1666 L1067.7,1666 L1067.7,1924 L1027.4,1924 L1027.4,1984" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1664.6,976 L1664.6,1118" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1563.6,976 L1563.6,1108 L1370,1108 L1370,1284 L1270.6,1284 L1270.6,1490 L1178.6,1490 L1178.6,1716 L1088.3,1716 L1088.3,1964 L1080.4,1964 L1080.4,2170 L928.7,2170 L928.7,2386 L1204.7,2386 L1204.7,2406" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1575.6,1152 L1575.6,1294 L1465.1,1294 L1465.1,1500 L1386.2,1500 L1386.2,1520" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1563.6,976 L1563.6,1108 L1370,1108 L1370,1284 L1270.6,1284 L1270.6,1500 L1178.6,1500 L1178.6,1716 L1088.3,1716 L1088.3,1964 L1080.4,1964 L1080.4,2170 L928.7,2170 L928.7,2386 L1204.7,2386 L1204.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1575.6,1152 L1575.6,1294 L1465.1,1294 L1465.1,1520" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1765.6,1152 L1765.6,1304 L1694.1,1304 L1694.1,1314" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1476.6,1152 L1476.6,1274 L1445.1,1274 L1445.1,1470 L1319.6,1470 L1319.6,1696 L1194.1,1696 L1194.1,1944 L1115.4,1944 L1115.4,2150 L968.7,2150 L968.7,2366 L1234.7,2366 L1234.7,2406" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1701.1,1348 L1701.1,1510 L1417,1510 L1417,1520" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1490.1,1348 L1490.1,1480 L1455,1480 L1455,1706 L1732.1,1706 L1732.1,1954 L1180.4,1954 L1180.4,2160 L1246.7,2160 L1246.7,2406" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1417,1554 L1417,1596 L1449.1,1596 L1449.1,1726" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1344.8,1554 L1344.8,1656 L1712.1,1656 L1712.1,1894 L1160.4,1894 L1160.4,2120 L1008.7,2120 L1008.7,2336 L1184.7,2336 L1184.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1476.6,1152 L1476.6,1274 L1445.1,1274 L1445.1,1480 L1319.6,1480 L1319.6,1686 L1194.1,1686 L1194.1,1944 L1115.4,1944 L1115.4,2150 L968.7,2150 L968.7,2366 L1234.7,2366 L1234.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1726.6,1348 L1726.6,1520" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1515.6,1348 L1515.6,1490 L1759.6,1490 L1759.6,1696 L1732.1,1696 L1732.1,1954 L1180.4,1954 L1180.4,2160 L1246.7,2160 L1246.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1542.6,1554 L1542.6,1706 L1449.1,1706 L1449.1,1726" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1344.6,1554 L1344.6,1646 L1712.1,1646 L1712.1,1894 L1160.4,1894 L1160.4,2120 L1008.7,2120 L1008.7,2336 L1194.7,2336 L1194.7,2406" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1329.1,1760 L1329.1,1884 L973.6,1884 L973.6,1984" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1449.1,1760 L1449.1,1914 L1000.5,1914 L1000.5,1984" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M1569.1,1760 L1569.1,1974 L1140.4,1974 L1140.4,2180 L988.7,2180 L988.7,2396 L1194.7,2396 L1194.7,2406" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M1569.1,1760 L1569.1,1974 L1140.4,1974 L1140.4,2180 L988.7,2180 L988.7,2396 L1184.7,2396 L1184.7,2406" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M983.6,2018 L983.6,2060 L1123.7,2060 L1123.7,2190" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1033.7,2224 L1033.7,2306 L139.8,2306 L139.8,2406" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M1154.7,2224 L1154.7,2406" marker-end="url(#tinyactors-arrow)"/>
@@ -223,19 +223,23 @@
       <tspan>ε</tspan>
       <tspan class="ta-condition">[typeof client.jwks_ur…]</tspan>
     </text>
-    <rect class="ta-pill" x="1556.1" y="1360" width="290" height="20" rx="10"/>
-    <text class="ta-event" x="1564.1" y="1374">
+    <rect class="ta-pill" x="1581.6" y="1360" width="290" height="20" rx="10"/>
+    <text class="ta-event" x="1589.6" y="1374">
       <tspan>http.documented</tspan>
       <tspan class="ta-condition">[_event.data.status===…]</tspan>
     </text>
-    <rect class="ta-pill" x="1533.5" y="1696" width="120" height="20" rx="10"/>
-    <text class="ta-event" x="1541.5" y="1710">
+    <rect class="ta-pill" x="1577.6" y="1480" width="120" height="20" rx="10"/>
+    <text class="ta-event" x="1585.6" y="1494">
       <tspan>http.documented</tspan>
     </text>
-    <rect class="ta-pill" x="1384" y="1566" width="66" height="20" rx="10"/>
-    <text class="ta-event" x="1392" y="1580">
-      <tspan>ε</tspan>
-      <tspan class="ta-condition">[!!jwk]</tspan>
+    <rect class="ta-pill" x="1404.1" y="1566" width="277" height="20" rx="10"/>
+    <text class="ta-event" x="1412.1" y="1580">
+      <tspan>select-key.ok</tspan>
+      <tspan class="ta-condition">[_event.data.found===t…]</tspan>
+    </text>
+    <rect class="ta-pill" x="1419.7" y="1636" width="107" height="20" rx="10"/>
+    <text class="ta-event" x="1427.7" y="1650">
+      <tspan>select-key.ok</tspan>
     </text>
     <rect class="ta-pill" x="1205.2" y="1899" width="324" height="20" rx="10"/>
     <text class="ta-event" x="1213.2" y="1913">

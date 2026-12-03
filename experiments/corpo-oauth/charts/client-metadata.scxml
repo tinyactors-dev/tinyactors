@@ -230,21 +230,25 @@
   <state id="keys">
     <onentry>
       <assign location="c" expr="encryptionDefaults(c)" />
-      <if cond="c.jwks!==null &amp;&amp; typeof c.jwks==='object' &amp;&amp; !Array.isArray(c.jwks) &amp;&amp; c.jwks_uri===undefined">
-        <send type="urn:corpo:crypto" event="public-key-set" id="client-jwks">
-          <content expr="({jwks:c.jwks,ec:['id-token-encryption','userinfo-encryption','es256-signing'].some(function(f){return offers(cfg,f);}),ecSignatures:offers(cfg,'es256-signing')})" />
-        </send>
-      </if>
     </onentry>
     <transition cond="c.jwks===undefined" target="scope" />
     <transition cond="c.jwks===null || typeof c.jwks!=='object' || Array.isArray(c.jwks) || c.jwks_uri!==undefined" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Invalid client JWKS')" />
     </transition>
+    <transition target="keySet" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0051">oidc-registration-b0051</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0033">cimd-03-b0033</h:a></h:p></h:aside>
+  </state>
+  <!-- The embedded set, parsed by the crypto processor: public keys only. -->
+  <state id="keySet">
+    <onentry>
+      <send type="urn:corpo:crypto" event="public-key-set" id="client-jwks">
+        <content expr="({jwks:c.jwks,ec:['id-token-encryption','userinfo-encryption','es256-signing'].some(function(f){return offers(cfg,f);}),ecSignatures:offers(cfg,'es256-signing')})" />
+      </send>
+    </onentry>
     <transition event="public-key-set.ok" cond="_event.data.valid===true" target="scope" />
     <transition event="public-key-set.ok" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Invalid client JWKS')" />
     </transition>
-    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0051">oidc-registration-b0051</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0033">cimd-03-b0033</h:a></h:p></h:aside>
   </state>
 
   <!-- RFC 7591 2: scope is space-separated scope values; the client may register
