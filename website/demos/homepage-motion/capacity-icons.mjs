@@ -1,7 +1,7 @@
 import { node, svg } from './motion.mjs';
 
 const options = [
-  { title: 'Window', browser: 'window', redis: 'redis', frame: 'plain' },
+  { title: 'Drafting plate', browser: 'drawn-browser', redis: 'drawn-redis', frame: 'schematic' },
   { title: 'Address bar', browser: 'address', redis: 'redis', frame: 'paper', redisStyle: 'ink' },
   { title: 'Browser tab', browser: 'tab', redis: 'stack', frame: 'paper' },
   { title: 'Globe', browser: 'globe', redis: 'layered', frame: 'plain' },
@@ -16,11 +16,6 @@ const options = [
 // On a 32-unit grid, a body is the component, a lead is its connection to
 // the diagram, and hatching marks a storage or memory region.
 const schematics = {
-  window: {
-    body: 'M3 6H29V25H3Z',
-    detail: 'M3 12H29M6 9h1m2 0h1m2 0h1M7 16h6v5H7Zm10 0h8m-8 4h6',
-    port: 29,
-  },
   address: {
     body: 'M3 5H26L29 8V26H3Z',
     detail: 'M3 14H29M6 8h20v3H6Zm2 11h7l3-3h7',
@@ -77,8 +72,60 @@ const schematics = {
   },
 };
 
+function line(d, className = 'ta-schematic-glyph') {
+  return svg('path', { d, class: className });
+}
+
+function browserDrawing() {
+  return [
+    line('M9 15V8H16M48 54H55V47M4 19H9M9 48H4', 'capacity-drawing-projection'),
+    line('M9 19L16 12H54V42L47 49H9Z', 'ta-schematic-node capacity-drawing-section'),
+    line('M9 19H47V49H9Z', 'ta-schematic-node'),
+    line('M47 19L54 12M47 26l7-7m-7 12 7-7m-7 12 7-7m-7 12 7-7', 'capacity-schematic-hatch'),
+    line('M9 29H47M13 24h1m3 0h1m3 0h1m4-1h15v3H26Z'),
+    line('M14 34h10v10H14ZM29 35h13m-13 4h13m-13 4h7', 'capacity-drawing-interior'),
+  ];
+}
+
+function redisDrawing() {
+  const plates = [25, 13, 1].map(y => {
+    const layer = svg('g', { transform: `translate(0 ${y})` });
+    layer.append(
+      line('M8 17L32 6l24 11v5L32 33 8 22Z', 'ta-schematic-node capacity-drawing-section'),
+      line('M8 17L32 6l24 11-24 11Z', 'ta-schematic-node'),
+      line('M32 28v5', 'capacity-drawing-interior'),
+      line('M35 30l6-6m0 4 6-7m0 4 6-7', 'capacity-schematic-hatch'),
+    );
+    return layer;
+  });
+  return [
+    line('M5 18V42m54-24v24M27 58h10', 'capacity-drawing-projection'),
+    ...plates,
+    line('M17 18l7-3 7 3-7 3Zm14-6 7-3 7 3-7 3Zm2 9 7-3 7 3-7 3Z', 'capacity-drawing-interior'),
+  ];
+}
+
+// Enlarged axonometric drawings share the original terminals' port positions.
+function plateMark(browser, leadTo) {
+  const isTerminal = leadTo !== undefined;
+  const drawing = svg('g', {
+    class: 'capacity-drawing',
+    transform: isTerminal ? 'translate(-6 -6) scale(.6875)' : 'scale(.5)',
+  });
+  drawing.append(...(browser ? browserDrawing() : redisDrawing()));
+  if (isTerminal) {
+    const contact = browser ? 54 : 8;
+    drawing.append(
+      line(`M${contact} 32H${(leadTo + 6) / .6875}`),
+      svg('circle', { cx: contact, cy: 32, r: 2, class: 'ta-schematic-pad' }),
+    );
+  }
+  return drawing;
+}
+
 // Original brand marks are sourced from Devicon v2.17.0, alongside this module.
 function mark(name, style, leadTo) {
+  if (name.startsWith('drawn-')) return plateMark(name === 'drawn-browser', leadTo);
   const drawing = schematics[name];
   if (drawing) {
     const symbol = svg('g', { class: 'capacity-schematic-mark' });

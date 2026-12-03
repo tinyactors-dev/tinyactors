@@ -569,6 +569,10 @@ main #start {
   stroke: var(--graphite-600);
   stroke-width: .8;
 }
+.capacity-drawing .capacity-drawing-section { fill: var(--vellum-200); }
+.capacity-drawing-interior,
+.capacity-drawing-projection { fill: none; stroke: var(--graphite-600); stroke-width: .75; }
+.capacity-drawing-projection { stroke-dasharray: 2 2; }
 .capacity-choice-ink { filter: grayscale(1); }
 .capacity-icon-picker {
   container-type: inline-size;
