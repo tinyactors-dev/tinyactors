@@ -2801,8 +2801,8 @@ static ta_datamodel_ecmascript_config config_normalize(const ta_datamodel_ecmasc
 }
 
 /* The engine, made at the first chart attached (or the first payload a
- * host helper makes): a host that registers the datamodel and runs none
- * of its charts has no QuickJS heap. 0 if out of memory. */
+ * host helper makes): a host that registers the datamodel and attaches
+ * none of its charts has no QuickJS heap. 0 if out of memory. */
 static int engine_open(ta_datamodel_ecmascript *ecmascript) {
     if (ecmascript->runtime) return 1;
     static const JSMallocFunctions mf = {ecmascript_alloc_calloc, ecmascript_alloc_malloc,

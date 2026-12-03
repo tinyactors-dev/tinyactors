@@ -14,8 +14,9 @@
  * the runtime.
  *
  * The engine is made at the first chart attached (or the first payload a
- * host helper makes): a host that registers this datamodel and runs none
- * of its charts has no QuickJS heap.
+ * host helper makes): a host that registers this datamodel and attaches
+ * none of its charts (no image of its holds an "ecmascript" chart) has no
+ * QuickJS heap.
  *
  * Sessions (`realm`):
  *   TA_DATAMODEL_ECMASCRIPT_REALM_SHARED (default): the datamodel holds one
@@ -23,10 +24,14 @@
  *     context's global object (the builtins, In(), the clocks): a
  *     chart-level <script> runs once on it, so the functions it declares
  *     are made once per chart. Each session is a global object of its own
- *     whose prototype is its chart's object, with a let/const record of
- *     its own, swapped in as the context's global while code runs for it.
- *     A session's <data>, system variables, var, let, const and sloppy
- *     assignments are its own; its chart's functions are shared, see the
+ *     whose prototype is its chart's object, swapped in as the context's
+ *     global while code runs for it. A session's <data>, system
+ *     variables, var and sloppy assignments are its own, and so are the
+ *     let, const and class of its chart-level scripts (in a record of its
+ *     own when the chart declares any). A <script> of executable content
+ *     runs as a block: its let, const and class are that run's, and a
+ *     function it declares in sloppy code is the session's (ECMAScript's
+ *     Annex B), in strict code that run's; its chart's functions are shared, see the
  *     calling session's globals, and are not its own properties
  *     (hasOwnProperty(globalThis, 'f') is false). Builtins are shared by
  *     every session of the datamodel: a chart that changes
@@ -47,26 +52,28 @@
  * ta_datamodel_ecmascript_snapshot): a session's state is its own: the
  * session global's own properties (<data>, var, sloppy assignments, with
  * their attributes), its let/const/class record (const stays const, a
- * binding in its temporal dead zone stays there) and its _event, written
+ * binding in its temporal dead zone stays there), its _event and its
+ * invoke params, written
  * with JS_WriteObject (object graphs incl. cycles, Date/Map/Set/typed
  * arrays; class instances come back as plain objects). Its chart's
  * functions are its chart's, made again when the chart is attached, and
  * never stored. A session that holds a function (a function a script of
  * executable content declares is the session's, as ECMAScript's global
- * code has it; `const f = () => ...`; a function inside data), a class,
+ * code's Annex B has it for a sloppy script; `const f = () => ...`; a
+ * function inside data), a class,
  * an Error, a Promise... reports TA_ERROR_UNSUPPORTED: the session stays
  * resident and ta_datamodel_ecmascript_last_error() names the variable
  * (and a function's line). Changes to builtins are not stored. A blob or
  * snapshot of another format (an earlier release's) is refused with
- * TA_ERROR_INVALID. Runaway scripts are interrupted after `max_ops`
+ * TA_ERROR_INVALID; one written for another version of the chart is
+ * applied as a migration (the names the new chart declares). Runaway scripts are interrupted after `max_ops`
  * engine checks and reported as error.execution.
  *
  * Determinism (random_seed, clock): with a seed, Math.random draws from the
  * datamodel's own generator; with the host's clock, Date and
  * performance.now() read the system's clocks. The datamodel replaces those
  * builtins in every context that runs a chart's code (the shared one,
- * each isolated session's, and the one host helpers evaluate in); with both fields 0 it makes its contexts exactly as the
- * engine does.
+ * each isolated session's, and the one host helpers evaluate in); with both fields 0 it replaces neither builtin.
  */
 #ifndef TINYACTORS_DATAMODEL_ECMASCRIPT_H
 #define TINYACTORS_DATAMODEL_ECMASCRIPT_H
@@ -139,7 +146,7 @@ typedef enum ta_datamodel_ecmascript_clock {
  * minutes; a chart whose evaluations do more raises it. */
 #define TA_DATAMODEL_ECMASCRIPT_MAX_OPS_DEFAULT 10000u
 
-/* ta_datamodel_ecmascript_config.realm: where sessions live (above, "Realms"). */
+/* ta_datamodel_ecmascript_config.realm: where sessions live (above, "Sessions"). */
 typedef enum ta_datamodel_ecmascript_realm {
     TA_DATAMODEL_ECMASCRIPT_REALM_SHARED = 0,
     TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED = 1
