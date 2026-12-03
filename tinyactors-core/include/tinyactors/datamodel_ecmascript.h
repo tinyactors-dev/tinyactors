@@ -188,7 +188,8 @@ TA_API size_t ta_datamodel_ecmascript_heap_blocks(const ta_datamodel_ecmascript 
  * (error.execution). */
 TA_API void ta_datamodel_ecmascript_set_memory_limit(ta_datamodel_ecmascript *ecmascript,
                                                      size_t bytes);
-/* The underlying JSRuntime* (for embedders adding their own globals). */
+/* The underlying JSRuntime* (for embedders adding their own globals); NULL
+ * until the first chart is attached or the first payload made. */
 TA_API void *ta_datamodel_ecmascript_js_runtime(ta_datamodel_ecmascript *ecmascript);
 
 #if defined(__wasm__)

@@ -125,6 +125,7 @@ struct ta_datamodel_ecmascript {
     uint32_t time_source; /* a ta_datamodel_ecmascript_clock */
     ta_datamodel_time time;
     size_t stack_size;              /* the engine's stack limit (bytes) */
+    size_t memory_limit;            /* the engine's memory limit (bytes; 0: the default) */
     /* where the last to_wire, serialize or payload_serialize was written: the
      * view it gave is valid until the next call (datamodel.h); it keeps the
      * size of the largest */
@@ -873,7 +874,10 @@ static JSContext *realm_new(ta_datamodel_ecmascript *ecmascript) {
 }
 
 /* The shared realm, made at its first use. */
+static int engine_open(ta_datamodel_ecmascript *ecmascript);
+
 static JSContext *shared_realm(ta_datamodel_ecmascript *ecmascript) {
+    if (!engine_open(ecmascript)) return NULL;
     if (!ecmascript->shared) ecmascript->shared = realm_new(ecmascript);
     return ecmascript->shared;
 }
@@ -1027,6 +1031,7 @@ static void chart_use(ta_datamodel_ecmascript *ecmascript, ecmascript_chart *cha
 static ta_status ecmascript_attach(void *datamodel, const ta_datamodel_chart *chart,
                                    void **context) {
     ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)datamodel;
+    if (!engine_open(ecmascript)) return TA_ERROR_NO_MEMORY;
     ta_image_info image_info;
     image_info.size = sizeof image_info;
     ta_image_get_info(chart->image, &image_info);
@@ -2489,6 +2494,7 @@ static JSValue wire_read(JSContext *context, const ta_cbor_document *document, u
 ta_status ta_datamodel_ecmascript_payload_from_cbor(ta_datamodel_ecmascript *ecmascript,
                                                     ta_bytes cbor, ta_payload *out) {
     *out = 0;
+    if (!engine_open(ecmascript)) return TA_ERROR_NO_MEMORY;
     ta_cbor_token small[64];
     ta_cbor_document document = {cbor, small, sizeof small / sizeof small[0], 0};
     ta_status status = ta_cbor_decode(&document);
@@ -2559,6 +2565,7 @@ ta_payload ta_datamodel_ecmascript_payload_eval(ta_datamodel_ecmascript *ecmascr
         instance = I(ecmascript, instance_handle);
         if (!instance || !instance->live) return 0;
     }
+    if (!engine_open(ecmascript)) return 0;
     ecmascript->operations = 0;
     ecmascript->failure = TA_DATAMODEL_FAILURE_NONE;
     JSContext *context = instance ? instance->context : ecmascript->auxiliary;
@@ -2793,37 +2800,45 @@ static ta_datamodel_ecmascript_config config_normalize(const ta_datamodel_ecmasc
     return effective;
 }
 
+/* The engine, made at the first chart attached (or the first payload a
+ * host helper makes): a host that registers the datamodel and runs none
+ * of its charts has no QuickJS heap. 0 if out of memory. */
+static int engine_open(ta_datamodel_ecmascript *ecmascript) {
+    if (ecmascript->runtime) return 1;
+    static const JSMallocFunctions mf = {ecmascript_alloc_calloc, ecmascript_alloc_malloc,
+                                         ecmascript_alloc_free, ecmascript_alloc_realloc,
+                                         ecmascript_alloc_usable};
+    JSRuntime *runtime = JS_NewRuntime2(&mf, ecmascript);
+    if (!runtime) return 0;
+    ecmascript->runtime = runtime;
+    ta_datamodel_ecmascript_set_memory_limit(ecmascript, ecmascript->memory_limit);
+    JS_SetMaxStackSize(runtime, ecmascript->stack_size);
+    JS_SetInterruptHandler(runtime, interrupt, ecmascript);
+    JS_SetRuntimeOpaque(runtime, ecmascript);
+    ecmascript->auxiliary = JS_NewContext(runtime);
+    if (!ecmascript->auxiliary || !clocks_install(ecmascript, ecmascript->auxiliary)) {
+        if (ecmascript->auxiliary) JS_FreeContext(ecmascript->auxiliary);
+        ecmascript->auxiliary = NULL;
+        JS_FreeRuntime(runtime);
+        ecmascript->runtime = NULL;
+        return 0;
+    }
+    return 1;
+}
+
 ta_datamodel_ecmascript *ta_datamodel_ecmascript_new(const ta_datamodel_ecmascript_config *config) {
     ta_datamodel_ecmascript_config effective = config_normalize(config);
     ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)calloc(1, sizeof *ecmascript);
     if (!ecmascript) return NULL;
-    static const JSMallocFunctions mf = {ecmascript_alloc_calloc, ecmascript_alloc_malloc,
-                                         ecmascript_alloc_free, ecmascript_alloc_realloc,
-                                         ecmascript_alloc_usable};
-    ecmascript->runtime = JS_NewRuntime2(&mf, ecmascript);
-    if (!ecmascript->runtime) {
-        free(ecmascript);
-        return NULL;
-    }
     ecmascript->max_ops = effective.max_ops;
-    ta_datamodel_ecmascript_set_memory_limit(ecmascript, effective.memory_limit);
+    ecmascript->memory_limit = effective.memory_limit;
     ecmascript->stack_size = effective.stack_limit;
-    JS_SetMaxStackSize(ecmascript->runtime, ecmascript->stack_size);
-    JS_SetInterruptHandler(ecmascript->runtime, interrupt, ecmascript);
     ecmascript->realm = effective.realm;
     ecmascript->abort_flag = effective.abort_flag;
     ecmascript->random_state = effective.random_seed ? random_state_of(effective.random_seed) : 0;
     ecmascript->time_source = effective.clock;
-    JS_SetRuntimeOpaque(ecmascript->runtime, ecmascript);
     ecmascript->explain = JS_UNDEFINED;
     ecmascript->payload_free = ecmascript->iteration_free = ecmascript->free_slot = NONE;
-    ecmascript->auxiliary = JS_NewContext(ecmascript->runtime);
-    if (!ecmascript->auxiliary || !clocks_install(ecmascript, ecmascript->auxiliary)) {
-        if (ecmascript->auxiliary) JS_FreeContext(ecmascript->auxiliary);
-        JS_FreeRuntime(ecmascript->runtime);
-        free(ecmascript);
-        return NULL;
-    }
     return ecmascript;
 }
 
@@ -2844,9 +2859,11 @@ void ta_datamodel_ecmascript_free(ta_datamodel_ecmascript *ecmascript) {
     for (uint32_t i = 0; i < ecmascript->chart_count; i++)
         chart_free(ecmascript, ecmascript->charts[i]);
     if (ecmascript->shared) JS_FreeContext(ecmascript->shared);
-    JS_FreeValue(ecmascript->auxiliary, ecmascript->explain);
-    JS_FreeContext(ecmascript->auxiliary);
-    JS_FreeRuntime(ecmascript->runtime);
+    if (ecmascript->runtime) {
+        JS_FreeValue(ecmascript->auxiliary, ecmascript->explain);
+        JS_FreeContext(ecmascript->auxiliary);
+        JS_FreeRuntime(ecmascript->runtime);
+    }
     free(ecmascript->instances);
     free(ecmascript->payloads);
     free(ecmascript->payload_refs);
@@ -2864,7 +2881,9 @@ ta_datamodel_binding ta_datamodel_ecmascript_binding(ta_datamodel_ecmascript *ec
 
 void ta_datamodel_ecmascript_set_memory_limit(ta_datamodel_ecmascript *ecmascript, size_t bytes) {
     /* quickjs reads SIZE_MAX as no limit, as it does 0 */
-    JS_SetMemoryLimit(ecmascript->runtime, bytes ? bytes : TA_DATAMODEL_ECMASCRIPT_MEMORY_LIMIT_DEFAULT);
+    ecmascript->memory_limit = bytes;
+    if (ecmascript->runtime)
+        JS_SetMemoryLimit(ecmascript->runtime, bytes ? bytes : TA_DATAMODEL_ECMASCRIPT_MEMORY_LIMIT_DEFAULT);
 }
 
 void *ta_datamodel_ecmascript_js_runtime(ta_datamodel_ecmascript *ecmascript) {
@@ -2885,6 +2904,7 @@ const char *ta_datamodel_ecmascript_last_error(const ta_datamodel_ecmascript *ec
 ta_status ta_datamodel_ecmascript_snapshot(ta_datamodel_ecmascript *ecmascript, ta_buffer *out) {
     out->length = 0;
     ecmascript->error[0] = 0;
+    if (!ecmascript->runtime) return TA_OK; /* never attached a chart: the empty state */
     JSContext *context = shared_realm(ecmascript);
     if (!context) return TA_ERROR_NO_MEMORY;
     JSValue o = JS_NewObject(context), instances = JS_NewArray(context),
@@ -2997,6 +3017,7 @@ ta_status ta_datamodel_ecmascript_restore(ta_datamodel_ecmascript *ecmascript, t
         if (ecmascript->instances[i] && ecmascript->instances[i]->live) return TA_ERROR_STATE;
     for (uint32_t i = 0; i < ecmascript->payload_count; i++)
         if (ecmascript->payload_refs[i]) return TA_ERROR_STATE;
+    if (length == 0) return TA_OK; /* the empty state: nothing was ever attached */
     JSContext *context = shared_realm(ecmascript);
     if (!context) return TA_ERROR_NO_MEMORY;
     JS_UpdateStackTop(ecmascript->runtime);

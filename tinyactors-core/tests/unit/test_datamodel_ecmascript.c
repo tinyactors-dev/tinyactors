@@ -875,7 +875,6 @@ static void *image_of_text(const char *text, ta_image *image) {
 
 static void test_system_per_actor(void) {
     ta_datamodel_ecmascript *ecmascript = ta_datamodel_ecmascript_new(NULL);
-    JSRuntime *rt = (JSRuntime *)ta_datamodel_ecmascript_js_runtime(ecmascript);
     const char *text =
         SC("initial='a'><datamodel><data id='ids' expr='[]'/><data id='n' expr='0'/></datamodel>"
            "<state id='a'><transition event='touch' cond='ids.length &lt; 16' target='a'>"
@@ -884,12 +883,12 @@ static void test_system_per_actor(void) {
     void *bytes = image_of_text(text, &image);
     for (int i = 0; i < 50; i++)
         cycle(ecmascript, &image);
-    JS_RunGC(rt);
+    JS_RunGC((JSRuntime *)ta_datamodel_ecmascript_js_runtime(ecmascript));
     size_t warm = ta_datamodel_ecmascript_heap_bytes(ecmascript);
     size_t warm_blocks = ta_datamodel_ecmascript_heap_blocks(ecmascript);
     for (int i = 0; i < 2000; i++)
         cycle(ecmascript, &image);
-    JS_RunGC(rt);
+    JS_RunGC((JSRuntime *)ta_datamodel_ecmascript_js_runtime(ecmascript));
     size_t after = ta_datamodel_ecmascript_heap_bytes(ecmascript);
     CHECK(after <= warm + 4096); /* was: a chart (and its compiled expressions) per system */
     /* each system's sessions went: their blocks with them */
@@ -910,11 +909,11 @@ static void test_system_per_actor(void) {
     }
     for (int k = 0; k < K; k++)
         cycle(ecmascript, &images[k]);
-    JS_RunGC(rt);
+    JS_RunGC((JSRuntime *)ta_datamodel_ecmascript_js_runtime(ecmascript));
     size_t round1 = ta_datamodel_ecmascript_heap_bytes(ecmascript);
     for (int k = 0; k < K; k++)
         cycle(ecmascript, &images[k]);
-    JS_RunGC(rt);
+    JS_RunGC((JSRuntime *)ta_datamodel_ecmascript_js_runtime(ecmascript));
     CHECK(ta_datamodel_ecmascript_heap_bytes(ecmascript) <= round1 + 4096);
     for (int k = 0; k < K; k++)
         free(many[k]);
@@ -1328,6 +1327,31 @@ static void test_seeded_random_snapshot(void) {
     ecmascript_close(&t);
 }
 
+/* The engine is made at the first chart attached or payload made: a
+ * datamodel that runs nothing has no QuickJS heap, and its snapshot is the
+ * empty state, which restores. */
+static void test_engine_lazy(void) {
+    ta_datamodel_ecmascript *ecmascript = ta_datamodel_ecmascript_new(NULL);
+    CHECK(ecmascript != NULL);
+    CHECK_EQUAL(ta_datamodel_ecmascript_heap_bytes(ecmascript), 0);
+    CHECK_EQUAL(ta_datamodel_ecmascript_heap_blocks(ecmascript), 0);
+    CHECK(ta_datamodel_ecmascript_js_runtime(ecmascript) == NULL);
+    ta_datamodel_ecmascript_set_memory_limit(ecmascript, 1u << 24);
+    unsigned char room[16];
+    ta_buffer state = {room, sizeof room, 0};
+    CHECK_EQUAL(ta_datamodel_ecmascript_snapshot(ecmascript, &state), TA_OK);
+    CHECK_EQUAL(state.length, 0);
+    CHECK_EQUAL(ta_datamodel_ecmascript_restore(ecmascript, (ta_bytes){room, 0}), TA_OK);
+    CHECK_EQUAL(ta_datamodel_ecmascript_heap_bytes(ecmascript), 0);
+    static const unsigned char one[] = {0x01}; /* CBOR 1 */
+    ta_payload payload = 0;
+    CHECK_EQUAL(ta_datamodel_ecmascript_payload_from_cbor(ecmascript, (ta_bytes){one, 1}, &payload), TA_OK);
+    CHECK(ta_datamodel_ecmascript_js_runtime(ecmascript) != NULL);
+    CHECK(ta_datamodel_ecmascript_heap_bytes(ecmascript) > 0);
+    ta_datamodel_ecmascript_vtable()->release(ecmascript, payload);
+    ta_datamodel_ecmascript_free(ecmascript);
+}
+
 int main(void) {
 
     RUN(test_expressions_and_script);
@@ -1337,6 +1361,7 @@ int main(void) {
     RUN(test_events_payloads_xml);
     RUN(test_xml_to_wire);
     RUN(test_heap_bytes);
+    RUN(test_engine_lazy);
     RUN(test_traced_values_are_let_go);
     RUN(test_shared_realm);
     RUN(test_eval_variables);
