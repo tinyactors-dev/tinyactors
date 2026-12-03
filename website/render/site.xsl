@@ -28,6 +28,7 @@
                 expand-text="yes">
 
   <xsl:include href="markdown.xsl"/>
+  <xsl:include href="preview-visuals.xsl"/>
 
   <xsl:output method="html" html-version="5" indent="no"/>
 
@@ -213,7 +214,11 @@
         <link rel="icon" href="/assets/brand/favicon.ico" sizes="any"/>
         <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png"/>
         <link rel="stylesheet" href="/assets/site.css?v={$version}"/>
-        <xsl:if test="@design"><link rel="stylesheet" href="/assets/previews/{@design}.css?v={$version}"/></xsl:if>
+        <xsl:if test="@design">
+          <link rel="stylesheet" href="/assets/previews/{@design}.css?v={$version}"/>
+          <link rel="stylesheet" href="/assets/previews/visuals.css?v={$version}"/>
+          <script type="module" src="/assets/components/preview-motion.mjs?v={$version}"></script>
+        </xsl:if>
         <!-- The vendored packages by their names, as a reader's code imports them (mise/website.rb, VENDOR). -->
         <script type="importmap">{$importmap}</script>
         <xsl:if test=".//s:install[count(s:command) gt 1] or .//s:changelog or .//s:program">
@@ -250,6 +255,7 @@
       </head>
       <!-- A page that is one application fills the window: its body has the class style/site.css lays out as an app page. -->
       <body>
+        <xsl:if test="@design"><xsl:attribute name="data-design" select="@design"/></xsl:if>
         <xsl:if test="s:app"><xsl:attribute name="class">page--app</xsl:attribute></xsl:if>
         <a class="skip" href="#main">Skip to content</a>
         <xsl:call-template name="header">
@@ -431,6 +437,7 @@
        marks on the construction grid. -->
   <xsl:template match="s:hero">
     <section class="hero{if (s:playground) then ' hero--scene' else ''}" aria-labelledby="title">
+      <xsl:call-template name="preview-hero-art"/>
       <div class="wrap">
         <div class="ta-sheet ta-sheet--grid hero__sheet">
           <div class="ta-sheet__frame">
@@ -652,6 +659,7 @@
         </header>
         <div class="section__body">
           <xsl:apply-templates select="* except s:heading"/>
+          <xsl:call-template name="preview-proof-art"/>
         </div>
       </div>
     </section>
@@ -850,7 +858,8 @@
        accessible name. -->
   <xsl:template match="s:figure">
     <xsl:variable name="id" select="'figure-' || generate-id()"/>
-    <figure class="figure">
+    <xsl:variable name="motion" select="exists(ancestor::s:page/@design) and @src = '../images/chart-deploy-flow.svg'"/>
+    <figure class="figure{if ($motion) then ' preview-deploy' else ''}">
       <div class="figure__scroll" tabindex="0">
         <xsl:for-each select="document(resolve-uri(@src, base-uri(.)))/*">
           <xsl:copy>
@@ -861,6 +870,7 @@
           </xsl:copy>
         </xsl:for-each>
       </div>
+      <xsl:if test="$motion"><xsl:call-template name="preview-playback"/></xsl:if>
       <figcaption class="figure__caption" id="{$id}"><xsl:apply-templates select="s:description/node()"/></figcaption>
     </figure>
   </xsl:template>
