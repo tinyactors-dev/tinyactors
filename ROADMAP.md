@@ -1083,6 +1083,26 @@ up, and answers here.
   (`tinyactors-test/suites/protocol/README.md`, "Envelope-level cases";
   `tinyactors-test/docs/driver.md`, "Kinds").
 
+## ADR 0022: "ecmascript" is QuickJS; each runtime has a datamodel of its own
+
+[ADR 0022](docs/adr/0022-ecmascript-is-quickjs-runtimes-have-their-own-datamodel.md)
+is carried out as the work packets of
+[`docs/adr/0022-packets.xml`](docs/adr/0022-packets.xml) (its overview:
+[`0022-packets.md`](docs/adr/0022-packets.md); `mise run packets:status`
+says where it stands, `packets:next` what can start). Its phases:
+
+1. **A. QuickJS sessions in one context** (core): every session a global
+   object of its own in one context per host, a chart's functions made
+   once, a session's state its own properties and record.
+2. **B. Portable modules in the image** (core and the command line): a
+   chart's `.mjs` sources stored in the image and loaded by QuickJS.
+3. **C. `@tinyactors/node` and `@tinyactors/wasm`**: the runtime's
+   datamodel named `"node"`, `"ecmascript"` QuickJS.
+4. **D. `tinyactors` (Python)**: the same for Python.
+5. **E. The suite**: the driver, W3C and the scenarios on the new names.
+6. **F. The charts**: the examples, the website's and the experiments'.
+7. **G. Words, numbers, records and the release.**
+
 ## Now
 
 In progress beside M0, in core:

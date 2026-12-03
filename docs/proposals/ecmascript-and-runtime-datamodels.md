@@ -1,6 +1,7 @@
 # "ecmascript" is QuickJS; each runtime has a datamodel of its own
 
-**Status:** Accepted (2026-12-03). The maintainer decided the principle and
+**Status:** Adopted → [ADR 0022](../adr/0022-ecmascript-is-quickjs-runtimes-have-their-own-datamodel.md)
+(2026-12-03; accepted the same day). The maintainer decided the principle and
 decisions 1 to 7 below. Decisions 8 to 14 answer the open questions
 that followed. Decision 4's mechanism was revised after a fresh agent's
 refutation ("Refutation of decision 4"). Decision 14 was revised after a
