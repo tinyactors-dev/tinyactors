@@ -884,7 +884,7 @@ from the sections above, this list is authoritative:
 | Metrics | [ADR 0007](../../docs/adr/0007-metrics-and-trace-policy.md). Each system keeps a `ta_chart_stats` per chart in the region (104 B on 64-bit hosts): actors resident and hibernated, spawned, ended, turns, macrosteps, fuel, errors by type, faults. Turns, macrosteps and fuel move once per scheduling turn in `run_actor`, errors where the kernel raises them, the rest on lifecycle changes: nothing per event or per actor. The host sums them by chart name, keeping retired segments' totals (the `host.stats` method, docs/requests.md). The otlp codec writes ExportMetricsServiceRequests from stats (`ta_otlp_add_stats`) or plain metrics (`ta_otlp_add_metric`), and, with `TA_OTLP_SPAN_METRICS`, per-chart histograms of the macrostep spans it writes, with exemplars (`ta_otlp_add_span_metrics`). `ta_host_metrics` writes a host's counters as one request on demand, with no timer or effect. |
 | Inspection counters | `ta_system_stats_get()` reports pool occupancy (actors, events, timers, workspaces, slab pages, outbox), runnable count and monotonic counters (delivered events, fuel, turns, timers fired, sessions) in O(1) (the run queue keeps its length). `ta_runtime_system_grow()` doubles the pools that are at least half full (all if none is), saturating at the hard per-system limits `TA_SYSTEM_MAX_ACTORS` (2^23 − 2: 24-bit handles, one bit lent to external invoke tokens) and `TA_SYSTEM_MAX_POOL` (2^24 − 2); it fails instead of "growing" without adding capacity. |
 | ECMAScript heap metric | `ta_datamodel_ecmascript_heap_bytes()` is maintained by the datamodel's counting allocator (O(1)); `JS_ComputeMemoryUsage` walks every object and took ~1 s per call at 80k sessions. |
-| ECMAScript realms | By default (`TA_DATAMODEL_ECMASCRIPT_REALM_AUTO`) all sessions of a datamodel share one JS context whose global object is frozen; a session is a null-prototype scope object (<data>, `_event`, read-only system variables), and expressions compile once per chart to strict closures inside `with (scope)`. Assignments must start at a session variable (else `error.execution`); `In()` resolves through the evaluating session. Charts whose `<script>`s declare top-level names stay isolated (one context per session), as does everything under `TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED`. What a script declares is asked of the engine when the chart is attached: in a scratch context the script is instantiated without running (`throw 0;` ahead of it — hoisting happens, nothing executes); its var/function names are then on the scratch global object and its let/const/class names in their temporal dead zone (the source only proposes candidate identifiers). Blocks, nested functions and IIFEs therefore stay shared. A context costs ~54 KB (QuickJS has no heap snapshot/clone to share it), a scope ~0.5 KB: the `fit` session actor went from 60.7 KB to 2.9 KB. W3C: 191/191 in both modes (234 of 238 charts shared). |
+| ECMAScript sessions | By default (`TA_DATAMODEL_ECMASCRIPT_REALM_SHARED`) a datamodel has one QuickJS context, made at the first chart attached. Each chart has an object in it whose prototype is the context's global object (builtins, `In()`, the clocks); its chart-level `<script>`s run once on that object, so their functions are made once per chart. A session is a global object of its own whose prototype is its chart's object, with a let/const record of its own; a patch of QuickJS (`JS_SwapGlobals`, `tinyactors-core/third_party/quickjs.patch`) swaps it in as the context's global while code runs for the session. So a session's `<data>`, `var`, `let`, `const` and sloppy assignments are its own, and its chart's functions are shared and see the calling session's globals; nothing analyses a script's source. A session costs a few hundred bytes of heap (692 B for a chart with 100 functions and three `<data>`), against a context of its own (~54 KB) under `TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED`, which charts that must not share builtins use. W3C: 191/191 in both. |
 | Dynamic spawn | Not in the library: SCXML's processor only reaches existing sessions (§6.2.4, App. C.1); sessions come from `<invoke>` or the host. The torture bench provides a `system` I/O processor (§6.2.5 allows extra processors) that spawns sessions on a chart's request. |
 | Compiler cost | Linear in the documents' total size, with bounded native stack: XML namespaces are scoped with a prefix map (no ancestor walks), states are collected with an explicit stack, event-trie children are found by their dotted prefix in a hash map, generated ids resume their search, and the image verifier checks jumps in one pass (pending forward targets, a `<foreach>` body stack) and entry points with ascending cursors. Limits: 200 state levels, `TA_COMPILE_MAX_CONTENT_NESTING` (64) `<if>`/`<foreach>` levels (the only recursion), 65,535 descriptors or targets per transition, 64 dot-separated parts per event name (the image stores every prefix's full name), 200 kept diagnostics. `ta_compile_options.abort_flag` (polled per token, state, transition and executable element) stops a compile with `TA_ERROR_ABORTED`; the PostgreSQL binding passes `&InterruptPending`. `tests/unit/test_compile_scale.c` fails if any pathological family stops scaling linearly. |
 | Null datamodel `_event` | The null datamodel declares `TA_DATAMODEL_EVENT_DETACHABLE`: `_event` is unobservable there, so stable actors pin no pooled event (100k idle actors hold no events). |
@@ -938,23 +938,19 @@ without changing SCXML semantics. The host owns the policy and the storage.
 - Datamodels opt in with `serialize`/`deserialize` (appended to the vtable,
   `size`-checked). System variables are not serialized: `deserialize` gets
   them from the system again. The null datamodel stores nothing; the
-  ECMAScript datamodel writes a shared-realm session's scope (its `<data>`
-  and `_event`) with `JS_WriteObject` (object graphs, cycles, Map/Set/Date).
-  An isolated session writes its global state: the global object properties
-  the chart made (`<data>`, `var`, implicit globals, with their attributes),
-  its global `let`/`const`/`class` bindings (value, const-ness, or still
-  uninitialized — found by probing the analysed names: `delete name` is false
-  only for a lexical binding) and the names of its top-level function
-  declarations. A function is stored only as such a declaration — identified
-  by its source position (`<script:N>`, line, column) or as re-created
-  before — and unchanged (no added properties); on restore the declaration is
-  re-run (strict if its script is) and the bindings re-declared with their
-  values. Other functions, classes, Errors, Promises… → `TA_ERROR_UNSUPPORTED`,
-  and `ta_datamodel_ecmascript_last_error()` names the variable, the path inside it
-  and the document line of a function. A blob written for another chart
-  version restores lexical bindings as plain properties (the migration drops
-  what the new chart does not declare) and re-runs the new chart's
-  declarations of the stored function names.
+  ECMAScript datamodel writes a session's own state with `JS_WriteObject`
+  (object graphs, cycles, Map/Set/Date): the session global's own
+  properties (`<data>`, `var`, sloppy assignments, with their attributes),
+  its let/const/class record (const-ness kept, a binding in its temporal
+  dead zone kept there) and `_event`. Its chart's functions are its
+  chart's, made again when the chart is attached, and never stored. A
+  session holding a function (one a script of executable content
+  declares is the session's), a class, an Error, a Promise… →
+  `TA_ERROR_UNSUPPORTED`, and `ta_datamodel_ecmascript_last_error()`
+  names the variable, the path inside it and the document line of a
+  function. A blob written for another chart version keeps the variables
+  the new chart declares (the migration drops the rest), lexical bindings
+  only where the new chart's scripts declare them lexically.
 - Anything that needs a hibernated actor — an event from an actor, a timer, the
   host, a `<cancel>`led invocation, `ta_system_terminate` — leaves the work where
   it already lives (mailbox, flags) and puts the actor on an intrusive **wake

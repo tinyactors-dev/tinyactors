@@ -13,20 +13,28 @@
  * timers, no file or network access). Payloads are JS values shared within
  * the runtime.
  *
- * Realms (`realm`):
- *   TA_DATAMODEL_ECMASCRIPT_REALM_AUTO (default): sessions of a chart share one locked-down
- *     JS context and each session is a small scope object (~0.5 KB instead of
- *     a ~54 KB context). Expressions compile once per chart and run as strict
- *     code inside `with (scope)`: <data> ids, _event, _sessionid, _name and
- *     _ioprocessors resolve per session, everything else to the shared
- *     builtins. Differences from a private global object: assigning an
- *     undeclared name is an error (as in strict code), the global object is
- *     frozen, and builtin prototypes are shared by all sessions of the
- *     datamodel. A chart whose <script>s declare top-level names (var, let,
- *     const, function, class — as the engine sees them: names in blocks or
- *     nested functions do not count) keeps isolated sessions.
- *   TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED: every session gets its own JS context (global
- *     object), always — for charts that must not share builtins.
+ * The engine is made at the first chart attached (or the first payload a
+ * host helper makes): a host that registers this datamodel and runs none
+ * of its charts has no QuickJS heap.
+ *
+ * Sessions (`realm`):
+ *   TA_DATAMODEL_ECMASCRIPT_REALM_SHARED (default): the datamodel holds one
+ *     JS context. Each chart has an object in it, whose prototype is the
+ *     context's global object (the builtins, In(), the clocks): a
+ *     chart-level <script> runs once on it, so the functions it declares
+ *     are made once per chart. Each session is a global object of its own
+ *     whose prototype is its chart's object, with a let/const record of
+ *     its own, swapped in as the context's global while code runs for it.
+ *     A session's <data>, system variables, var, let, const and sloppy
+ *     assignments are its own; its chart's functions are shared, see the
+ *     calling session's globals, and are not its own properties
+ *     (hasOwnProperty(globalThis, 'f') is false). Builtins are shared by
+ *     every session of the datamodel: a chart that changes
+ *     Array.prototype changes it for all. A session costs a few hundred
+ *     bytes of heap, whatever its chart's scripts declare.
+ *   TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED: every session gets a context
+ *     of its own (~54 KB of builtins) holding its chart's object, for
+ *     charts that must not share builtins.
  *
  * Many systems, one datamodel: a chart attached again through the same image
  * (or, once nothing uses it, any image with the same content) is shared with
@@ -36,23 +44,28 @@
  * and compiles each expression once.
  *
  * Hibernation, export, snapshots (ta_actor_hibernate, ta_actor_export,
- * ta_datamodel_ecmascript_snapshot): a session's variables and _event are written
- * with JS_WriteObject (object graphs incl. cycles, Date/Map/Set/typed arrays;
- * class instances come back as plain objects). Isolated sessions store their
- * global state: var and implicit globals, let/const bindings (const stays
- * const) and top-level function declarations, which are re-run on restore.
- * Other functions (`const f = () => ...`, functions inside data), classes,
- * Errors, Promises... report TA_ERROR_UNSUPPORTED — the session stays resident
- * and ta_datamodel_ecmascript_last_error() names the variable (and a function's
- * line). Changes to builtins are not stored. Runaway scripts are interrupted
- * after `max_ops` engine checks and reported as error.execution.
+ * ta_datamodel_ecmascript_snapshot): a session's state is its own: the
+ * session global's own properties (<data>, var, sloppy assignments, with
+ * their attributes), its let/const/class record (const stays const, a
+ * binding in its temporal dead zone stays there) and its _event, written
+ * with JS_WriteObject (object graphs incl. cycles, Date/Map/Set/typed
+ * arrays; class instances come back as plain objects). Its chart's
+ * functions are its chart's, made again when the chart is attached, and
+ * never stored. A session that holds a function (a function a script of
+ * executable content declares is the session's, as ECMAScript's global
+ * code has it; `const f = () => ...`; a function inside data), a class,
+ * an Error, a Promise... reports TA_ERROR_UNSUPPORTED: the session stays
+ * resident and ta_datamodel_ecmascript_last_error() names the variable
+ * (and a function's line). Changes to builtins are not stored. A blob or
+ * snapshot of another format (an earlier release's) is refused with
+ * TA_ERROR_INVALID. Runaway scripts are interrupted after `max_ops`
+ * engine checks and reported as error.execution.
  *
  * Determinism (random_seed, clock): with a seed, Math.random draws from the
  * datamodel's own generator; with the host's clock, Date and
  * performance.now() read the system's clocks. The datamodel replaces those
- * builtins in every context that runs a chart's code (the shared realm
- * before it is frozen, each isolated session's, and the one host helpers
- * evaluate in); with both fields 0 it makes its contexts exactly as the
+ * builtins in every context that runs a chart's code (the shared one,
+ * each isolated session's, and the one host helpers evaluate in); with both fields 0 it makes its contexts exactly as the
  * engine does.
  */
 #ifndef TINYACTORS_DATAMODEL_ECMASCRIPT_H

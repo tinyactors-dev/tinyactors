@@ -130,7 +130,7 @@ Why the refusals:
 | Datamodel | `serialize` (hibernate, export) | payloads in export blobs | snapshot |
 |---|---|---|---|
 | null | nothing to keep (`_event` unobservable) | — (no payloads) | — |
-| ECMAScript (C, quickjs-ng) | `JS_WriteObject` (object graphs, cycles, Date/Map/Set/typed arrays) of: shared-realm sessions `[2, variables + _event, invoke params]`; isolated sessions (scripts declaring globals) their global properties, global `let`/`const`/`class` bindings, top-level function declarations (re-run on restore) and invoke params. Functions in data and classes ✗ (`ta_datamodel_ecmascript_last_error` names the variable) | values (`payload_serialize`) | `ta_datamodel_ecmascript_snapshot`: sessions, invoke params, payloads, `<foreach>` items, at their handles |
+| ECMAScript (C, quickjs-ng) | `JS_WriteObject` (object graphs, cycles, Date/Map/Set/typed arrays) of the session's own state: its global's own properties, its let/const/class record, `_event` and invoke params; its chart's functions are the chart's, never stored. A function, a class, an Error in a variable ✗ (`ta_datamodel_ecmascript_last_error` names the variable) | values (`payload_serialize`) | `ta_datamodel_ecmascript_snapshot`: sessions, invoke params, payloads, `<foreach>` items, at their handles; the empty state when no chart was ever attached |
 
 Export and adoption are the steps of a migration inside one host
 (`ta_host_migrate`): the host exports a session from its old segment,

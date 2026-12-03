@@ -133,7 +133,8 @@ implementation of that layer). Layer dependency rules are in
 │       └── basic_http.c       ✅ (include/tinyactors/basic_http.h); freestanding
 │
 ├── third_party/
-│   └── quickjs-ng/            ✅ pinned engine sources (mise run vendor-quickjs; no quickjs-libc)
+│   ├── quickjs-ng/            ✅ pinned engine sources, patched (mise run vendor-quickjs; no quickjs-libc)
+│   └── quickjs.patch          ✅ our patch, applied by vendor-quickjs: a global object per session
 │
 ├── ext/                       optional, separately linked; never required by the core
 │   └── datamodel_cgen/        ◻ "C switch" datamodel: expressions compiled to C
@@ -219,7 +220,7 @@ implementation of that layer). Layer dependency rules are in
 | `mise run check:freestanding` | *test* · prove `base/image/core/system/basic_http` compile and link with no libc for 4 targets |
 | `mise run amalgamate` | *test* · `dist/<library>.{h,c}` and `dist/<library>_<platform>.c` for `tinyactors` and `tinyactors_runtime`, each compiled on its own |
 | `mise run api [--check]` | *test* · `include/<library>.api.json`, the API descriptions the release and the changelog read |
-| `mise run conform` | *test* · the conformance suite (`../tinyactors-test`: protocol vectors, scenarios, W3C IRP) against `ta-conform`: on quickjs-ng in both realm modes, and W3C on the test datamodel but for the tests `tests/support/datamodel_test_w3c_skip.txt` names; every case must pass |
+| `mise run conform` | *test* · the conformance suite (`../tinyactors-test`: protocol vectors, scenarios, W3C IRP) against `ta-conform`: on quickjs-ng in both realms (shared and isolated), and W3C on the test datamodel but for the tests `tests/support/datamodel_test_w3c_skip.txt` names; every case must pass |
 | `mise run check:wasm` | *test* · the test programs built for wasm32-wasi, run under wasmtime |
 | `mise run torture:test` | *full* · every torture scenario headless, plus the dashboard server test |
 | `mise run check:cross` | *full* · every layer, test program and tool cross-compiled for each native release target (macOS included) |
