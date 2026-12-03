@@ -306,7 +306,7 @@ module Website
   # (`?v=`): a hash of what they are built from, so a deploy that changes
   # one is fetched anew whatever a cache kept.
   def version
-    inputs = [*ROOT.glob('components/*.mjs'), *PRESENCE_BROWSER, ROOT.join('style/site.css'), DESIGN.join('styles.css'),
+    inputs = [*ROOT.glob('components/*.mjs'), *PRESENCE_BROWSER, ROOT.join('style/site.css'), *ROOT.glob('style/previews/*.css'), DESIGN.join('styles.css'),
               *DESIGN.glob('tokens/*.css'), DESIGN.join('components/components.css')].sort
     Digest::SHA256.hexdigest(inputs.map { |file| "#{file.basename}\0#{file.read}" }.join("\0"))[0, 12]
   end
@@ -324,6 +324,8 @@ module Website
       "/* #{path}, from the design system */\n#{css.strip}\n"
     end
     assets.join('site.css').write([*design, ROOT.join('style/site.css').read].join("\n"))
+    preview_styles = ROOT.join('style/previews')
+    FileUtils.cp_r(preview_styles, assets.join('previews')) if preview_styles.directory?
     FileUtils.cp_r(DESIGN.join('assets/fonts'), assets.join('fonts'))
     # The content's images (an author's portrait), served at /assets/images/.
     FileUtils.cp_r(CONTENT.join('images'), assets.join('images')) if CONTENT.join('images').directory?

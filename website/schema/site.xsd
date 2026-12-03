@@ -46,6 +46,19 @@
                   <xs:attribute name="src" type="path" use="required"/>
                 </xs:complexType>
               </xs:element>
+              <xs:element name="designs" minOccurs="0">
+                <xs:annotation><xs:documentation>Style-only versions of a preview page. Each design uses the source page's content and a stylesheet named for its id.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="design" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="id" type="xs:NCName" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="from" type="xs:NCName" use="required"/>
+                </xs:complexType>
+              </xs:element>
             </xs:sequence>
           </xs:complexType>
         </xs:element>

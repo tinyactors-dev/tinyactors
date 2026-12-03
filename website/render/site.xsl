@@ -60,9 +60,18 @@
        <dates site="date"><page path="/x/" date="date"/></dates>. -->
   <xsl:param name="dates" as="xs:string" select="''"/>
   <xsl:variable name="dates-doc" as="element(dates)?" select="if ($dates != '') then doc($dates)/dates else ()"/>
-  <!-- Every page: the content's, then a page per command of the capture,
-       then a page per namespace of the site's origin. -->
-  <xsl:variable name="pages" as="element(s:page)*" select="$content-pages, f:command-pages(), f:namespace-pages()"/>
+  <!-- Design previews share the source page's words, links and assets. -->
+  <xsl:variable name="designs" select="$site/s:pages/s:designs"/>
+  <xsl:variable name="design-source" select="$content-pages[@id = $designs/@from][@preview = ('true', '1')]"/>
+  <xsl:variable name="design-pages" as="element(s:page)*">
+    <xsl:for-each select="$designs/s:design">
+      <s:page id="preview-design-{@id}" path="/preview/designs/{@id}/" preview="true" design="{@id}">
+        <xsl:attribute name="xml:base" select="base-uri($design-source[1])"/>
+        <xsl:sequence select="$design-source/*"/>
+      </s:page>
+    </xsl:for-each>
+  </xsl:variable>
+  <xsl:variable name="pages" as="element(s:page)*" select="$content-pages, $design-pages, f:command-pages(), f:namespace-pages()"/>
 
   <!-- ===================================================== the site -->
 
@@ -89,6 +98,9 @@
 
   <!-- What the schema cannot check: names across documents. -->
   <xsl:template name="check">
+    <xsl:if test="exists($designs) and count($design-source) != 1">
+      <xsl:message terminate="yes">site: design previews need one source page marked preview: {$designs/@from}</xsl:message>
+    </xsl:if>
     <xsl:if test="count($content-pages//s:commands) gt 1">
       <xsl:message terminate="yes">site: two pages list the command's commands (&lt;commands&gt;); one does, and its command pages are under its path</xsl:message>
     </xsl:if>
@@ -201,6 +213,7 @@
         <link rel="icon" href="/assets/brand/favicon.ico" sizes="any"/>
         <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png"/>
         <link rel="stylesheet" href="/assets/site.css?v={$version}"/>
+        <xsl:if test="@design"><link rel="stylesheet" href="/assets/previews/{@design}.css?v={$version}"/></xsl:if>
         <!-- The vendored packages by their names, as a reader's code imports them (mise/website.rb, VENDOR). -->
         <script type="importmap">{$importmap}</script>
         <xsl:if test=".//s:install[count(s:command) gt 1] or .//s:changelog or .//s:program">

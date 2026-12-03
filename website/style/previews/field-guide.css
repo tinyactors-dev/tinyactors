@@ -1,0 +1,417 @@
+/* A field guide on warm paper. Pine panels mark the three biggest ideas. */
+:root {
+  --field-paper: #faf6ea;
+  --field-soft: #efe7d5;
+  --field-ink: #242d23;
+  --field-muted: #505b4b;
+  --field-rule: #cfc8b3;
+  --field-pine: #194733;
+  --field-leaf: #c5d294;
+  --field-plate: #e5e8ce;
+  --field-inverse: #f7f7e8;
+  --field-inverse-muted: #d3ddc2;
+  --field-inverse-rule: #6b886d;
+}
+
+:root[data-theme="dark"] {
+  --field-paper: #202820;
+  --field-soft: #293429;
+  --field-ink: #f3edda;
+  --field-muted: #cacbb7;
+  --field-rule: #56624e;
+  --field-plate: #354839;
+}
+
+body {
+  background: var(--field-paper);
+  color: var(--field-ink);
+}
+
+main {
+  --fg-1: var(--field-ink);
+  --fg-2: var(--field-muted);
+  --fg-3: var(--field-muted);
+  --border-1: var(--field-rule);
+  --border-2: var(--field-rule);
+  --rule: var(--field-rule);
+  --surface-1: var(--field-paper);
+  --surface-2: var(--field-soft);
+  --surface-3: var(--field-soft);
+}
+
+main .wrap {
+  max-width: 77rem;
+  padding-inline: clamp(1.25rem, 4vw, 3rem);
+}
+
+.hero {
+  padding: clamp(2.5rem, 6vw, 6rem) 0 clamp(2.5rem, 6vw, 6rem);
+  border-bottom: 1px solid var(--field-rule);
+  background: var(--field-soft);
+}
+
+.hero__sheet,
+.hero .ta-sheet__frame {
+  background: none;
+  border: 0;
+}
+
+.hero .ta-sheet__frame::before,
+.hero .ta-sheet__reg {
+  display: none;
+}
+
+.hero__body {
+  display: grid;
+  gap: 1.4rem;
+  padding: 0;
+  isolation: isolate;
+}
+
+.hero__body > * {
+  min-width: 0;
+}
+
+.hero__body:has(> .stats) > .hero__headline {
+  margin: 0;
+  font: 400 clamp(2.9rem, 7vw, 6.35rem)/.93 var(--font-display);
+  letter-spacing: -.055em;
+  text-wrap: pretty;
+}
+
+.hero__lede {
+  margin: 0;
+  max-width: 35em;
+  color: var(--field-ink);
+  font-size: clamp(1.15rem, 1.8vw, 1.45rem);
+  line-height: 1.43;
+}
+
+.hero__body .stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem 1.5rem;
+  max-width: 34rem;
+  width: 100%;
+  margin: 0;
+  padding: 1.15rem 0 0;
+  border-top: 1px solid var(--field-rule);
+}
+
+.hero__body .stats__value {
+  font-size: clamp(2.1rem, 4.1vw, 3.45rem);
+  letter-spacing: -.045em;
+}
+
+.hero .install {
+  margin-top: 0;
+  max-width: min(100%, 34rem);
+}
+
+.hero .install .install__command {
+  --surface-code: var(--field-paper);
+  --code-border: var(--field-rule);
+  --code-fg: var(--field-ink);
+}
+
+.hero .actions {
+  margin-top: 0;
+}
+
+main .ta-btn--primary {
+  --accent: var(--field-pine);
+  --accent-hover: #296046;
+  --accent-press: #103424;
+  color: #fffaf0;
+}
+
+:root[data-theme="dark"] main .ta-btn--primary {
+  --accent: var(--field-leaf);
+  --accent-hover: #d2e0a5;
+  --accent-press: #b7c881;
+  color: #172f22;
+}
+
+@media (min-width: 800px) {
+  .hero__body {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr);
+    column-gap: clamp(2rem, 5vw, 4.5rem);
+    row-gap: 1.6rem;
+  }
+
+  .hero__body > * {
+    grid-column: 1;
+  }
+
+  .hero__body::before,
+  .hero__body::after {
+    content: "";
+    grid-area: 1 / 2 / span 5;
+    place-self: center;
+    width: 100%;
+    aspect-ratio: 1;
+    pointer-events: none;
+  }
+
+  .hero__body::before {
+    border: 1px solid var(--field-rule);
+    border-radius: 48% 52% 43% 57%;
+    background:
+      radial-gradient(ellipse at center, transparent 56%, var(--field-rule) 56.3%, transparent 56.8%),
+      var(--field-plate);
+    transform: rotate(-12deg);
+  }
+
+  .hero__body::after {
+    width: 92%;
+    background: var(--field-pine);
+    mask: url("/assets/brand/logo-mark.svg") center / contain no-repeat;
+    transform: rotate(23deg);
+  }
+
+  :root[data-theme="dark"] .hero__body::after {
+    background: var(--field-leaf);
+  }
+}
+
+main .section {
+  padding: clamp(3.2rem, 7.6vw, 7rem) 0;
+}
+
+main .section__head {
+  margin-bottom: clamp(1.25rem, 3vw, 2.25rem);
+}
+
+main .section__head h2 {
+  font-size: clamp(2.05rem, 4.85vw, 4.5rem);
+  line-height: .98;
+  letter-spacing: -.042em;
+  text-wrap: pretty;
+}
+
+main .prose,
+main .question__answer {
+  line-height: 1.55;
+}
+
+main .features {
+  border: 0;
+  column-gap: clamp(1.25rem, 3.4vw, 2.5rem);
+  row-gap: 0;
+}
+
+main .feature {
+  border: 0;
+  border-top: 1px solid var(--field-rule);
+  padding: 1.1rem .25rem 1.65rem 0;
+  background: transparent;
+}
+
+main .feature:hover {
+  background: color-mix(in srgb, var(--field-paper) 80%, var(--field-rule));
+}
+
+main .feature:hover .feature__link {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+main .feature__text {
+  line-height: 1.5;
+}
+
+main #use-cases {
+  padding-bottom: clamp(2rem, 4vw, 3.75rem);
+}
+
+main #capacity,
+main #updates,
+main #start {
+  --fg-1: var(--field-inverse);
+  --fg-2: var(--field-inverse-muted);
+  --fg-3: var(--field-inverse-muted);
+  --border-1: var(--field-inverse-rule);
+  --border-2: var(--field-inverse-rule);
+  --rule: var(--field-inverse-rule);
+  --surface-1: #203d2c;
+  --surface-2: #2a4733;
+  --accent: var(--field-leaf);
+  --accent-fg: var(--field-leaf);
+  color: var(--field-inverse);
+}
+
+main #capacity {
+  position: relative;
+  background: #294536;
+}
+
+main #capacity .section__head h2 {
+  max-width: 21ch;
+  font-size: clamp(2.7rem, 6.4vw, 6rem);
+  line-height: .96;
+}
+
+main #capacity .prose,
+main #updates .prose,
+main #deployment .prose {
+  max-width: 41rem;
+}
+
+:is(#capacity, #updates, #start) .ta-btn--primary {
+  --accent: var(--field-leaf);
+  --accent-hover: #d2e0a5;
+  --accent-press: #b7c881;
+  color: #172f22;
+}
+
+:is(#capacity, #updates, #start) .ta-btn--secondary {
+  color: var(--field-inverse);
+}
+
+main #simulation {
+  background: var(--field-plate);
+}
+
+main #simulation .section__body {
+  gap: clamp(1.5rem, 4vw, 3rem);
+}
+
+main #updates {
+  background: #182f23;
+}
+
+#updates .figure__scroll {
+  width: 100%;
+  max-width: 38rem;
+  border-color: var(--field-inverse-rule);
+}
+
+#updates .figure__caption {
+  max-width: 43em;
+  margin-top: .5rem;
+}
+
+main #runtimes,
+main #tools {
+  padding-bottom: clamp(2rem, 4vw, 4rem);
+}
+
+main #tools {
+  padding-top: clamp(1.5rem, 4vw, 4rem);
+}
+
+#tools .features {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+main #deployment {
+  background: var(--field-soft);
+}
+
+main #questions .questions {
+  width: 100%;
+  max-width: 52rem;
+}
+
+main #start {
+  background: #194733;
+}
+
+#start .closing {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--field-inverse);
+}
+
+#start .closing__heading {
+  max-width: 100%;
+  font-size: clamp(2.5rem, 5.5vw, 5rem);
+  line-height: .95;
+  text-wrap: balance;
+}
+
+@media (min-width: 980px) {
+  #capacity .section__body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 3.5rem;
+  }
+
+  #capacity .actions {
+    grid-column: 1 / -1;
+  }
+
+  #simulation .section__body {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    align-items: start;
+  }
+
+  #updates .section__body {
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    column-gap: 3rem;
+    align-items: start;
+  }
+
+  #updates .figure {
+    grid-area: 1 / 2 / span 3;
+  }
+
+  #updates .prose,
+  #updates .actions {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 799px) {
+  .hero {
+    overflow: clip;
+  }
+
+  .hero__body > .hero__headline {
+    max-width: 14ch;
+  }
+
+  .hero__body::after {
+    content: "";
+    z-index: -1;
+    position: absolute;
+    top: -1.6rem;
+    right: 0;
+    width: clamp(8rem, 32vw, 14rem);
+    aspect-ratio: 1;
+    background: var(--field-muted);
+    mask: url("/assets/brand/logo-mark.svg") center / contain no-repeat;
+    transform: rotate(23deg);
+    opacity: .14;
+    pointer-events: none;
+  }
+
+  #tools .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .hero__body {
+    gap: 1.1rem;
+  }
+
+  .hero__body .stats {
+    gap: .75rem;
+  }
+
+  main .feature {
+    padding-bottom: 1.15rem;
+  }
+
+  #tools .features {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (forced-colors: active) {
+  .hero__body::before,
+  .hero__body::after {
+    display: none;
+  }
+}
