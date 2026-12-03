@@ -419,6 +419,7 @@ main #start {
 
 /* Live exhibits are technical plates on the Field Guide's warm paper. */
 .field-guide-motion--ant,
+.field-guide-motion--reconnect,
 .field-guide-motion--capacity,
 .field-guide-motion--property,
 .field-guide-motion--deploy {
@@ -429,7 +430,7 @@ main #start {
   padding: .5rem;
   color-scheme: light;
 }
-:is(.field-guide-motion--ant, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) > .motion {
+:is(.field-guide-motion--ant, .field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) > .motion {
   --motion-paper: var(--instrument-paper);
   --motion-ink: var(--instrument-ink);
   --motion-muted: var(--graphite-600);
@@ -441,22 +442,22 @@ main #start {
   border: 0;
   background: var(--motion-paper);
 }
-:is(.field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback {
+:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback {
   border: 0;
   border-top: 1px solid var(--motion-rule);
   background: var(--field-soft);
   color: var(--field-ink);
   font-family: var(--font-mono);
 }
-:is(.field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback button {
+:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback button {
   border: 1px solid var(--field-rule);
 }
-:is(.field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback :focus-visible,
+:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback :focus-visible,
 .field-guide-motion--property .pt-steps button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
-:is(.field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback input { accent-color: var(--field-muted); }
+:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback input { accent-color: var(--field-muted); }
 
 .hero__body:has(> .field-guide-motion--ant)::before,
 .hero__body:has(> .field-guide-motion--ant)::after { display: none; }
@@ -523,11 +524,15 @@ main #start {
 }
 .field-guide-motion--ant .anthill__follow-title { color: var(--instrument-ink); font-family: var(--font-mono); }
 .field-guide-motion--ant .anthill__follow-chart { height: var(--field-chart-height); flex: none; }
-.field-guide-motion--ant scxml-view {
+:is(.field-guide-motion--ant, .field-guide-motion--reconnect) scxml-view {
   --scxml-color-scheme: light;
   --scxml-bg: var(--vellum-50);
+  --scxml-surface: var(--vellum-50);
   --scxml-surface-2: var(--vellum-150);
   --scxml-surface-3: var(--vellum-200);
+  --scxml-border: var(--instrument-rule);
+  --scxml-border-2: var(--instrument-rule);
+  --scxml-border-strong: var(--graphite-500);
   --scxml-fg: var(--graphite-900);
   --scxml-fg-muted: var(--graphite-600);
   --scxml-fg-subtle: var(--graphite-600);
@@ -546,6 +551,9 @@ main #start {
   --accent-hover: var(--pine-900);
   color: var(--vellum-50);
 }
+
+.field-guide-motion--reconnect { width: min(100%, 62rem); margin-inline: auto; }
+.field-guide-motion--reconnect .motion__chart-frame { background: var(--vellum-150); }
 
 #capacity .section__body:has(.field-guide-motion--capacity) > .preview-exhibit--capacity { display: none; }
 .field-guide-motion--capacity { grid-column: 1 / -1; }

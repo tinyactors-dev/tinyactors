@@ -1,5 +1,5 @@
 import { clamp, controller, ease, node, stage, svg } from './motion.mjs';
-import { capacityIconPicker } from './capacity-icons.mjs';
+import { capacityIconPicker, draftingLayerMark } from './capacity-icons.mjs';
 
 const actorRoles = [
   { icon: 'socket', tone: 'pine' },
@@ -167,7 +167,7 @@ export function capacityScene(host, {
   const stack = svg('g');
   const actors = actorRoles.slice().reverse().map(({ icon, tone }) => {
     const body = prism(`capacity-actor capacity-actor--${tone}`);
-    const mark = symbol(icon);
+    const mark = drafting ? draftingLayerMark(icon) : symbol(icon);
     const markFrame = svg('g');
     markFrame.append(mark);
     body.group.append(markFrame);
@@ -232,7 +232,7 @@ export function capacityScene(host, {
       const shown = ease((t - .04 - i * .06) / .07);
       const y = lerp(142 + i * 67, top + i * lerp(13, cell / 3, pullBack), pack);
       project(centerX, y - (1 - shown) * 13, actorWidth, actorHeight);
-      markFrame.setAttribute('transform', `translate(${centerX} ${y - 1})`);
+      markFrame.setAttribute('transform', `translate(${centerX} ${y + (drafting ? 5 : -1)})`);
       markFrame.style.opacity = String(marks);
       group.style.opacity = String(shown * (1 - ease((t - .685) / .027)));
     });
