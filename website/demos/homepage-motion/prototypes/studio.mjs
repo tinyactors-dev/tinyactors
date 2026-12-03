@@ -14,8 +14,11 @@ async function data(name, format = 'json') {
   return response[format]();
 }
 
-async function sharedOptions(scene) {
+async function sharedOptions(scene, options) {
   if (scene === 'ant') return { src: review ? '/assets/videos/homepage-anthill.mp4' : asset('anthill-embed.mp4'), poster: asset('anthill-embed.jpg'), aspect: '1280 / 556' };
+  if (scene === 'capacity' && options?.benchmark) {
+    return { memoryBenchmark: { ...await data(options.benchmark), href: asset(options.benchmark) }, reviewIcons: review && !film };
+  }
   if (scene === 'property') return { recording: await data('property-capture.json') };
   if (scene === 'reconnect') {
     const [trace, chartText] = await Promise.all([data('capture.json'), data('connection.scxml', 'text')]);
@@ -65,9 +68,10 @@ for (const { scene, target, position = 'beforeend', className = '', options, stu
       console.error(error);
     }
   } else {
-    player = factories[scene](wrapper, { ...await sharedOptions(scene), ...options, manual: film || review });
+    player = factories[scene](wrapper, { ...await sharedOptions(scene, options), ...options, manual: film || review });
     if (review && !film) controls(wrapper, scene, titles[scene], player);
     else if (!film && scene !== 'ant') playInView(wrapper, player);
+    if (player.iconPicker) wrapper.append(player.iconPicker);
   }
   components.push({ scene, title: titles[scene], wrapper, player, study });
 }

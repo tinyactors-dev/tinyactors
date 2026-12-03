@@ -557,6 +557,65 @@ main #start {
   font: 600 1em var(--font-mono);
   white-space: nowrap;
 }
+.capacity-population {
+  color: var(--pine-600);
+  font: 600 clamp(.85rem, 1.65vw, 1.13rem)/1.35 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.capacity-terminal[data-icon-frame="plain"] > :is(rect, path) { display: none; }
+.capacity-terminal[data-icon-frame="paper"] > path { display: none; }
+.capacity-choice-glyph {
+  fill: none;
+  stroke: var(--graphite-900);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.capacity-choice-glyph--red { stroke: #b4241a; }
+.capacity-choice-ink { filter: grayscale(1); }
+.capacity-icon-picker {
+  container-type: inline-size;
+  min-width: 0;
+  margin: .75rem .4rem .35rem;
+  padding: .6rem;
+  border: 1px solid var(--instrument-rule);
+  color: var(--instrument-ink);
+}
+.capacity-icon-picker legend {
+  padding-inline: .35rem;
+  font: 500 .81rem/1.3 var(--font-mono);
+}
+.capacity-icon-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: .35rem;
+}
+@container (max-width: 340px) {
+  .capacity-icon-picker__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.capacity-icon-picker label { position: relative; cursor: pointer; }
+.capacity-icon-picker input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.capacity-icon-picker__tile {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .25rem;
+  height: 100%;
+  min-height: 3.7rem;
+  padding: .2rem;
+  border: 1px solid var(--instrument-rule);
+  text-align: center;
+  font: 500 .72rem/1.2 var(--font-sans);
+}
+.capacity-icon-picker__tile svg { width: min(100%, 3.35rem); }
+.capacity-icon-picker label:hover .capacity-icon-picker__tile,
+.capacity-icon-picker input:checked + .capacity-icon-picker__tile { background: var(--pine-100); border-color: var(--pine-600); }
+.capacity-icon-picker input:focus-visible + .capacity-icon-picker__tile { outline: 2px solid currentColor; outline-offset: 2px; }
 .field-guide-motion--capacity .capacity-terminal .ta-schematic-node { stroke: var(--instrument-ink); }
 .field-guide-motion--capacity .capacity-terminal text,
 .field-guide-motion--capacity .capacity-network-label { fill: var(--instrument-ink); }
@@ -596,6 +655,7 @@ main #start {
 }
 .field-guide-motion--deploy .deploy-trace.is-current { stroke: var(--motion-green); stroke-width: 1.7; }
 .field-guide-motion--deploy :is(.deploy-chart-title, .deploy-address) { font: 500 17px var(--font-mono); fill: var(--instrument-ink); }
+.field-guide-motion--deploy .deploy-state-label { text-anchor: middle; font: 500 13px var(--font-mono); fill: var(--pine-600); }
 .field-guide-motion--deploy .deploy-host-label { font: 500 19px var(--font-serif); fill: var(--instrument-ink); }
 .field-guide-motion--deploy .deploy-sheet { fill: var(--vellum-150); }
 .field-guide-motion--deploy .deploy-actor-case { stroke: var(--pine-600); }

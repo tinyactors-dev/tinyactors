@@ -327,7 +327,7 @@ module Website
     preview_styles = ROOT.join('style/previews')
     FileUtils.cp_r(preview_styles, assets.join('previews')) if preview_styles.directory?
     motion = ROOT.join('demos/homepage-motion')
-    motion.glob('{*,prototypes/*}.{mjs,css,json,scxml,jpg}').each do |file|
+    motion.glob('{*,prototypes/*}.{mjs,css,json,scxml,jpg,svg}').each do |file|
       target = assets.join('previews/motion', file.relative_path_from(motion))
       FileUtils.mkdir_p(target.dirname)
       FileUtils.cp(file, target)

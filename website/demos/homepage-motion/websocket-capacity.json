@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-03",
+  "commit": "5d107d6385db32126a83c97ccedd59aca6b4d22c",
+  "chart": "website/demos/homepage-motion/connection.scxml",
+  "chartSHA256": "9da03cf99de5c1075567c160d39f4ffd17d2ca8cbf658c6ff0e59b06a68c1579",
+  "command": "node --expose-gc website/tools/measure-websocket-capacity.mjs 4000000",
+  "runtime": "Node.js 22.23.5, native binding and datamodel, tracing enabled",
+  "machine": "AMD EPYC 9V74, Linux x64, 4 CPU and 16 GiB container limits",
+  "method": "Start the WebSocket chart in its online state in one process. Measure the increase in anonymous resident and swapped process memory after full garbage collection. There are no live sockets, request-response actors, or Redis subscriptions in the measurement.",
+  "actors": 4000000,
+  "processBytes": 787292160,
+  "coreRegionBytes": 783257905,
+  "processBytesSamples": [787218432, 787292160, 787337216]
+}

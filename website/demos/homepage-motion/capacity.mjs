@@ -1,4 +1,5 @@
 import { clamp, controller, ease, node, stage, svg } from './motion.mjs';
+import { capacityIconPicker } from './capacity-icons.mjs';
 
 const actorRoles = [
   { icon: 'socket', tone: 'pine' },
@@ -49,7 +50,7 @@ function prism(className) {
   };
 }
 
-function terminal(name, position, label, drafting) {
+function terminal(name, position, label, drafting, picker) {
   const group = svg('g', { class: 'capacity-terminal', transform: `translate(${position.join(' ')})` });
   const outline = svg('rect', { x: -27, y: -27, width: 54, height: 54, rx: drafting ? 1 : 2 });
   const mark = symbol(name);
@@ -66,6 +67,11 @@ function terminal(name, position, label, drafting) {
     );
   }
   group.prepend(outline, mark);
+  if (picker) {
+    const frame = svg('g', { transform: 'translate(-19 -19) scale(1.1875)' });
+    mark.replaceWith(frame);
+    picker.attach(name, frame);
+  }
   if (label) group.append(diagramLabel(label, 0, 48));
   return group;
 }
@@ -100,7 +106,7 @@ function drawPacket(packet, route, progress, alpha = 1) {
   packet.setAttribute('cy', y.toFixed(2));
 }
 
-function connectProcess(parent, drafting) {
+function connectProcess(parent, drafting, picker) {
   const network = svg('g', { class: 'capacity-network' });
   const browserYs = [155, 224, 293];
   const clients = [
@@ -118,9 +124,9 @@ function connectProcess(parent, drafting) {
     return { route, call, reply };
   });
   network.append(
-    ...browserYs.map(y => terminal('browser', [130, y], null, drafting)),
+    ...browserYs.map(y => terminal('browser', [130, y], null, drafting, picker)),
     diagramLabel('Browsers', 130, 351, 'capacity-network-label'),
-    terminal('redis', [590, 207], 'Redis', drafting),
+    terminal('redis', [590, 207], 'Redis', drafting, picker),
   );
   parent.append(network);
   return {
@@ -141,10 +147,11 @@ function connectProcess(parent, drafting) {
 /** Three actors pass messages for a session, which is the unit repeated in one process. */
 export function capacityScene(host, {
   seconds = 19, depth = 6, connection = 'WebSocket session', openingSeconds = seconds * .79,
-  fillSeconds, drafting = false, memoryBenchmark,
+  fillSeconds, drafting = false, memoryBenchmark, reviewIcons = false,
 } = {}) {
   if (!Number.isInteger(depth) || depth < 2 || depth > 10) throw new RangeError('Use a cube depth of 2–10');
   const root = stage(host, 'capacity', 'WebSocket, request-response and Redis subscription actors combine into one session. Many browsers keep separate sessions in the same process, exchanging messages through the process and with Redis.');
+  const picker = reviewIcons ? capacityIconPicker() : null;
   const picture = svg('svg', { class: 'capacity-illustration', viewBox: '65 0 570 420', 'aria-hidden': 'true' });
   const exploded = svg('g');
   const routes = track(exploded, [
@@ -153,8 +160,8 @@ export function capacityScene(host, {
     'M350 209L390 232H473L485 244V252L473 264H412L350 276',
     'M350 276L398 294H523L535 282H553',
   ]);
-  const browser = terminal('browser', [130, 135], 'Browser', drafting);
-  const redis = terminal('redis', [580, 282], 'Redis', drafting);
+  const browser = terminal('browser', [130, 135], 'Browser', drafting, picker);
+  const redis = terminal('redis', [580, 282], 'Redis', drafting, picker);
   exploded.append(browser, redis);
 
   const stack = svg('g');
@@ -193,7 +200,7 @@ export function capacityScene(host, {
       }
     }
   }
-  const network = connectProcess(process, drafting);
+  const network = connectProcess(process, drafting, picker);
   const frameLabel = diagramLabel('One application process', centerX, 387, 'capacity-process-label');
   process.append(frameLabel);
   picture.append(process, exploded);
@@ -201,14 +208,17 @@ export function capacityScene(host, {
   const caption = node('span');
   const key = drafting || memoryBenchmark ? node('strong', 'capacity-layer-key') : null;
   if (key) footer.append(key);
-  const benchmark = memoryBenchmark && node('a', 'capacity-memory-link', memoryBenchmark.value);
+  const number = new Intl.NumberFormat('en');
+  const benchmark = memoryBenchmark && node('a', 'capacity-memory-link',
+    `≈ ${number.format(Math.round(memoryBenchmark.processBytes / memoryBenchmark.actors))} B per actor`);
+  const population = node('span', 'capacity-population');
   if (benchmark) benchmark.href = memoryBenchmark.href;
   footer.append(caption);
   root.append(picture, footer);
 
   let visibleUnits = units.length;
   let previousCaption;
-  return controller(seconds, progress => {
+  const player = controller(seconds, progress => {
     // Keep the original close-up timing and leave five seconds to read the live network.
     const t = clamp(progress * seconds / openingSeconds);
     const pack = ease((t - .47) / .12);
@@ -247,17 +257,26 @@ export function capacityScene(host, {
     for (let i = Math.min(count, visibleUnits); i < Math.max(count, visibleUnits); i++) {
       units[i].style.display = i < count ? '' : 'none';
     }
-    visibleUnits = count;
     if (count === 1) units[0].style.opacity = String(ease((t - .69) / .02));
     if (count > 1) units[0].style.opacity = '1';
-    const showMemory = benchmark && t >= .71;
+    const showMemory = benchmark && t >= .69;
     const currentCaption = t < .47 ? 'WebSocket · request / response · Redis subscription'
-      : t < .71 ? `One ${connection}` : 'New connections add more sessions';
+      : showMemory ? 'WebSocket benchmark' : t < .71 ? `One ${connection}` : 'New connections add more sessions';
     if (previousCaption !== currentCaption) {
       if (key) key.textContent = showMemory ? 'Small actors make room for more sessions' : 'Each layer is a statechart-backed actor';
-      if (showMemory) caption.replaceChildren(benchmark, ' ', memoryBenchmark.context);
+      if (showMemory) caption.replaceChildren(benchmark, ' in Node.js. Scaled from the four-million-actor benchmark.');
       else caption.textContent = currentCaption;
+      if (showMemory) footer.insertBefore(population, caption);
+      else population.remove();
     }
+    if (showMemory && (count !== visibleUnits || previousCaption !== currentCaption)) {
+      const fraction = count / units.length;
+      const actorCount = Math.round(fraction * memoryBenchmark.actors / 1000) * 1000;
+      const memory = Math.round(fraction * memoryBenchmark.processBytes / 2 ** 20);
+      population.textContent = `${number.format(actorCount)} WebSocket actors · ≈ ${number.format(memory)} MiB`;
+    }
+    visibleUnits = count;
     previousCaption = currentCaption;
   });
+  return { ...player, iconPicker: picker?.element };
 }

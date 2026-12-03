@@ -8,8 +8,8 @@
     <headline>Verifiable logic for live systems</headline>
     <lede>tinyactors runs the rules that tell your application how to respond to events. Run those same rules in tests with a clock you control, then inspect the decisions they make in production.</lede>
     <stats>
-      <stat to="performance" section="actors"><value>532 B</value><label>Per started counter actor in Node.js</label></stat>
-      <stat to="performance" section="actors"><value>4 million</value><label>Counter actors measured in one process</label></stat>
+      <stat href="https://tinyactors.dev/assets/previews/motion/websocket-capacity.json"><value>≈ 197 B</value><label>Per started WebSocket actor in Node.js</label></stat>
+      <stat href="https://tinyactors.dev/assets/previews/motion/websocket-capacity.json"><value>4 million</value><label>WebSocket actors measured in one process</label></stat>
     </stats>
     <install>
       <command package="node" guide="https://github.com/tinyactors-dev/tinyactors-napi#readme">npm install @tinyactors/node</command>
@@ -36,7 +36,7 @@
   <section id="capacity">
     <heading>Run millions of actors in one process</heading>
     <p>One process can host statecharts for individual jobs, connections and sessions. Each running chart is an actor with its own state, mailbox and timers.</p>
-    <p>The <link to="performance" section="actors">memory benchmark</link> measures a one-variable counter with tracing enabled, using Node.js and the native datamodel. The 532-byte figure is for a population of one million.</p>
+    <p>The <link href="https://tinyactors.dev/assets/previews/motion/websocket-capacity.json">memory benchmark</link> starts four million WebSocket actors in Node.js with tracing enabled. The actors start online. Live sockets, requests and Redis subscriptions use additional memory.</p>
     <actions>
       <action to="performance" section="scale">Read the scaling results</action>
       <action to="performance" section="lab">Measure on your device</action>

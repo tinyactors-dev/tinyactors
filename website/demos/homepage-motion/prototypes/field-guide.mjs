@@ -6,10 +6,7 @@ export default {
       className: 'ta-instrument field-guide-motion--capacity',
       options: {
         seconds: 24, openingSeconds: 13, fillSeconds: 9, drafting: true,
-        memoryBenchmark: {
-          value: '532 B', href: '/performance/#actors',
-          context: 'per started counter actor in Node.js at one million actors.',
-        },
+        benchmark: 'websocket-capacity.json',
       },
     },
     { scene: 'property', target: '#simulation .section__body', position: 'afterend', className: 'ta-instrument field-guide-motion--property', options: { seconds: 21, bookmarks: true } },
