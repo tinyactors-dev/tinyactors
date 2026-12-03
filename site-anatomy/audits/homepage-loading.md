@@ -127,3 +127,28 @@ The 95th-percentile frame interval ranged from 67 to 117 ms. Those
 measurements show that rendering can also be choppy on this setup.
 They measure frame delivery for the page and do not isolate actor
 throughput or predict physical phone performance.
+
+## On-demand homepage rollout
+
+The `e4584c36` deployment keeps a captured anthill frame in the hero.
+Readers can start the real simulation there. The lower exhibits load as
+their positions approach the viewport. The ant menu still opens
+immediately. Its presence client connects when the menu opens.
+The homepage also uses a smaller Newsreader font with the weight axis
+preserved, and IBM Plex Sans now serves one variable file across weights.
+The Newsreader asset is an optical-size 32 instance of the design system
+font, subset to the Latin glyphs used on the landing page.
+
+Lighthouse 12.8.2 ran twice per default preset against the public homepage
+with cold browser state and simulated throttling. These runs measure
+initial navigation. They transferred no WebAssembly bytes. The browser
+interaction check separately started the real anthill, followed a second
+ant, and reached all four lower exhibits. The ant start link also worked
+as a link to the full demo with JavaScript disabled.
+
+| Run | Performance | First Contentful Paint | Largest Contentful Paint | Speed Index | Total Blocking Time | Layout shift | Transfer |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mobile 1 | 100 | 1.15 s | 1.45 s | 1.27 s | 0 ms | 0.000 | 203 KiB |
+| Desktop 1 | 100 | 0.36 s | 0.48 s | 0.39 s | 0 ms | 0.000 | 221 KiB |
+| Mobile 2 | 100 | 1.15 s | 1.60 s | 1.15 s | 0 ms | 0.000 | 203 KiB |
+| Desktop 2 | 100 | 0.36 s | 0.44 s | 0.37 s | 0 ms | 0.000 | 220 KiB |
