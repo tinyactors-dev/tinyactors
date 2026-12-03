@@ -28,7 +28,7 @@ typedef struct {
     uint32_t kind;
 } ta_token;
 
-enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_PUNCTUATION };
+enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION };
 
 typedef struct {
     const ta_tinyscript_compile_request *request;

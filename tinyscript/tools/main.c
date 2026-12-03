@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "tinyscript.h"
+#include "wire.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -238,60 +239,76 @@ static int print_text(ta_tinyscript_bytes bytes)
     return bytes.length == 0 || fwrite(bytes.data, 1, bytes.length, stdout) == bytes.length;
 }
 
-static int output_effect(const command *options, const ta_tinyscript_outcome *effect)
+static int output_effect(ta_wire_value value)
 {
-    if (effect->effect_kind == TA_TINYSCRIPT_LOG_NUMBER)
-        return printf("%.17g\n", effect->number) >= 0;
-    if (effect->effect_kind == TA_TINYSCRIPT_LOG_TEXT)
-        return print_text(effect->text) && putchar('\n') != EOF;
-    for (int index = options->first_argument; index < options->argument_count; ++index) {
-        if (index != options->first_argument && !print_text(effect->text)) return 0;
-        if (fputs(options->arguments[index], stdout) == EOF) return 0;
-    }
-    return putchar('\n') != EOF;
+    if (value.kind == TA_WIRE_NUMBER)
+        return printf("%.17g\n", value.number) >= 0;
+    return value.kind == TA_WIRE_BYTES && print_text(value.bytes) && putchar('\n') != EOF;
 }
 
-static int reply_value(ta_tinyscript_invocation *invocation, const ta_tinyscript_outcome *effect)
+static int effect_value(ta_bytes method, double *number)
 {
-    double number;
-    if (effect->effect_kind == TA_TINYSCRIPT_CLOCK_NOW) {
+    if (ta_equal(method, text("clock.now"))) {
         struct timespec time;
         if (clock_gettime(CLOCK_REALTIME, &time) != 0) return 0;
-        number = (double)time.tv_sec * 1000 + (double)(time.tv_nsec / 1000000);
-    } else {
-        FILE *entropy = fopen("/dev/urandom", "rb");
-        if (entropy == NULL) return 0;
-        uint64_t bits;
-        int good = fread(&bits, 1, sizeof bits, entropy) == sizeof bits;
-        fclose(entropy);
-        if (!good) return 0;
-        number = (double)(bits >> 11) / 9007199254740992.0;
+        *number = (double)time.tv_sec * 1000 + (double)(time.tv_nsec / 1000000);
+        return 1;
     }
-    return ta_tinyscript_reply(invocation, effect->request, number) == TA_TINYSCRIPT_OK;
+    if (!ta_equal(method, text("random.next"))) return 0;
+    FILE *entropy = fopen("/dev/urandom", "rb");
+    if (entropy == NULL) return 0;
+    uint64_t bits;
+    int good = fread(&bits, 1, sizeof bits, entropy) == sizeof bits;
+    fclose(entropy);
+    if (!good) return 0;
+    *number = (double)(bits >> 11) / 9007199254740992.0;
+    return 1;
 }
 
-static int service_effect(const command *options, ta_tinyscript_invocation *invocation,
-                          const ta_tinyscript_outcome *effect)
+static int service_effect(ta_tinyscript_invocation *invocation, ta_bytes message)
 {
-    if (effect->effect_kind == TA_TINYSCRIPT_CLOCK_NOW ||
-        effect->effect_kind == TA_TINYSCRIPT_RANDOM_NEXT)
-        return reply_value(invocation, effect);
-    return output_effect(options, effect) && ta_tinyscript_ack(invocation) == TA_TINYSCRIPT_OK;
+    ta_wire_request request;
+    if (!ta_wire_read_request(message, &request)) return 0;
+    ta_wire_reply reply = {.id = request.id};
+    if (ta_equal(request.method, text("console.write"))) {
+        if (request.argument_count != 1 || !output_effect(request.argument)) return 0;
+        reply.value.kind = TA_WIRE_NULL;
+    } else {
+        if (request.argument_count != 0 || !effect_value(request.method, &reply.value.number)) return 0;
+        reply.value.kind = TA_WIRE_NUMBER;
+    }
+    uint8_t bytes[TA_WIRE_REPLY_BYTES];
+    ta_buffer output = {bytes, sizeof bytes, 0};
+    return ta_wire_write_reply(&output, &reply) &&
+        ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
 }
 
-static int execute(const command *options, const ta_tinyscript_module *module)
+static int execute(const command *options, const ta_tinyscript_module *module, size_t image_length)
 {
-    void *workspace = malloc(INVOCATION_BYTES);
+    uint32_t count = (uint32_t)(options->argument_count - options->first_argument);
+    ta_bytes *arguments = count == 0 ? NULL : calloc(count, sizeof *arguments);
+    if (count != 0 && arguments == NULL) return message("could not allocate invocation arguments");
+    size_t bytes = INVOCATION_BYTES + image_length;
+    for (uint32_t index = 0; index < count; ++index) {
+        arguments[index] = text(options->arguments[(size_t)options->first_argument + index]);
+        if (arguments[index].length > SIZE_MAX - bytes) {
+            free(arguments);
+            return message("invocation arguments exceed addressable memory");
+        }
+        bytes += arguments[index].length;
+    }
+    void *workspace = malloc(bytes);
     ta_tinyscript_invoke_request request = {
-        .name = text("main"), .workspace = {workspace, INVOCATION_BYTES, 0},
+        .name = text("main"), .workspace = {workspace, bytes, 0},
+        .cli_arguments = arguments, .cli_argument_count = count,
+        .input = count == 0 ? (ta_bytes){0} : arguments[0],
     };
-    if (options->first_argument < options->argument_count)
-        request.input = text(options->arguments[options->first_argument]);
     ta_tinyscript_invocation *invocation = NULL;
     ta_tinyscript_status status = ta_tinyscript_invoke(module, &request, &invocation);
     if (status != TA_TINYSCRIPT_OK) {
         free(workspace);
-        return message("image has no callable main export");
+        free(arguments);
+        return message("could not invoke the main export");
     }
     uint64_t remaining = UINT64_C(1000000000);
     for (;;) {
@@ -302,9 +319,10 @@ static int execute(const command *options, const ta_tinyscript_module *module)
             if (outcome.has_result) printf("%.17g\n", outcome.number);
             break;
         }
-        if (status != TA_TINYSCRIPT_EFFECT || !service_effect(options, invocation, &outcome)) break;
+        if (status != TA_TINYSCRIPT_EFFECT || !service_effect(invocation, outcome.message)) break;
     }
     free(workspace);
+    free(arguments);
     if (status == TA_TINYSCRIPT_DONE) return 0;
     if (status == TA_TINYSCRIPT_YIELD) return message("instruction budget exhausted");
     return message("execution trapped or output failed");
@@ -331,7 +349,7 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
             0 : message("could not disassemble image");
         free(output.data);
     } else {
-        code = execute(options, result.module);
+        code = execute(options, result.module, image.length);
     }
     free(workspace);
     return code;

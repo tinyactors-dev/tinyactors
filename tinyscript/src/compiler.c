@@ -465,7 +465,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
         }
         ta_write_byte(&body->writer, TA_OP_END);
     } else if (operator.kind == TA_YIELD_EXPRESSION)
-        ta_index_instruction(&body->writer, TA_OP_CALL, TA_TINYSCRIPT_YIELD_NUMBER);
+        ta_index_instruction(&body->writer, TA_OP_CALL, TA_INTRINSIC_YIELD_NUMBER);
     else ta_write_byte(&body->writer, operator.opcode);
     return true;
 }
@@ -486,7 +486,7 @@ static bool ta_read_capability(ta_reader *reader, ta_body *body, ta_expression *
         !ta_expect(reader, "(") || !ta_expect(reader, ")"))
         return false;
     ta_index_instruction(&body->writer, TA_OP_CALL,
-                         clock ? TA_TINYSCRIPT_CLOCK_NOW : TA_TINYSCRIPT_RANDOM_NEXT);
+                         clock ? TA_INTRINSIC_CLOCK_NOW : TA_INTRINSIC_RANDOM_NEXT);
     expression->types[expression->depth++] = TA_NUMBER;
     expression->wants_operand = false;
     return true;
@@ -551,39 +551,16 @@ static void ta_emit_matcher(ta_body *body, ta_regex_table table)
     ta_load(writer, TA_OP_I32_LOAD8_U);
 }
 
-static ta_bytes ta_regex_literal(ta_reader *reader)
-{
-    ta_bytes source = reader->compilation->sources[reader->source_index].text;
-    size_t start = (size_t)ta_peek(reader).offset + 1;
-    bool in_class = false;
-    for (size_t position = start; position < source.length; ++position) {
-        uint8_t byte = source.data[position];
-        if (byte == '\n' || byte == '\r') break;
-        if (byte == '\\') {
-            if (position + 1 == source.length || source.data[position + 1] == '\n' ||
-                source.data[position + 1] == '\r') break;
-            ++position;
-        } else if (byte == '[') {
-            in_class = true;
-        } else if (byte == ']') {
-            in_class = false;
-        } else if (byte == '/' && !in_class) {
-            do {
-                ++reader->position;
-            } while (reader->position < reader->source->count && ta_peek(reader).offset <= position);
-            return (ta_bytes){source.data + start, position - start};
-        }
-    }
-    return (ta_bytes){0};
-}
-
 static bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!body->function->arguments_main || expression->depth != 0 ||
         body->function->parameter_count + body->function->local_count > TA_MAX_LOCALS - 2)
         return ta_error(reader, "regex matching needs an available args[0] input and scalar workspace");
-    ta_bytes pattern = ta_regex_literal(reader);
-    if (pattern.data == NULL) return ta_error(reader, "unterminated regex literal");
+    ta_bytes literal = ta_peek(reader).text;
+    if (literal.length < 2 || literal.data[literal.length - 1] != '/')
+        return ta_error(reader, "regular expression flags are outside the current profile");
+    ta_bytes pattern = {literal.data + 1, literal.length - 2};
+    ++reader->position;
     if (!ta_expect(reader, ".") || !ta_expect(reader, "test") || !ta_expect(reader, "(") ||
         !ta_equal(ta_peek(reader).text, body->function->parameters[0]))
         return ta_error(reader, "only an unflagged literal .test(args[0]) is implemented");
@@ -630,7 +607,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .opcode = ta_is(token, "!") ? TA_OP_I32_EQZ : TA_OP_F64_NEG,
             .precedence = 7, .base = expression->depth,
         };
-    } else if (ta_is(token, "/")) {
+    } else if (token.kind == TA_LITERAL_REGEX) {
         return ta_match_argument(reader, body, expression);
     } else if ((ta_is(token, "Date") || ta_is(token, "Math")) &&
                ta_local(body, token.text) == NULL &&
@@ -903,16 +880,16 @@ static bool ta_write_string(ta_reader *reader, ta_body *body)
 static bool ta_log(ta_reader *reader, ta_body *body)
 {
     if (!ta_expect(reader, ".") || !ta_expect(reader, "log") || !ta_expect(reader, "(")) return false;
-    uint32_t capability = TA_TINYSCRIPT_LOG_NUMBER;
+    uint32_t capability = TA_INTRINSIC_LOG_NUMBER;
     if (ta_peek(reader).kind == TA_LITERAL_STRING) {
         if (!ta_write_string(reader, body)) return false;
-        capability = TA_TINYSCRIPT_LOG_TEXT;
+        capability = TA_INTRINSIC_LOG_TEXT;
     } else if (body->function->arguments_main &&
                ta_equal(ta_peek(reader).text, body->function->parameters[0])) {
         ++reader->position;
         if (!ta_expect(reader, ".") || !ta_expect(reader, "join") || !ta_expect(reader, "(") ||
             !ta_write_string(reader, body) || !ta_expect(reader, ")")) return false;
-        capability = TA_TINYSCRIPT_LOG_ARGUMENTS;
+        capability = TA_INTRINSIC_LOG_ARGUMENTS;
     } else if (ta_compile_expression(reader, body) != TA_NUMBER) {
         return ta_error(reader, "console.log accepts one scalar number or literal string");
     }

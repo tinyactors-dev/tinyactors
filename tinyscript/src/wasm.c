@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "instructions.inc"
+#include "wire.h"
 
 enum {
     TA_MAX_TYPES = TA_MAX_FUNCTIONS + TA_IMPORT_COUNT,
@@ -80,6 +81,9 @@ struct ta_tinyscript_invocation {
     uint32_t status;
     uint64_t next_request;
     ta_bytes input;
+    ta_wire_join cli_arguments;
+    ta_buffer message;
+    uint32_t pending_intrinsic;
 };
 
 typedef struct {
@@ -198,27 +202,27 @@ static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module)
 
 static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
 {
-    _Static_assert(TA_IMPORT_COUNT == sizeof ta_capabilities / sizeof ta_capabilities[0], "capability count changed");
+    _Static_assert(TA_IMPORT_COUNT == sizeof ta_intrinsics / sizeof ta_intrinsics[0], "intrinsic count changed");
     module->import_count = ta_unsigned(input);
     if (module->import_count != TA_IMPORT_COUNT) return false;
     for (uint32_t index = 0; index < module->import_count; ++index) {
         if (!ta_equal(ta_read_name(input), ta_text("tinyscript")) ||
-            !ta_equal(ta_read_name(input), ta_text(ta_capabilities[index].name)) || ta_byte(input) != 0)
+            !ta_equal(ta_read_name(input), ta_text(ta_intrinsics[index].name)) || ta_byte(input) != 0)
             return false;
         uint32_t type_index = ta_unsigned(input);
         if (type_index >= module->type_count) return false;
         const ta_type *type = &module->types[type_index];
-        switch (ta_capabilities[index].type) {
-            case TA_CAPABILITY_NUMBER_TO_VOID:
+        switch (ta_intrinsics[index].type) {
+            case TA_INTRINSIC_NUMBER_TO_VOID:
                 if (type->result != TA_VOID || type->count != 1 || type->arguments[0] != TA_NUMBER)
                     return false;
                 break;
-            case TA_CAPABILITY_BYTES_TO_VOID:
+            case TA_INTRINSIC_BYTES_TO_VOID:
                 if (type->result != TA_VOID || type->count != 2 ||
                     type->arguments[0] != TA_BOOLEAN || type->arguments[1] != TA_BOOLEAN)
                     return false;
                 break;
-            case TA_CAPABILITY_VOID_TO_NUMBER:
+            case TA_INTRINSIC_VOID_TO_NUMBER:
                 if (type->result != TA_NUMBER || type->count != 0) return false;
                 break;
             default:
@@ -227,7 +231,7 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
                 break;
         }
         module->functions[index].type = type;
-        module->functions[index].name = ta_text(ta_capabilities[index].name);
+        module->functions[index].name = ta_text(ta_intrinsics[index].name);
     }
     return true;
 }
@@ -625,7 +629,8 @@ ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
         request->workspace.data == NULL || request->name.length == 0 || request->name.data == NULL ||
         (request->argument_count != 0 && request->arguments == NULL) ||
         (request->input.length != 0 && request->input.data == NULL) ||
-        request->input.length > TA_PAGE_BYTES - 4) return TA_TINYSCRIPT_INVALID;
+        request->input.length > TA_PAGE_BYTES - 4 ||
+        (request->cli_argument_count != 0 && request->cli_arguments == NULL)) return TA_TINYSCRIPT_INVALID;
     *invocation = NULL;
     const ta_prepared_function *function = NULL;
     for (uint32_t index = module->import_count; index < module->function_count; ++index)
@@ -643,6 +648,12 @@ ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
     state->status = TA_TINYSCRIPT_YIELD;
     state->effect = (ta_tinyscript_outcome){0};
     state->next_request = 1;
+    state->cli_arguments = (ta_wire_join){request->cli_arguments, request->cli_argument_count};
+    for (uint32_t index = 0; index < request->cli_argument_count; ++index) {
+        ta_bytes argument = request->cli_arguments[index];
+        if (argument.length != 0 && argument.data == NULL) return TA_TINYSCRIPT_INVALID;
+    }
+    state->message = (ta_buffer){arena.data + arena.used, arena.capacity - arena.used, 0};
     state->input = request->input.data == NULL ? ta_text("undefined") : request->input;
     for (uint32_t index = 0; index < request->argument_count; ++index) {
         double value = request->arguments[index];
@@ -670,16 +681,26 @@ static bool ta_push(ta_tinyscript_invocation *invocation, double value)
     return true;
 }
 
-static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t capability)
+static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
 {
     if (invocation->next_request == UINT64_MAX) {
         invocation->status = TA_TINYSCRIPT_LIMIT;
         return false;
     }
-    ta_tinyscript_outcome result = {.effect_kind = capability, .request = invocation->next_request++};
-    if (capability == TA_TINYSCRIPT_LOG_NUMBER) {
-        result.number = ta_pop(invocation);
-    } else if (ta_capabilities[capability].type == TA_CAPABILITY_BYTES_TO_VOID) {
+    uint64_t request_id = invocation->next_request++;
+    if (intrinsic == TA_INTRINSIC_YIELD_NUMBER) {
+        invocation->effect = (ta_tinyscript_outcome){
+            .number = ta_pop(invocation), .has_result = 1, .request = request_id,
+        };
+        invocation->status = TA_TINYSCRIPT_SUSPENDED;
+        return false;
+    }
+    ta_wire_request request = {.id = request_id, .method = ta_text(ta_intrinsics[intrinsic].method)};
+    const ta_wire_join *join = NULL;
+    if (intrinsic == TA_INTRINSIC_LOG_NUMBER) {
+        request.argument_count = 1;
+        request.argument = (ta_wire_value){.kind = TA_WIRE_NUMBER, .number = ta_pop(invocation)};
+    } else if (ta_intrinsics[intrinsic].type == TA_INTRINSIC_BYTES_TO_VOID) {
         double count = ta_pop(invocation);
         double offset = ta_pop(invocation);
         ta_bytes data = invocation->module->data;
@@ -687,15 +708,22 @@ static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t capability)
             invocation->status = TA_TINYSCRIPT_TRAP;
             return false;
         }
-        result.text = (ta_bytes){offset == 0 ? data.data : data.data + (size_t)offset, (size_t)count};
+        request.argument_count = 1;
+        request.argument = (ta_wire_value){
+            .kind = TA_WIRE_BYTES,
+            .bytes = {offset == 0 ? data.data : data.data + (size_t)offset, (size_t)count},
+        };
+        if (intrinsic == TA_INTRINSIC_LOG_ARGUMENTS) join = &invocation->cli_arguments;
     }
-    if (capability == TA_TINYSCRIPT_YIELD_NUMBER) {
-        result.number = ta_pop(invocation);
-        result.has_result = 1;
+    if (!ta_wire_write_request(&invocation->message, &request, join)) {
+        invocation->status = TA_TINYSCRIPT_LIMIT;
+        return false;
     }
-    invocation->effect = result;
-    invocation->status = capability == TA_TINYSCRIPT_YIELD_NUMBER ?
-        TA_TINYSCRIPT_SUSPENDED : TA_TINYSCRIPT_EFFECT;
+    invocation->pending_intrinsic = intrinsic;
+    invocation->effect = (ta_tinyscript_outcome){
+        .message = {invocation->message.data, invocation->message.length},
+    };
+    invocation->status = TA_TINYSCRIPT_EFFECT;
     return false;
 }
 
@@ -884,31 +912,27 @@ ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uin
     return (ta_tinyscript_status)invocation->status;
 }
 
-ta_tinyscript_status ta_tinyscript_ack(ta_tinyscript_invocation *invocation)
+ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation, ta_bytes message)
 {
+    ta_wire_reply reply;
     if (invocation == NULL || invocation->status != TA_TINYSCRIPT_EFFECT ||
-        ta_capabilities[invocation->effect.effect_kind].type == TA_CAPABILITY_VOID_TO_NUMBER)
+        !ta_wire_read_reply(message, &reply) || reply.id != invocation->next_request - 1)
         return TA_TINYSCRIPT_INVALID;
-    invocation->status = TA_TINYSCRIPT_YIELD;
-    invocation->effect = (ta_tinyscript_outcome){0};
-    return TA_TINYSCRIPT_OK;
-}
-
-ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation, uint64_t request,
-                                        double number)
-{
-    if (invocation == NULL || invocation->status != TA_TINYSCRIPT_EFFECT ||
-        invocation->effect.request != request ||
-        ta_capabilities[invocation->effect.effect_kind].type != TA_CAPABILITY_VOID_TO_NUMBER)
+    uint32_t intrinsic = invocation->pending_intrinsic;
+    if (ta_intrinsics[intrinsic].type == TA_INTRINSIC_VOID_TO_NUMBER) {
+        double number = reply.value.number;
+        if (reply.value.kind != TA_WIRE_NUMBER) return TA_TINYSCRIPT_INVALID;
+        if (intrinsic == TA_INTRINSIC_RANDOM_NEXT) {
+            if (!(number >= 0 && number < 1)) return TA_TINYSCRIPT_INVALID;
+            if (number == 0) number = 0;
+        } else if (!(number >= -8640000000000000.0 && number <= 8640000000000000.0) ||
+                   (double)(int64_t)number != number) {
+            return TA_TINYSCRIPT_INVALID;
+        }
+        if (!ta_push(invocation, number)) return TA_TINYSCRIPT_LIMIT;
+    } else if (reply.value.kind != TA_WIRE_NULL) {
         return TA_TINYSCRIPT_INVALID;
-    if (invocation->effect.effect_kind == TA_TINYSCRIPT_RANDOM_NEXT) {
-        if (!(number >= 0 && number < 1)) return TA_TINYSCRIPT_INVALID;
-        if (number == 0) number = 0;
-    } else {
-        if (!(number >= -8640000000000000.0 && number <= 8640000000000000.0) ||
-            (double)(int64_t)number != number) return TA_TINYSCRIPT_INVALID;
     }
-    if (!ta_push(invocation, number)) return TA_TINYSCRIPT_LIMIT;
     invocation->status = TA_TINYSCRIPT_YIELD;
     invocation->effect = (ta_tinyscript_outcome){0};
     return TA_TINYSCRIPT_OK;

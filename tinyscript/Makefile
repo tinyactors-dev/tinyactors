@@ -4,10 +4,12 @@ SXML ?= sxml
 CFLAGS ?= -O2 -g
 WARN := -std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -Wpedantic
 CPPFLAGS += -Iinclude -Isrc -Ibuild -I../tinyparse/include
-BUILD := build
 PARSE_SRC := $(filter-out ../tinyparse/src/cli.c,$(wildcard ../tinyparse/src/*.c))
 PARSE_OBJ := $(patsubst ../tinyparse/src/%.c,build/parse/%.o,$(PARSE_SRC))
 OBJ := $(patsubst src/%.c,build/%.o,$(wildcard src/*.c))
+JAVASCRIPT_GRAMMAR := ../tinyparse/grammars/std/javascript/grammar.scm
+TYPESCRIPT_GRAMMAR := ../tinyparse/grammars/std/typescript/grammar.scm
+PARSERS := build/javascript-parser.o build/typescript-parser.o
 
 .PHONY: all clean test spec
 all: build/tinyscript build/libtinyscript.a
@@ -24,20 +26,26 @@ build/reference.md: spec/tinyscript.xml spec/reference.xsl | build
 build/parse/%.o: ../tinyparse/src/%.c | build/parse
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
-build/pack: tools/pack.c $(PARSE_OBJ) | build
+build/generate-parser: tools/generate-parser.c $(PARSE_OBJ) | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
-build/grammar.inc: grammar/tokens.scm build/pack
-	./build/pack $< > $@.tmp
+build/javascript-parser.c: $(JAVASCRIPT_GRAMMAR) build/generate-parser
+	./build/generate-parser $(JAVASCRIPT_GRAMMAR) > $@.tmp
 	mv $@.tmp $@
+
+build/typescript-parser.c: $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) build/generate-parser
+	./build/generate-parser $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) > $@.tmp
+	mv $@.tmp $@
+
+build/%-parser.o: build/%-parser.c
+	$(CC) -I../tinyparse/src $(CPPFLAGS) $(CFLAGS) -std=c11 -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
 build/%.o: src/%.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
-build/source.o: build/grammar.inc
 build/compiler.o: build/instructions.inc
-build/wasm.o build/emit.o: build/instructions.inc
-build/libtinyscript.a: $(OBJ) $(PARSE_OBJ)
+build/wasm.o build/emit.o build/wire.o: build/instructions.inc
+build/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	$(AR) rcs $@ $^
 
 build/tinyscript: tools/main.c build/libtinyscript.a | build

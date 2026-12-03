@@ -67,22 +67,14 @@ typedef struct {
     uint32_t argument_count;
     ta_tinyscript_buffer workspace; /* Exclusive to this invocation. */
     ta_tinyscript_bytes input; /* UTF-8 bytes for args[0], borrowed until completion. */
+    const ta_tinyscript_bytes *cli_arguments; /* Borrowed array and bytes, until completion. */
+    uint32_t cli_argument_count;
 } ta_tinyscript_invoke_request;
 
-typedef enum {
-    TA_TINYSCRIPT_LOG_NUMBER,
-    TA_TINYSCRIPT_LOG_TEXT,
-    TA_TINYSCRIPT_LOG_ARGUMENTS,
-    TA_TINYSCRIPT_CLOCK_NOW,
-    TA_TINYSCRIPT_RANDOM_NEXT,
-    TA_TINYSCRIPT_YIELD_NUMBER,
-} ta_tinyscript_effect_kind;
-
 typedef struct {
-    uint32_t effect_kind;
     uint32_t has_result;
     double number;
-    ta_tinyscript_bytes text;
+    ta_tinyscript_bytes message; /* CBOR effect message, borrowed while parked. */
     uint64_t instructions;
     uint64_t request;
 } ta_tinyscript_outcome;
@@ -105,7 +97,6 @@ ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
                                          ta_tinyscript_invocation **invocation);
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome);
-ta_tinyscript_status ta_tinyscript_ack(ta_tinyscript_invocation *invocation);
 typedef enum {
     TA_TINYSCRIPT_NEXT,
     TA_TINYSCRIPT_RETURN,
@@ -120,8 +111,10 @@ typedef struct {
 
 ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *invocation,
                                          const ta_tinyscript_resume_request *request);
-ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation, uint64_t request,
-                                        double number);
+/* Accept a CBOR response to the pending effect. Malformed or stale replies
+ * return INVALID without consuming the request. */
+ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation,
+                                        ta_tinyscript_bytes message);
 ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *module,
                                               ta_tinyscript_buffer *output);
 
