@@ -12,46 +12,27 @@ static uint32_t ta_token_kind(tinyparse_string kind)
     return UINT32_MAX;
 }
 
-static bool ta_scan_one(ta_compilation *compilation, ta_tokens *output, uint32_t index,
-                        tinyparse_parser *parser);
+typedef struct {
+    ta_compilation *compilation;
+    ta_tokens *output;
+    uint32_t index;
+    tinyparse_parser *parser;
+} ta_scan_operation;
 
-typedef struct { tinyparse_engine *engine; tinyparse_grammar *grammar; } ta_scanner;
+struct ta_scanner {
+    ta_compilation *compilation;
+    tinyparse_engine *engine;
+    tinyparse_grammar *grammar;
+};
 
-static bool ta_scan_module(ta_compilation *compilation, ta_tokens *tokens, ta_scanner scanner,
-                           uint32_t index)
+static bool ta_scan_one(ta_scan_operation operation)
 {
-    const ta_bytes text = compilation->request->sources[index].text;
-    tinyparse_parser *parser = NULL;
-    if (text.length > UINT32_MAX ||
-        tinyparse_parser_new(scanner.engine, scanner.grammar, (tinyparse_string){0}, &parser) != TINYPARSE_OK) {
-        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"parser workspace exhausted", index, 0});
-        return false;
-    }
-    if (tinyparse_push(parser, (tinyparse_string){text.data, (uint32_t)text.length}) != TINYPARSE_OK) {
-        tinyparse_parser_free(parser);
-        return false;
-    }
-    tinyparse_result status = tinyparse_finish(parser);
-    if (status != TINYPARSE_OK || tinyparse_parser_diagnostic_count(parser) != 0) {
-        const tinyparse_diagnostic *diagnostic = tinyparse_parser_diagnostic(parser, 0);
-        uint32_t offset = diagnostic && diagnostic->label_count ? diagnostic->labels[0].start_byte : 0;
-        ta_fail(compilation, status == TINYPARSE_OUT_OF_MEMORY ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID,
-                (ta_tinyscript_diagnostic){"unsupported token or invalid source", index, offset});
-        tinyparse_parser_free(parser);
-        return false;
-    }
-    bool good = ta_scan_one(compilation, tokens, index, parser);
-    tinyparse_parser_free(parser);
-    return good;
-}
-
-static bool ta_scan_one(ta_compilation *compilation, ta_tokens *output, uint32_t index,
-                        tinyparse_parser *parser)
-{
-    const tinyparse_tree *tree = tinyparse_parser_tree(parser);
+    ta_compilation *compilation = operation.compilation;
+    ta_tokens *output = operation.output;
+    const tinyparse_tree *tree = tinyparse_parser_tree(operation.parser);
     tinyparse_tree_cursor *cursor = NULL;
     if (tinyparse_tree_cursor_new(tree, &cursor) != TINYPARSE_OK) return false;
-    const ta_bytes text = compilation->request->sources[index].text;
+    const ta_bytes text = compilation->request->sources[operation.index].text;
     output->tokens = ta_allocate(&compilation->arena, 0, _Alignof(ta_token));
     if (output->tokens == NULL) return false;
     uint32_t depth = 0;
@@ -76,21 +57,49 @@ static bool ta_scan_one(ta_compilation *compilation, ta_tokens *output, uint32_t
     }
 }
 
-bool ta_scan(ta_compilation *compilation, ta_tokens *sources)
+bool ta_scan(ta_scanner *scanner, ta_tokens *output, uint32_t index)
 {
+    ta_compilation *compilation = scanner->compilation;
+    const ta_bytes text = compilation->request->sources[index].text;
+    tinyparse_parser *parser = NULL;
+    if ((text.length != 0 && text.data == NULL) || text.length > UINT32_MAX ||
+        tinyparse_parser_new(scanner->engine, scanner->grammar, (tinyparse_string){0}, &parser) != TINYPARSE_OK) {
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"parser workspace exhausted", index, 0});
+        return false;
+    }
+    if (tinyparse_push(parser, (tinyparse_string){text.data, (uint32_t)text.length}) != TINYPARSE_OK) {
+        tinyparse_parser_free(parser);
+        return false;
+    }
+    tinyparse_result status = tinyparse_finish(parser);
+    if (status != TINYPARSE_OK || tinyparse_parser_diagnostic_count(parser) != 0) {
+        const tinyparse_diagnostic *diagnostic = tinyparse_parser_diagnostic(parser, 0);
+        uint32_t offset = diagnostic && diagnostic->label_count ? diagnostic->labels[0].start_byte : 0;
+        ta_fail(compilation, status == TINYPARSE_OUT_OF_MEMORY ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID,
+                (ta_tinyscript_diagnostic){"unsupported token or invalid source", index, offset});
+        tinyparse_parser_free(parser);
+        return false;
+    }
+    bool good = ta_scan_one((ta_scan_operation){compilation, output, index, parser});
+    tinyparse_parser_free(parser);
+    return good;
+}
+
+ta_scanner *ta_scanner_open(ta_compilation *compilation)
+{
+    ta_scanner *scanner = ta_allocate(&compilation->arena, sizeof *scanner, _Alignof(ta_scanner));
+    if (scanner == NULL) return NULL;
     size_t available = compilation->arena.capacity - compilation->arena.used;
     size_t grant_size = available / 2;
     void *grant = ta_allocate(&compilation->arena, grant_size, 16);
-    if (grant == NULL) return false;
-    ta_scanner scanner = { .engine = tinyparse_open((tinyparse_configuration){
+    if (grant == NULL) return NULL;
+    *scanner = (ta_scanner){ .compilation = compilation, .engine = tinyparse_open((tinyparse_configuration){
         .memory = { .base = grant, .size = grant_size },
     }) };
-    if (scanner.engine == NULL ||
-        tinyparse_load_binary_grammar(scanner.engine,
+    if (scanner->engine == NULL ||
+        tinyparse_load_binary_grammar(scanner->engine,
             (tinyparse_source){.bytes = {packed_grammar, sizeof packed_grammar}},
-            &scanner.grammar) != TINYPARSE_OK)
-        return false;
-    for (uint32_t index = 0; index < compilation->request->source_count; ++index)
-        if (!ta_scan_module(compilation, &sources[index], scanner, index)) return false;
-    return true;
+            &scanner->grammar) != TINYPARSE_OK)
+        return NULL;
+    return scanner;
 }

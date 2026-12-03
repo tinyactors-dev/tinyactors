@@ -4,7 +4,7 @@
     <section title="Audience">Embedders load prepared chart helpers and standalone tools on native or WebAssembly hosts. Authors and agents can compile familiar source and inspect the artifact.</section>
     <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
     <section title="Compilation">Tinyparse scans source with a packed grammar. Binding and expression lowering use C. SXML checks the catalogue and emits the instruction register and reference.</section>
-    <section title="Effects">The core has no ambient filesystem, clock, output or random source. An effect parks an invocation until the embedder acknowledges it. Future capabilities use request IDs and typed replies.</section>
+    <section title="Effects">The core has no ambient filesystem, clock, output or random source. An effect parks an invocation until the embedder acknowledges it. Clock and random require a typed reply. The effect carries an invocation-local request number.</section>
     <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Target">The first profile implements a numerical and command-line subset. ECMAScript conformance, SCXML interoperability, resumable generators and a complete JavaScript object model require additional work.</section>
     <section title="Performance">Measure cold compile, prepare and steady-state invocation separately. Compare the same program and result against QuickJS. Prefer shared code, known bindings, typed locals and eliminating host crossings over instruction tuning.</section>
@@ -30,7 +30,7 @@
     <feature name="BigUint64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Boolean" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="DataView" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Date" area="built-in" status="planned">Pure operations on explicit timestamps, with current time supplied by the embedder.</feature>
+    <feature name="Date" area="built-in" status="partial">Date.now requests an epoch timestamp from the embedder. Date objects and calendar arithmetic are planned.</feature>
     <feature name="DisposableStack" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Error" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="EvalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -50,7 +50,7 @@
     <feature name="Iterator" area="built-in" status="excluded">Iterator protocol is planned; iterator helpers are excluded from the initial profile.</feature>
     <feature name="JSON" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
-    <feature name="Math" area="built-in" status="planned">Pure numeric functions; random is an embedder capability.</feature>
+    <feature name="Math" area="built-in" status="partial">Math.random requests a finite value in the interval [0, 1) from the embedder. Other functions are planned.</feature>
     <feature name="NaN" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Number" area="built-in" status="partial">Finite decimal literals in the documented exact input range and IEEE-754 arithmetic. The Number constructor and static methods are pending.</feature>
     <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -59,7 +59,7 @@
     <feature name="RangeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Reflect" area="built-in" status="excluded">Reflective operations are outside the initial profile.</feature>
-    <feature name="RegExp" area="built-in" status="planned">Compile regular patterns to ordered automata in WASM. Share matcher code and keep lastIndex on each RegExp object. Backreferences are excluded from this profile.</feature>
+    <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
     <feature name="Set" area="built-in" status="planned">Ordered SameValueZero set with mutation-visible iterators.</feature>
     <feature name="SharedArrayBuffer" area="built-in" status="excluded">Shared mutable memory is outside the deterministic profile.</feature>
     <feature name="String" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -230,6 +230,7 @@
     <module path="spec/instructions.xsl" layer="tool">SXML transform for the C opcode register.</module>
     <module path="src/source.c" layer="compiler">Tinyparse token projection and original source locations.</module>
     <module path="src/compiler.c" layer="compiler">Binding, scalar types, arithmetic and structured WASM lowering.</module>
+    <module path="src/regex.c" layer="compiler">Compile anchored ASCII regular expressions to DFA tables.</module>
     <module path="src/emit.c" layer="compiler">Standard binary sections, LEB128 and optional debug names.</module>
     <module path="src/wasm.c" layer="runtime">Decoder, structural validation, disassembly and interpreter.</module>
     <module path="src/common.c" layer="runtime">Supplied memory and byte handling.</module>
@@ -246,8 +247,16 @@
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
     <function name="ta_tinyscript_ack">Accept the current output effect and allow the invocation to continue.</function>
+    <function name="ta_tinyscript_reply">Supply a number to the current clock or random request and allow the invocation to continue.</function>
     <function name="ta_tinyscript_disassemble">Render decoded standard instructions into a caller-owned byte buffer.</function>
   </api>
+  <capabilities>
+    <capability id="0" name="log_number" interface="console.write" type="number-to-void"/>
+    <capability id="1" name="log_text" interface="console.write" type="bytes-to-void"/>
+    <capability id="2" name="log_arguments" interface="console.write" type="bytes-to-void"/>
+    <capability id="3" name="clock_now" interface="clock.now" type="void-to-number"/>
+    <capability id="4" name="random_next" interface="random.next" type="void-to-number"/>
+  </capabilities>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
     <instruction code="2" name="block" operand="block" />
@@ -262,15 +271,20 @@
     <instruction code="26" name="drop" operand="none" />
     <instruction code="32" name="local.get" operand="index" />
     <instruction code="33" name="local.set" operand="index" />
+    <instruction code="40" name="i32.load" operand="memory"/>
+    <instruction code="45" name="i32.load8_u" operand="memory"/>
     <instruction code="65" name="i32.const" operand="signed" />
     <instruction code="68" name="f64.const" operand="double" />
     <instruction code="69" name="i32.eqz" operand="none" />
+    <instruction code="79" name="i32.ge_u" operand="none"/>
     <instruction code="97" name="f64.eq" operand="none" />
     <instruction code="98" name="f64.ne" operand="none" />
     <instruction code="99" name="f64.lt" operand="none" />
     <instruction code="100" name="f64.gt" operand="none" />
     <instruction code="101" name="f64.le" operand="none" />
     <instruction code="102" name="f64.ge" operand="none" />
+    <instruction code="106" name="i32.add" operand="none"/>
+    <instruction code="108" name="i32.mul" operand="none"/>
     <instruction code="154" name="f64.neg" operand="none" />
     <instruction code="160" name="f64.add" operand="none" />
     <instruction code="161" name="f64.sub" operand="none" />

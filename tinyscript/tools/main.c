@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 enum {
     SOURCE_LIMIT = 256,
@@ -297,12 +298,42 @@ static int output_effect(const command *options, const ta_tinyscript_outcome *ef
     return putchar('\n') != EOF;
 }
 
+static int reply_value(ta_tinyscript_invocation *invocation, const ta_tinyscript_outcome *effect)
+{
+    double number;
+    if (effect->effect_kind == TA_TINYSCRIPT_CLOCK_NOW) {
+        struct timespec time;
+        if (clock_gettime(CLOCK_REALTIME, &time) != 0) return 0;
+        number = (double)time.tv_sec * 1000 + (double)(time.tv_nsec / 1000000);
+    } else {
+        FILE *entropy = fopen("/dev/urandom", "rb");
+        if (entropy == NULL) return 0;
+        uint64_t bits;
+        int good = fread(&bits, 1, sizeof bits, entropy) == sizeof bits;
+        fclose(entropy);
+        if (!good) return 0;
+        number = (double)(bits >> 11) / 9007199254740992.0;
+    }
+    return ta_tinyscript_reply(invocation, effect->request, number) == TA_TINYSCRIPT_OK;
+}
+
+static int service_effect(const command *options, ta_tinyscript_invocation *invocation,
+                          const ta_tinyscript_outcome *effect)
+{
+    if (effect->effect_kind == TA_TINYSCRIPT_CLOCK_NOW ||
+        effect->effect_kind == TA_TINYSCRIPT_RANDOM_NEXT)
+        return reply_value(invocation, effect);
+    return output_effect(options, effect) && ta_tinyscript_ack(invocation) == TA_TINYSCRIPT_OK;
+}
+
 static int execute(const command *options, const ta_tinyscript_module *module)
 {
     void *workspace = malloc(INVOCATION_BYTES);
     ta_tinyscript_invoke_request request = {
         .name = text("main"), .workspace = {workspace, INVOCATION_BYTES, 0},
     };
+    if (options->first_argument < options->argument_count)
+        request.input = text(options->arguments[options->first_argument]);
     ta_tinyscript_invocation *invocation = NULL;
     ta_tinyscript_status status = ta_tinyscript_invoke(module, &request, &invocation);
     if (status != TA_TINYSCRIPT_OK) {
@@ -318,8 +349,7 @@ static int execute(const command *options, const ta_tinyscript_module *module)
             if (outcome.has_result) printf("%.17g\n", outcome.number);
             break;
         }
-        if (status != TA_TINYSCRIPT_EFFECT || !output_effect(options, &outcome) ||
-            ta_tinyscript_ack(invocation) != TA_TINYSCRIPT_OK) break;
+        if (status != TA_TINYSCRIPT_EFFECT || !service_effect(options, invocation, &outcome)) break;
     }
     free(workspace);
     if (status == TA_TINYSCRIPT_DONE) return 0;

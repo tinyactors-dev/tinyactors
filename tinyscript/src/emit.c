@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "instructions.inc"
 
 static void ta_name(ta_writer *writer, ta_bytes name)
 {
@@ -31,9 +32,10 @@ static void ta_types(ta_writer *writer, const ta_image *image)
 {
     static const uint8_t number[] = {TA_NUMBER};
     static const uint8_t text[] = {TA_BOOLEAN, TA_BOOLEAN};
-    ta_write_unsigned(writer, image->count + 2);
+    ta_write_unsigned(writer, image->count + 3);
     ta_type(writer, (ta_bytes){number, sizeof number}, TA_VOID);
     ta_type(writer, (ta_bytes){text, sizeof text}, TA_VOID);
+    ta_type(writer, (ta_bytes){0}, TA_NUMBER);
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
         ta_type(writer, (ta_bytes){function->parameter_types, function->parameter_count}, function->result_type);
@@ -42,13 +44,13 @@ static void ta_types(ta_writer *writer, const ta_image *image)
 
 static void ta_imports(ta_writer *writer)
 {
-    static const char *const names[] = {"log_number", "log_text", "log_arguments"};
+    _Static_assert(TA_IMPORT_COUNT == sizeof ta_capabilities / sizeof ta_capabilities[0], "capability count changed");
     ta_write_unsigned(writer, TA_IMPORT_COUNT);
     for (uint32_t index = 0; index < TA_IMPORT_COUNT; ++index) {
         ta_name(writer, ta_text("tinyscript"));
-        ta_name(writer, ta_text(names[index]));
+        ta_name(writer, ta_text(ta_capabilities[index].name));
         ta_write_byte(writer, 0);
-        ta_write_unsigned(writer, index == 0 ? 0 : 1);
+        ta_write_unsigned(writer, ta_capabilities[index].type);
     }
 }
 
@@ -58,7 +60,12 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
     for (uint32_t index = 0; index < image->count; ++index)
         if (image->functions[index].exported && image->functions[index].source == image->entry_source)
             ++count;
-    ta_write_unsigned(writer, count);
+    ta_write_unsigned(writer, count + (image->input_memory ? 1u : 0u));
+    if (image->input_memory) {
+        ta_name(writer, ta_text("memory"));
+        ta_write_byte(writer, 2);
+        ta_write_byte(writer, 0);
+    }
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
         if (!function->exported || function->source != image->entry_source) continue;
@@ -130,11 +137,12 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_section(&module, 2, &body);
     ta_write_unsigned(&body, image->count);
     for (uint32_t index = 0; index < image->count; ++index)
-        ta_write_unsigned(&body, index + 2);
+        ta_write_unsigned(&body, index + 3);
     ta_section(&module, 3, &body);
     ta_write_byte(&body, 1);
     ta_write_byte(&body, 0);
-    ta_write_unsigned(&body, (uint32_t)((image->data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
+    ta_write_unsigned(&body, image->input_memory ? 2u :
+                      (uint32_t)((image->data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
     ta_section(&module, 5, &body);
     ta_exports(&body, image);
     ta_section(&module, 7, &body);

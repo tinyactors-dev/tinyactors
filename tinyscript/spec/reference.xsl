@@ -14,6 +14,8 @@
     <xsl:for-each select="dependencies/dependency"><xsl:value-of select="'- ' || @name || '. ' || . || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## C API&#10;&#10;</xsl:text>
     <xsl:for-each select="api/function"><xsl:value-of select="'- `' || @name || '`. ' || . || '&#10;'"/></xsl:for-each>
+    <xsl:text>&#10;## Host capabilities&#10;&#10;</xsl:text>
+    <xsl:for-each select="capabilities/capability"><xsl:value-of select="'- `' || @name || '` (' || @id || '). ' || @interface || ', ' || @type || '.&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## References&#10;&#10;</xsl:text>
     <xsl:for-each select="sources/source"><xsl:value-of select="'- [MDN ' || @name || '](' || @href || ')&#10;'"/></xsl:for-each>
   </xsl:template>
