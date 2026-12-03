@@ -531,6 +531,7 @@ main #start {
   --scxml-fg-subtle: var(--graphite-600);
   --scxml-accent: var(--pine-600);
   --scxml-accent-text: var(--pine-600);
+  --scxml-on-accent: var(--vellum-50);
   --scxml-running: var(--pine-600);
   --scxml-running-bg: var(--pine-100);
 }
