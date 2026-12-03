@@ -21,7 +21,7 @@ the tests that `AGENTS.md` names for scripts, the README and `docs/guide/`)
 - **Who pays:**
   - Option A changes about 40 lines in `realm.js` and nothing in the API.
   - Option B changes what a script means, the warnings the compile call
-    gives, and nine named tests. It may also add memory for each chart.
+    gives, and up to ten named tests. It may also add memory for each chart.
 - **Out of scope:**
   - quickjs, which stays the sandbox for untrusted charts.
   - The Python binding, whose rewrite already decides declarations at
@@ -83,7 +83,7 @@ Each of these steps needs to know the declarations without running the
 script. That is why `declarations` was introduced, and why it parses by
 trial.
 
-## Option A (recommended): ask the engine once, keep the meaning
+## Option A (recommended): ask the engine first, keep the meaning
 
 An engine lists a script's declarations itself when it instantiates the
 script as global code, before the first statement runs. The new analysis
@@ -99,8 +99,25 @@ block.
   once.
 - A `SyntaxError` is the same `null` the analysis returns today.
 
+A script that is valid only as a function body (a top-level `return`,
+`new.target`), a binding named like a property the global already has
+(`var Object`, `var undefined`, `function Map`), `let undefined` and
+`let Infinity` get different answers this way (the refutation, below).
+So option A is a fast path, not a replacement:
+
+- When global instantiation refuses a script that parses as a strict
+  function body, the analysis falls back to today's trial parsing.
+- For the candidates that name a property the scratch global already has
+  (its own or inherited: node's `vm` global inherits `Object.prototype`,
+  so `var hasOwnProperty` reads as a function), the analysis asks
+  today's trial parse, one name at a time. These are few: the builtins a
+  script mentions.
+- The results are sorted by the first position of each name in the text,
+  since bun lists the global's new properties in another order after an
+  HTML comment.
+
 Spike results (`spike3.mjs`, node and bun), each the same as
-`declarations` gives:
+`declarations` gives, before the fallbacks:
 
 - policy.js: 168 functions, no vars, no lexicals.
 - A mixed script: `e` as a function, `a` as a var, and `b`, `c` and `D`
@@ -109,7 +126,7 @@ Spike results (`spike3.mjs`, node and bun), each the same as
 - `let Map` and `const JSON` are reported as lexicals.
 - A syntax error gives `null`, and no statement runs.
 
-The change replaces `declarations`; `advice`, `script`, the warnings,
+The change rewrites `declarations` and keeps its results; `advice`, `script`, the warnings,
 the refusals and every test stay as they are. On top of it,
 `declarations` can be memoized by source text in the kit, so a process
 analyses each distinct script once, however many hosts attach it.
@@ -126,10 +143,17 @@ Costs and gaps:
   iframe for the analysis, removed after the compile call or the attach,
   is acceptable there, or whether the wasm package keeps the current
   analysis behind the memo.
-- **A `var` or function named like a global that already exists** (for
-  example `var name`) does not show as a new property. It needs a probe
-  of its own: `Object.getOwnPropertyDescriptor` before and after.
-  Unverified until it is written.
+- **The fallbacks keep the slow path reachable.** A large script with a
+  top-level `return` is as slow as today. Unverified: whether any chart
+  in the suite or the examples has one.
+- **One probe script for every candidate** works because each candidate's
+  `typeof` sits in its own `try` (`spike3.mjs`); only a
+  `ReferenceError` counts, since a keyword such as `return` also throws
+  as an expression.
+- **A latent bug, found on the way:** `declarations` takes candidates
+  from the text by a regular expression, so a name spelled with a
+  Unicode escape (`var a\u0062 = 1`) is not found today; the engine
+  finds it as `ab`.
 
 ## Option B: chart scripts as global code, executable scripts local
 
@@ -161,13 +185,13 @@ What it costs, and what breaks:
 
 | | Effect |
 |---|---|
-| W3C 303 (`<data id="Var1">`, then an onentry `var Var1 = 1`, then `Var1 == 1`) | **Fails** with a strict, local `var`. It passes only with a sloppy `with`, where an undeclared assignment then reaches the chart's global (spike: `leak = 7`). |
+| W3C 303 (`<data id="Var1">`, `<assign Var1=2>`, then an onentry `var Var1 = 1`, then `Var1 == 1`) | **Fails** with a strict, local `var`. It passes only with a sloppy `with`, where an undeclared assignment then reaches the chart's global (spike: `leak = 7`). |
 | W3C 301, 456 | Unchanged (a bad `src`; `Var1 += 1` on `<data>`). |
 | Memory for each chart | A context for each chart: 173 KB of heap on node, 82 KB on bun, with policy.js run. A page needs an iframe for each chart, about 600 KB. Sharing one context for each host instead lets two charts' helper names collide. Unverified: caching contexts by script text. |
 | A chart-level script's statements | Run once for each chart, not once for each session, as SCXML has them run now. |
 | Restore and wake | The chart's script runs again at a restore, so a script that reads the clock or a random number is not deterministic. |
 | Frozen names | Objects held in them stay mutable, so two sessions of a chart can still share mutable state through a helper's object. |
-| Tests to change (`tinyactors-napi/AGENTS.md`, "A script's top-level declarations") | `datamodel.test.mjs` (five cases), `compile.test.mjs` (one), `hibernation.test.mjs` (two), `snapshot.test.mjs` (one), `migration.test.mjs` (one), plus the README and the rule's text. |
+| Tests to change (`tinyactors-napi/AGENTS.md`, "A script's top-level declarations") | Of the ten the rule names (`datamodel.test.mjs` five, `compile.test.mjs`, `hibernation.test.mjs` two, `snapshot.test.mjs`, `migration.test.mjs`), up to ten; two look unchanged ("a function a script of executable content declares is that run's", "helpers … are their chart's alone"). Plus the README and the rule's text. |
 
 Option B is a change of meaning, and of the compile call's output, so it
 is the maintainer's to decide. It also does not need to happen for the
@@ -185,9 +209,10 @@ applies to both datamodels.
 
 1. **Replace `declarations` with the engine's own declaration
    instantiation, memoized by source text** (option A).
-   *Recommended.* It costs about 40 lines in `realm.js`, a test that the
-   new and old analyses agree on the suite's scripts and on policy.js, and
-   one open question for the wasm package on a page.
+   *Recommended.* It costs about 60 lines in `realm.js` (the fast path
+   and its two fallbacks), a test that the new and old analyses agree on
+   the suite's scripts, policy.js and the refutation's 33 inputs, and one
+   open question for the wasm package on a page.
 2. Option A, plus option B's meaning for executable scripts only
    (top-level declarations local to the run). This makes W3C 303 fail on
    the native datamodel, which then needs an entry in the binding's
@@ -195,9 +220,33 @@ applies to both datamodels.
 3. Option B whole: chart-level scripts as frozen global code in a
    context for each chart. It costs 82 to 173 KB a chart on each host, or
    about 600 KB on a page, has the trade-offs in the table above, and
-   changes ten tests.
+   changes up to ten tests.
 4. Leave it, and document `{datamodel: "quickjs"}` for charts with large
    scripts.
+
+## Refutation
+
+A fresh agent checked this proposal against the code on 2026-12-03 and
+compared option A with `declarations` on 33 inputs under node and bun
+(`refute/cmp.mjs`, in the same scratch directory).
+
+- **Refuted, and revised above:** that global instantiation gives the
+  same answer for every script. It differs for scripts valid only as a
+  function body (`return`, `new.target`), for names the global already
+  has (`var Object`, `function Map`; on node `var hasOwnProperty`), for
+  `let undefined` and `let Infinity`, and on bun in order after an HTML
+  comment. Option A now falls back for each.
+- **Refuted, and corrected:** "nine tests" against "ten"; the rule names
+  ten.
+- **Confirmed:** `declarations` runs at the compile call and at every
+  `chart_attach`, uncached (`src/compile.c:279-284`,
+  `wasm/lib/compile.mjs:275`, `src/datamodel/datamodel.c:198-206`,
+  `wasm/lib/datamodel.mjs:324`); `shape` parses a chart-level script once
+  more for each chart. W3C 303 fails under option B with a strict local
+  `var`, and passes under a sloppy `with`, which leaks.
+- **Not re-timed by the refuter:** 2.88 s and 22.6 ms. The fallbacks add
+  per-name parses only for builtin names, which the revised fast path has
+  not been timed with. Unverified.
 
 ## Evidence
 
@@ -207,6 +256,7 @@ applies to both datamodels.
   text:
   - `spike3.mjs` is option A.
   - `spike4.mjs` is `realm.js`'s `declarations`, copied and timed.
+  - `refute/cmp.mjs` is the refutation's comparison.
   - `spike.mjs` and `spike2.mjs` are option B: the contexts' memory, a
     sloppy against a strict `with`, and the freeze.
 - Code: the paths above, read at `e361833c`.
