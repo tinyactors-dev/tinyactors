@@ -27,16 +27,36 @@ function setup(root) {
   root.dataset.state = enabled ? 'connecting' : 'off';
 
   // Until the chart runs, the switch is remembered only.
-  let link = null;
+  let link = null, loading = false;
   toggle.addEventListener('click', () => {
     enabled = !enabled;
     toggle.setAttribute('aria-checked', String(enabled));
     if (link) link.send(enabled ? 'enable' : 'disable');
-    else write(local, PREF, enabled ? 'on' : 'off');
+    else {
+      write(local, PREF, enabled ? 'on' : 'off');
+      root.dataset.state = enabled ? 'connecting' : 'off';
+      if (enabled) begin();
+    }
   });
 
-  const begin = () => start().then((actor) => { link = actor; }, (error) => console.warn('presence:', error));
-  if (document.readyState === 'complete') idle(begin); else addEventListener('load', () => idle(begin), { once: true });
+  const begin = async () => {
+    if (link || loading || !enabled) return;
+    loading = true;
+    try {
+      link = await start();
+    } catch (error) {
+      root.dataset.state = 'offline';
+      console.warn('presence:', error);
+    } finally {
+      loading = false;
+    }
+  };
+  if (root.hasAttribute('data-start-on-open')) {
+    root.querySelector('.presence__menu').addEventListener('toggle', (event) => {
+      if (event.newState === 'open') begin();
+    });
+  } else if (document.readyState === 'complete') idle(begin);
+  else addEventListener('load', () => idle(begin), { once: true });
 
   async function start() {
     const [tinyactors, chart, svgText] = await Promise.all([

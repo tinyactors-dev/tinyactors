@@ -28,7 +28,7 @@ const FOLLOW_ZOOM = 8; // the least zoom while following, so the ant is seen
 export async function mount(root, {
   initialPopulation = DEFAULT, fixedPopulation, initialRest = REST,
   followOffset = .19, followZoom = FOLLOW_ZOOM, allowSoftwareWebGL = false, compact = false,
-  stageTarget,
+  stageTarget, onFollow, onError,
 } = {}) {
   if (fixedPopulation !== undefined && (!Number.isInteger(fixedPopulation) || fixedPopulation < 2 || fixedPopulation % 2 !== 0 || fixedPopulation > POPULATIONS.at(-1))) {
     throw new RangeError('Set an even population between 2 and 4,000,000 ants');
@@ -156,6 +156,7 @@ export async function mount(root, {
     const display = await showPanel();
     if (world !== state || request !== requests) return;
     display.follow(slot, colony);
+    onFollow?.();
     state.follow = { slot, colony, report: null };
     state.workers.forEach((worker, c) => worker.postMessage({ follow: c === colony ? slot : null }));
     state.renderer.focus(slot);
@@ -201,6 +202,7 @@ export async function mount(root, {
       onError: (error) => {
         status.textContent = `The simulation stopped: ${error}`;
         status.dataset.error = '';
+        onError?.(error);
       },
       onReady: compact ? () => {
         HILLS.forEach(({ x, y }, i) => current.workers[0].postMessage({ food: true, x: x + (i ? -45 : 45), y }));

@@ -211,13 +211,12 @@
         <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml"/>
         <link rel="icon" href="/assets/brand/favicon.ico" sizes="any"/>
         <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png"/>
+        <xsl:if test="@id = 'home'">
+          <link rel="preload" href="/assets/homepage/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous"/>
+        </xsl:if>
         <link rel="stylesheet" href="/assets/site.css?v={$version}"/>
         <xsl:if test="@id = 'home'">
           <link rel="stylesheet" href="/assets/homepage/layout.css?v={$version}"/>
-          <link rel="stylesheet" href="/vendor/scxmljs/dist/themes/tinyactors.css"/>
-          <xsl:for-each select="('scenes', 'reconnect-visuals', 'capacity-visuals', 'property-visuals', 'playback')">
-            <link rel="stylesheet" href="/assets/homepage/{.}.css?v={$version}"/>
-          </xsl:for-each>
           <script type="module" src="/assets/homepage/main.mjs?v={$version}"></script>
         </xsl:if>
         <!-- The vendored packages by their names, as a reader's code imports them (mise/website.rb, VENDOR). -->
@@ -229,7 +228,7 @@
           <link rel="stylesheet" href="/vendor/scxmljs/dist/themes/tinyactors.css"/>
           <script type="module" src="/assets/components/chart.mjs?v={$version}"></script>
         </xsl:if>
-        <xsl:if test=".//s:code[not(@language = 'text')] or .//s:commands or .//s:api">
+        <xsl:if test="@id != 'home' and (.//s:code[not(@language = 'text')] or .//s:commands or .//s:api)">
           <script type="module" src="/assets/components/highlight.mjs?v={$version}"></script>
         </xsl:if>
         <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in] or .//s:live or .//s:install or .//s:api or .//s:prompt">
@@ -384,6 +383,7 @@
     <xsl:param name="current" as="element(s:page)"/>
     <div class="presence" data-server="{@server}" data-greeted="{normalize-space(s:greeted)}"
          data-greeted-anonymous="{normalize-space(s:greeted-anonymous)}" data-count="{normalize-space(s:count)}">
+      <xsl:if test="$current/@id = 'home'"><xsl:attribute name="data-start-on-open"/></xsl:if>
       <p class="presence__toast" role="status" hidden=""></p>
       <button class="presence__button" type="button" popovertarget="presence-menu" aria-label="{normalize-space(s:label)}">
         <picture><source srcset="/assets/brand/logo-mark-dark.svg" media="(prefers-color-scheme: dark)"/><img src="/assets/brand/logo-mark.svg" alt="" width="30" height="30"/></picture>
@@ -446,7 +446,18 @@
             <div class="ta-sheet__body hero__body">
               <h1 id="title" class="hero__headline"><xsl:apply-templates select="s:headline/node()"/></h1>
               <p class="hero__lede"><xsl:apply-templates select="s:lede/node()"/></p>
-              <xsl:apply-templates select="s:stats, s:author, s:install, s:actions, s:playground"/>
+              <xsl:variable name="exhibit" select="if (parent::s:page/@id = 'home') then s:actions/s:action[@to = 'anthill'] else ()"/>
+              <xsl:apply-templates select="s:stats, s:author, s:install, s:actions, s:playground">
+                <xsl:with-param name="exclude" select="$exhibit"/>
+              </xsl:apply-templates>
+              <xsl:for-each select="$exhibit">
+                <div class="hero__exhibit">
+                  <div class="hero__exhibit-cover ta-instrument">
+                    <div class="hero__exhibit-chart" aria-hidden="true"/>
+                    <a class="ta-btn ta-btn--primary" href="{f:href(.)}" data-start-anthill=""><xsl:apply-templates select="." mode="text"/></a>
+                  </div>
+                </div>
+              </xsl:for-each>
             </div>
           </div>
         </div>
@@ -1286,8 +1297,9 @@
 
   <!-- The first action is the one the page wants taken: the primary button. -->
   <xsl:template match="s:actions">
+    <xsl:param name="exclude" as="element(s:action)*" select="()"/>
     <p class="actions">
-      <xsl:for-each select="s:action">
+      <xsl:for-each select="s:action except $exclude">
         <a class="ta-btn ta-btn--lg {if (position() = 1) then 'ta-btn--primary' else 'ta-btn--secondary'}" href="{f:href(.)}">
           <xsl:apply-templates select="." mode="text"/>
         </a>

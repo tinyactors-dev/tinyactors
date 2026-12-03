@@ -1,5 +1,16 @@
 /* A field guide on warm paper. Pine panels mark the three biggest ideas. */
+/* The landing page uses Newsreader at a fixed optical size and keeps its weight axis. */
+@font-face {
+  font-family: "Newsreader Landing";
+  src: url('./newsreader-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2000-206F, U+2192, U+2248;
+}
+
 :root {
+  --font-serif: "Newsreader Landing", Georgia, serif;
   --field-paper: #faf6ea;
   --field-soft: #efe7d5;
   --field-ink: #242d23;
@@ -316,7 +327,7 @@ main #start {
     align-items: start;
   }
 
-  #updates .field-guide-motion--deploy {
+  #updates :is(.field-guide-motion--deploy, .homepage-motion-anchor) {
     grid-area: 1 / 2 / span 3;
   }
 
@@ -359,6 +370,7 @@ main #start {
 }
 
 .homepage-motion { display: block; width: 100%; min-width: 0; }
+.homepage-motion-anchor { height: 1px; min-width: 0; }
 
 /* Live exhibits are technical plates on the Field Guide's warm paper. */
 .field-guide-motion--ant,
@@ -586,8 +598,8 @@ main #start {
   .hero__body > .field-guide-motion--ant { grid-area: 1 / 2 / span 5; }
 }
 @media (min-width: 980px) {
-  #capacity .section__body > .field-guide-motion--capacity { grid-area: 1 / 2 / span 3; align-self: start; }
-  #capacity .section__body:has(.field-guide-motion--capacity) > :is(.prose, .actions) { grid-column: 1; }
+  #capacity .section__body > :is(.field-guide-motion--capacity, .homepage-motion-anchor) { grid-area: 1 / 2 / span 3; align-self: start; }
+  #capacity .section__body:has(.field-guide-motion--capacity, .homepage-motion-anchor) > :is(.prose, .actions) { grid-column: 1; }
 }
 @media (max-width: 879px) {
   .hero__body > .field-guide-motion--ant { grid-column: 1 / -1; }
@@ -642,4 +654,44 @@ main #start {
     font: .88rem/1.35 var(--font-sans);
   }
   .field-guide-motion--property .pt-timers { gap: .5rem; }
+}
+
+.hero__exhibit {
+  position: relative;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 30rem);
+}
+.hero__exhibit-cover:not([hidden]) {
+  display: grid;
+  justify-items: center;
+  gap: .9rem;
+  padding: .8rem 1rem 1rem;
+  --instrument-paper: var(--vellum-50);
+  --instrument-rule: var(--vellum-400);
+}
+.hero__exhibit-chart {
+  width: 100%;
+  height: clamp(29rem, 41vw, 39.5rem);
+  background: url('./ant-chart.webp') center / contain no-repeat;
+}
+.hero__exhibit [aria-busy] { cursor: progress; }
+.hero__exhibit .homepage-motion:not([data-ready]) {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.field-guide-anthill-backdrop:not([data-ready]) { visibility: hidden; }
+
+@media (min-width: 880px) {
+  .hero__exhibit { grid-area: 1 / 2 / span 5; justify-self: end; }
+  .hero {
+    background: var(--field-soft) url('./ant-field-light.webp') center / cover no-repeat;
+  }
+  :root[data-theme="dark"] .hero { background-image: url('./ant-field-dark.webp'); }
+  .hero:has(.field-guide-anthill-backdrop[data-ready]) { background-image: none; }
+}
+@media (max-width: 879px) {
+  .hero__exhibit { grid-column: 1 / -1; }
+  .hero__exhibit-chart { display: none; }
 }

@@ -20,6 +20,7 @@
     <actions>
       <action to="docs-quickstart">Start building</action>
       <action to="docs-agents">Build with a coding agent</action>
+      <action to="anthill">Start the live anthill</action>
     </actions>
   </hero>
 
