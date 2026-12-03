@@ -203,11 +203,11 @@ main .features {
 main .feature {
   border: 0;
   border-top: 1px solid var(--field-rule);
-  padding: 1.1rem .25rem 1.65rem 0;
+  padding: 1.1rem .85rem 1.65rem;
   background: transparent;
 }
 
-main .feature:hover {
+main .feature:is(:hover, :focus-within) {
   background: color-mix(in srgb, var(--field-paper) 80%, var(--field-rule));
 }
 

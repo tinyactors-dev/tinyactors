@@ -188,7 +188,8 @@ function mark(name, style, leadTo) {
 
 export function capacityIconPicker() {
   const terminals = [];
-  let selected = options[0];
+  const defaultOption = options.find(option => option.browser === 'chrome');
+  let selected = defaultOption;
   const element = node('fieldset', 'capacity-icon-picker');
   element.id = 'capacity-icons';
   element.append(node('legend', '', 'Choose browser and Redis icons'));
@@ -205,7 +206,7 @@ export function capacityIconPicker() {
     const input = node('input');
     input.type = 'radio';
     input.name = 'capacity-icons';
-    input.checked = i === 0;
+    input.checked = option === defaultOption;
     input.addEventListener('change', () => {
       selected = option;
       for (const [name, frame] of terminals) draw(name, frame);
