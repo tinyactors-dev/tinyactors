@@ -103,7 +103,7 @@
         <statement>A tinyactors chart's effects are events</statement>
         <p>A chart reaches the world only through sends to objects you give the host, so a test gives it stand-ins. A simulated clock jumps to each timeout.</p>
         <p>Properties over generated runs are a pattern your test writes, not a library call.</p>
-        <source to="guide-testing" section="three-tools">Testing, "Replace the chart's services and its clock"</source>
+        <source to="guide-testing-recipes" section="three-tools">Testing, "Replace the chart's services and its clock"</source>
         <source to="property-testing">Property testing</source>
       </claim>
     </claims>

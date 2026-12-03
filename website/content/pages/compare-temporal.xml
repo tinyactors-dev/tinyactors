@@ -8,7 +8,7 @@
     <headline>Retries and timeouts, without a Temporal server</headline>
     <lede>A payment that retries every 30 seconds runs as a statechart inside your own process. One program checks it over a thousand simulated runs, with no server and no database. Choose Temporal when its service must keep every workflow through a machine's failure.</lede>
     <actions>
-      <action to="guide-testing">Test a payment's timeouts</action>
+      <action to="guide-testing-recipes" section="a-test">Test a payment's timeouts</action>
       <action to="compare-temporal" section="choose-temporal">See when Temporal fits</action>
     </actions>
   </hero>
@@ -59,7 +59,7 @@
       </claim>
     </claims>
     <p>Here the host and its clock are the whole test. No server starts.</p>
-    <p>The stand-in service is an object, so it answers, fails or stays silent as each case needs (<link to="guide-testing"/>).</p>
+    <p>The stand-in service is an object, so it answers, fails or stays silent as each case needs (<link to="guide-testing-recipes" section="three-tools"/>).</p>
   </section>
 
   <section id="crash" answers="workflow-tester.crash tech-lead.host-dies tech-lead.failure-semantics">
@@ -122,7 +122,7 @@
       <item><term>Workflows as ordinary code</term><text>A workflow is code in your language, with no chart format to learn (<link href="https://docs.temporal.io/workflow-definition">Temporal, "Workflow Definition"</link>).</text></item>
     </list>
     <actions>
-      <action to="guide-testing">Test a payment's timeouts</action>
+      <action to="guide-testing-recipes" section="a-test">Test a payment's timeouts</action>
       <action to="when-to-use">See when to use tinyactors</action>
       <action to="guide-snapshots">Read what a snapshot keeps</action>
     </actions>

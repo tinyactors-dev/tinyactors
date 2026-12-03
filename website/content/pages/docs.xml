@@ -22,7 +22,7 @@
     <heading>Guides for each task</heading>
     <list>
       <item><term><link to="guides">All guides</link></term><text>Writing and testing charts, connecting actors to your code, running a host in production and in the browser.</text></item>
-      <item><term><link to="guide-testing">Test your charts</link></term><text>A payment that retries every 30 seconds runs all its attempts in a test that takes milliseconds.</text></item>
+      <item><term><link to="guide-testing">Test your charts</link></term><text>Advance a simulated clock and see how a WebSocket reacts when a reconnect attempt succeeds or fails.</text></item>
       <item><term><link to="guide-hibernation">Keep waiting actors out of memory</link></term><text>Two million actors ran with at most 1000 in memory and the rest in a database.</text></item>
       <item><term><link to="guide-migration">Change the chart of running actors</link></term><text>Add a new version to the running process, and move each actor to it with the state it reached.</text></item>
       <item><term><link to="guide-journal">Journal and replay</link></term><text>Record every input, and one loop rebuilds every actor after a crash.</text></item>

@@ -77,7 +77,7 @@
       <claim>
         <statement>A simulated clock moves when tests move it</statement>
         <p>The test above is a host, a clock and a stand-in object. Every timer of every actor waits for <code>clock.increment()</code>.</p>
-        <source to="guide-testing" section="three-tools">Testing, "Replace the chart's services and its clock"</source>
+        <source to="guide-testing-recipes" section="three-tools">Testing, "Replace the chart's services and its clock"</source>
       </claim>
     </claims>
   </section>

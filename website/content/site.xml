@@ -244,6 +244,7 @@
     <page src="guides/snapshots.xml"/>
     <page src="guides/telemetry.xml"/>
     <page src="guides/testing.xml"/>
+    <page src="guides/testing-recipes.xml"/>
     <page src="guides/workers.xml"/>
     <page src="pages/cli.xml"/>
     <page src="pages/cli-commands.xml"/>

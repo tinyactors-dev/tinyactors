@@ -12,7 +12,8 @@
     <heading>Write and test charts</heading>
     <list>
       <item><term><link to="guide-charts">Writing charts</link></term><text>A chart's code is JavaScript that reads the actor's variables by name, and your charts compile into one image.</text></item>
-      <item><term><link to="guide-testing">Testing your charts</link></term><text>A payment that retries every 30 seconds runs all its attempts in a test that takes milliseconds.</text></item>
+      <item><term><link to="guide-testing">Testing your charts</link></term><text>Advance a simulated clock and see how a WebSocket reacts when a reconnect attempt succeeds or fails.</text></item>
+      <item><term><link to="guide-testing-recipes">Testing recipes</link></term><text>See examples for testing timers, service replies, and a payment that retries.</text></item>
       <item><term><link to="guide-quickjs">The quickjs sandbox</link></term><text>A chart your users upload runs in a separate engine, where a runaway loop ends in an error.</text></item>
     </list>
   </section>

@@ -52,7 +52,7 @@
     <list>
       <item><term>The host</term><text>runs the actors inside your process, so there is no server to start. Its system id, <code>shop</code>, names it in actors' addresses, such as <code>tinyactors://shop/@order-17</code>.</text></item>
       <item><term>The chart</term><text>holds every state the order can be in and the events that move it. Press the buttons under the diagram to drive it yourself.</text></item>
-      <item><term>The I/O processor</term><text>is the <code>payments</code> object your program gives the host. The chart sends it <code>charge</code> and never calls a network itself, so a test can answer instead of a real service. <link to="guide-testing" section="a-test">Testing your charts</link> fails the service three times and steps the clock past each wait, with no sleeping.</text></item>
+      <item><term>The I/O processor</term><text>is the <code>payments</code> object your program gives the host. The chart sends it <code>charge</code> and never calls a network itself, so a test can answer instead of a real service. <link to="guide-testing-recipes" section="a-test">The payment retry test</link> lets three attempts time out by stepping the clock past each wait.</text></item>
       <item><term>A crash</term><text>stops the actors in the process, the order waiting for its retry included. <link to="guide-journal">Journal and replay</link> and <link to="guide-snapshots">snapshots</link> bring them back.</text></item>
     </list>
   </section>

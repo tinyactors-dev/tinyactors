@@ -99,3 +99,4 @@
 /guides/workers/
 /blog/
 /blog/workers/
+/guides/testing-recipes/

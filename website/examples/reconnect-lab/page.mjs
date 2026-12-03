@@ -94,7 +94,7 @@ async function run(host, source) {
   const strip = node('div', 'socket-lab__strip');
   const clock = section('Simulated clock');
   const time = node('output', 'socket-lab__time');
-  const advance = button('Advance', () => act(() => lab.advance(snapshot.timers[0])), true);
+  const advance = button('Jump to next timer', () => act(() => lab.advance(snapshot.timers[0])), true);
   const reset = button('Reset', () => act(() => {
     lab.close();
     lab = createLab(source);
@@ -134,7 +134,6 @@ async function run(host, source) {
     request.textContent = pending ? `Attempt ${pending} is waiting for a reply.` : 'No open request.';
     replyActions.hidden = !pending;
     time.textContent = seconds(now);
-    advance.textContent = scheduled.length ? `Advance to ${seconds(scheduled[0].due)}` : 'No timer to advance';
     advance.disabled = !scheduled.length;
     timers.replaceChildren(...(scheduled.length
       ? scheduled.map(timer => {
