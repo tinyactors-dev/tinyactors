@@ -21,6 +21,9 @@ clang = "22"
 # (macOS ships bsdtar and another gzip).
 "conda:tar" = "1.35"
 "conda:gzip" = "1.14"
+# GNU patch, which applies tinyactors-core/third_party/quickjs.patch to the
+# vendored QuickJS-ng (mise run //tinyactors-core:vendor-quickjs).
+"conda:patch" = "2.7.6"
 # The static analysis of the build scripts (mise run check-portability).
 ast-grep = "0.45.3"
 # The XML toolchain that checks and queries ADR work packets

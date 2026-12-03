@@ -7991,6 +7991,25 @@ void JS_DumpMemoryUsage(FILE *fp, const JSMemoryUsage *s, JSRuntime *rt)
     }
 }
 
+/* tinyactors: a context's global object and its let/const record are
+   exchanged with *global and *global_var, so one context can run many
+   globals, one at a time (tinyactors-core/third_party/quickjs.patch). */
+void JS_SwapGlobals(JSContext *ctx, JSValue *global, JSValue *global_var)
+{
+    JSValue g = ctx->global_obj, v = ctx->global_var_obj;
+    ctx->global_obj = *global;
+    ctx->global_var_obj = *global_var;
+    *global = g;
+    *global_var = v;
+}
+
+/* tinyactors: a let/const record for a global JS_SwapGlobals swaps in,
+   sized for one binding (it grows as the script declares more). */
+JSValue JS_NewGlobalVarRecord(JSContext *ctx)
+{
+    return JS_NewObjectProtoClassAlloc(ctx, JS_NULL, JS_CLASS_OBJECT, 1);
+}
+
 JSValue JS_GetGlobalObject(JSContext *ctx)
 {
     return js_dup(ctx->global_obj);
@@ -11769,6 +11788,22 @@ static int JS_DefineGlobalFunction(JSContext *ctx, JSAtom prop,
 
     p = JS_VALUE_GET_OBJ(ctx->global_obj);
     prs = find_own_property1(p, prop);
+    /* tinyactors: a global whose prototype holds a plain data property
+       with a function made from the same bytecode inherits it instead of
+       making its own, so a chart's function declarations are made once
+       per chart, not once per session. */
+    if (!prs && p->shape->proto && JS_VALUE_GET_TAG(func) == JS_TAG_OBJECT &&
+        JS_VALUE_GET_OBJ(func)->class_id == JS_CLASS_BYTECODE_FUNCTION) {
+        JSProperty *inherited;
+        JSShapeProperty *inherited_shape = find_own_property(&inherited, p->shape->proto, prop);
+        if (inherited_shape && (inherited_shape->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+            JS_VALUE_GET_TAG(inherited->u.value) == JS_TAG_OBJECT) {
+            JSObject *helper = JS_VALUE_GET_OBJ(inherited->u.value);
+            if (helper->class_id == JS_CLASS_BYTECODE_FUNCTION &&
+                helper->u.func.function_bytecode == JS_VALUE_GET_OBJ(func)->u.func.function_bytecode)
+                return 0;
+        }
+    }
     flags = JS_PROP_HAS_VALUE | JS_PROP_THROW;
     if (!prs || (prs->flags & JS_PROP_CONFIGURABLE)) {
         flags |= JS_PROP_ENUMERABLE | JS_PROP_WRITABLE | def_flags |

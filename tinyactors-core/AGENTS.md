@@ -67,8 +67,11 @@ programs and the builds (`dev`: ASan/UBSan at -O1; `release`; `wasi`).
   (`src/system/region_layout.c`, whose id a snapshot carries and a restore
   compares) against the same debug information: a change to a region type
   changes that table in the same commit.
-- `third_party/` is vendored (`mise run vendor-quickjs`): never edit or
-  format it.
+- `third_party/quickjs-ng` is the pinned QuickJS-ng release plus
+  `third_party/quickjs.patch`, which `mise run vendor-quickjs` applies:
+  never edit or format the tree by hand. A change to QuickJS is a change
+  to the patch, vendored again by the task, which fails when a hunk does
+  not apply. The patch is ours: it is not sent upstream.
 
 ## Hard rules
 

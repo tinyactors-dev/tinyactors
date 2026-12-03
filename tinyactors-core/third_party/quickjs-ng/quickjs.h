@@ -1047,6 +1047,11 @@ JS_EXTERN JSValue JS_EvalThis2(JSContext *ctx, JSValueConst this_obj,
                               const char *input, size_t input_len,
                               JSEvalOptions *options);
 JS_EXTERN JSValue JS_GetGlobalObject(JSContext *ctx);
+/* tinyactors (third_party/quickjs.patch): exchange the context's global
+   object and its let/const record with *global and *global_var. */
+JS_EXTERN void JS_SwapGlobals(JSContext *ctx, JSValue *global, JSValue *global_var);
+/* tinyactors: a new let/const record for a global JS_SwapGlobals swaps in. */
+JS_EXTERN JSValue JS_NewGlobalVarRecord(JSContext *ctx);
 JS_EXTERN int JS_IsInstanceOf(JSContext *ctx, JSValueConst val, JSValueConst obj);
 JS_EXTERN int JS_DefineProperty(JSContext *ctx, JSValueConst this_obj,
                                 JSAtom prop, JSValueConst val,

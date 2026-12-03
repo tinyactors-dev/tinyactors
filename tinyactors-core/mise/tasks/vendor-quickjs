@@ -1,9 +1,13 @@
 #!/usr/bin/env ruby
-#MISE description="Vendor the pinned quickjs-ng release into third_party/quickjs-ng: the engine only (quickjs, libregexp, libunicode, dtoa and their headers), no quickjs-libc"
+#MISE description="Vendor the pinned quickjs-ng release into third_party/quickjs-ng: the engine only (quickjs, libregexp, libunicode, dtoa and their headers), no quickjs-libc, with third_party/quickjs.patch applied"
 # vim:ft=ruby
 
 # quickjs-ng publishes no source tarball asset, so this pins GitHub's tag
-# archive by its checksum. third_party/quickjs-ng/VERSION records both.
+# archive by its checksum. The vendored tree is the release plus
+# third_party/quickjs.patch, applied with the pinned GNU patch; a hunk that
+# does not apply stops the task and leaves the tree as it was.
+# third_party/quickjs-ng/VERSION records the release, its checksum and the
+# patch's, so a changed patch vendors again.
 
 require_relative '../core'
 require 'digest'
@@ -11,6 +15,7 @@ require 'net/http'
 require 'rubygems/package'
 require 'stringio'
 require 'zlib'
+require 'tmpdir'
 
 VERSION = 'v0.17.0'
 SHA256 = '559bc4c420475e55c7ab4510adbc562f55d7524d75e8e89d79ce4bb02f5687d9'
@@ -21,6 +26,8 @@ FILES = %w[
   builtin-array-fromasync.h builtin-iterator-zip.h builtin-iterator-zip-keyed.h
 ].freeze
 DESTINATION = Core::ROOT.join('third_party/quickjs-ng')
+PATCH = Core::ROOT.join('third_party/quickjs.patch')
+STAMP = "#{VERSION}\n#{SHA256}\nquickjs.patch #{Digest::SHA256.file(PATCH).hexdigest}\n"
 
 def download(uri, redirects = 5)
   abort "too many redirects downloading #{URL}" if redirects.zero?
@@ -31,8 +38,8 @@ def download(uri, redirects = 5)
   abort "download failed: HTTP #{response.code} #{response.message}"
 end
 
-if DESTINATION.join('VERSION').file? && DESTINATION.join('VERSION').read == "#{VERSION}\n#{SHA256}\n"
-  puts "quickjs-ng #{VERSION} is already vendored"
+if DESTINATION.join('VERSION').file? && DESTINATION.join('VERSION').read == STAMP
+  puts "quickjs-ng #{VERSION} with quickjs.patch is already vendored"
   exit
 end
 archive = download(URL)
@@ -50,8 +57,16 @@ Zlib::GzipReader.wrap(StringIO.new(archive)) do |gzip|
 end
 missing = FILES - contents.keys
 abort "quickjs-ng #{VERSION} lacks #{missing.join(', ')}" unless missing.empty?
-FileUtils.rm_rf(DESTINATION)
-FileUtils.mkdir_p(DESTINATION)
-contents.each { |name, bytes| DESTINATION.join(name).binwrite(bytes) }
-DESTINATION.join('VERSION').write("#{VERSION}\n#{SHA256}\n")
-puts "vendored quickjs-ng #{VERSION} (#{FILES.size} files) into #{DESTINATION.relative_path_from(Core::ROOT)}"
+Dir.mktmpdir('quickjs-ng') do |staging|
+  tree = Pathname.new(staging).join('quickjs-ng')
+  FileUtils.mkdir_p(tree)
+  contents.each { |name, bytes| tree.join(name).binwrite(bytes) }
+  out, err, status = Toolchain::Tool[:patch].capture('--batch', '--forward', '--no-backup-if-mismatch', '-p0',
+                                                   '--reject-file=-', '--input', PATCH.to_s, chdir: staging)
+  abort "#{PATCH.relative_path_from(Core::ROOT)} does not apply to quickjs-ng #{VERSION}:\n#{out}#{err}" unless status.success?
+
+  tree.join('VERSION').write(STAMP)
+  FileUtils.rm_rf(DESTINATION)
+  FileUtils.mv(tree, DESTINATION)
+end
+puts "vendored quickjs-ng #{VERSION} (#{FILES.size} files) with quickjs.patch into #{DESTINATION.relative_path_from(Core::ROOT)}"

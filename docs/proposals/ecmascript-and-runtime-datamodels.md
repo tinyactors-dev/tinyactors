@@ -94,7 +94,7 @@ chart.
    ([research note](../research/quickjs-session-globals.md)). This is
    240 B a session for `policy.js` in the spike, against 264,641 B with a
    context for each session today. **`mise run vendor-quickjs` applies
-   [`quickjs.patch`](../research/quickjs-session-globals/quickjs.patch)**
+   [`quickjs.patch`](../../tinyactors-core/third_party/quickjs.patch)**
    after it unpacks the pinned release. The vendored tree is then "the
    release plus this patch", and the task reproduces it. The rule in
    `tinyactors-core/AGENTS.md` changes from "never edit" to "never edit by

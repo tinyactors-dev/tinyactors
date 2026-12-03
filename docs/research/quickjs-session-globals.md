@@ -30,7 +30,7 @@ a session costs when every session lives in one context.
 - The public API has `JS_GetGlobalObject` (`quickjs.h:1049`) and no
   call that sets the global object.
 
-## The patch (about 30 lines, in [`quickjs.patch`](quickjs-session-globals/quickjs.patch))
+## The patch (about 30 lines; now [`tinyactors-core/third_party/quickjs.patch`](../../tinyactors-core/third_party/quickjs.patch), which the vendoring task applies)
 
 1. **`JS_SwapGlobals(ctx, &global, &global_var)`** exchanges the two
    fields. A session's global is an ordinary object whose prototype is
