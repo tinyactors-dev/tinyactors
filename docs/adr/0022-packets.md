@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 0 done, 0 doing, 40 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 1 done, 0 doing, 39 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -22,7 +22,7 @@ Seven phases: core's QuickJS sessions (A), modules in the image (B), the Node an
 ```mermaid
 flowchart LR
   subgraph pa["A. QuickJS sessions in one context (core)"]
-    a1_vendor["a1-vendor"]:::todo
+    a1_vendor["a1-vendor"]:::done
     a2_globals["a2-globals"]:::todo
     a3_state["a3-state"]:::todo
     a4_shared["a4-shared"]:::todo
@@ -138,7 +138,7 @@ A portable chart's session costs about 240 B of QuickJS instead of a context, so
 
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
-| a1-vendor | ☐ todo | The vendoring task applies quickjs.patch | `build(core)` |  |
+| a1-vendor | ☑ done (9c13c47a) | The vendoring task applies quickjs.patch | `build(core)` |  |
 | a2-globals | ☐ todo | A session is a global object of the shared context | `perf(core)` | a1-vendor |
 | a3-state | ☐ todo | Blobs, migrations and snapshots write a session global | `refactor(core)!` | a2-globals |
 | a4-shared | ☐ todo | REALM_AUTO becomes REALM_SHARED, and --realm shared | `refactor(core)!` | a2-globals |

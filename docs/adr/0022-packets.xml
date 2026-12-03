@@ -237,7 +237,7 @@
     <phase id="pa" title="A. QuickJS sessions in one context (core)">
       <goal>A portable chart's session costs about 240 B of QuickJS instead of a context, so moving every <code>"ecmascript"</code> chart onto QuickJS keeps the promise of millions of actors.</goal>
 
-      <packet id="a1-vendor" status="todo" component="tinyactors-core" decisions="3" surfaces="s-vendor" commit="build(core)">
+      <packet id="a1-vendor" status="done" component="tinyactors-core" decisions="3" surfaces="s-vendor" commit="build(core)" landed="9c13c47a">
         <title>The vendoring task applies quickjs.patch</title>
         <now><code>mise run vendor-quickjs</code> unpacks the pinned quickjs-ng release into <path>third_party/quickjs-ng</path>, and <path>tinyactors-core/AGENTS.md</path> says never to edit it. The patch exists only as research (<path>docs/research/quickjs-session-globals/quickjs.patch</path>, about 30 lines).</now>
         <then>The task unpacks the release, then applies <path>tinyactors-core/third_party/quickjs.patch</path> (moved there from the research note), and fails if the patch does not apply. The vendored tree is the release plus the patch: running the task on a clean checkout changes no file. <path>tinyactors-core/AGENTS.md</path> says the tree is never edited by hand, only by the task; a change to QuickJS is a change to the patch. The patch is not sent upstream.</then>
