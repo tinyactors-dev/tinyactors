@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The schema of an ADR's work packets (docs/adr/NNNN-packets.xml).
+     Check a file with
+       xmllint - -noout - -relaxng docs/adr/packets.rng docs/adr/NNNN-packets.xml
+     (without the spaces between the dashes). Every surface should be
+     named by at least one packet's `surfaces`; the file's header comment
+     gives the xmllint XPath that lists the surfaces no packet names.
+
+     A packet is one piece of work a session can take and finish: what it
+     touches, how the thing works today, how it works once the packet is
+     done (written in the present tense, as if built), the steps, and the
+     checks that say it is done. Packets are ordered by phases; `after`
+     names the packets that must land first. -->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <start>
+    <element name="packets">
+      <attribute name="adr"/>
+      <attribute name="title"/>
+      <attribute name="status"><choice><value>accepted</value><value>in-progress</value><value>done</value></choice></attribute>
+      <attribute name="updated"><data type="date"/></attribute>
+      <attribute name="proposal"/>
+      <attribute name="read-at"/>
+      <ref name="summary"/>
+      <ref name="rules"/>
+      <ref name="surfaces"/>
+      <ref name="phases"/>
+      <ref name="questions"/>
+      <ref name="candidates"/>
+      <ref name="out-of-scope"/>
+    </element>
+  </start>
+
+  <define name="prose">
+    <mixed><zeroOrMore><choice>
+      <element name="code"><text/></element>
+      <element name="path"><text/></element>
+      <element name="ref"><attribute name="to"><data type="IDREF"/></attribute><text/></element>
+    </choice></zeroOrMore></mixed>
+  </define>
+
+  <define name="summary">
+    <element name="summary"><oneOrMore><element name="p"><ref name="prose"/></element></oneOrMore></element>
+  </define>
+
+  <!-- What holds for every packet: commits, tests, refutation. -->
+  <define name="rules">
+    <element name="rules">
+      <oneOrMore><element name="rule"><attribute name="id"><data type="ID"/></attribute><ref name="prose"/></element></oneOrMore>
+    </element>
+  </define>
+
+  <!-- Every public or stored item the ADR changes, once. A packet names
+       the surfaces it changes in its `surfaces` attribute; a surface no
+       packet names is a gap in the plan. -->
+  <define name="surfaces">
+    <element name="surfaces">
+      <oneOrMore>
+        <element name="product">
+          <attribute name="name"/>
+          <oneOrMore>
+            <element name="surface">
+              <attribute name="id"><data type="ID"/></attribute>
+              <attribute name="breaking"><choice><value>yes</value><value>no</value><value>format</value><value>behaviour</value></choice></attribute>
+              <element name="item"><ref name="prose"/></element>
+              <element name="change"><ref name="prose"/></element>
+            </element>
+          </oneOrMore>
+        </element>
+      </oneOrMore>
+    </element>
+  </define>
+
+  <define name="phases">
+    <element name="phases">
+      <oneOrMore>
+        <element name="phase">
+          <attribute name="id"><data type="ID"/></attribute>
+          <attribute name="title"/>
+          <element name="goal"><ref name="prose"/></element>
+          <oneOrMore><ref name="packet"/></oneOrMore>
+          <element name="gate"><ref name="prose"/></element>
+        </element>
+      </oneOrMore>
+    </element>
+  </define>
+
+  <define name="packet">
+    <element name="packet">
+      <attribute name="id"><data type="ID"/></attribute>
+      <attribute name="status"><choice><value>todo</value><value>doing</value><value>done</value></choice></attribute>
+      <attribute name="component"/>
+      <!-- the decisions of the ADR it carries out, by number: "3 17" -->
+      <attribute name="decisions"/>
+      <optional><attribute name="after"><data type="IDREFS"/></attribute></optional>
+      <optional><attribute name="surfaces"><data type="IDREFS"/></attribute></optional>
+      <!-- the commit subject's type and scope: "refactor(core)!" -->
+      <attribute name="commit"/>
+      <optional><attribute name="landed"/></optional>
+      <element name="title"><text/></element>
+      <element name="now"><ref name="prose"/></element>
+      <element name="then"><ref name="prose"/></element>
+      <element name="work"><oneOrMore><element name="step"><ref name="prose"/></element></oneOrMore></element>
+      <element name="done-when">
+        <oneOrMore>
+          <element name="check">
+            <attribute name="kind"><choice>
+              <value>test</value><value>suite</value><value>command</value>
+              <value>measure</value><value>grep</value><value>doc</value><value>review</value>
+            </choice></attribute>
+            <ref name="prose"/>
+          </element>
+        </oneOrMore>
+      </element>
+      <!-- the projects whose `mise run test` the commit runs (root AGENTS.md, "What a change reruns") -->
+      <element name="reruns"><text/></element>
+      <optional><element name="unverified"><ref name="prose"/></element></optional>
+    </element>
+  </define>
+
+  <!-- Conflicts and gaps found while writing the packets, for the maintainer. -->
+  <define name="questions">
+    <element name="questions">
+      <zeroOrMore>
+        <element name="question">
+          <attribute name="id"><data type="ID"/></attribute>
+          <attribute name="blocks"><data type="IDREFS"/></attribute>
+          <attribute name="status"><choice><value>open</value><value>decided</value></choice></attribute>
+          <element name="ask"><ref name="prose"/></element>
+          <oneOrMore><element name="option"><attribute name="n"/><optional><attribute name="recommended"><value>yes</value></attribute></optional><ref name="prose"/></element></oneOrMore>
+        </element>
+      </zeroOrMore>
+    </element>
+  </define>
+
+  <!-- Work the ADR makes possible and does not decide. -->
+  <define name="candidates">
+    <element name="candidates">
+      <zeroOrMore>
+        <element name="candidate">
+          <attribute name="id"><data type="ID"/></attribute>
+          <attribute name="opportunity"/>
+          <optional><attribute name="needs"><data type="IDREFS"/></attribute></optional>
+          <element name="title"><text/></element>
+          <element name="serves"><ref name="prose"/></element>
+          <element name="what"><ref name="prose"/></element>
+          <element name="costs"><ref name="prose"/></element>
+          <optional><element name="unverified"><ref name="prose"/></element></optional>
+        </element>
+      </zeroOrMore>
+    </element>
+  </define>
+
+  <define name="out-of-scope">
+    <element name="out-of-scope"><oneOrMore><element name="item"><ref name="prose"/></element></oneOrMore></element>
+  </define>
+</grammar>
