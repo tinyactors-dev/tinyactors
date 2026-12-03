@@ -1,6 +1,6 @@
 # The native "ecmascript" datamodel: scripts as JavaScript runs them
 
-**Status:** Proposed
+**Status:** Proposed (the page design refuted; decision 1 recommended)
 
 **Touches:** tinyactors-napi (`src/datamodel/realm.js`, `src/datamodel/datamodel.c`,
 `src/datamodel/realms.c`, `src/compile.c`, `wasm/lib/datamodel.mjs`, `wasm/lib/compile.mjs`,
@@ -24,7 +24,12 @@ that supports it costs seconds for each chart (below). This proposal
 removes the analysis and the meanings built on it. JavaScript decides
 what a script declares, as it does on a page.
 
-## The design (recommended)
+## A design that was refuted: an image is a page
+
+*Kept as a record. A fresh agent's refutation (below, "Refutation of the
+page design") showed that it breaks charts that exist; the
+recommendation is now decision 1, a page's reading with today's
+meaning.*
 
 1. **An image is a page.** The chart-level `<script>`s of the charts in
    one image run once, in order, as global code, in a context the image
@@ -290,15 +295,30 @@ applies to both datamodels.
 
 ## Decisions
 
-1. **The design: an image is a page, its globals frozen, other scripts
-   local, the analysis gone** (recommended). It changes what a script
-   means and the compile call's output, deletes the analysis and the code
-   built on it, costs a context for each scripted image on each host, and
-   documents W3C 303 as a deviation of the native datamodel.
-2. Option A: keep today's meaning and make the analysis fast, with a
-   fast path and two fallbacks. It changes no behaviour, adds about 60
-   lines, and keeps everything the design deletes. It could ship first as
-   a stopgap, but every line of it goes when decision 1 lands.
+1. **Read a script as a page reads it, and keep what it means today**
+   (recommended). This is option A without its fallbacks, because the
+   reading becomes the definition:
+   - The engine lists a script's declarations by instantiating it as
+     strict global code in a scratch context: one parse, cached by the
+     script's text.
+   - A top-level `return` or `new.target` is then a syntax error at
+     compile time, as it is in a `<script>` on a page. No chart in the
+     suite, the examples or corpo-oauth has one.
+   - A `var` named like a builtin (`var Object`) stays the script's own
+     rather than the session's.
+   - Statements still run for each session inside `with (scope)`, so
+     `<data>`, `_sessionid` and `In()` work in a chart-level script, as
+     SCXML and `examples/elevator-control` need.
+   - Functions stay the chart's helpers, and a `var` stays the session's.
+   - It deletes `parses`, the candidates' regular expression and the
+     trial parsing, and fixes the Unicode-escape bug. The compile call
+     falls from about 30 s to milliseconds on the lab image, and so does
+     each native host's attach.
+   - Still open: the wasm package's scratch global on a page (an
+     iframe) and in a Worker.
+2. The page design, after fixes for each refuted point. It loses
+   per-session statements, and a `let` or `class` stays shared and
+   writable, so it meets fewer expectations than today.
 3. Option C: make quickjs the default.
 4. Leave it, and document `{datamodel: "quickjs"}` for charts with large
    scripts.
@@ -327,6 +347,44 @@ compared option A with `declarations` on 33 inputs under node and bun
 - **Not re-timed by the refuter:** 2.88 s and 22.6 ms. The fallbacks add
   per-name parses only for builtin names, which the revised fast path has
   not been timed with. Unverified.
+
+## Refutation of the page design
+
+A second fresh agent checked the page design on 2026-12-03
+(`refute2/`: `freeze.mjs`, `collide.mjs`, `mem.mjs`, `scripts.mjs`).
+
+- **Confirmed:** only six W3C tests have a `<script>` (301, 302, 303,
+  304, 452, 456), and only 303 fails. Every row of the spike's table
+  reproduces.
+- **Refuted, the decisive point:** chart-level scripts need the session.
+  SCXML runs one when each session loads, and
+  `examples/elevator-control/charts/car.scxml:65-76` and
+  `dispatcher.scxml:30-36` set `<data>` from one. As global code the
+  script creates a global, the scope's `undefined` hides it, and the
+  example breaks. `_sessionid` and `In` are not globals
+  (`realm.js:213`), so they are `ReferenceError`s.
+  `test/datamodel.test.mjs:133` asserts that the statements run for each
+  session.
+- **Refuted:** the freeze does not hold. `let` and `class` are lexical
+  bindings, not properties of the global object, so sessions reassign
+  and share them. A getter freezes to `undefined`, and
+  `globalThis.x = ...` still adds globals.
+- **Refuted:** charts in one image collide. A later chart's
+  `function fmt` replaces an earlier chart's, and two `let x` are a
+  `SyntaxError`. Today each chart's helpers are its own.
+- **Refuted:** in a Worker the realm is the worker's own global
+  (`wasm/lib/realms.mjs:111-117`), shared by every host and version.
+- **Refuted:** payloads and JSON `<content>` are made in the host's
+  shared context (`datamodel.c:508`). In a scripted image,
+  `_event.data instanceof Array` would be false unless every event were
+  copied.
+- **Refuted:** bun's 21 KB is `heapUsed` before a collection. After
+  `Bun.gc(true)`, `heapSize` grows 55 KB a page and resident memory
+  134 KB. Node's figure, 134 to 162 KB, holds.
+- **Missing from the deletion list:** `ta_napi_script_function`
+  (`expressions.c:88-118`). The compile call's syntax check
+  (`compile.c:186,193`) must change from a function body to global code.
+  Decision 1 needs the same change.
 
 ## Evidence
 
