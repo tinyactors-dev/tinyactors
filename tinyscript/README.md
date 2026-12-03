@@ -25,10 +25,22 @@ for command-line arguments. The equivalent JavaScript convention is
 `main(args)`. In this profile the arguments can be joined using a literal
 separator and passed to `console.log`.
 
-The CLI supplies the artifact imports for logging. A caller using another
-WebAssembly engine supplies imports with the same signatures. Logging string
-imports receive an offset and length in the artifact's initial data. The
-Tinyscript C runtime returns an effect instead of writing to stdout.
+The CLI supplies artifact imports for logging, clock and random. A caller
+using another WebAssembly engine supplies those imports with the same
+signatures. Logging string imports receive an offset and length in the
+artifact's initial data. The C runtime publishes effects and accepts explicit
+replies for `Date.now()` and `Math.random()`.
+
+`examples/order-id` runs an anchored ASCII regular expression over
+`args[0]`. The compiler constructs a DFA and emits a WASM loop over its
+transition table. The image exports memory with a separate read-only input
+region from the guest's perspective. A conventional WASM host writes the
+little-endian input length at byte 65536 and UTF-8 bytes from 65540 before
+calling `main`. The C runtime takes the same bytes from the invocation
+request and reads them without copying. This profile supports literals,
+positive ASCII classes, selected escapes, simple quantifiers, and an
+optional outer noncapturing alternation. Captures, flags, and general
+`RegExp` objects are planned.
 
 ## Implementation and scope
 
@@ -44,7 +56,7 @@ and host output. The compiler deliberately restricts argument and return
 representations, assignment, lexical shadowing, and decimal literals. The
 effect API, WASM loader and interpreter are implemented in freestanding C.
 `-g` emits a standard function name section. Source maps and DWARF are
-planned. Generators, general objects and collections, regular expressions,
+planned. Generators, general objects and collections, general regex APIs,
 and an SCXML datamodel adapter are planned.
 
 ## Embed
@@ -55,8 +67,8 @@ image. Prepare borrows the image and retains its separate workspace.
 Each invocation has its own execution workspace and can share a prepared
 module. Fuel counts decoded WASM operations. An invocation that publishes
 an effect remains parked until acknowledged. Effect text borrows the
-image and remains valid while the image remains live. The embedder
-owns all these buffers.
+image and remains valid while the image remains live. Clock and random replies carry the request number returned in the outcome.
+Wrong or stale replies leave execution parked. The embedder owns all buffers.
 
 ## Verify and measure
 
@@ -69,4 +81,5 @@ QuickJS-ng is linked only to the benchmark executable. Both engines compile
 the same JavaScript, check the same numerical answer, and time the median of
 11 warm executions. The harness reports cold compilation and preparation
 separately. The two samples exercise a numeric loop with and without a
-helper call. Results describe those workloads and the tested machine.
+helper call. Results describe those workloads and the tested machine. The compiler inlines eligible straight-line scalar
+helpers into their callers, removing their WASM call and frame setup.

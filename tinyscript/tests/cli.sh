@@ -8,7 +8,7 @@ test "$("$binary" run examples/cli -- hello world)" = 'hello world'
 "$binary" compile -g --entrypoint index.ts --out "$scratch/build/" examples/cli
 test "$("$binary" run "$scratch/build/index.wasm" -- hello world)" = 'hello world'
 "$binary" disassemble "$scratch/build/index.wasm" > "$scratch/assembly"
-grep -q 'func 3 main' "$scratch/assembly"
+grep -q 'func 5 main' "$scratch/assembly"
 grep -q 'call 2' "$scratch/assembly"
 test "$("$binary" run examples/retry)" = 16
 printf '%s\n' 'export function main() { return 1.5 * (3 + 2); }' > "$scratch/number.js"
@@ -20,3 +20,18 @@ printf '%s' '\000asm\001\000' > "$scratch/invalid.wasm"
 if "$binary" run "$scratch/invalid.wasm" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'invalid or unsupported WebAssembly image' "$scratch/error"
 "$binary" help | grep -q '^Usage:'
+test "$("$binary" run examples/order-id -- ORD-314)" = valid
+test "$("$binary" run examples/order-id -- INV-999)" = valid
+test "$("$binary" run examples/order-id -- INV-31)" = invalid
+test "$("$binary" run examples/order-id -- ORD-00é)" = invalid
+test "$("$binary" run examples/order-id -- 'ORD-314
+')" = invalid
+"$binary" compile --out "$scratch/build/" examples/order-id
+test "$("$binary" run "$scratch/build/index.wasm" -- INV-123)" = valid
+mkdir "$scratch/graph"
+printf '%s\n' 'export function main() { return 12; }' > "$scratch/graph/index.js"
+printf '%s\n' 'export class FutureSyntax { #field = 1; }' > "$scratch/graph/unrelated.js"
+test "$("$binary" run "$scratch/graph")" = 12
+printf '%s\n' 'export function main() { if (false) { return 12; } }' > "$scratch/bad-return.js"
+if "$binary" run "$scratch/bad-return.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'all normal paths' "$scratch/error"

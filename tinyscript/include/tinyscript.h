@@ -57,12 +57,15 @@ typedef struct {
     const double *arguments;
     uint32_t argument_count;
     ta_tinyscript_buffer workspace; /* Exclusive to this invocation. */
+    ta_tinyscript_bytes input; /* UTF-8 bytes for args[0], borrowed until completion. */
 } ta_tinyscript_invoke_request;
 
 typedef enum {
     TA_TINYSCRIPT_LOG_NUMBER,
     TA_TINYSCRIPT_LOG_TEXT,
     TA_TINYSCRIPT_LOG_ARGUMENTS,
+    TA_TINYSCRIPT_CLOCK_NOW,
+    TA_TINYSCRIPT_RANDOM_NEXT,
 } ta_tinyscript_effect_kind;
 
 typedef struct {
@@ -71,6 +74,7 @@ typedef struct {
     double number;
     ta_tinyscript_bytes text;
     uint64_t instructions;
+    uint64_t request;
 } ta_tinyscript_outcome;
 
 ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *request,
@@ -83,6 +87,8 @@ ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome);
 ta_tinyscript_status ta_tinyscript_ack(ta_tinyscript_invocation *invocation);
+ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation, uint64_t request,
+                                        double number);
 ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *module,
                                               ta_tinyscript_buffer *output);
 

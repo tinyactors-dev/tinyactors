@@ -21,6 +21,10 @@ typedef struct {
     ta_tokens *sources;
     uint32_t function_count;
     uint32_t import_count;
+    uint32_t modules[TA_MAX_FUNCTIONS];
+    bool wanted[TA_MAX_FUNCTIONS];
+    uint32_t module_count;
+    bool input_memory;
     ta_buffer data;
     ta_buffer code;
 } ta_program;
@@ -144,6 +148,7 @@ static bool ta_end_statement(ta_reader *reader)
 static bool ta_signature(ta_reader *reader, ta_function *function)
 {
     if (!ta_identifier(reader, &function->name) || !ta_expect(reader, "(")) return false;
+    bool plain_arguments = false;
     while (!ta_take(reader, ")")) {
         uint32_t index = function->parameter_count;
         if (index >= TA_MAX_PARAMETERS) return ta_error(reader, "too many parameters");
@@ -152,6 +157,8 @@ static bool ta_signature(ta_reader *reader, ta_function *function)
             if (ta_equal(function->parameters[previous], function->parameters[index]))
                 return ta_error(reader, "duplicate parameter");
         bool arguments = false;
+        if (index == 0 && !ta_is(ta_peek(reader), ":") &&
+            ta_equal(function->parameters[index], ta_text("args"))) plain_arguments = true;
         uint8_t type = ta_annotation(reader, TA_NUMBER, &arguments);
         if (reader->compilation->status != TA_TINYSCRIPT_OK) return false;
         if (arguments) {
@@ -170,7 +177,7 @@ static bool ta_signature(ta_reader *reader, ta_function *function)
     }
     if (function->parameter_count == 1 && function->exported &&
         ta_equal(function->name, ta_text("main")) &&
-        ta_equal(function->parameters[0], ta_text("args"))) {
+        plain_arguments) {
         function->arguments_main = true;
         function->parameter_count = 0;
     }
@@ -219,6 +226,14 @@ static uint32_t ta_import_source(ta_reader *reader)
     return UINT32_MAX;
 }
 
+static void ta_include_module(ta_program *program, uint32_t source)
+{
+    if (!program->wanted[source]) {
+        program->wanted[source] = true;
+        program->modules[program->module_count++] = source;
+    }
+}
+
 static bool ta_imports(ta_reader *reader, ta_program *program)
 {
     if (!ta_expect(reader, "{")) return false;
@@ -237,7 +252,9 @@ static bool ta_imports(ta_reader *reader, ta_program *program)
     }
     if (!ta_expect(reader, "from")) return false;
     uint32_t source = ta_import_source(reader);
+    if (start == program->import_count) return ta_error(reader, "empty import is outside the profile");
     if (source == UINT32_MAX) return ta_error(reader, "import must name a supplied relative JS or TS file");
+    ta_include_module(program, source);
     for (uint32_t index = start; index < program->import_count; ++index)
         program->imports[index].target = source;
     return ta_end_statement(reader);
@@ -253,7 +270,12 @@ static uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_
 
 static bool ta_inventory(ta_compilation *compilation, ta_program *program)
 {
-    for (uint32_t index = 0; index < compilation->request->source_count; ++index) {
+    ta_scanner *scanner = ta_scanner_open(compilation);
+    if (scanner == NULL) return false;
+    ta_include_module(program, compilation->request->entry_source);
+    for (uint32_t offset = 0; offset < program->module_count; ++offset) {
+        uint32_t index = program->modules[offset];
+        if (!ta_scan(scanner, &program->sources[index], index)) return false;
         ta_reader reader = {compilation, &program->sources[index], index, 0};
         while (reader.position < reader.source->count) {
             if (ta_take(&reader, ";")) continue;
@@ -268,7 +290,8 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program)
             function->source = index;
             function->exported = exported;
             if (!ta_signature(&reader, function)) return false;
-            if (ta_find_function(program, index, function->name) != UINT32_MAX)
+            if (ta_equal(function->name, ta_text("console")) ||
+                ta_find_function(program, index, function->name) != UINT32_MAX)
                 return ta_error(&reader, "duplicate function");
             ++program->function_count;
         }
@@ -379,6 +402,128 @@ static bool ta_flush(ta_reader *reader, ta_body *body, ta_expression *expression
     return true;
 }
 
+static bool ta_read_capability(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    bool clock = ta_take(reader, "Date");
+    if (!clock && !ta_expect(reader, "Math")) return false;
+    if (!ta_expect(reader, ".") || !ta_expect(reader, clock ? "now" : "random") ||
+        !ta_expect(reader, "(") || !ta_expect(reader, ")"))
+        return false;
+    ta_index_instruction(&body->writer, TA_OP_CALL,
+                         clock ? TA_TINYSCRIPT_CLOCK_NOW : TA_TINYSCRIPT_RANDOM_NEXT);
+    expression->types[expression->depth++] = TA_NUMBER;
+    expression->wants_operand = false;
+    return true;
+}
+
+static void ta_empty_block(ta_writer *writer, uint8_t opcode);
+
+static void ta_integer(ta_writer *writer, uint32_t number)
+{
+    ta_write_byte(writer, TA_OP_I32_CONST);
+    ta_write_signed(writer, (int32_t)number);
+}
+
+static void ta_load(ta_writer *writer, uint8_t opcode)
+{
+    ta_write_byte(writer, opcode);
+    ta_write_byte(writer, 0); /* alignment hint */
+    ta_write_byte(writer, 0); /* static offset */
+}
+
+static void ta_emit_matcher(ta_body *body, ta_regex_table table)
+{
+    ta_function *function = body->function;
+    uint32_t position = function->parameter_count + function->local_count;
+    uint32_t state = position + 1;
+    function->local_types[function->local_count++] = TA_BOOLEAN;
+    function->local_types[function->local_count++] = TA_BOOLEAN;
+    ta_writer *writer = &body->writer;
+    ta_integer(writer, 0);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, position);
+    ta_integer(writer, 0);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, state);
+    ta_empty_block(writer, TA_OP_BLOCK);
+    ta_empty_block(writer, TA_OP_LOOP);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+    ta_integer(writer, TA_INPUT_ADDRESS);
+    ta_load(writer, TA_OP_I32_LOAD);
+    ta_write_byte(writer, TA_OP_I32_GE_U);
+    ta_index_instruction(writer, TA_OP_BR_IF, 1);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
+    ta_integer(writer, 256);
+    ta_write_byte(writer, TA_OP_I32_MUL);
+    ta_integer(writer, TA_INPUT_ADDRESS + 4);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+    ta_write_byte(writer, TA_OP_I32_ADD);
+    ta_load(writer, TA_OP_I32_LOAD8_U);
+    ta_write_byte(writer, TA_OP_I32_ADD);
+    ta_integer(writer, table.transitions);
+    ta_write_byte(writer, TA_OP_I32_ADD);
+    ta_load(writer, TA_OP_I32_LOAD8_U);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, state);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+    ta_integer(writer, 1);
+    ta_write_byte(writer, TA_OP_I32_ADD);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, position);
+    ta_index_instruction(writer, TA_OP_BR, 0);
+    ta_write_byte(writer, TA_OP_END);
+    ta_write_byte(writer, TA_OP_END);
+    ta_integer(writer, table.accepting);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
+    ta_write_byte(writer, TA_OP_I32_ADD);
+    ta_load(writer, TA_OP_I32_LOAD8_U);
+}
+
+static ta_bytes ta_regex_literal(ta_reader *reader)
+{
+    ta_bytes source = reader->compilation->request->sources[reader->source_index].text;
+    size_t start = (size_t)ta_peek(reader).offset + 1;
+    bool in_class = false;
+    for (size_t position = start; position < source.length; ++position) {
+        uint8_t byte = source.data[position];
+        if (byte == '\n' || byte == '\r') break;
+        if (byte == '\\') {
+            if (position + 1 == source.length || source.data[position + 1] == '\n' ||
+                source.data[position + 1] == '\r') break;
+            ++position;
+        } else if (byte == '[') {
+            in_class = true;
+        } else if (byte == ']') {
+            in_class = false;
+        } else if (byte == '/' && !in_class) {
+            do {
+                ++reader->position;
+            } while (reader->position < reader->source->count && ta_peek(reader).offset <= position);
+            return (ta_bytes){source.data + start, position - start};
+        }
+    }
+    return (ta_bytes){0};
+}
+
+static bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    if (!body->function->arguments_main || expression->depth != 0 ||
+        body->function->parameter_count + body->function->local_count > TA_MAX_LOCALS - 2)
+        return ta_error(reader, "regex matching needs an available args[0] input and scalar workspace");
+    ta_bytes pattern = ta_regex_literal(reader);
+    if (pattern.data == NULL) return ta_error(reader, "unterminated regex literal");
+    if (!ta_expect(reader, ".") || !ta_expect(reader, "test") || !ta_expect(reader, "(") ||
+        !ta_equal(ta_peek(reader).text, body->function->parameters[0]))
+        return ta_error(reader, "only an unflagged literal .test(args[0]) is implemented");
+    ++reader->position;
+    if (!ta_expect(reader, "[") || !ta_expect(reader, "0") || !ta_expect(reader, "]") ||
+        !ta_expect(reader, ")")) return false;
+    ta_regex_table table;
+    if (!ta_compile_regex(pattern, &body->program->data, &table))
+        return ta_error(reader, "pattern is outside the anchored ASCII automata subset or exceeds its limits");
+    body->program->input_memory = true;
+    ta_emit_matcher(body, table);
+    expression->types[expression->depth++] = TA_BOOLEAN;
+    expression->wants_operand = false;
+    return true;
+}
+
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
@@ -400,6 +545,12 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .opcode = ta_is(token, "!") ? TA_OP_I32_EQZ : TA_OP_F64_NEG,
             .precedence = 5, .base = expression->depth,
         };
+    } else if (ta_is(token, "/")) {
+        return ta_match_argument(reader, body, expression);
+    } else if ((ta_is(token, "Date") || ta_is(token, "Math")) &&
+               ta_local(body, token.text) == NULL &&
+               ta_callable(body, reader->source_index, token.text) == UINT32_MAX) {
+        return ta_read_capability(reader, body, expression);
     } else if (token.kind == TA_WORD && token.text.length != 0) {
         ta_binding *local = ta_local(body, token.text);
         if (local != NULL) {
@@ -424,6 +575,64 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     return true;
 }
 
+/* Inline only straight-line scalar leaves. Each actual argument is evaluated
+ * once before the copied body, and its temporary is visible only to the copy. */
+static bool ta_leaf_expression(const ta_function *function)
+{
+    size_t position = 0;
+    ta_bytes code = function->code;
+    if (function->local_count != 0 || function->result_type == TA_VOID ||
+        code.length < 4 || code.length > 32 ||
+        code.data[code.length - 3] != TA_OP_RETURN ||
+        code.data[code.length - 2] != TA_OP_UNREACHABLE ||
+        code.data[code.length - 1] != TA_OP_END) return false;
+    size_t end = code.length - 3;
+    while (position < end) {
+        uint8_t opcode = code.data[position++];
+        if (opcode == TA_OP_LOCAL_GET) {
+            if (position == end || code.data[position++] >= function->parameter_count) return false;
+        } else if (opcode == TA_OP_F64_CONST) {
+            if (end - position < 8) return false;
+            position += 8;
+        } else if (opcode == TA_OP_I32_CONST) {
+            if (position == end || code.data[position++] > 1) return false;
+        } else if (opcode != TA_OP_I32_EQZ && opcode != TA_OP_F64_NEG &&
+                   !(opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_DIV) &&
+                   !(opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE)) return false;
+    }
+    return true;
+}
+
+static void ta_call_scalar(ta_body *body, uint32_t index)
+{
+    const ta_function *callee = &body->program->functions[index];
+    ta_function *caller = body->function;
+    uint32_t count = callee->parameter_count;
+    uint32_t base = caller->parameter_count + caller->local_count;
+    if (callee == caller || count > TA_MAX_LOCALS - base || !ta_leaf_expression(callee)) {
+        ta_index_instruction(&body->writer, TA_OP_CALL, index + TA_IMPORT_COUNT);
+        return;
+    }
+    for (uint32_t parameter = 0; parameter < count; ++parameter)
+        caller->local_types[caller->local_count++] = callee->parameter_types[parameter];
+    for (uint32_t parameter = count; parameter != 0;)
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, base + --parameter);
+
+    size_t position = 0;
+    size_t end = callee->code.length - 3;
+    while (position < end) {
+        uint8_t opcode = callee->code.data[position++];
+        if (opcode == TA_OP_LOCAL_GET) {
+            ta_index_instruction(&body->writer, opcode, base + callee->code.data[position++]);
+        } else {
+            ta_write_byte(&body->writer, opcode);
+            size_t literal = opcode == TA_OP_F64_CONST ? 8u : opcode == TA_OP_I32_CONST ? 1u : 0u;
+            ta_write(&body->writer, (ta_bytes){callee->code.data + position, literal});
+            position += literal;
+        }
+    }
+}
+
 static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
@@ -443,7 +652,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
                 return ta_error(reader, "argument type does not match the parameter");
         expression->depth = marker.base;
         expression->types[expression->depth++] = function->result_type;
-        ta_index_instruction(&body->writer, TA_OP_CALL, marker.function + TA_IMPORT_COUNT);
+        ta_call_scalar(body, marker.function);
     }
     expression->wants_operand = false;
     ++reader->position;
@@ -502,7 +711,12 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 }
 
 typedef enum { TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE } ta_scope_kind;
-typedef struct { uint32_t binding_count; ta_scope_kind kind; } ta_scope;
+typedef struct {
+    uint32_t binding_count;
+    ta_scope_kind kind;
+    bool returns;
+    bool first_returns;
+} ta_scope;
 
 static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
 {
@@ -579,8 +793,12 @@ static bool ta_log(ta_reader *reader, ta_body *body)
     return ta_end_statement(reader);
 }
 
-static bool ta_assignment(ta_reader *reader, ta_body *body, ta_binding *binding, uint8_t opcode)
+typedef struct { ta_binding *binding; uint8_t opcode; } ta_assignment_operation;
+
+static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operation operation)
 {
+    ta_binding *binding = operation.binding;
+    uint8_t opcode = operation.opcode;
     if (!binding->writable) return ta_error(reader, "cannot assign to const");
     reader->position += 2;
     if (opcode != 0) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
@@ -609,11 +827,11 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
     ta_binding *binding = ta_local(body, ta_peek(reader).text);
     if (binding != NULL && reader->position + 1 < reader->source->count) {
         ta_token next = reader->source->tokens[reader->position + 1];
-        if (ta_is(next, "=")) return ta_assignment(reader, body, binding, 0);
-        if (ta_is(next, "+=")) return ta_assignment(reader, body, binding, TA_OP_F64_ADD);
-        if (ta_is(next, "-=")) return ta_assignment(reader, body, binding, TA_OP_F64_SUB);
-        if (ta_is(next, "*=")) return ta_assignment(reader, body, binding, TA_OP_F64_MUL);
-        if (ta_is(next, "/=")) return ta_assignment(reader, body, binding, TA_OP_F64_DIV);
+        if (ta_is(next, "=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, 0});
+        if (ta_is(next, "+=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_ADD});
+        if (ta_is(next, "-=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_SUB});
+        if (ta_is(next, "*=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_MUL});
+        if (ta_is(next, "/=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_DIV});
     }
     uint8_t type = ta_compile_expression(reader, body);
     if (type == 0) return false;
@@ -663,6 +881,8 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         if (!ta_expect(reader, "{")) return false;
         ta_write_byte(&body->writer, TA_OP_ELSE);
         scope->kind = TA_SCOPE_ELSE;
+        scope->first_returns = scope->returns;
+        scope->returns = false;
         return true;
     }
     if (scope->kind == TA_SCOPE_WHILE) {
@@ -670,13 +890,15 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_write_byte(&body->writer, TA_OP_END);
     }
     ta_write_byte(&body->writer, TA_OP_END);
+    scope->returns = scope->returns && (scope->kind == TA_SCOPE_BLOCK ||
+                                       (scope->kind == TA_SCOPE_ELSE && scope->first_returns));
     scope->kind = TA_SCOPE_FUNCTION;
     return true;
 }
 
 static bool ta_compile_body(ta_reader *reader, ta_body *body)
 {
-    ta_scope scopes[TA_MAX_LOCALS] = {{0, TA_SCOPE_FUNCTION}};
+    ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
     uint32_t depth = 1;
     ta_function *function = body->function;
     for (uint32_t index = 0; index < function->parameter_count; ++index) {
@@ -689,20 +911,28 @@ static bool ta_compile_body(ta_reader *reader, ta_body *body)
     while (reader->position < function->end) {
         if (ta_take(reader, "}")) {
             if (depth < 2 || !ta_block_end(reader, body, &scopes[depth - 1])) return false;
-            if (scopes[depth - 1].kind == TA_SCOPE_FUNCTION) --depth;
+            if (scopes[depth - 1].kind == TA_SCOPE_FUNCTION) {
+                bool returns = scopes[--depth].returns;
+                scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
+            }
             continue;
         }
         ta_scope_kind kind = TA_SCOPE_FUNCTION;
         if (!ta_block_start(reader, body, &kind)) return false;
         if (kind == TA_SCOPE_FUNCTION) {
+            bool returns = ta_is(ta_peek(reader), "return");
             if (!ta_simple_statement(reader, body)) return false;
+            scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
         } else {
             if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
-            scopes[depth++] = (ta_scope){body->binding_count, kind};
+            scopes[depth++] = (ta_scope){.binding_count = body->binding_count, .kind = kind};
         }
     }
     if (depth != 1) return ta_error(reader, "unfinished block");
-    if (function->result_type != TA_VOID) ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+    if (function->result_type != TA_VOID) {
+        if (!scopes[0].returns) return ta_error(reader, "scalar function must return a value on all normal paths");
+        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+    }
     ta_write_byte(&body->writer, TA_OP_END);
     return !body->writer.failed;
 }
@@ -740,7 +970,7 @@ ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *
     program->sources = ta_allocate(&compilation.arena, sources_size, _Alignof(ta_tokens));
     if (program->sources == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program->sources, sources_size);
-    if (!ta_scan(&compilation, program->sources) || !ta_inventory(&compilation, program))
+    if (!ta_inventory(&compilation, program))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     size_t available = compilation.arena.capacity - compilation.arena.used;
     size_t capacity = available / 4;
@@ -751,7 +981,8 @@ ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *
     if (program->data.data == NULL || !ta_compile_program(&compilation, program))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     ta_image image = {program->functions, program->function_count, request->entry_source,
-                      {program->data.data, program->data.length}, request->debug != 0};
+                      {program->data.data, program->data.length}, request->debug != 0, program->input_memory};
+    if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;
     if (!ta_emit(&image, &result->image, &compilation.arena)) {
         result->image.length = 0;
         return TA_TINYSCRIPT_LIMIT;

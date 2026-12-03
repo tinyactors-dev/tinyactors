@@ -16,10 +16,10 @@ spec: build/reference.md build/instructions.inc
 build/instructions.inc: spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/instructions.xsl | build
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
 	$(SXML) xquery --context-item=$< spec/validate.xq
-	$(SXML) transform --output=$@ spec/instructions.xsl $<
+	$(SXML) transform --force --output=$@ spec/instructions.xsl $<
 
 build/reference.md: spec/tinyscript.xml spec/reference.xsl | build
-	$(SXML) transform --output=$@ spec/reference.xsl $<
+	$(SXML) transform --force --output=$@ spec/reference.xsl $<
 
 build/parse/%.o: ../tinyparse/src/%.c | build/parse
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
@@ -36,7 +36,7 @@ build/%.o: src/%.c | build
 
 build/source.o: build/grammar.inc
 build/compiler.o: build/instructions.inc
-build/wasm.o: build/instructions.inc
+build/wasm.o build/emit.o: build/instructions.inc
 build/libtinyscript.a: $(OBJ) $(PARSE_OBJ)
 	$(AR) rcs $@ $^
 
@@ -46,8 +46,12 @@ build/tinyscript: tools/main.c build/libtinyscript.a | build
 build build/parse:
 	mkdir -p $@
 
-test: all spec
+build/embedding-test: tests/embedding.c build/libtinyscript.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
+test: all spec build/embedding-test
 	sh tests/cli.sh ./build/tinyscript
+	./build/embedding-test
 
 clean:
 	rm -rf build

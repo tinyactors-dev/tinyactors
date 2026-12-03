@@ -8,4 +8,10 @@ return
   else if (count($instructions) != count(distinct-values($instructions/@name))) then error((), 'Duplicate opcode name')
   else if (exists($instructions[not(matches(@name, '^[a-z][a-z0-9._]*$'))])) then error((), 'Invalid opcode spelling')
   else if (count($root/modules/module) != count(distinct-values($root/modules/module/@path))) then error((), 'Duplicate source path')
+  else if (some $index in 1 to count($root/capabilities/capability) satisfies
+    (xs:integer($root/capabilities/capability[$index]/@id) != $index - 1 or
+     not(matches($root/capabilities/capability[$index]/@name, '^[a-z][a-z0-9_]*$'))))
+    then error((), 'Invalid capability identifier')
+  else if (count($root/capabilities/capability) != count(distinct-values($root/capabilities/capability/@name)))
+    then error((), 'Duplicate capability')
   else 'Tinyscript specification valid'
