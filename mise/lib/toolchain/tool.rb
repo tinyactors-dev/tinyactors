@@ -33,7 +33,8 @@ module Toolchain
       tar: %w[tar conda:tar],
       gzip: %w[gzip conda:gzip],
       node: %w[node node],
-      ast_grep: %w[ast-grep ast-grep]
+      ast_grep: %w[ast-grep ast-grep],
+      sxml: %w[sxml github:tinyactors-dev/sxml]
     }.freeze
 
     # The argument that prints a tool's version; `--version` unless listed.

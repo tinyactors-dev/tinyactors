@@ -2,12 +2,8 @@
 <!-- The structure of an ADR's work packets (docs/adr/NNNN-packets.xml).
      The rules between elements (what each reference names, every surface
      changed by a packet, no cycle in `after`, a breaking surface in a `!`
-     commit) are in docs/adr/packets.sch.
-
-     Check a file with sxml:
-       sxml validate - -schema=docs/adr/packets.xsd - -schematron=docs/adr/packets.sch docs/adr/NNNN-packets.xml
-     (without the spaces between the dashes; xmllint's - -schema checks
-     this file too, not the Schematron).
+     commit) are in packets.sch. `mise run packets:check` runs both
+     (README.md in this directory).
 
      A packet is one piece of work a session can take and finish: what it
      touches, how the thing works today, how it works once the packet is

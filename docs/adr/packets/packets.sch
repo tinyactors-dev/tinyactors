@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The rules between the elements of an ADR's work packets, which the
-     XSD (docs/adr/packets.xsd) cannot state: what each reference names,
+     XSD (packets.xsd) cannot state: what each reference names,
      that every surface has a packet, that `after` has no cycle, that a
      breaking surface lands in a breaking commit, and a landed packet's
      record.
 
-     sxml validate - -schema=docs/adr/packets.xsd - -schematron=docs/adr/packets.sch docs/adr/NNNN-packets.xml
-     (without the spaces between the dashes) -->
+     `mise run packets:check` runs both (README.md in this directory). -->
 <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath31">
   <title>ADR work packets</title>
 

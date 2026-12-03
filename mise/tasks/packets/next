@@ -1,0 +1,8 @@
+#!/usr/bin/env ruby
+#MISE description="The work packets that can start now (everything they wait for done, no open question blocking them), and those in progress"
+#USAGE arg "[adr]" help="ADR number or path (default: the newest ADR with packets)"
+# vim:ft=ruby
+
+require 'packets'
+
+Packets.task { Packets.query('next', Packets.file(ENV['usage_adr'] || ARGV[0])) }

@@ -1,0 +1,8 @@
+#!/usr/bin/env ruby
+#MISE description="Every work packet of an ADR by phase: status, component, commit, what it waits for, the commit it landed in; ready ones marked"
+#USAGE arg "[adr]" help="ADR number or path (default: the newest ADR with packets)"
+# vim:ft=ruby
+
+require 'packets'
+
+Packets.task { Packets.query('status', Packets.file(ENV['usage_adr'] || ARGV[0])) }

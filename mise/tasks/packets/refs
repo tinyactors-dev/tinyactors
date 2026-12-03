@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+#MISE description="What refers to an id in an ADR's work packets: packets that wait for it, change it or are blocked by it, candidates that need it, prose that cites it"
+#USAGE arg "<id>" help="A packet, surface, question or candidate id"
+#USAGE arg "[adr]" help="ADR number or path (default: the packets file that has the id)"
+# vim:ft=ruby
+
+require 'packets'
+
+id = ENV['usage_id'] || ARGV[0]
+abort 'usage: mise run packets:refs <id> [adr]' unless id
+Packets.task { Packets.query('refs', Packets.holding(id, ENV['usage_adr'] || ARGV[1]), id: id) }

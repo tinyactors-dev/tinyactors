@@ -1,0 +1,43 @@
+#!/usr/bin/env ruby
+#MISE description="Set a work packet's status (todo, doing, done; done names the commit it landed in), check the file, and rewrite its overview"
+#USAGE arg "<id>" help="The packet's id"
+#USAGE arg "<status>" help="todo, doing or done"
+#USAGE arg "[commit]" help="For done: the commit it landed in (a short hash)"
+#USAGE flag "--adr <adr>" help="ADR number or path (default: the packets file that has the id)"
+# vim:ft=ruby
+
+# The update is set-status.xq, an updating query; sxml writes the whole
+# document again, which keeps the file byte for byte but for the change
+# as long as every start tag is on one line (the serializer writes it so)
+# and the task puts back the newline after the XML declaration. A result
+# that fails the checks is not written.
+
+require 'open3'
+require 'packets'
+
+positional = ARGV.reject { |argument| argument.start_with?('--') }
+id = ENV['usage_id'] || positional[0]
+status = ENV['usage_status'] || positional[1]
+commit = ENV['usage_commit'] || positional[2] || ''
+abort 'usage: mise run packets:set <id> todo|doing|done [commit]' unless id && status
+adr = ENV['usage_adr'] || ARGV.find { |argument| argument.start_with?('--adr=') }&.split('=', 2)&.last
+
+Packets.task do
+  path = Packets.holding(id, adr)
+  if status == 'done' && !commit.empty?
+    out, status_ok = Open3.capture2e('git', 'rev-parse', '--verify', '--quiet', "#{commit}^{commit}", chdir: Packets::ROOT.to_s)
+    raise Packets::Error, "#{commit} is not a commit here" unless status_ok.success? && !out.empty?
+  end
+  before = path.read
+  after = Packets.query('set-status', path, id: id, status: status, landed: commit)
+  after = after.sub(/\A(<\?xml[^>]*\?>)(?!\n)/, "\\1\n")
+  after += "\n" unless after.end_with?("\n")
+  path.write(after)
+  problems = Packets.problems(path)
+  unless problems.empty?
+    path.write(before)
+    raise Packets::Error, (["#{id} was not set to #{status}: the file would not be valid"] + problems).join("\n")
+  end
+  Packets.overview_file(path).write(Packets.overview(path))
+  "#{Packets.relative(path)}: #{id} is #{status}#{commit.empty? ? '' : " (#{commit})"}\n"
+end

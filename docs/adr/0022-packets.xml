@@ -1,22 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The work packets of ADR 0022 ("ecmascript" is QuickJS; each runtime has
-     a datamodel of its own). Structure: docs/adr/packets.xsd; the rules
-     between elements (references, every surface changed by a packet, no
-     cycle in `after`, a breaking surface in a `!` commit, a landed
-     packet's record): docs/adr/packets.sch.
-
-     Check both with sxml:
-       sxml validate - -schema=docs/adr/packets.xsd - -schematron=docs/adr/packets.sch docs/adr/0022-packets.xml
-     (without the spaces between the dashes).
-
-     Edit with XML tools or one element at a time, and check after each
-     edit. When a packet lands, set its status to done and `landed` to the
-     commit. -->
-<packets adr="0022"
-         title="&quot;ecmascript&quot; is QuickJS; each runtime has a datamodel of its own"
-         status="accepted" updated="2026-12-03"
-         proposal="docs/proposals/ecmascript-and-runtime-datamodels.md"
-         read-at="48bc092a">
+<packets adr="0022" title="&quot;ecmascript&quot; is QuickJS; each runtime has a datamodel of its own" status="accepted" updated="2026-12-03" proposal="docs/proposals/ecmascript-and-runtime-datamodels.md" read-at="48bc092a">
+  <!-- The work packets of ADR 0022 ("ecmascript" is QuickJS; each runtime
+       has a datamodel of its own). The structure and the queries over it
+       are in docs/adr/packets/ (README.md there); the tasks run them:
+       `mise run packets:check 0022`, `packets:status`, `packets:next`,
+       `packets:show <id>`, `packets:land <id> <commit>`. -->
 
   <summary>
     <p>Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (<code>now</code>), how they work once it lands, written as if it were built (<code>then</code>), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.</p>

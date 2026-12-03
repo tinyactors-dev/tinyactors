@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+#MISE description="The surfaces an ADR changes, by product: whether breaking, the packets that change them, the item"
+#USAGE arg "[adr]" help="ADR number or path (default: the newest ADR with packets)"
+#USAGE flag "--product <name>" help="Only the products whose name contains this, in any case: core, python, node, ..."
+# vim:ft=ruby
+
+require 'packets'
+
+adr = ENV['usage_adr'] || ARGV.reject { |argument| argument.start_with?('--') }[0]
+product = ENV['usage_product'] || ARGV.find { |argument| argument.start_with?('--product=') }&.split('=', 2)&.last || ''
+Packets.task { Packets.query('surfaces', Packets.file(adr), product: product) }

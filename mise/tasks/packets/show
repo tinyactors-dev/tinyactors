@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+#MISE description="One packet, surface, question, candidate or phase in full, as Markdown"
+#USAGE arg "<id>" help="Its id: a1-vendor, s-realm, q-attach-message, pa, ..."
+#USAGE arg "[adr]" help="ADR number or path (default: the packets file that has the id)"
+# vim:ft=ruby
+
+require 'packets'
+
+id = ENV['usage_id'] || ARGV[0]
+abort 'usage: mise run packets:show <id> [adr]' unless id
+Packets.task { Packets.query('show', Packets.holding(id, ENV['usage_adr'] || ARGV[1]), id: id) }

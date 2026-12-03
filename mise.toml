@@ -23,6 +23,9 @@ clang = "22"
 "conda:gzip" = "1.14"
 # The static analysis of the build scripts (mise run check-portability).
 ast-grep = "0.45.3"
+# The XML toolchain that checks and queries ADR work packets
+# (docs/adr/packets/, mise run packets:*): XSD, Schematron, XQuery, XSLT.
+"github:tinyactors-dev/sxml" = "0.5.0"
 # Node.js, the same from every directory: it runs the wasm release test
 # (wasm:test) and the torture chamber's server test (torture:test).
 node = "22"

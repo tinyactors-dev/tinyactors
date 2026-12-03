@@ -1,0 +1,21 @@
+#!/usr/bin/env ruby
+#MISE description="Check ADR work packets: the structure (packets.xsd), the rules between elements (packets.sch: references, every surface changed, no cycle, breaking surfaces in ! commits, landed records), and that the Markdown overview is current"
+#USAGE arg "[adr]..." var=#true help="ADR numbers or paths (default: every docs/adr/NNNN-packets.xml)"
+# vim:ft=ruby
+
+require 'packets'
+
+names = (ENV['usage_adr'] || '').split
+names = ARGV if names.empty?
+Packets.task do
+  files = names.empty? ? Packets.all : names.map { |name| Packets.file(name) }
+  failed = files.reject do |path|
+    problems = Packets.problems(path)
+    overview = Packets.overview_file(path)
+    problems << "#{Packets.relative(overview)} is not current: mise run packets:overview #{path.basename.to_s[/\A\d+/]}" unless overview.file? && overview.read == Packets.overview(path)
+    problems.each { |problem| warn problem }
+    puts "#{Packets.relative(path)}: #{problems.empty? ? 'valid' : "#{problems.size} problem(s)"}"
+    problems.empty?
+  end
+  exit 1 unless failed.empty?
+end

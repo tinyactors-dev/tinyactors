@@ -5,9 +5,9 @@ decisions 1 to 19 in the proposal
 [`ecmascript-and-runtime-datamodels.md`](../proposals/ecmascript-and-runtime-datamodels.md),
 which this ADR adopts. The work has not started.
 **Date:** 2026-12-03
-**Work packets:** [`0022-packets.xml`](0022-packets.xml) (checked by
-[`packets.xsd`](packets.xsd) and [`packets.sch`](packets.sch) with
-`sxml validate`): 40 packets in seven phases, each with the
+**Work packets:** [`0022-packets.xml`](0022-packets.xml), shown as
+[`0022-packets.md`](0022-packets.md) (the tools:
+[`packets/`](packets/README.md)): 40 packets in seven phases, each with the
 surfaces it changes, how they work today, how they work once it lands, its
 steps, and the checks that say it is done.
 

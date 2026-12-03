@@ -1,0 +1,8 @@
+#!/usr/bin/env ruby
+#MISE description="The questions an ADR's work packets raise for the maintainer: open ones with their options, decided ones by id"
+#USAGE arg "[adr]" help="ADR number or path (default: the newest ADR with packets)"
+# vim:ft=ruby
+
+require 'packets'
+
+Packets.task { Packets.query('questions', Packets.file(ENV['usage_adr'] || ARGV[0])) }

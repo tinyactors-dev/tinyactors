@@ -1,0 +1,23 @@
+#!/usr/bin/env ruby
+#MISE description="Write an ADR's work packets as one Markdown page, docs/adr/NNNN-packets.md (overview.xsl): progress, a Mermaid graph of the order, the phases, surfaces, questions and candidates"
+#USAGE arg "[adr]..." var=#true help="ADR numbers or paths (default: every docs/adr/NNNN-packets.xml)"
+#USAGE flag "--stdout" help="Print the page instead of writing it"
+# vim:ft=ruby
+
+require 'packets'
+
+stdout = ENV['usage_stdout'] == 'true' || ARGV.delete('--stdout')
+names = (ENV['usage_adr'] || '').split
+names = ARGV if names.empty?
+Packets.task do
+  files = names.empty? ? Packets.all : names.map { |name| Packets.file(name) }
+  files.each do |path|
+    page = Packets.overview(path)
+    next print(page) if stdout
+
+    target = Packets.overview_file(path)
+    target.write(page) unless target.file? && target.read == page
+    puts Packets.relative(target)
+  end
+  nil
+end
