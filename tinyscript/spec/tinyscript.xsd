@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="tinyscript">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="design"><xs:complexType><xs:sequence><xs:element name="section" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="title" type="xs:string" use="required"/></xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="sources"><xs:complexType><xs:sequence><xs:element name="source" maxOccurs="unbounded"><xs:complexType><xs:attribute name="name" use="required"/><xs:attribute name="href" type="xs:anyURI" use="required"/></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="features"><xs:complexType><xs:sequence><xs:element name="feature" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="name" use="required"/><xs:attribute name="area" use="required"/><xs:attribute name="status" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="partial"/><xs:enumeration value="planned"/><xs:enumeration value="excluded"/></xs:restriction></xs:simpleType></xs:attribute></xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="modules"><xs:complexType><xs:sequence><xs:element name="module" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="path" use="required"/><xs:attribute name="layer" use="required"/></xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="dependencies"><xs:complexType><xs:sequence><xs:element name="dependency" type="named-text" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="api"><xs:complexType><xs:sequence><xs:element name="function" type="named-text" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="instructions"><xs:complexType><xs:sequence><xs:element name="instruction" maxOccurs="unbounded"><xs:complexType><xs:attribute name="code" type="xs:unsignedByte" use="required"/><xs:attribute name="name" use="required"/><xs:attribute name="operand" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="none"/><xs:enumeration value="index"/><xs:enumeration value="signed"/><xs:enumeration value="double"/><xs:enumeration value="block"/></xs:restriction></xs:simpleType></xs:attribute></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="named-text"><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="name" use="required"/></xs:extension></xs:simpleContent></xs:complexType>
+</xs:schema>

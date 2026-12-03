@@ -1,0 +1,695 @@
+#include "internal.h"
+#include "instructions.inc"
+
+enum {
+    TA_MAX_TYPES = TA_MAX_FUNCTIONS + TA_IMPORT_COUNT,
+    TA_CONTROL_DEPTH = 256,
+    TA_VALUE_DEPTH = 4096,
+    TA_FRAME_DEPTH = 128,
+    TA_NO_TARGET = UINT32_MAX,
+};
+
+typedef struct {
+    ta_bytes bytes;
+    size_t position;
+    bool failed;
+} ta_input;
+
+typedef struct {
+    uint8_t arguments[TA_MAX_PARAMETERS];
+    uint8_t count;
+    uint8_t result;
+} ta_type;
+
+typedef struct {
+    uint32_t argument;
+    uint32_t target;
+    double number;
+    uint8_t opcode;
+} ta_instruction;
+
+typedef struct {
+    const ta_type *type;
+    ta_bytes name;
+    ta_instruction *instructions;
+    uint32_t count;
+    uint32_t local_count;
+    uint8_t local_types[TA_MAX_LOCALS];
+} ta_prepared_function;
+
+struct ta_tinyscript_module {
+    ta_type types[TA_MAX_TYPES];
+    ta_prepared_function functions[TA_MAX_TYPES];
+    ta_bytes data;
+    uint32_t type_count;
+    uint32_t function_count;
+    uint32_t pages;
+    uint32_t import_count;
+};
+
+typedef struct {
+    const ta_prepared_function *function;
+    uint32_t position;
+    uint32_t value_base;
+    double locals[TA_MAX_LOCALS];
+} ta_frame;
+
+struct ta_tinyscript_invocation {
+    const ta_tinyscript_module *module;
+    ta_frame frames[TA_FRAME_DEPTH];
+    double values[TA_VALUE_DEPTH];
+    ta_tinyscript_outcome effect;
+    uint32_t frame_count;
+    uint32_t value_count;
+    uint32_t status;
+};
+
+typedef struct {
+    uint32_t instruction;
+    uint32_t alternative;
+    bool unreachable;
+    bool entry_unreachable;
+} ta_control;
+
+typedef struct {
+    ta_tinyscript_module *module;
+    ta_prepared_function *function;
+    ta_instruction *instructions;
+    uint8_t values[TA_VALUE_DEPTH];
+    ta_control control[TA_CONTROL_DEPTH];
+    uint32_t value_count;
+    uint32_t control_count;
+    uint32_t count;
+} ta_validation;
+
+static uint8_t ta_byte(ta_input *input)
+{
+    if (input->position >= input->bytes.length) {
+        input->failed = true;
+        return 0;
+    }
+    return input->bytes.data[input->position++];
+}
+
+static uint32_t ta_unsigned(ta_input *input)
+{
+    uint32_t value = 0;
+    for (uint32_t shift = 0; shift < 35; shift += 7) {
+        uint8_t byte = ta_byte(input);
+        if (input->failed || (shift == 28 && (byte & 240) != 0)) break;
+        value |= (uint32_t)(byte & 127) << shift;
+        if ((byte & 128) == 0) return value;
+    }
+    input->failed = true;
+    return 0;
+}
+
+static int32_t ta_signed(ta_input *input)
+{
+    uint64_t value = 0;
+    for (uint32_t shift = 0; shift < 35; shift += 7) {
+        uint8_t byte = ta_byte(input);
+        if (input->failed || (shift == 28 && (byte & 112) != 0 && (byte & 112) != 112)) break;
+        value |= (uint64_t)(byte & 127) << shift;
+        if ((byte & 128) == 0) {
+            if ((byte & 64) != 0) value |= UINT64_MAX << (shift + 7);
+            uint32_t low = (uint32_t)value;
+            int32_t signed_value;
+            ta_copy(&signed_value, &low, sizeof low);
+            return signed_value;
+        }
+    }
+    input->failed = true;
+    return 0;
+}
+
+static double ta_double(ta_input *input)
+{
+    uint64_t bits = 0;
+    for (uint32_t index = 0; index < 8; ++index)
+        bits |= (uint64_t)ta_byte(input) << (index * 8);
+    double number;
+    ta_copy(&number, &bits, sizeof number);
+    return number;
+}
+
+static ta_bytes ta_slice(ta_input *input, size_t count)
+{
+    if (input->failed || count > input->bytes.length - input->position) {
+        input->failed = true;
+        return (ta_bytes){0};
+    }
+    ta_bytes result = {input->bytes.data + input->position, count};
+    input->position += count;
+    return result;
+}
+
+static ta_bytes ta_read_name(ta_input *input)
+{
+    uint32_t length = ta_unsigned(input);
+    return ta_slice(input, length);
+}
+
+static bool ta_value_type(uint8_t kind)
+{
+    return kind == TA_NUMBER || kind == TA_BOOLEAN;
+}
+
+static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module)
+{
+    module->type_count = ta_unsigned(input);
+    if (module->type_count > TA_MAX_TYPES) return false;
+    for (uint32_t index = 0; index < module->type_count; ++index) {
+        ta_type *type = &module->types[index];
+        if (ta_byte(input) != 0x60) return false;
+        uint32_t count = ta_unsigned(input);
+        if (count > TA_MAX_PARAMETERS) return false;
+        type->count = (uint8_t)count;
+        for (uint32_t parameter = 0; parameter < count; ++parameter) {
+            type->arguments[parameter] = ta_byte(input);
+            if (!ta_value_type(type->arguments[parameter])) return false;
+        }
+        count = ta_unsigned(input);
+        if (count > 1) return false;
+        type->result = count ? ta_byte(input) : TA_VOID;
+        if (count && !ta_value_type(type->result)) return false;
+    }
+    return true;
+}
+
+static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
+{
+    static const char *const names[] = {"log_number", "log_text", "log_arguments"};
+    module->import_count = ta_unsigned(input);
+    if (module->import_count != TA_IMPORT_COUNT) return false;
+    for (uint32_t index = 0; index < module->import_count; ++index) {
+        if (!ta_equal(ta_read_name(input), ta_text("tinyscript")) ||
+            !ta_equal(ta_read_name(input), ta_text(names[index])) || ta_byte(input) != 0)
+            return false;
+        uint32_t type_index = ta_unsigned(input);
+        if (type_index >= module->type_count) return false;
+        const ta_type *type = &module->types[type_index];
+        if (type->result != TA_VOID) return false;
+        if (index == 0) {
+            if (type->count != 1 || type->arguments[0] != TA_NUMBER) return false;
+        } else if (type->count != 2 || type->arguments[0] != TA_BOOLEAN || type->arguments[1] != TA_BOOLEAN) {
+            return false;
+        }
+        module->functions[index].type = type;
+        module->functions[index].name = ta_text(names[index]);
+    }
+    return true;
+}
+
+static bool ta_decode_functions(ta_input *input, ta_tinyscript_module *module)
+{
+    uint32_t count = ta_unsigned(input);
+    if (count > TA_MAX_FUNCTIONS) return false;
+    module->function_count = count + module->import_count;
+    for (uint32_t index = module->import_count; index < module->function_count; ++index) {
+        uint32_t type = ta_unsigned(input);
+        if (type >= module->type_count) return false;
+        module->functions[index].type = &module->types[type];
+    }
+    return true;
+}
+
+static bool ta_decode_exports(ta_input *input, ta_tinyscript_module *module)
+{
+    uint32_t count = ta_unsigned(input);
+    if (count > TA_MAX_FUNCTIONS) return false;
+    for (uint32_t export_index = 0; export_index < count; ++export_index) {
+        ta_bytes name = ta_read_name(input);
+        if (name.length == 0 || ta_byte(input) != 0) return false;
+        uint32_t index = ta_unsigned(input);
+        if (index < module->import_count || index >= module->function_count ||
+            module->functions[index].name.length != 0) return false;
+        for (uint32_t other = module->import_count; other < module->function_count; ++other)
+            if (ta_equal(module->functions[other].name, name)) return false;
+        module->functions[index].name = name;
+    }
+    return true;
+}
+
+static bool ta_push_type(ta_validation *state, uint8_t type)
+{
+    if (state->value_count == TA_VALUE_DEPTH) return false;
+    state->values[state->value_count++] = type;
+    return true;
+}
+
+static bool ta_pop_type(ta_validation *state, uint8_t type)
+{
+    if (state->value_count == 0) return state->control[state->control_count - 1].unreachable;
+    uint8_t actual = state->values[--state->value_count];
+    return actual == type || type == TA_VOID;
+}
+
+static bool ta_control_instruction(ta_validation *state, ta_instruction *instruction)
+{
+    uint8_t opcode = instruction->opcode;
+    ta_control *current = &state->control[state->control_count - 1];
+    if (opcode == TA_OP_BLOCK || opcode == TA_OP_LOOP || opcode == TA_OP_IF) {
+        if ((opcode == TA_OP_IF && !ta_pop_type(state, TA_BOOLEAN)) ||
+            state->value_count != 0 || state->control_count == TA_CONTROL_DEPTH)
+            return false;
+        bool inherited = current->unreachable;
+        state->control[state->control_count++] = (ta_control){
+            state->count, TA_NO_TARGET, inherited, inherited,
+        };
+        return true;
+    }
+    if (opcode == TA_OP_ELSE) {
+        if (state->control_count <= 1 || state->value_count != 0 ||
+            state->instructions[current->instruction].opcode != TA_OP_IF ||
+            current->alternative != TA_NO_TARGET) return false;
+        state->instructions[current->instruction].target = state->count + 1;
+        current->alternative = state->count;
+        current->unreachable = current->entry_unreachable;
+        return true;
+    }
+    if (opcode == TA_OP_END) {
+        if (state->control_count == 1 && state->function->type->result != TA_VOID &&
+            !ta_pop_type(state, state->function->type->result)) return false;
+        if (state->value_count != 0) return false;
+        if (state->control_count > 1) {
+            ta_instruction *opener = &state->instructions[current->instruction];
+            if (opener->opcode == TA_OP_LOOP) {
+                opener->target = state->count + 1;
+            } else if (current->alternative == TA_NO_TARGET) {
+                opener->target = state->count + 1;
+            } else {
+                state->instructions[current->alternative].target = state->count + 1;
+            }
+        }
+        --state->control_count;
+        return true;
+    }
+    if (opcode == TA_OP_BR || opcode == TA_OP_BR_IF) {
+        if (instruction->argument >= state->control_count - 1 ||
+            (opcode == TA_OP_BR_IF && !ta_pop_type(state, TA_BOOLEAN)) ||
+            state->value_count != 0) return false;
+        uint32_t target = state->control[state->control_count - 1 - instruction->argument].instruction;
+        instruction->argument = target;
+        if (opcode == TA_OP_BR) current->unreachable = true;
+        return true;
+    }
+    if (opcode == TA_OP_RETURN && state->function->type->result != TA_VOID &&
+        !ta_pop_type(state, state->function->type->result)) return false;
+    state->value_count = 0;
+    current->unreachable = true;
+    return true;
+}
+
+static bool ta_validate_instruction(ta_validation *state, ta_instruction *instruction)
+{
+    uint32_t argument = instruction->argument;
+    switch (instruction->opcode) {
+        case TA_OP_UNREACHABLE: case TA_OP_BLOCK: case TA_OP_LOOP: case TA_OP_IF:
+        case TA_OP_ELSE: case TA_OP_END: case TA_OP_BR: case TA_OP_BR_IF: case TA_OP_RETURN:
+            return ta_control_instruction(state, instruction);
+        case TA_OP_CALL: {
+            if (argument >= state->module->function_count) return false;
+            const ta_type *type = state->module->functions[argument].type;
+            uint32_t count = type->count;
+            while (count != 0)
+                if (!ta_pop_type(state, type->arguments[--count])) return false;
+            return type->result == TA_VOID || ta_push_type(state, type->result);
+        }
+        case TA_OP_DROP: return ta_pop_type(state, TA_VOID);
+        case TA_OP_LOCAL_GET: case TA_OP_LOCAL_SET:
+            if (argument >= state->function->local_count) return false;
+            if (instruction->opcode == TA_OP_LOCAL_GET)
+                return ta_push_type(state, state->function->local_types[argument]);
+            return ta_pop_type(state, state->function->local_types[argument]);
+        case TA_OP_I32_CONST: return ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_F64_CONST: return ta_push_type(state, TA_NUMBER);
+        case TA_OP_I32_EQZ: return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_F64_NEG: return ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_NUMBER);
+        case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_LE:
+        case TA_OP_F64_GT: case TA_OP_F64_GE:
+            return ta_pop_type(state, TA_NUMBER) && ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
+            return ta_pop_type(state, TA_NUMBER) && ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_NUMBER);
+        default: return false;
+    }
+}
+
+static bool ta_decode_instruction(ta_input *input, ta_validation *state)
+{
+    uint8_t opcode = ta_byte(input);
+    if (ta_instructions[opcode].name == NULL) return false;
+    ta_instruction instruction = {.opcode = opcode, .target = TA_NO_TARGET};
+    switch (ta_instructions[opcode].operand) {
+        case TA_INDEX: instruction.argument = ta_unsigned(input); break;
+        case TA_SIGNED: instruction.number = (double)ta_signed(input); break;
+        case TA_DOUBLE: instruction.number = ta_double(input); break;
+        case TA_BLOCK: if (ta_byte(input) != TA_VOID) return false; break;
+        default: break;
+    }
+    if (input->failed || !ta_validate_instruction(state, &instruction)) return false;
+    state->instructions[state->count++] = instruction;
+    return true;
+}
+
+static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *arena)
+{
+    ta_prepared_function *function = state->function;
+    function->local_count = function->type->count;
+    ta_copy(function->local_types, function->type->arguments, function->type->count);
+    uint32_t runs = ta_unsigned(input);
+    if (runs > TA_MAX_LOCALS) return false;
+    for (uint32_t run = 0; run < runs; ++run) {
+        uint32_t count = ta_unsigned(input);
+        uint8_t type = ta_byte(input);
+        if (!ta_value_type(type) || count > TA_MAX_LOCALS - function->local_count) return false;
+        while (count-- != 0) function->local_types[function->local_count++] = type;
+    }
+    if (input->failed) return false;
+    size_t capacity = input->bytes.length - input->position;
+    if (capacity > UINT32_MAX || capacity > SIZE_MAX / sizeof(ta_instruction)) return false;
+    size_t mark = arena->used;
+    state->instructions = ta_allocate(arena, capacity * sizeof(ta_instruction), _Alignof(ta_instruction));
+    if (state->instructions == NULL) return false;
+    state->control_count = 1;
+    while (state->control_count != 0)
+        if (!ta_decode_instruction(input, state)) return false;
+    arena->used -= (capacity - state->count) * sizeof(ta_instruction);
+    if (arena->used < mark) return false;
+    function->count = state->count;
+    function->instructions = state->instructions;
+    return input->position == input->bytes.length;
+}
+
+static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
+{
+    uint32_t count = ta_unsigned(input);
+    if (module->function_count < module->import_count || count != module->function_count - module->import_count)
+        return false;
+    for (uint32_t index = module->import_count; index < module->function_count; ++index) {
+        uint32_t length = ta_unsigned(input);
+        ta_input body = {ta_slice(input, length), 0, false};
+        ta_validation state = {.module = module, .function = &module->functions[index]};
+        if (input->failed || !ta_decode_body(&body, &state, arena)) return false;
+    }
+    return true;
+}
+
+static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
+{
+    static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
+    if (!ta_equal(ta_slice(input, sizeof header), (ta_bytes){header, sizeof header})) return false;
+    uint8_t last_section = 0;
+    bool code = false;
+    while (input->position < input->bytes.length) {
+        uint8_t kind = ta_byte(input);
+        uint32_t length = ta_unsigned(input);
+        ta_input section = {ta_slice(input, length), 0, false};
+        if (input->failed) return false;
+        if (kind == 0) continue;
+        if (kind <= last_section) return false;
+        last_section = kind;
+        switch (kind) {
+            case 1: if (!ta_decode_types(&section, module)) return false; break;
+            case 2: if (!ta_decode_imports(&section, module)) return false; break;
+            case 3: if (!ta_decode_functions(&section, module)) return false; break;
+            case 5:
+                if (ta_unsigned(&section) != 1 || ta_unsigned(&section) != 0) return false;
+                module->pages = ta_unsigned(&section);
+                if (module->pages > 65536) return false;
+                break;
+            case 7: if (!ta_decode_exports(&section, module)) return false; break;
+            case 10:
+                if (!ta_decode_code(&section, module, arena)) return false;
+                code = true;
+                break;
+            case 11:
+                if (ta_unsigned(&section) != 1 || ta_unsigned(&section) != 0 ||
+                    ta_byte(&section) != TA_OP_I32_CONST || ta_signed(&section) != 0 ||
+                    ta_byte(&section) != TA_OP_END) return false;
+                module->data = ta_read_name(&section);
+                if (module->data.length > (uint64_t)module->pages * TA_PAGE_BYTES) return false;
+                break;
+            default: return false;
+        }
+        if (section.failed || section.position != section.bytes.length) return false;
+    }
+    return code && module->import_count == TA_IMPORT_COUNT &&
+        module->function_count > module->import_count && !input->failed;
+}
+
+ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
+                                          ta_tinyscript_prepare_result *result)
+{
+    if (request == NULL || result == NULL || request->image.data == NULL ||
+        request->workspace.data == NULL) return TA_TINYSCRIPT_INVALID;
+    *result = (ta_tinyscript_prepare_result){0};
+    ta_arena arena = {request->workspace.data, request->workspace.capacity, 0};
+    ta_tinyscript_module *module = ta_allocate(&arena, sizeof *module, _Alignof(ta_tinyscript_module));
+    if (module == NULL) return TA_TINYSCRIPT_LIMIT;
+    ta_zero(module, sizeof *module);
+    ta_input image = {request->image, 0, false};
+    if (!ta_decode_module(&image, module, &arena)) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid or unsupported WebAssembly image", 0, (uint32_t)image.position};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    result->module = module;
+    return TA_TINYSCRIPT_OK;
+}
+
+static bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function)
+{
+    if (invocation->frame_count == TA_FRAME_DEPTH || invocation->value_count < function->type->count)
+        return false;
+    ta_frame *frame = &invocation->frames[invocation->frame_count++];
+    frame->function = function;
+    frame->position = 0;
+    invocation->value_count -= function->type->count;
+    frame->value_base = invocation->value_count;
+    ta_copy(frame->locals, invocation->values + frame->value_base, function->type->count * sizeof(double));
+    ta_zero(frame->locals + function->type->count,
+            (function->local_count - function->type->count) * sizeof(double));
+    return true;
+}
+
+ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
+                                         const ta_tinyscript_invoke_request *request,
+                                         ta_tinyscript_invocation **invocation)
+{
+    if (module == NULL || request == NULL || invocation == NULL ||
+        request->workspace.data == NULL || request->name.length == 0 || request->name.data == NULL ||
+        (request->argument_count != 0 && request->arguments == NULL)) return TA_TINYSCRIPT_INVALID;
+    *invocation = NULL;
+    const ta_prepared_function *function = NULL;
+    for (uint32_t index = module->import_count; index < module->function_count; ++index)
+        if (ta_equal(module->functions[index].name, request->name)) {
+            function = &module->functions[index];
+            break;
+        }
+    if (function == NULL || function->type->count != request->argument_count) return TA_TINYSCRIPT_INVALID;
+    ta_arena arena = {request->workspace.data, request->workspace.capacity, 0};
+    ta_tinyscript_invocation *state = ta_allocate(&arena, sizeof *state, _Alignof(ta_tinyscript_invocation));
+    if (state == NULL) return TA_TINYSCRIPT_LIMIT;
+    state->module = module;
+    state->value_count = request->argument_count;
+    state->frame_count = 0;
+    state->status = TA_TINYSCRIPT_YIELD;
+    state->effect = (ta_tinyscript_outcome){0};
+    for (uint32_t index = 0; index < request->argument_count; ++index) {
+        double value = request->arguments[index];
+        if (function->type->arguments[index] == TA_BOOLEAN && value != 0 && value != 1)
+            return TA_TINYSCRIPT_INVALID;
+        state->values[index] = value;
+    }
+    if (!ta_start_frame(state, function)) return TA_TINYSCRIPT_LIMIT;
+    *invocation = state;
+    return TA_TINYSCRIPT_OK;
+}
+
+static double ta_pop(ta_tinyscript_invocation *invocation)
+{
+    return invocation->values[--invocation->value_count];
+}
+
+static bool ta_push(ta_tinyscript_invocation *invocation, double value)
+{
+    if (invocation->value_count == TA_VALUE_DEPTH) {
+        invocation->status = TA_TINYSCRIPT_LIMIT;
+        return false;
+    }
+    invocation->values[invocation->value_count++] = value;
+    return true;
+}
+
+static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t capability)
+{
+    ta_tinyscript_outcome result = {.effect_kind = capability};
+    if (capability == TA_TINYSCRIPT_LOG_NUMBER) {
+        result.number = ta_pop(invocation);
+    } else {
+        double count = ta_pop(invocation);
+        double offset = ta_pop(invocation);
+        ta_bytes data = invocation->module->data;
+        if (offset < 0 || count < 0 || offset > (double)data.length || count > (double)data.length - offset) {
+            invocation->status = TA_TINYSCRIPT_TRAP;
+            return false;
+        }
+        result.text = (ta_bytes){offset == 0 ? data.data : data.data + (size_t)offset, (size_t)count};
+    }
+    invocation->effect = result;
+    invocation->status = TA_TINYSCRIPT_EFFECT;
+    return false;
+}
+
+static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
+{
+    const ta_frame *frame = &invocation->frames[--invocation->frame_count];
+    bool has_result = frame->function->type->result != TA_VOID;
+    double number = has_result ? ta_pop(invocation) : 0;
+    invocation->value_count = frame->value_base;
+    if (invocation->frame_count == 0) {
+        invocation->effect = (ta_tinyscript_outcome){.has_result = has_result, .number = number};
+        invocation->status = TA_TINYSCRIPT_DONE;
+        return false;
+    }
+    return !has_result || ta_push(invocation, number);
+}
+
+static double ta_arithmetic(uint8_t opcode, double left, double right)
+{
+    switch (opcode) {
+        case TA_OP_F64_ADD: return left + right;
+        case TA_OP_F64_SUB: return left - right;
+        case TA_OP_F64_MUL: return left * right;
+        case TA_OP_F64_DIV: return left / right;
+        case TA_OP_F64_EQ: return left == right;
+        case TA_OP_F64_NE: return left != right;
+        case TA_OP_F64_LT: return left < right;
+        case TA_OP_F64_LE: return left <= right;
+        case TA_OP_F64_GT: return left > right;
+        default: return left >= right;
+    }
+}
+
+static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const ta_instruction *operation)
+{
+    switch (operation->opcode) {
+        case TA_OP_LOCAL_GET: return ta_push(invocation, frame->locals[operation->argument]);
+        case TA_OP_LOCAL_SET: frame->locals[operation->argument] = ta_pop(invocation); break;
+        case TA_OP_I32_CONST: case TA_OP_F64_CONST: return ta_push(invocation, operation->number);
+        case TA_OP_DROP: (void)ta_pop(invocation); break;
+        case TA_OP_I32_EQZ: invocation->values[invocation->value_count - 1] = invocation->values[invocation->value_count - 1] == 0; break;
+        case TA_OP_F64_NEG: invocation->values[invocation->value_count - 1] = -invocation->values[invocation->value_count - 1]; break;
+        case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
+        case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_LE:
+        case TA_OP_F64_GT: case TA_OP_F64_GE: {
+            double right = ta_pop(invocation);
+            double *left = &invocation->values[invocation->value_count - 1];
+            *left = ta_arithmetic(operation->opcode, *left, right);
+            break;
+        }
+        case TA_OP_BLOCK: case TA_OP_LOOP: break;
+        case TA_OP_IF: if (ta_pop(invocation) == 0) frame->position = operation->target; break;
+        case TA_OP_ELSE: frame->position = operation->target; break;
+        case TA_OP_BR: case TA_OP_BR_IF:
+            if (operation->opcode == TA_OP_BR || ta_pop(invocation) != 0) {
+                uint32_t index = operation->argument;
+                const ta_instruction *target = &frame->function->instructions[index];
+                frame->position = target->opcode == TA_OP_LOOP ? index + 1 : target->target;
+            }
+            break;
+        case TA_OP_END:
+            if (frame->position == frame->function->count) return ta_leave_frame(invocation);
+            break;
+        case TA_OP_RETURN: return ta_leave_frame(invocation);
+        case TA_OP_CALL:
+            if (operation->argument < invocation->module->import_count)
+                return ta_effect(invocation, operation->argument);
+            if (!ta_start_frame(invocation, &invocation->module->functions[operation->argument])) {
+                invocation->status = TA_TINYSCRIPT_LIMIT;
+                return false;
+            }
+            break;
+        default:
+            invocation->status = TA_TINYSCRIPT_TRAP;
+            return false;
+    }
+    return true;
+}
+
+ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
+                                      ta_tinyscript_outcome *outcome)
+{
+    if (invocation == NULL || outcome == NULL) return TA_TINYSCRIPT_INVALID;
+    uint64_t spent = 0;
+    if (invocation->status == TA_TINYSCRIPT_YIELD) {
+        for (; spent < fuel;) {
+            ta_frame *frame = &invocation->frames[invocation->frame_count - 1];
+            const ta_instruction *operation = &frame->function->instructions[frame->position++];
+            ++spent;
+            if (!ta_step(invocation, frame, operation)) break;
+        }
+    }
+    *outcome = invocation->effect;
+    outcome->instructions = spent;
+    return (ta_tinyscript_status)invocation->status;
+}
+
+ta_tinyscript_status ta_tinyscript_ack(ta_tinyscript_invocation *invocation)
+{
+    if (invocation == NULL || invocation->status != TA_TINYSCRIPT_EFFECT) return TA_TINYSCRIPT_INVALID;
+    invocation->status = TA_TINYSCRIPT_YIELD;
+    invocation->effect = (ta_tinyscript_outcome){0};
+    return TA_TINYSCRIPT_OK;
+}
+
+static void ta_disassemble_function(ta_writer *writer, const ta_prepared_function *function, uint32_t index)
+{
+    ta_write_text(writer, "func ");
+    ta_write_decimal(writer, index);
+    if (function->name.length != 0) {
+        ta_write_text(writer, " ");
+        ta_write(writer, function->name);
+    }
+    ta_write_text(writer, "\n");
+    for (uint32_t offset = 0; offset < function->count; ++offset) {
+        const ta_instruction *instruction = &function->instructions[offset];
+        ta_write_text(writer, "  ");
+        ta_write_decimal(writer, offset);
+        ta_write_text(writer, "  ");
+        ta_write_text(writer, ta_instructions[instruction->opcode].name);
+        uint8_t operand = ta_instructions[instruction->opcode].operand;
+        if (operand == TA_INDEX) {
+            ta_write_text(writer, " ");
+            ta_write_decimal(writer, instruction->argument);
+        } else if (operand == TA_SIGNED || operand == TA_DOUBLE) {
+            /* Render the exact float representation without a hosted formatter. */
+            static const char digits[] = "0123456789abcdef";
+            uint64_t bits;
+            ta_copy(&bits, &instruction->number, sizeof bits);
+            ta_write_text(writer, " bits=0x");
+            for (int shift = 60; shift >= 0; shift -= 4)
+                ta_write_byte(writer, (uint8_t)digits[(bits >> shift) & 15]);
+        }
+        if (instruction->target != TA_NO_TARGET) {
+            ta_write_text(writer, " -> ");
+            ta_write_decimal(writer, instruction->target);
+        }
+        ta_write_text(writer, "\n");
+    }
+}
+
+ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *module,
+                                              ta_tinyscript_buffer *output)
+{
+    if (module == NULL || output == NULL || output->data == NULL) return TA_TINYSCRIPT_INVALID;
+    output->length = 0;
+    ta_writer writer = {output, false};
+    for (uint32_t index = 0; index < module->function_count; ++index)
+        ta_disassemble_function(&writer, &module->functions[index], index);
+    if (writer.failed) {
+        output->length = 0;
+        return TA_TINYSCRIPT_LIMIT;
+    }
+    return TA_TINYSCRIPT_OK;
+}

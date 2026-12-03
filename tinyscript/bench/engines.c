@@ -1,0 +1,163 @@
+#define _POSIX_C_SOURCE 200809L
+#include "tinyscript.h"
+#include "quickjs.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+enum { COMPILE_BYTES = 16 * 1024 * 1024, RUN_BYTES = 512 * 1024, MEASUREMENTS = 11 };
+
+typedef struct {
+    ta_tinyscript_module *module;
+    ta_tinyscript_buffer workspace;
+} tinyscript;
+
+typedef struct {
+    JSContext *context;
+    JSValue function;
+} quickjs;
+
+static double seconds(void)
+{
+    struct timespec time;
+    if (clock_gettime(CLOCK_MONOTONIC, &time) != 0) exit(1);
+    return (double)time.tv_sec + (double)time.tv_nsec / 1e9;
+}
+
+static double run_tinyscript(tinyscript *engine)
+{
+    static const uint8_t main_name[] = "main";
+    ta_tinyscript_invoke_request request = {
+        .name = {main_name, sizeof main_name - 1}, .workspace = engine->workspace,
+    };
+    ta_tinyscript_invocation *invocation;
+    if (ta_tinyscript_invoke(engine->module, &request, &invocation) != TA_TINYSCRIPT_OK) exit(1);
+    ta_tinyscript_outcome outcome;
+    if (ta_tinyscript_run(invocation, UINT64_C(100000000), &outcome) != TA_TINYSCRIPT_DONE ||
+        !outcome.has_result) exit(1);
+    return outcome.number;
+}
+
+static double run_quickjs(quickjs *engine)
+{
+    double value;
+    JSValue result = JS_Call(engine->context, engine->function, JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(result) || JS_ToFloat64(engine->context, &value, result) < 0) exit(1);
+    JS_FreeValue(engine->context, result);
+    return value;
+}
+
+static unsigned char *read_source(const char *path, size_t *length)
+{
+    FILE *file = fopen(path, "rb");
+    if (file == NULL || fseek(file, 0, SEEK_END) != 0) exit(1);
+    long size = ftell(file);
+    if (size < 0 || fseek(file, 0, SEEK_SET) != 0) exit(1);
+    *length = (size_t)size;
+    unsigned char *source = malloc(*length + 1);
+    if (source == NULL || fread(source, 1, *length, file) != *length) exit(1);
+    source[*length] = 0;
+    fclose(file);
+    return source;
+}
+
+static int sort_double(const void *left, const void *right)
+{
+    double a = *(const double *)left;
+    double b = *(const double *)right;
+    return (a > b) - (a < b);
+}
+
+static double measure(tinyscript *engine, quickjs *reference, double expected)
+{
+    double actual = engine != NULL ? run_tinyscript(engine) : run_quickjs(reference);
+    if (actual != expected) {
+        fprintf(stderr, "result mismatch: %.17g != %.17g\n", actual, expected);
+        exit(1);
+    }
+    double start = seconds();
+    actual = engine != NULL ? run_tinyscript(engine) : run_quickjs(reference);
+    double elapsed = seconds() - start;
+    if (actual != expected) exit(1);
+    return elapsed * 1000;
+}
+
+int main(int count, char **arguments)
+{
+    if (count != 2) return 1;
+    size_t length;
+    unsigned char *source = read_source(arguments[1], &length);
+    const ta_tinyscript_source input = {
+        {(const uint8_t *)arguments[1], strlen(arguments[1])}, {source, length},
+    };
+    void *scratch = malloc(COMPILE_BYTES);
+    void *image = malloc(RUN_BYTES);
+    void *module_memory = malloc(RUN_BYTES);
+    void *invocation_memory = malloc(RUN_BYTES);
+    if (!scratch || !image || !module_memory || !invocation_memory) return 1;
+    const ta_tinyscript_compile_request request = {&input, 1, 0, 0, {scratch, COMPILE_BYTES, 0}};
+    ta_tinyscript_compile_result compiled = {.image = {image, RUN_BYTES, 0}};
+    double begin = seconds();
+    if (ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK) return 1;
+    double tinyscript_compile = (seconds() - begin) * 1000;
+    ta_tinyscript_prepare_request prepare = {
+        {image, compiled.image.length}, {module_memory, RUN_BYTES, 0},
+    };
+    ta_tinyscript_prepare_result prepared;
+    begin = seconds();
+    if (ta_tinyscript_prepare(&prepare, &prepared) != TA_TINYSCRIPT_OK) return 1;
+    double tinyscript_prepare = (seconds() - begin) * 1000;
+    tinyscript engine = {prepared.module, {invocation_memory, RUN_BYTES, 0}};
+
+    JSRuntime *runtime = JS_NewRuntime();
+    JSContext *context = runtime == NULL ? NULL : JS_NewContext(runtime);
+    if (context == NULL) return 1;
+    begin = seconds();
+    JSValue module = JS_Eval(context, (const char *)source, length, arguments[1],
+                             JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (JS_IsException(module)) return 1;
+    double quickjs_compile = (seconds() - begin) * 1000;
+    begin = seconds();
+    JSValue loaded = JS_EvalFunction(context, JS_DupValue(context, module));
+    if (JS_IsException(loaded)) return 1;
+    JSValue namespace = JS_GetModuleNamespace(context, JS_VALUE_GET_PTR(module));
+    JSValue main_function = JS_GetPropertyStr(context, namespace, "main");
+    double quickjs_prepare = (seconds() - begin) * 1000;
+    quickjs reference = {context, main_function};
+    double expected = run_quickjs(&reference);
+    double tinyscript_times[MEASUREMENTS];
+    double quickjs_times[MEASUREMENTS];
+    for (size_t sample = 0; sample < MEASUREMENTS; ++sample) {
+        if (sample % 2 == 0) {
+            tinyscript_times[sample] = measure(&engine, NULL, expected);
+            quickjs_times[sample] = measure(NULL, &reference, expected);
+        } else {
+            quickjs_times[sample] = measure(NULL, &reference, expected);
+            tinyscript_times[sample] = measure(&engine, NULL, expected);
+        }
+    }
+    qsort(tinyscript_times, MEASUREMENTS, sizeof(double), sort_double);
+    qsort(quickjs_times, MEASUREMENTS, sizeof(double), sort_double);
+    double tinyscript_run = tinyscript_times[MEASUREMENTS / 2];
+    double quickjs_run = quickjs_times[MEASUREMENTS / 2];
+    printf("%s (result %.17g)\n", arguments[1], expected);
+    printf("Tinyscript compile %.3f ms, prepare %.3f ms, run %.3f ms\n",
+           tinyscript_compile, tinyscript_prepare, tinyscript_run);
+    printf("QuickJS-ng compile %.3f ms, prepare %.3f ms, run %.3f ms\n",
+           quickjs_compile, quickjs_prepare, quickjs_run);
+    printf("QuickJS-ng / Tinyscript warm speed ratio %.2fx\n", quickjs_run / tinyscript_run);
+    JS_FreeValue(context, main_function);
+    JS_FreeValue(context, namespace);
+    JS_FreeValue(context, loaded);
+    JS_FreeValue(context, module);
+    JS_FreeContext(context);
+    JS_FreeRuntime(runtime);
+    free(invocation_memory);
+    free(module_memory);
+    free(image);
+    free(scratch);
+    free(source);
+    return 0;
+}
