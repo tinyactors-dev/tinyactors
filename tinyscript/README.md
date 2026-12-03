@@ -6,7 +6,8 @@ WebAssembly. Run it with the standalone C library or with the hosted CLI.
 ## Build and run
 
 SXML must be on PATH or supplied as `SXML=/path/to/sxml`. The Makefile builds
-tinyparse from the sibling source tree. No external WebAssembly compiler or
+tinyparse from the sibling source tree and generates C parsers from its
+JavaScript and TypeScript grammars. No external WebAssembly compiler or
 runtime is needed.
 
 ```sh
@@ -27,11 +28,11 @@ for command-line arguments. The equivalent JavaScript convention is
 `main(args)`. In this profile the arguments can be joined using a literal
 separator and passed to `console.log`.
 
-The CLI supplies artifact imports for logging, clock, random, and numeric yield. A caller
-using another WebAssembly engine supplies those imports with the same
-signatures. Logging string imports receive an offset and length in the
-artifact's initial data. The C runtime publishes effects and accepts explicit
-replies for `Date.now()` and `Math.random()`.
+The C runtime translates the artifact's typed imports into host messages.
+A caller using another WebAssembly engine supplies the imports listed by
+the disassembler. The two byte-oriented logging imports receive an offset
+and length in the artifact's initial data. For the argument-join intrinsic,
+those bytes are the separator.
 
 `examples/batches` exports a numeric generator. The C runtime parks the
 invocation on `yield` and lets the host choose when and with what value to
@@ -65,6 +66,9 @@ effect API, WASM loader and interpreter are implemented in freestanding C.
 `-g` emits a standard function name section. Source maps and DWARF are
 planned. Generator objects and iteration protocols, general objects and
 collections, general regex APIs, and an SCXML datamodel adapter are planned.
+The standard runtime scope includes BigInt and the ECMAScript built-in
+classes. The current executable profile implements only the entries marked
+implemented or partially implemented in the specification.
 
 ## Embed
 
@@ -77,10 +81,15 @@ The host can supply all source bytes in the request or provide a resolver
 for missing imports. A resolver returns immutable bytes that remain valid
 until compilation returns. The compiler asks once per reachable module.
 Each invocation has its own execution workspace and can share a prepared
-module. Fuel counts decoded WASM operations. An invocation that publishes
-an effect remains parked until acknowledged. Effect text borrows the
-image and remains valid while the image remains live. Clock and random replies carry the request number returned in the outcome.
-Wrong or stale replies leave execution parked. The embedder owns all buffers.
+module. Fuel counts decoded WASM operations.
+
+An invocation that returns `TA_TINYSCRIPT_EFFECT` exposes a CBOR message
+in `outcome.message`. A request is `[1, requestId, method, arguments]`.
+Respond using `ta_tinyscript_reply` with `[1, requestId, result]` on the same
+invocation. The host chooses how to transport and authorize these calls.
+The request borrows the invocation workspace until a valid reply arrives.
+Invalid or stale replies leave it parked. The protocol and admitted payload
+types are listed in the [specification](spec/tinyscript.xml).
 
 ## Verify and measure
 

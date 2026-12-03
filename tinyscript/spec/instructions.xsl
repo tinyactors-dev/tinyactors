@@ -10,14 +10,17 @@
       <xsl:value-of select="'    [' || @code || '] = { &quot;' || @name || '&quot;, TA_' || upper-case(@operand) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
-    <xsl:text>enum ta_capability_type { TA_CAPABILITY_NUMBER_TO_VOID, TA_CAPABILITY_BYTES_TO_VOID, TA_CAPABILITY_VOID_TO_NUMBER, TA_CAPABILITY_NUMBER_TO_NUMBER };&#10;</xsl:text>
-    <xsl:text>static const struct { const char *name; uint8_t type; } ta_capabilities[] = {&#10;</xsl:text>
-    <xsl:for-each select="capabilities/capability">
-      <xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_CAPABILITY_' || upper-case(translate(@type, '-', '_')) || ' },&#10;'"/>
+    <xsl:text>enum ta_intrinsic_type { TA_INTRINSIC_NUMBER_TO_VOID, TA_INTRINSIC_BYTES_TO_VOID, TA_INTRINSIC_VOID_TO_NUMBER, TA_INTRINSIC_NUMBER_TO_NUMBER };&#10;</xsl:text>
+    <xsl:text>static const struct { const char *name; const char *method; uint8_t type; } ta_intrinsics[] = {&#10;</xsl:text>
+    <xsl:for-each select="wasm-intrinsics/intrinsic">
+      <xsl:value-of select="'    { &quot;' || @name || '&quot;, &quot;' || @method || '&quot;, TA_INTRINSIC_' || upper-case(translate(@type, '-', '_')) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
-    <xsl:for-each select="capabilities/capability">
-      <xsl:value-of select="'_Static_assert(TA_TINYSCRIPT_' || upper-case(@name) || ' == ' || @id || ', &quot;capability ABI changed&quot;);&#10;'"/>
+    <xsl:value-of select="'enum { TA_HOST_PROTOCOL_VERSION = ' || host-protocol/@version || ' };&#10;'"/>
+    <xsl:text>enum ta_intrinsic {&#10;</xsl:text>
+    <xsl:for-each select="wasm-intrinsics/intrinsic">
+      <xsl:value-of select="'    TA_INTRINSIC_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
     </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
   </xsl:template>
 </xsl:stylesheet>

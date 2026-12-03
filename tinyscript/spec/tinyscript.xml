@@ -1,22 +1,26 @@
 <?xml version='1.0' encoding='utf-8'?>
-<tinyscript version="0.1">
+<tinyscript version="0.2">
   <design>
     <section title="Audience">Embedders load prepared chart helpers and standalone tools on native or WebAssembly hosts. Authors and agents can compile familiar source and inspect the artifact.</section>
     <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
-    <section title="Compilation">Tinyparse scans source with a packed grammar. Binding and expression lowering use C. SXML checks the catalogue and emits the instruction register and reference.</section>
+    <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for scalar binding and lowering. SXML checks the catalogue and emits the instruction register and reference.</section>
     <section title="Compiler facts">The planned compiler accepts embedder-neutral descriptions of inputs and storage: field names, value representations, mutability, and module visibility. SCXML can supply these for a datamodel, and standalone hosts can supply the same descriptions. TypeScript annotations feed specialization only where the compiler proves the representation or installs a boundary check. An unchecked assertion, an any type, or a declaration file alone supplies no runtime guarantee. The current compiler accepts narrow scalar annotations and does not expose a facts API.</section>
-    <section title="Heap and identity">The scalar profile uses caller-owned arenas and has no JavaScript heap. The planned managed heap uses image-relative handles, immutable image objects, and a tracing collector for mutable objects. Root sets include host handles, active frames, and suspended frames. Weak collections require an ephemeron pass to a fixed point before sweeping. Host-visible collection timing is excluded. No collector is implemented in this profile.</section>
+    <section title="Heap and identity">The scalar profile uses caller-owned arenas and has no JavaScript heap. The planned managed heap uses image-relative handles, immutable image objects, and a tracing collector for mutable objects. Root sets include host handles, active frames, and suspended frames. Weak collections require an ephemeron pass to a fixed point before sweeping. WeakRef and FinalizationRegistry require explicit job and collection scheduling so that a recording can reproduce their observations. No collector is implemented in this profile.</section>
     <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. The planned object protocol must implement iterator lookup, iterator closing on early exit, and generator next, throw, and return completions through finally blocks. Suspension is represented separately from a host effect reply.</section>
-    <section title="Effects">The core has no ambient filesystem, clock, output or random source. An effect parks an invocation until the embedder acknowledges it. Clock and random require a typed reply. The effect carries an invocation-local request number.</section>
+    <section title="Effects">The core has no ambient filesystem, clock, output or random source. Effects use a capability message boundary. The runtime parks an invocation on a request and resumes it on a validated reply carrying the same invocation-local request number. Generators suspend through a separate execution mechanism.</section>
+    <section title="Standard runtime">Use ECMA-262 algorithms and published implementations as references for arithmetic and object behavior. Keep the low-level WASM artifact format separate from the JavaScript realm and object model. A standard built-in may require scheduling, locale data, or entropy. The embedder supplies those policies or inputs through an explicit boundary.</section>
+    <section title="BigInt representation">Use the vendored QuickJS-ng limb arithmetic as an implementation reference. Its BigInt representation uses normalized little-endian 32-bit two's-complement limbs. Tinyscript can specialize values proven to fit a machine word, with overflow promoting to the arena representation. Capture the BigInt and Number coercion rules before optimizing mixed comparisons. Keep the image and wire encodings independent of machine word size.</section>
     <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
-    <section title="Target">The first profile implements a numerical and command-line subset. ECMAScript conformance, SCXML interoperability, generator objects and a complete JavaScript object model require additional work.</section>
+    <section title="Target">The runtime target includes JavaScript standard built-in functions and classes, including BigInt, and SCXML interoperability. The first executable profile is scalar and command-line oriented. Planned status is work in scope. Excluded status denotes a source feature outside the chosen profile.</section>
     <section title="Performance">Measure cold compile, prepare and steady-state invocation separately. Compare the same program and result against QuickJS. Prefer shared code, known bindings, typed locals and eliminating host crossings over instruction tuning.</section>
   </design>
   <sources>
     <source name="MDN JavaScript built-ins" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects" />
     <source name="MDN JavaScript statements" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements" />
     <source name="MDN JavaScript operators" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators" />
+    <source name="ECMAScript Language Specification" href="https://tc39.es/ecma262/"/>
+    <source name="CBOR, RFC 8949" href="https://www.rfc-editor.org/rfc/rfc8949"/>
     <source name="TypeScript Handbook" href="https://www.typescriptlang.org/docs/handbook/intro.html"/>
     <source name="TypeScript erasableSyntaxOnly" href="https://www.typescriptlang.org/tsconfig/erasableSyntaxOnly.html"/>
   </sources>
@@ -30,8 +34,8 @@
     <feature name="AsyncGenerator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncGeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncIterator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Atomics" area="built-in" status="excluded">Thread operations are outside the deterministic profile.</feature>
-    <feature name="BigInt" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Atomics" area="built-in" status="planned">Build on shared memory with explicit scheduling and replay of interleavings. Blocking and wake ordering need a host scheduling contract.</feature>
+    <feature name="BigInt" area="built-in" status="planned">Support arbitrary-precision signed integers, literal and constructor forms, coercion and standard BigInt operators, and BigInt typed arrays. Keep BigInt exact at the WASM and message boundaries.</feature>
     <feature name="BigInt64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="BigUint64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Boolean" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -40,7 +44,7 @@
     <feature name="DisposableStack" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Error" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="EvalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="FinalizationRegistry" area="built-in" status="excluded">Collection timing would schedule user code.</feature>
+    <feature name="FinalizationRegistry" area="built-in" status="planned">Provide cleanup jobs through explicit collector and job scheduling once managed objects and weak references exist.</feature>
     <feature name="Float16Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Float32Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Float64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -52,8 +56,8 @@
     <feature name="Int32Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Int8Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="InternalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Intl" area="built-in" status="excluded">Locale data and host-sensitive formatting are deferred to a separate profile.</feature>
-    <feature name="Iterator" area="built-in" status="excluded">Iterator protocol is planned; iterator helpers are excluded from the initial profile.</feature>
+    <feature name="Intl" area="built-in" status="planned">Implement ECMA-402 with pinned locale data and an explicit locale and time zone policy.</feature>
+    <feature name="Iterator" area="built-in" status="planned">Implement the iterator protocol, closing, and standard iterator helpers.</feature>
     <feature name="JSON" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
     <feature name="Math" area="built-in" status="partial">Math.random requests a finite value in the interval [0, 1) from the embedder. Other functions are planned.</feature>
@@ -61,18 +65,18 @@
     <feature name="Number" area="built-in" status="partial">Finite decimal literals in the documented exact input range and IEEE-754 arithmetic. The Number constructor and static methods are pending.</feature>
     <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Promise" area="built-in" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
-    <feature name="Proxy" area="built-in" status="excluded">Interception would change the initial object layout and property fast paths.</feature>
+    <feature name="Proxy" area="built-in" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
     <feature name="RangeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Reflect" area="built-in" status="excluded">Reflective operations are outside the initial profile.</feature>
+    <feature name="Reflect" area="built-in" status="planned">Expose the standard reflective operations over the same object internal methods used by Proxy.</feature>
     <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
     <feature name="Set" area="built-in" status="planned">Ordered SameValueZero set with mutation-visible iterators.</feature>
-    <feature name="SharedArrayBuffer" area="built-in" status="excluded">Shared mutable memory is outside the deterministic profile.</feature>
+    <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
     <feature name="String" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="SuppressedError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Symbol" area="built-in" status="planned">Identity keys, own symbol properties and well-known protocol symbols.</feature>
     <feature name="SyntaxError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Temporal" area="built-in" status="excluded">The standalone profile starts with explicit timestamps and an optional clock capability.</feature>
+    <feature name="Temporal" area="built-in" status="planned">Implement the standard Temporal classes and arithmetic. Host-supplied clock and time-zone data enter through explicit policy.</feature>
     <feature name="TypeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="TypedArray" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="URIError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -81,9 +85,9 @@
     <feature name="Uint8Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Uint8ClampedArray" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="WeakMap" area="built-in" status="planned">Ephemeron semantics with weak object and eligible symbol keys.</feature>
-    <feature name="WeakRef" area="built-in" status="excluded">Collection timing would become observable.</feature>
+    <feature name="WeakRef" area="built-in" status="planned">Implement reachability and keep-alive during the current ECMAScript job. Collection scheduling must be replayable.</feature>
     <feature name="WeakSet" area="built-in" status="planned">Weak membership with object and eligible symbol keys.</feature>
-    <feature name="WebAssembly" area="built-in" status="excluded">Guest code does not get direct access to the underlying artifact engine.</feature>
+    <feature name="WebAssembly" area="built-in" status="planned">Provide the guest WebAssembly API over the supported engine. Engine feature coverage and guest scheduling need their own conformance inventory.</feature>
     <feature name="console" area="built-in" status="partial">Host-mediated log for a numeric expression, a string literal, or main argument joining.</feature>
     <feature name="decodeURI" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="decodeURIComponent" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -238,18 +242,21 @@
     <feature name="tsconfig and project type checking" area="TypeScript" status="excluded">The standalone compiler consumes an explicit source graph and checks the facts it needs to emit executable code. Project-wide diagnostics belong to a separate TypeScript tool.</feature>
   </features>
   <modules>
-    <module path="grammar/tokens.scm" layer="tool">Packed tinyparse scanner grammar.</module>
-    <module path="tools/pack.c" layer="tool">Build-only grammar packer.</module>
+    <module path="../tinyparse/grammars/std/javascript/grammar.scm" layer="tool">Shared JavaScript lexical and syntactic grammar.</module>
+    <module path="../tinyparse/grammars/std/typescript/grammar.scm" layer="tool">Shared TypeScript extension to the JavaScript grammar.</module>
+    <module path="tools/generate-parser.c" layer="tool">Build-only driver for native C parser generation.</module>
     <module path="spec/tinyscript.xml" layer="tool">Source catalogue, API inventory and instruction numbers.</module>
     <module path="spec/tinyscript.xsd" layer="tool">SXML schema for the catalogue.</module>
     <module path="spec/validate.xq" layer="tool">SXML cross-entry validation for the developer inventory.</module>
     <module path="spec/instructions.xsl" layer="tool">SXML transform for the C opcode register.</module>
     <module path="spec/reference.xsl" layer="tool">SXML transform for the human-readable reference.</module>
-    <module path="src/source.c" layer="compiler">Tinyparse token projection and original source locations.</module>
+    <module path="src/source.c" layer="compiler">Generated-parser selection, tree terminal projection, and original source locations.</module>
     <module path="src/compiler.c" layer="compiler">Binding, scalar types, arithmetic and structured WASM lowering.</module>
     <module path="src/regex.c" layer="compiler">Compile anchored ASCII regular expressions to DFA tables.</module>
     <module path="src/emit.c" layer="compiler">Standard binary sections, LEB128 and optional debug names.</module>
     <module path="src/wasm.c" layer="runtime">Decoder, structural validation, disassembly and interpreter.</module>
+    <module path="src/wire.c" layer="runtime">Bounded CBOR encoding and decoding for the host message protocol.</module>
+    <module path="src/wire.h" layer="runtime">Internal typed records for the host message codec.</module>
     <module path="src/common.c" layer="runtime">Supplied memory and byte handling.</module>
     <module path="src/internal.h" layer="runtime">Private compiler and runtime declarations.</module>
     <module path="tools/main.c" layer="host">Directory and file resolution, CLI dispatch, platform effects.</module>
@@ -257,28 +264,39 @@
   </modules>
   <dependencies>
     <dependency name="sxml">Build-time specification validation and generation</dependency>
-    <dependency name="tinyparse">Tokenizer generation and compiler front end</dependency>
+    <dependency name="tinyparse">Lexical and syntactic grammar, native parser generation, and syntax tree runtime</dependency>
   </dependencies>
   <api>
-    <function name="ta_tinyscript_compiler_init">Load the packed grammar once in retained compiler memory.</function>
+    <function name="ta_tinyscript_compiler_init">Initialize retained compiler memory. Load each generated grammar on first use and share it across compilations.</function>
     <function name="ta_tinyscript_compile_with">Compile with a reusable compiler and separate operation scratch.</function>
     <function name="ta_tinyscript_compile">Compile source modules into caller-owned WebAssembly bytes. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns.</function>
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
-    <function name="ta_tinyscript_ack">Accept the current output effect and allow the invocation to continue.</function>
     <function name="ta_tinyscript_resume">Continue a suspended numeric generator, or close it with a return or throw completion.</function>
-    <function name="ta_tinyscript_reply">Supply a number to the current clock or random request and allow the invocation to continue.</function>
+    <function name="ta_tinyscript_reply">Accept a CBOR response to the pending host request. Validate the version, request number, payload and end of message before resuming execution.</function>
     <function name="ta_tinyscript_disassemble">Render decoded standard instructions into a caller-owned byte buffer.</function>
   </api>
-  <capabilities>
-    <capability id="0" name="log_number" interface="console.write" type="number-to-void"/>
-    <capability id="1" name="log_text" interface="console.write" type="bytes-to-void"/>
-    <capability id="2" name="log_arguments" interface="console.write" type="bytes-to-void"/>
-    <capability id="3" name="clock_now" interface="clock.now" type="void-to-number"/>
-    <capability id="4" name="random_next" interface="random.next" type="void-to-number"/>
-    <capability id="5" name="yield_number" interface="generator.yield" type="number-to-number"/>
-  </capabilities>
+  <host-protocol version="1" encoding="CBOR">
+    <frame kind="request">[version, requestId, method, arguments]</frame>
+    <frame kind="reply">[version, requestId, result]</frame>
+    <rule>One definite-length CBOR item per frame. Use minimal encodings for lengths and integers. Encode outgoing Number values as IEEE-754 binary64, big-endian with canonical NaN. A reply may use binary64 or an integer in the JavaScript safe integer range.</rule>
+    <rule>Request identifiers are positive unsigned 64-bit integers scoped to an invocation. Transport must retain that invocation identity. Replies with the wrong version, identifier, payload, or trailing data leave the request pending.</rule>
+    <rule>The caller owns the transport and authorizes methods. The core exposes a byte view while parked and never calls the clock, entropy source, output sink, or a transport.</rule>
+    <rule>One protocol operation per external service action. Value types belong in payloads. VM instructions and portable image imports are private adapter details.</rule>
+    <rule>BigInt is reserved for the managed-value profile. A future codec can use CBOR tags 2 and 3 to preserve exact magnitude and distinguish BigInt from Number. These tags are not accepted by the current effect codec.</rule>
+    <method name="console.write" arguments="[number-or-bytes]" result="null">Write one numeric value or byte string formed inside the invocation. Numeric output, text output and an argument join use the same host method.</method>
+    <method name="clock.now" arguments="[]" result="number">Return an integral epoch timestamp in milliseconds within the Date range.</method>
+    <method name="random.next" arguments="[]" result="number">Return a value in the interval [0, 1).</method>
+  </host-protocol>
+  <wasm-intrinsics>
+    <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
+    <intrinsic id="1" name="log_text" method="console.write" type="bytes-to-void"/>
+    <intrinsic id="2" name="log_arguments" method="console.write" type="bytes-to-void"/>
+    <intrinsic id="3" name="clock_now" method="clock.now" type="void-to-number"/>
+    <intrinsic id="4" name="random_next" method="random.next" type="void-to-number"/>
+    <intrinsic id="5" name="yield_number" type="number-to-number"/>
+  </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
     <instruction code="2" name="block" operand="block" />

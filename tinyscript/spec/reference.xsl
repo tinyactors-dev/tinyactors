@@ -14,8 +14,14 @@
     <xsl:for-each select="dependencies/dependency"><xsl:value-of select="'- ' || @name || '. ' || . || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## C API&#10;&#10;</xsl:text>
     <xsl:for-each select="api/function"><xsl:value-of select="'- `' || @name || '`. ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## Host capabilities&#10;&#10;</xsl:text>
-    <xsl:for-each select="capabilities/capability"><xsl:value-of select="'- `' || @name || '` (' || @id || '). ' || @interface || ', ' || @type || '.&#10;'"/></xsl:for-each>
+    <xsl:value-of select="'&#10;## Host protocol&#10;&#10;CBOR version ' || host-protocol/@version || '.&#10;&#10;'"/>
+    <xsl:for-each select="host-protocol/frame"><xsl:value-of select="'- ' || @kind || ' `' || . || '`&#10;'"/></xsl:for-each>
+    <xsl:text>&#10;</xsl:text>
+    <xsl:for-each select="host-protocol/rule"><xsl:value-of select="'- ' || . || '&#10;'"/></xsl:for-each>
+    <xsl:text>&#10;</xsl:text>
+    <xsl:for-each select="host-protocol/method"><xsl:value-of select="'- `' || @name || '` takes `' || @arguments || '` and returns `' || @result || '`. ' || . || '&#10;'"/></xsl:for-each>
+    <xsl:text>&#10;## WASM intrinsics&#10;&#10;</xsl:text>
+    <xsl:for-each select="wasm-intrinsics/intrinsic"><xsl:value-of select="'- `' || @name || '` (' || @id || '), ' || @type || (if (@method) then ' maps to `' || @method || '`.' else '.') || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## References&#10;&#10;</xsl:text>
     <xsl:for-each select="sources/source"><xsl:value-of select="'- [' || @name || '](' || @href || ')&#10;'"/></xsl:for-each>
   </xsl:template>

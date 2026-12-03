@@ -12,6 +12,11 @@ grep -q 'func 6 main' "$scratch/assembly"
 grep -q 'call 2' "$scratch/assembly"
 test "$("$binary" run examples/retry)" = 16
 test "$("$binary" run examples/retry/index.js)" = 16
+printf '%s\n' 'export function main(): number { return 12 / 3; }' > "$scratch/typed.ts"
+test "$("$binary" run "$scratch/typed.ts")" = 4
+cp "$scratch/typed.ts" "$scratch/wrong-dialect.js"
+if "$binary" run "$scratch/wrong-dialect.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'invalid source' "$scratch/error"
 printf '%s\n' 'export function main() { return 1.5 * (3 + 2); }' > "$scratch/number.js"
 test "$("$binary" run "$scratch/number.js")" = 7.5
 printf '%s\n' 'export function main() { const n = 1; n = 2; return n; }' > "$scratch/invalid.js"
