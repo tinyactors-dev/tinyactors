@@ -52,7 +52,7 @@ Every method names the core calls behind it; header references are to
 
 | Method | Params | Result | Core |
 |---|---|---|---|
-| `scenario.run` | `documents`: array of `{"name", "text"}`, SCXML; `steps` (below); `datamodel` (`"quickjs"` or `"native"`, default `"quickjs"`, or another name the implementation offers); `realm` (`"auto"` or `"isolated"`, quickjs only) | `outcome`: `"pass"`, `"fail"`, `"compile"` or `"timeout"` | a host of its own in the scenario environment (below): `ta_host_create`, then each step's calls, each followed by the loop until idle |
+| `scenario.run` | `documents`: array of `{"name", "text"}`, SCXML; `steps` (below); `datamodel` (`"quickjs"` or `"native"`, default `"quickjs"`, or another name the implementation offers); `realm` (`"shared"` or `"isolated"`, quickjs only) | `outcome`: `"pass"`, `"fail"`, `"compile"` or `"timeout"` | a host of its own in the scenario environment (below): `ta_host_create`, then each step's calls, each followed by the loop until idle |
 | `w3c.run` | `documents`: the test's start document first, then its dependencies: charts (`.scxml`) and the files a `src` reads (`.txt`); `datamodel`, `realm` | `outcome`, as `scenario.run` | one W3C IRP test in the W3C environment (below) |
 | `host.create` | `config` (bytes); `datamodel`, `realm` | `status`; `datamodel`: the vtable's `name` (`datamodel.h`); `error` (bytes) when refused | `ta_host_create` (`host.h`) with `environment->error` set; quickjs: `ta_datamodel_ecmascript_new` with `realm` (`datamodel_ecmascript.h`); native: the implementation's own vtable, or -32602 `range` when it has none |
 | `host.free` | — | `{}` | `ta_host_free` |

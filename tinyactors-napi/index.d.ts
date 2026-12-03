@@ -604,10 +604,10 @@ export interface QuickJSOptions {
   memoryLimit?: number;
   /** Bytes of native stack for JavaScript. */
   stackLimit?: number;
-  /** `'auto'` (the default): the actors of a chart that declares no
-   * top-level names share one context and its builtins; `'isolated'`: a
-   * context per actor. */
-  realm?: 'auto' | 'isolated';
+  /** `'shared'` (the default): every actor is a global object of its own
+   * in the host's one context, sharing its builtins and its chart's
+   * functions; `'isolated'`: a context per actor. */
+  realm?: 'shared' | 'isolated';
 }
 
 // ---- actors -------------------------------------------------------------

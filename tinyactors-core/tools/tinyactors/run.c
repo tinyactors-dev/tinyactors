@@ -411,7 +411,7 @@ static int datamodel_make(tool *t, tool_server *server) {
     config.size = sizeof config;
     config.max_ops = (uint32_t)max_ops;
     config.memory_limit = (size_t)memory_limit;
-    config.realm = realm && realm->choice == 1 ? TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED : TA_DATAMODEL_ECMASCRIPT_REALM_AUTO;
+    config.realm = realm && realm->choice == 1 ? TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED : TA_DATAMODEL_ECMASCRIPT_REALM_SHARED;
     config.random_seed = seed;
     config.clock = TA_DATAMODEL_ECMASCRIPT_CLOCK_HOST;
     server->ecmascript_config = config;

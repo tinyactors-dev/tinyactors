@@ -126,8 +126,11 @@ typedef enum ta_datamodel_ecmascript_clock {
  * minutes; a chart whose evaluations do more raises it. */
 #define TA_DATAMODEL_ECMASCRIPT_MAX_OPS_DEFAULT 10000u
 
-#define TA_DATAMODEL_ECMASCRIPT_REALM_AUTO     0u
-#define TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED 1u
+/* ta_datamodel_ecmascript_config.realm: where sessions live (above, "Realms"). */
+typedef enum ta_datamodel_ecmascript_realm {
+    TA_DATAMODEL_ECMASCRIPT_REALM_SHARED = 0,
+    TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED = 1
+} ta_datamodel_ecmascript_realm;
 
 TA_API ta_datamodel_ecmascript *
 ta_datamodel_ecmascript_new(const ta_datamodel_ecmascript_config *config);

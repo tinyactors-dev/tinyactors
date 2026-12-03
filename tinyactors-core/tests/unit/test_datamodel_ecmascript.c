@@ -364,7 +364,7 @@ static size_t realm_run(uint32_t realm, char *log, size_t capacity) {
 
 static void test_shared_realm(void) {
     char shared_log[512], iso_log[512];
-    size_t shared = realm_run(TA_DATAMODEL_ECMASCRIPT_REALM_AUTO, shared_log, sizeof shared_log);
+    size_t shared = realm_run(TA_DATAMODEL_ECMASCRIPT_REALM_SHARED, shared_log, sizeof shared_log);
     size_t iso = realm_run(TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED, iso_log, sizeof iso_log);
     /* both realms: sloppy globals are the session's own */
     CHECK(strcmp(shared_log, "") == 0);
@@ -1220,7 +1220,7 @@ static void clocks_draws(const ta_datamodel_ecmascript_config *config, char *out
 }
 
 static void test_seeded_random(void) {
-    static const uint32_t realms[] = {TA_DATAMODEL_ECMASCRIPT_REALM_AUTO,
+    static const uint32_t realms[] = {TA_DATAMODEL_ECMASCRIPT_REALM_SHARED,
                                       TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED};
     char first[512], second[512], other[512], engine[512];
     for (uint32_t r = 0; r < 2; r++) {
@@ -1245,7 +1245,7 @@ static void test_seeded_random(void) {
 }
 
 static void test_host_clock(void) {
-    static const uint32_t realms[] = {TA_DATAMODEL_ECMASCRIPT_REALM_AUTO,
+    static const uint32_t realms[] = {TA_DATAMODEL_ECMASCRIPT_REALM_SHARED,
                                       TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED};
     static const char want[] =
         "now=1700000000123;new=1700000000123;call=true;performance=2500.5;given=5:7;"
@@ -1285,7 +1285,7 @@ static void test_host_clock(void) {
  * restored datamodel draws what the original draws next. */
 static void test_seeded_random_snapshot(void) {
     ta_datamodel_ecmascript_config seeded =
-        clocks_config(TA_DATAMODEL_ECMASCRIPT_REALM_AUTO, 9, TA_DATAMODEL_ECMASCRIPT_CLOCK_ENGINE);
+        clocks_config(TA_DATAMODEL_ECMASCRIPT_REALM_SHARED, 9, TA_DATAMODEL_ECMASCRIPT_CLOCK_ENGINE);
     ecmascript_system t;
     CHECK(ecmascript_open(&t, CLOCKS_CHART, &seeded));
     ecmascript_run(&t);
@@ -1304,7 +1304,7 @@ static void test_seeded_random_snapshot(void) {
         snprintf(next[i], sizeof next[i], "%s", ecmascript_eval(&t, "Math.random()"));
     /* any seed: the snapshot's state replaces it */
     ta_datamodel_ecmascript_config other =
-        clocks_config(TA_DATAMODEL_ECMASCRIPT_REALM_AUTO, 1, TA_DATAMODEL_ECMASCRIPT_CLOCK_ENGINE);
+        clocks_config(TA_DATAMODEL_ECMASCRIPT_REALM_SHARED, 1, TA_DATAMODEL_ECMASCRIPT_CLOCK_ENGINE);
     ta_datamodel_ecmascript *restored = ta_datamodel_ecmascript_new(&other);
     const ta_datamodel_vtable *vtable = ta_datamodel_ecmascript_vtable();
     ta_datamodel_chart chart = {sizeof chart, actor_info.chart, &t.image, TA_BINDING_EARLY, 0};

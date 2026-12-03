@@ -1424,7 +1424,7 @@ function checkQuickjs(given) {
   if (given.maxOps !== undefined) countOf(given.maxOps, 'quickjs.maxOps is an integer from 0 to 2^32-1');
   if (given.memoryLimit !== undefined) countOf(given.memoryLimit, 'quickjs.memoryLimit is a safe integer of bytes, 0 or more', Number.MAX_SAFE_INTEGER);
   if (given.stackLimit !== undefined) countOf(given.stackLimit, 'quickjs.stackLimit is a safe integer of bytes, 0 or more', Number.MAX_SAFE_INTEGER);
-  if (given.realm !== undefined && given.realm !== 'auto' && given.realm !== 'isolated') throw new TypeError('quickjs.realm is "auto" or "isolated"');
+  if (given.realm !== undefined && given.realm !== 'shared' && given.realm !== 'isolated') throw new TypeError('quickjs.realm is "shared" or "isolated"');
 }
 
 function quickjsWords(given) {

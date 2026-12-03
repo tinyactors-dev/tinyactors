@@ -278,10 +278,10 @@ static bool ta_napi_is(napi_env env, napi_value value, napi_valuetype want) {
  * datamodel_ecmascript.h). */
 static bool ta_napi_quickjs_config(napi_env env, napi_value given, ta_datamodel_ecmascript_config *config) {
     static const char *const names[] = {"maxOps", "memoryLimit", "stackLimit", "realm"};
-    static const char *const realms[] = {"auto", "isolated"};
+    static const char *const realms[] = {"shared", "isolated"};
     memset(config, 0, sizeof *config);
     config->size = sizeof *config;
-    config->realm = TA_DATAMODEL_ECMASCRIPT_REALM_AUTO;
+    config->realm = TA_DATAMODEL_ECMASCRIPT_REALM_SHARED;
     if (ta_napi_is(env, given, napi_undefined)) return true;
     if (!ta_napi_is(env, given, napi_object)) {
         napi_throw_type_error(env, NULL, "quickjs is an object of the sandbox's limits");
@@ -309,9 +309,9 @@ static bool ta_napi_quickjs_config(napi_env env, napi_value given, ta_datamodel_
     }
     value = ta_napi_option(env, &options, "realm");
     if (!ta_napi_is(env, value, napi_undefined)) {
-        int realm = ta_napi_choose(env, value, &(ta_napi_choice){"quickjs.realm is \"auto\" or \"isolated\"", realms, 2});
+        int realm = ta_napi_choose(env, value, &(ta_napi_choice){"quickjs.realm is \"shared\" or \"isolated\"", realms, 2});
         if (realm < 0) return false;
-        config->realm = realm == 0 ? TA_DATAMODEL_ECMASCRIPT_REALM_AUTO : TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED;
+        config->realm = realm == 0 ? TA_DATAMODEL_ECMASCRIPT_REALM_SHARED : TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED;
     }
     return true;
 }

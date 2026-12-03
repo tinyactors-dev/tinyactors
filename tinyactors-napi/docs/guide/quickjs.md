@@ -66,7 +66,7 @@ datamodel it is a `TypeError`):
 | `maxOps` | 10,000 | the engine's interrupt checks one evaluation may make before it is stopped |
 | `memoryLimit` | 1 GiB (`2 ** 30`) | bytes for the whole engine, every actor of the host together |
 | `stackLimit` | the engine's | bytes of native stack for JavaScript |
-| `realm` | `'auto'` | `'isolated'` gives every actor a context of its own (below) |
+| `realm` | `'shared'` | `'isolated'` gives every actor a context of its own (below) |
 
 The default `memoryLimit` keeps a runaway allocation from taking the
 process: a loop that allocates ends in `error.execution` once the engine
@@ -102,13 +102,12 @@ stopped by `maxOps` gets `error.execution` with `_event.data.reason`
 
 ## Realms
 
-By default (`realm: 'auto'`) the actors of a chart that declares no
-top-level names share one context, each a small scope object, as on the
-native datamodel; a chart whose scripts declare top-level names gives
-each of its actors a context of its own. The shared context's global object is frozen, so a chart
-cannot add globals, but the builtins (`Math`, `Array.prototype`, ...)
-are shared by every actor of the host: a chart that changes one changes
-it for the others. With `realm: 'isolated'` every actor gets a context of
+By default (`realm: 'shared'`) every actor is a global object of its own
+in the host's one context: its variables, and the names its scripts
+declare, are its own, and the functions a chart-level `<script>`
+declares are made once for the chart and shared by its actors. The
+builtins (`Math`, `Array.prototype`, ...) are shared by every actor of
+the host: a chart that changes one changes it for the others. With `realm: 'isolated'` every actor gets a context of
 its own, at the cost of its memory, so no chart sees another's changes.
 
 ## What differs from the native datamodel

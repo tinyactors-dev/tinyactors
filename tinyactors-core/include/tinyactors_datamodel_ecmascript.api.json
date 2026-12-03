@@ -25,12 +25,12 @@
       "value": 1073741824
     },
     {
-      "name": "TA_DATAMODEL_ECMASCRIPT_REALM_AUTO",
-      "value": 0
-    },
-    {
       "name": "TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED",
       "value": 1
+    },
+    {
+      "name": "TA_DATAMODEL_ECMASCRIPT_REALM_SHARED",
+      "value": 0
     }
   ],
   "types": {
@@ -124,6 +124,13 @@
       "constants": [
         "TA_DATAMODEL_ECMASCRIPT_CLOCK_ENGINE",
         "TA_DATAMODEL_ECMASCRIPT_CLOCK_HOST"
+      ]
+    },
+    "ta_datamodel_ecmascript_realm": {
+      "kind": "enum",
+      "constants": [
+        "TA_DATAMODEL_ECMASCRIPT_REALM_SHARED",
+        "TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED"
       ]
     }
   },

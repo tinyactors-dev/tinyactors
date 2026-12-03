@@ -128,7 +128,7 @@ static const ta_cli_option canonical_options[] = {
                               T("Write nothing, and exit with 1 when a file is not in canonical form.")},
 };
 
-static const ta_string_view realms[] = {T("auto"), T("isolated")};
+static const ta_string_view realms[] = {T("shared"), T("isolated")};
 static const ta_cli_option run_options[] = {
     WARNINGS_AS_ERRORS, INCLUDE,
     [TOOL_RUN_CONFIG] = {T("config"), 0, TA_CLI_OPTION_VALUE, 0, 0, 0, T("FILE"),
@@ -152,8 +152,9 @@ static const ta_cli_option run_options[] = {
     [TOOL_RUN_MEMORY_LIMIT] = {T("memory-limit"), 0, TA_CLI_OPTION_VALUE, 0, 0, 0, T("BYTES"),
                                T("Limit quickjs's heap to BYTES. Default: quickjs's.")},
     [TOOL_RUN_REALM] = {T("realm"), 0, TA_CLI_OPTION_CHOICE, 0, 2, realms, T("REALM"),
-                        T("Set how the charts share quickjs realms to REALM. Values: auto (shared unless "
-                          "globals are declared) or isolated (one per session). Default: auto.")},
+                        T("Set where quickjs runs sessions to REALM. Values: shared (each session a "
+                          "global of the host's one context) or isolated (a context per session). "
+                          "Default: shared.")},
     [TOOL_RUN_MAX_MESSAGE] = {T("max-message"), 0, TA_CLI_OPTION_VALUE, 0, 0, 0, T("BYTES"),
                               T("Take input lines of at most BYTES. Default: 64 MiB.")},
     [TOOL_RUN_SCHEMA] = {T("schema"), 0, TA_CLI_OPTION_FLAG, 0, 0, 0, T(""),

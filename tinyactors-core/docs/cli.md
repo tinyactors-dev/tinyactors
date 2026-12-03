@@ -715,7 +715,7 @@ calls anything.
 ```text
 tinyactors run [--config FILE] [--system ID] [--io-processor TYPE[=LOCATION]]...
                [-W] [-I DIR]... [--boot] [--wall-start NS] [--seed N] [--max-ops N]
-               [--memory-limit BYTES] [--realm auto|isolated] [--max-message BYTES]
+               [--memory-limit BYTES] [--realm shared|isolated] [--max-message BYTES]
                [--schema] [INPUT...]
 ```
 
@@ -730,7 +730,8 @@ Nothing is required: `tinyactors run order.scxml` works.
 | `--boot` | the manifest's boot actors spawned (`ta_host_boot`) | off |
 | `--wall-start NS` | the wall clock's start, nanoseconds since the Unix epoch | 0 |
 | `--seed N` | `Math.random`'s seed; 0 is the engine's own, different on every run | 1 |
-| `--max-ops`, `--memory-limit`, `--realm` | quickjs's limits and realm (`datamodel_ecmascript.h`) | quickjs's |
+| `--max-ops`, `--memory-limit` | quickjs's limits (`datamodel_ecmascript.h`) | quickjs's |
+| `--realm shared\|isolated` | quickjs's realm: `shared`, every session a global object of its own in the host's one context, its chart's functions made once; `isolated`, a context of its own per session, for a chart that must not share builtins with others | `shared` |
 | `--max-message BYTES` | the longest line taken | 64 MiB |
 | `--schema` | write the protocol's JSON Schema and exit | |
 

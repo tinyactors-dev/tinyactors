@@ -299,7 +299,7 @@ typedef enum tool_run_option {
     TOOL_RUN_SEED = 7,         /* --seed N: Math.random's */
     TOOL_RUN_MAX_OPS = 8,      /* --max-ops N */
     TOOL_RUN_MEMORY_LIMIT = 9, /* --memory-limit BYTES */
-    TOOL_RUN_REALM = 10,       /* --realm auto|isolated */
+    TOOL_RUN_REALM = 10,       /* --realm shared|isolated */
     TOOL_RUN_MAX_MESSAGE = 11, /* --max-message BYTES */
     TOOL_RUN_SCHEMA = 12       /* --schema: write the protocol's JSON Schema */
 } tool_run_option;

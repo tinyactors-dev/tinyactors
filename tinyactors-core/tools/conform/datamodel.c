@@ -32,20 +32,20 @@ static int view_is(ta_string_view view, const char *text) {
 
 int conform_datamodel_open(conform_datamodel *datamodel, conform_call *call) {
     memset(datamodel, 0, sizeof *datamodel);
-    ta_string_view name = ta_string("quickjs"), realm = ta_string("auto");
+    ta_string_view name = ta_string("quickjs"), realm = ta_string("shared");
     if (!conform_text(call, "datamodel", &name) || !conform_text(call, "realm", &realm)) return 0;
     if (!view_is(name, "quickjs") && !view_is(name, "test")) {
         conform_fail(call, &(conform_failure){CONFORM_INVALID_PARAMS, "range", "params.datamodel"},
                      "ta-conform offers the datamodels quickjs and test, no native one");
         return 0;
     }
-    if (view_is(name, "quickjs") && !view_is(realm, "auto") && !view_is(realm, "isolated")) {
+    if (view_is(name, "quickjs") && !view_is(realm, "shared") && !view_is(realm, "isolated")) {
         conform_fail(call, &(conform_failure){CONFORM_INVALID_PARAMS, "range", "params.realm"},
-                     "a realm is auto or isolated");
+                     "a realm is shared or isolated");
         return 0;
     }
     datamodel->realm = view_is(realm, "isolated") ? TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED
-                                                  : TA_DATAMODEL_ECMASCRIPT_REALM_AUTO;
+                                                  : TA_DATAMODEL_ECMASCRIPT_REALM_SHARED;
     if (view_is(name, "test") && !(datamodel->test = datamodel_test_new())) return 0;
     return datamodel_make(datamodel);
 }
