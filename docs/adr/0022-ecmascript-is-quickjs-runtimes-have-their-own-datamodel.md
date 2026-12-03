@@ -160,8 +160,11 @@ The numbers are the proposal's. Each is carried out by the packets named.
 C and D can run side by side once A and B have landed. Every packet's
 design is refuted by a fresh agent before it is built.
 
-Three questions the packets raised are open for the maintainer, in the
-packets file: where an attach refusal's message goes (`q-attach-message`),
-which engine checks an `"ecmascript"` chart's syntax at compile time
-(`q-syntax-check`), and whether the realm constants become an enum with
-their rename (`q-realm-enum`).
+The packets raised three questions (in the packets file). Two are
+decided (the maintainer, 2026-12-03): `ta_host_add_image` changes in place
+to take a struct with an optional error buffer, so an attach refusal names
+the chart, the datamodel or the module file (`q-attach-message`, packet
+b5, breaking); and the realm constants become an enum with their rename,
+no `#define` (`q-realm-enum`, packet a4). Whether a compile call checks an
+`"ecmascript"` chart's syntax at all is open (`q-syntax-check`): whatever
+is done must work in every binding, the wasm package and the command line.

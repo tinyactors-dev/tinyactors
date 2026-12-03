@@ -71,9 +71,9 @@
         <item>QuickJS's <code>chart_attach</code> and its module loader (<code>JS_SetModuleLoaderFunc2</code>)</item>
         <change>Each declared text compiled as a module under a name unique to the image; imports found in the image's table; the namespace read-only on the chart's object.</change>
       </surface>
-      <surface id="s-attach-refusal" breaking="behaviour">
+      <surface id="s-attach-refusal" breaking="yes">
         <item><code>ta_host_add_image</code>, <code>ta_host_create</code> and <code>ta_host_restore</code> refusing a chart whose datamodel the host lacks (<path>src/system/system.c:244-247</path>, <code>TA_ERROR_UNSUPPORTED</code> with no message)</item>
-        <change>The refusal names the chart and the datamodel (decision 15); see question <ref to="q-attach-message">q-attach-message</ref>.</change>
+        <change><code>ta_host_add_image</code> takes a struct with an optional error buffer; the refusal names the chart and the datamodel (decision 15; <ref to="q-attach-message">q-attach-message</ref>).</change>
       </surface>
     </product>
     <product name="the command line (tinyactors)">
@@ -313,7 +313,7 @@
         <now><code>TA_DATAMODEL_ECMASCRIPT_REALM_AUTO</code> (a <code>#define</code>, the default) chooses per chart; <code>--realm auto|isolated</code> on the command line; <code>ta-conform</code>'s <code>realm</code> takes <code>"auto"</code>.</now>
         <then><code>TA_DATAMODEL_ECMASCRIPT_REALM_SHARED</code> (0, the default) and <code>_ISOLATED</code> (1) are an enum, as <code>writing-c</code> asks of constants; the API description (<path>include/tinyactors_datamodel_ecmascript.api.json</path>) names them. <code>tinyactors run --realm shared|isolated</code>, its help and <path>docs/cli.md</path> say what each means. <code>ta-conform</code> takes <code>"shared"</code>. Every caller in the repository uses the new name.</then>
         <work>
-          <step>Rename in the header and the API JSON; make the constants an enum.</step>
+          <step>Rename in the header and the API JSON; make the constants an enum (decided, <ref to="q-realm-enum">q-realm-enum</ref>: no <code>#define</code>).</step>
           <step>Rename the command line's choice (<path>tools/tinyactors/program.c:131-155</path>) and its help, and <path>docs/cli.md:718-733</path>.</step>
           <step>Rename in <path>tools/conform/datamodel.c</path>; <code>git grep -n "REALM_AUTO\|realm auto\|\"auto\""</code> across core, the bindings and the suite, and move every caller.</step>
         </work>
@@ -424,12 +424,12 @@
         <reruns>tinyactors-core</reruns>
       </packet>
 
-      <packet id="b5-attach-message" status="todo" component="tinyactors-core" decisions="15" after="b1-image" surfaces="s-attach-refusal" commit="feat(core)">
+      <packet id="b5-attach-message" status="todo" component="tinyactors-core" decisions="15" after="b1-image" surfaces="s-attach-refusal" commit="refactor(core)!">
         <title>A chart whose datamodel the host lacks is refused by name</title>
         <now><code>bind_datamodels</code> (<path>src/system/system.c:244-247</path>) returns <code>TA_ERROR_UNSUPPORTED</code> with no message, from <code>ta_host_add_image</code>, <code>ta_host_create</code>'s images and <code>ta_host_restore</code>; <code>ta_host_add_image</code> has no error output (<path>include/tinyactors/host.h:151</path>).</now>
-        <then>The refusal names the chart and the datamodel: "chart <code>order</code> declares datamodel <code>node</code>, which this host does not register (it registers <code>ecmascript</code>)". The same channel carries a datamodel's own refusal at <code>chart_attach</code> (a <code>.mjs</code> declaration in a runtime's chart, a module's syntax error, a missing import), so every binding and the command line report them with one text.</then>
+        <then><code>ta_host_add_image</code> takes one struct with an optional error buffer the caller lends; <code>ta_host_create</code> and <code>ta_host_restore</code> write into the environment's. The refusal names the chart and the datamodel: "chart <code>order</code> declares datamodel <code>node</code>, which this host does not register (it registers <code>ecmascript</code>)". The same channel carries a datamodel's own refusal at <code>chart_attach</code> (a <code>.mjs</code> declaration in a runtime's chart, a module's syntax error, a missing import), so every binding and the command line report them with one text.</then>
         <work>
-          <step>Decide the channel (<ref to="q-attach-message">q-attach-message</ref>), change <code>ta_host_add_image</code> in place if it takes a struct, and move every caller.</step>
+          <step>Change <code>ta_host_add_image</code> in place to take one struct (the image, the segment out, and an optional <code>ta_buffer *error</code> the caller lends, as <code>ta_host_environment.error</code> is for <code>ta_host_create</code>), give <code>chart_attach</code> a way to write its message into it (decided, <ref to="q-attach-message">q-attach-message</ref>), and move every caller: core's tools, both bindings, the wasm module.</step>
           <step>A row in <path>docs/boundary.md</path> for the new output; a test per refusal.</step>
         </work>
         <done-when>
@@ -822,9 +822,9 @@
   </phases>
 
   <questions>
-    <question id="q-attach-message" blocks="b5-attach-message b3-load" status="open">
+    <question id="q-attach-message" blocks="b5-attach-message b3-load" status="decided">
       <ask>Decision 15 wants the attach refusal to name the chart and the datamodel, and decision 14's module refusals name files, but <code>ta_host_add_image(h, image, &amp;segment)</code> has no error output and <code>chart_attach</code> returns a status only. Where does the text go?</ask>
-      <option n="1" recommended="yes">Change <code>ta_host_add_image</code> in place to take a struct with an optional <code>ta_buffer *error</code>, as <code>ta_host_create</code>'s environment has (<code>environment-&gt;error</code>), and give <code>chart_attach</code> a way to write a message (the datamodel environment's error buffer). Costs: a breaking change of one host call and its callers, and the vtable entry's contract.</option>
+      <option n="1" recommended="yes">Decided (the maintainer, 2026-12-03). Change <code>ta_host_add_image</code> in place to take a struct with an optional <code>ta_buffer *error</code>, as <code>ta_host_create</code>'s environment has (<code>environment-&gt;error</code>), and give <code>chart_attach</code> a way to write a message (the datamodel environment's error buffer). Costs: a breaking change of one host call and its callers, and the vtable entry's contract.</option>
       <option n="2">Keep the status; each binding and the command line build the message by reading the image's chart datamodels (<code>ta_image_chart_datamodel</code>) after a refusal. Costs: the same text written in three places; module refusals (a missing import) cannot be named this way.</option>
     </question>
     <question id="q-syntax-check" blocks="c3-scripts c5-modules-quickjs" status="open">
@@ -832,9 +832,9 @@
       <option n="1" recommended="yes">Keep V8's check for <code>"ecmascript"</code> charts in this ADR's packets (they are ECMAScript either way), the engine's own for <code>"node"</code>; take opportunity 7 as its own packet later, which then removes V8's check.</option>
       <option n="2">Build opportunity 7 now (a core entry that compiles every expression, script and module of a portable chart with QuickJS, running nothing) and make both bindings' compile calls use it. Costs: a new core call and its row in <path>boundary.md</path>, before phase C.</option>
     </question>
-    <question id="q-realm-enum" blocks="a4-shared" status="open">
+    <question id="q-realm-enum" blocks="a4-shared" status="decided">
       <ask>The realm constants are <code>#define</code>s, which <code>writing-c</code> forbids; packet a4 renames them anyway. Does the rename also make them an enum (the field stays <code>uint32_t</code>)?</ask>
-      <option n="1" recommended="yes">Yes, in the same breaking change: the rename already breaks every caller.</option>
+      <option n="1" recommended="yes">Decided (the maintainer, 2026-12-03: "no #defines"). Yes, in the same breaking change: the rename already breaks every caller.</option>
       <option n="2">No: rename only; the enum is a separate cleanup.</option>
     </question>
   </questions>
