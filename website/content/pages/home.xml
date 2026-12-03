@@ -55,9 +55,7 @@
   <section id="updates">
     <heading>Deploy application logic in milliseconds</heading>
     <p>Load a compiled chart into the process that’s already running. New actors start on the new version. For actors already running, choose when to <link to="guide-migration" section="why-migrate">move them</link>.</p>
-    <figure src="../images/chart-deploy-flow.svg">
-      <description>The running host loads version 2. A new actor starts there, and messages to an existing actor still reach it on version 1. An explicit migration moves that actor to version 2 under the same address.</description>
-    </figure>
+    <p>The running host loads version 2. A new actor starts there, and messages to an existing actor still reach it on version 1. An explicit migration moves that actor to version 2 under the same address.</p>
     <p>In a <link to="guide-migration" section="load-time">Node.js benchmark</link>, at least 95 of 100 trials loaded a precompiled chart and started its first actor in under a millisecond. Moving existing actors is measured separately.</p>
     <actions>
       <action to="guide-migration">Read the migration guide</action>

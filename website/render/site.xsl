@@ -256,7 +256,6 @@
       </head>
       <!-- A page that is one application fills the window: its body has the class style/site.css lays out as an app page. -->
       <body>
-        <xsl:if test="$preview-path != '' and @id = 'home'"><xsl:attribute name="data-landing-preview"/></xsl:if>
         <xsl:if test="s:app"><xsl:attribute name="class">page--app</xsl:attribute></xsl:if>
         <a class="skip" href="#main">Skip to content</a>
         <xsl:call-template name="header">

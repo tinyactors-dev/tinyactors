@@ -142,36 +142,6 @@ main .ta-btn--primary {
   .hero__body > * {
     grid-column: 1;
   }
-
-  .hero__body::before,
-  .hero__body::after {
-    content: "";
-    grid-area: 1 / 2 / span 5;
-    place-self: center;
-    width: 100%;
-    aspect-ratio: 1;
-    pointer-events: none;
-  }
-
-  .hero__body::before {
-    border: 1px solid var(--field-rule);
-    border-radius: 48% 52% 43% 57%;
-    background:
-      radial-gradient(ellipse at center, transparent 56%, var(--field-rule) 56.3%, transparent 56.8%),
-      var(--field-plate);
-    transform: rotate(-12deg);
-  }
-
-  .hero__body::after {
-    width: 92%;
-    background: var(--field-pine);
-    mask: url("/assets/brand/logo-mark.svg") center / contain no-repeat;
-    transform: rotate(23deg);
-  }
-
-  :root[data-theme="dark"] .hero__body::after {
-    background: var(--field-leaf);
-  }
 }
 
 main .section {
@@ -281,17 +251,6 @@ main #updates {
   background: #182f23;
 }
 
-#updates .figure__scroll {
-  width: 100%;
-  max-width: 38rem;
-  border-color: var(--field-inverse-rule);
-}
-
-#updates .figure__caption {
-  max-width: 43em;
-  margin-top: .5rem;
-}
-
 main #runtimes,
 main #tools {
   padding-bottom: clamp(2rem, 4vw, 4rem);
@@ -357,7 +316,7 @@ main #start {
     align-items: start;
   }
 
-  #updates .figure {
+  #updates .field-guide-motion--deploy {
     grid-area: 1 / 2 / span 3;
   }
 
@@ -374,21 +333,6 @@ main #start {
 
   .hero__body > .hero__headline {
     max-width: 14ch;
-  }
-
-  .hero__body::after {
-    content: "";
-    z-index: -1;
-    position: absolute;
-    top: -1.6rem;
-    right: 0;
-    width: clamp(8rem, 32vw, 14rem);
-    aspect-ratio: 1;
-    background: var(--field-muted);
-    mask: url("/assets/brand/logo-mark.svg") center / contain no-repeat;
-    transform: rotate(23deg);
-    opacity: .14;
-    pointer-events: none;
   }
 
   #tools .features {
@@ -411,13 +355,6 @@ main #start {
 
   #tools .features {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (forced-colors: active) {
-  .hero__body::before,
-  .hero__body::after {
-    display: none;
   }
 }
 
@@ -465,8 +402,6 @@ main #start {
 }
 :is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .motion-playback input { accent-color: var(--field-muted); }
 
-.hero__body:has(> .field-guide-motion--ant)::before,
-.hero__body:has(> .field-guide-motion--ant)::after { display: none; }
 .hero:has(> .field-guide-anthill-backdrop) {
   position: relative;
   isolation: isolate;
@@ -622,7 +557,6 @@ main #start {
   font: 600 1.15rem/1.2 var(--font-sans);
 }
 
-#updates .figure:has(.field-guide-motion--deploy[data-ready]) > .figure__scroll { display: none; }
 .field-guide-motion--deploy .deploy-plate { display: block; width: 100%; }
 .field-guide-motion--deploy .deploy-host {
   fill: var(--vellum-50);
@@ -648,7 +582,7 @@ main #start {
 .field-guide-motion--deploy .deploy-caption { font-family: var(--font-mono); font-size: .85rem; justify-content: center; text-align: center; }
 
 @media (min-width: 880px) {
-  .hero__body:has(> .field-guide-motion--ant) { grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); column-gap: clamp(1.65rem, 4vw, 3.25rem); }
+  .hero__body { grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); column-gap: clamp(1.65rem, 4vw, 3.25rem); }
   .hero__body > .field-guide-motion--ant { grid-area: 1 / 2 / span 5; }
 }
 @media (min-width: 980px) {

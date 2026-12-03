@@ -176,6 +176,8 @@ module Website
   # to an old voice file lands on its successor or, for the voice that
   # covered three kinds, on the index.
   MOVED = {
+    '/preview/landing' => '/',
+    '/preview/landing/' => '/',
     '/preview/designs' => '/',
     '/preview/designs/' => '/',
     '/preview/designs/*' => '/',

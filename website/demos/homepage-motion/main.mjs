@@ -49,17 +49,16 @@ async function exhibit(name, selector, position, title, scene, options = {}, con
   }
 }
 
-const preview = document.body.hasAttribute('data-landing-preview');
 const chart = asset('connection.scxml', 'text');
 const reconnect = Promise.all([asset('capture.json'), chart])
   .then(([trace, chartText]) => ({ trace, chartText, seconds: 15 }));
-const capacity = Promise.all([asset('websocket-capacity.json'), preview ? chart : null])
+const capacity = Promise.all([asset('websocket-capacity.json'), chart])
   .then(([benchmark, introChart]) => ({
-    seconds: preview ? 36 : 24, openingSeconds: 13, fillSeconds: 9, drafting: true, introChart,
+    seconds: 36, openingSeconds: 13, fillSeconds: 9, drafting: true, introChart,
     memoryBenchmark: { ...benchmark, href: new URL('websocket-capacity.json', import.meta.url) },
   }));
 const property = asset('property-capture.json').then(recording => ({
-  recording, seconds: 21, bookmarks: true, explainWindow: preview,
+  recording, seconds: 21, bookmarks: true, explainWindow: true,
   rule: 'Each disconnect starts a new 30-second retry window',
 }));
 
@@ -68,7 +67,7 @@ const results = await Promise.allSettled([
   exhibit('reconnect', '#use-cases .features', 'afterend', 'WebSocket reconnect', reconnectScene, reconnect, true),
   exhibit('capacity', '#capacity .section__body', 'beforeend', 'Actors in one process', capacityScene, capacity),
   exhibit('property', '#simulation .section__body', 'afterend', 'Property testing', propertyScene, property),
-  exhibit('deploy', '#updates .figure__scroll', 'afterend', 'Deploy application logic', deploymentScene),
+  exhibit('deploy', '#updates .prose', 'afterend', 'Deploy application logic', deploymentScene),
 ]);
 for (const result of results) {
   if (result.status === 'rejected') console.error(result.reason);
