@@ -205,7 +205,7 @@
   </nav>
 
   <pages>
-    <page src="pages/home.xml"/>
+    <page src="pages/home.xml" preview-path="/preview/landing/"/>
     <page src="pages/preview-simulation.xml"/>
     <page src="pages/preview-reminders.xml"/>
     <page src="pages/docs.xml"/>

@@ -81,3 +81,16 @@
   .capacity-process-label { font-size: 22px; }
   .capacity-caption { min-height: 4.875rem; }
 }
+
+.capacity-intro-chart {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--motion-rule);
+  background: var(--motion-paper);
+  transform-origin: center;
+  pointer-events: none;
+}
+.capacity-intro-chart scxml-view { display: block; }

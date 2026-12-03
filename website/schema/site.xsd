@@ -44,6 +44,14 @@
                 <xs:annotation><xs:documentation>A page file, relative to site.xml.</xs:documentation></xs:annotation>
                 <xs:complexType>
                   <xs:attribute name="src" type="path" use="required"/>
+                  <xs:attribute name="preview-path">
+                    <xs:annotation><xs:documentation>Optional second address for reviewing a page's presentation. It uses the same content and canonical address and is excluded from discovery.</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:token">
+                        <xs:pattern value="/preview/[a-z0-9-]+/"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
                 </xs:complexType>
               </xs:element>
             </xs:sequence>

@@ -62,7 +62,7 @@ function sendPacket(lane, progress) {
 }
 
 export function propertyScene(host, {
-  seconds = 26, recording, rule = 'Give every reconnect 30 seconds', bookmarks = false,
+  seconds = 26, recording, rule = 'Give every reconnect 30 seconds', bookmarks = false, explainWindow = false,
 } = {}) {
   const { deadline, cases, steps, smallest, failure } = recording;
   const failIndex = cases.findIndex(({ result }) => result.failed);
@@ -109,13 +109,26 @@ export function propertyScene(host, {
   track.append(node('span', '', 'Events'), node('span', '', 'WebSocket chart'), node('span', '', `Check at ${deadline}s`));
   const lanes = node('div', 'pt-lanes');
   const wires = node('div', 'pt-processor');
+  if (explainWindow) wires.append(node('span', 'pt-processor-outcome', 'Went offline'));
   lanes.append(wires);
   const tests = cases.map(({ inputs }) => testLane(inputs));
   const candidate = testLane();
   candidate.row.classList.add('pt-lane--candidate');
   lanes.append(...tests.map(lane => lane.row), candidate.row);
   const status = node('div', 'pt-takeaway');
-  if (bookmarks) {
+  const end = deadline + failure.remaining;
+  const secondDrop = smallest.at(-1).at;
+  if (explainWindow) {
+    status.classList.add('pt-takeaway--window');
+    status.append(node('p', 'pt-window-setup', `The socket drops again at ${secondDrop}s. If it still hasn’t connected at ${end}s, it can stop trying.`));
+    const result = node('dl', 'pt-window-result');
+    const expected = node('div', 'pt-window-expected');
+    expected.append(node('dt', '', 'Expected at ' + deadline + 's'), node('dd', '', 'Still trying to reconnect'));
+    const actual = node('div', 'pt-window-actual');
+    actual.append(node('dt', '', 'Actual at ' + deadline + 's'), node('dd', '', `Gave up ${failure.remaining}s early`));
+    result.append(expected, actual);
+    status.append(result);
+  } else if (bookmarks) {
     status.append(
       node('strong', 'pt-failure-gap', `${failure.remaining} seconds early`),
       node('p', '', `The first timer fires at ${deadline}s. The second reconnect has until ${deadline + failure.remaining}s.`),
@@ -124,10 +137,9 @@ export function propertyScene(host, {
     status.append(node('p', '', `The first timer ends the second reconnect ${failure.remaining}s early.`));
   }
   const timers = node('div', 'pt-timers');
-  const end = deadline + failure.remaining;
   for (const [label, start, stop] of [
-    ['First timer', smallest[0].at, deadline],
-    ['Second timer', smallest.at(-1).at, end],
+    [explainWindow ? 'Old timer' : 'First timer', smallest[0].at, deadline],
+    [explainWindow ? 'New window' : 'Second timer', secondDrop, end],
   ]) {
     const row = node('div', 'pt-timer');
     const rail = node('div', 'pt-timer-rail');
@@ -138,8 +150,9 @@ export function propertyScene(host, {
     timers.append(row);
   }
   status.append(timers);
-  lanes.append(status);
+  if (!explainWindow) lanes.append(status);
   board.append(track, lanes);
+  if (explainWindow) board.append(status);
   root.append(head, board);
 
   let activeShrink;
@@ -185,6 +198,7 @@ export function propertyScene(host, {
     candidate.row.hidden = !reducing;
     if (!reducing) {
       board.removeAttribute('data-focused');
+      board.removeAttribute('data-window-result');
       status.hidden = true;
       return;
     }
@@ -192,6 +206,7 @@ export function propertyScene(host, {
     candidate.row.style.opacity = focus;
     board.setAttribute('data-focused', '');
     status.hidden = !finished;
+    if (explainWindow) board.toggleAttribute('data-window-result', finished);
     const key = finished ? 'done' : trial ? Math.floor(progress) : 'zoom';
     if (key !== activeShrink) {
       activeShrink = key;

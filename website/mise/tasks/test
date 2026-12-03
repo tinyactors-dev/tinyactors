@@ -114,6 +114,7 @@ preview_paths = Website.documents.filter_map do |document|
   tag = document.read[/<page\s[^>]+>/]
   tag[/\spath="([^"]+)"/, 1] if tag&.match?(/\spreview="(?:true|1)"/)
 end
+preview_paths.concat(Website::CONTENT.join('site.xml').read.scan(/\spreview-path="([^"]+)"/).flatten)
 markdown.each do |html, md|
   name = md.relative_path_from(Website::SITE)
   url = "#{origin}/#{name}"

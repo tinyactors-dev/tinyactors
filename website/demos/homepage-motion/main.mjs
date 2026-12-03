@@ -49,14 +49,18 @@ async function exhibit(name, selector, position, title, scene, options = {}, con
   }
 }
 
-const reconnect = Promise.all([asset('capture.json'), asset('connection.scxml', 'text')])
+const preview = document.body.hasAttribute('data-landing-preview');
+const chart = asset('connection.scxml', 'text');
+const reconnect = Promise.all([asset('capture.json'), chart])
   .then(([trace, chartText]) => ({ trace, chartText, seconds: 15 }));
-const capacity = asset('websocket-capacity.json').then(benchmark => ({
-  seconds: 24, openingSeconds: 13, fillSeconds: 9, drafting: true,
-  memoryBenchmark: { ...benchmark, href: new URL('websocket-capacity.json', import.meta.url) },
-}));
+const capacity = Promise.all([asset('websocket-capacity.json'), preview ? chart : null])
+  .then(([benchmark, introChart]) => ({
+    seconds: preview ? 36 : 24, openingSeconds: 13, fillSeconds: 9, drafting: true, introChart,
+    memoryBenchmark: { ...benchmark, href: new URL('websocket-capacity.json', import.meta.url) },
+  }));
 const property = asset('property-capture.json').then(recording => ({
-  recording, seconds: 21, bookmarks: true, rule: 'Each disconnect starts a new 30-second retry window',
+  recording, seconds: 21, bookmarks: true, explainWindow: preview,
+  rule: 'Each disconnect starts a new 30-second retry window',
 }));
 
 const results = await Promise.allSettled([

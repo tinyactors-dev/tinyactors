@@ -71,6 +71,18 @@
         <xsl:apply-templates select="."/>
       </xsl:result-document>
     </xsl:for-each>
+    <xsl:for-each select="$site/s:pages/s:page[@preview-path]">
+      <xsl:variable name="preview-path" select="string(@preview-path)"/>
+      <xsl:variable name="page" select="doc(resolve-uri(@src, base-uri($site)))/s:page"/>
+      <xsl:result-document href="{f:file($preview-path)}" method="html" html-version="5">
+        <xsl:apply-templates select="$page">
+          <xsl:with-param name="preview-path" select="$preview-path"/>
+        </xsl:apply-templates>
+      </xsl:result-document>
+      <xsl:result-document href="{f:md-file($preview-path)}" method="text">
+        <xsl:sequence select="f:page-md($page)"/>
+      </xsl:result-document>
+    </xsl:for-each>
     <xsl:result-document href="sitemap.xml" method="xml" indent="yes">
       <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
         <xsl:for-each select="$pages[not(@path = '/404') and not(@preview = ('true', '1'))]">
@@ -167,16 +179,17 @@
   <!-- ===================================================== a page -->
 
   <xsl:template match="s:page">
+    <xsl:param name="preview-path" as="xs:string" select="''"/>
     <html lang="en">
       <head>
         <meta charset="utf-8"/>
         <meta name="viewport" content="width=device-width, initial-scale=1"/>
         <title>{normalize-space(s:title)}</title>
         <meta name="description" content="{normalize-space(s:description)}"/>
-        <xsl:if test="@preview = ('true', '1')"><meta name="robots" content="noindex"/></xsl:if>
+        <xsl:if test="$preview-path != '' or @preview = ('true', '1')"><meta name="robots" content="noindex"/></xsl:if>
         <xsl:if test="not(@path = '/404')">
           <link rel="canonical" href="{$origin}{@path}"/>
-          <link rel="alternate" type="text/markdown" href="{f:md-path(@path)}"/>
+          <link rel="alternate" type="text/markdown" href="{f:md-path(($preview-path[. != ''], @path)[1])}"/>
         </xsl:if>
         <xsl:for-each select="f:feed-page(.)">
           <link rel="alternate" type="application/atom+xml" href="{f:feed-path(.)}" title="{normalize-space(s:title)}"/>
@@ -243,6 +256,7 @@
       </head>
       <!-- A page that is one application fills the window: its body has the class style/site.css lays out as an app page. -->
       <body>
+        <xsl:if test="$preview-path != '' and @id = 'home'"><xsl:attribute name="data-landing-preview"/></xsl:if>
         <xsl:if test="s:app"><xsl:attribute name="class">page--app</xsl:attribute></xsl:if>
         <a class="skip" href="#main">Skip to content</a>
         <xsl:call-template name="header">

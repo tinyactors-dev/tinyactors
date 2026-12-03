@@ -1,10 +1,11 @@
+import { liveChart } from '/assets/components/live-chart.mjs';
 import { clamp, controller, ease, node, stage, svg } from './motion.mjs';
 import { capacityTerminalMark, draftingLayerMark } from './capacity-icons.mjs';
 
 const actorRoles = [
-  { icon: 'socket', tone: 'pine' },
-  { icon: 'request', tone: 'ochre' },
-  { icon: 'subscription', tone: 'slate' },
+  { icon: 'socket', tone: 'pine', label: 'WebSocket connection', job: 'Tracks whether the browser is connected or reconnecting.' },
+  { icon: 'request', tone: 'ochre', label: 'HTTP request lifecycle', job: 'Tracks each request until the response is ready.' },
+  { icon: 'subscription', tone: 'slate', label: 'Redis connection', job: 'Maintains the subscription that supplies live updates.' },
 ];
 const icons = {
   browser: 'M3 5H29V26H3ZM3 11H29M7 8H8M10 8H11M14 8H15M8 17L11 20L8 23M15 23H22',
@@ -132,16 +133,47 @@ function connectProcess(parent, drafting) {
   };
 }
 
+const introductionSeconds = 12;
+
+function capacityIntroduction(picture, chartText) {
+  const panel = svg('foreignObject', { x: 235, y: 7, width: 230, height: 360 });
+  const diagram = node('div', 'capacity-intro-chart');
+  const chart = liveChart(chartText, diagram);
+  chart.show('online');
+  panel.append(diagram);
+  picture.append(panel);
+  const label = diagramLabel('', 350, 384, 'capacity-process-label');
+  picture.append(label);
+  let current = -1;
+  return (time, actorIndex, title) => {
+    const fold = ease((time - 2.45) / 1.3);
+    const alpha = 1 - ease((time - 3.05) / .64);
+    panel.style.visibility = alpha ? 'visible' : 'hidden';
+    diagram.style.opacity = String(alpha);
+    diagram.style.transform = `translateY(${-45 * fold}px) perspective(520px) rotateX(${57 * fold}deg) rotateZ(${45 * fold}deg) scale(${lerp(1, .52, fold)})`;
+    label.style.opacity = String(1 - ease((time - 11.85) / .15));
+    if (actorIndex !== current) {
+      label.textContent = title;
+      current = actorIndex;
+    }
+  };
+}
+
 /** Three actors pass messages for a session, which is the unit repeated in one process. */
 export function capacityScene(host, {
   seconds = 19, depth = 6, connection = 'WebSocket session', openingSeconds = seconds * .79,
-  fillSeconds, drafting = false, memoryBenchmark,
+  fillSeconds, drafting = false, memoryBenchmark, introChart,
 } = {}) {
   if (!Number.isInteger(depth) || depth < 2 || depth > 10) throw new RangeError('Use a cube depth of 2–10');
   const root = stage(host, 'capacity', 'WebSocket, request-response and Redis subscription actors combine into one session. Many browsers keep separate sessions in the same process, exchanging messages through the process and with Redis.');
   const picture = svg('svg', { class: 'capacity-illustration', viewBox: '65 0 570 420', 'aria-hidden': 'true' });
   const exploded = svg('g');
-  const routes = track(exploded, [
+  const routes = track(exploded, introChart ? [
+    'M157 135H216L230 142H350L390 163',
+    'M390 163H484L500 179V252L479 276H350',
+    'M350 276L309 253H245L232 240V226L249 209H350',
+    'M350 209L391 232H516L535 282H553',
+  ] : [
     'M157 135H216L230 142H350L390 163',
     'M390 163H466L478 175V179L466 191H398L350 209',
     'M350 209L390 232H473L485 244V252L473 264H412L350 276',
@@ -152,7 +184,8 @@ export function capacityScene(host, {
   exploded.append(browser, redis);
 
   const stack = svg('g');
-  const actors = actorRoles.slice().reverse().map(({ icon, tone }) => {
+  const orderedRoles = introChart ? [actorRoles[0], actorRoles[2], actorRoles[1]] : actorRoles;
+  const actors = orderedRoles.slice().reverse().map(({ icon, tone }) => {
     const body = prism(`capacity-actor capacity-actor--${tone}`);
     const mark = drafting ? draftingLayerMark(icon) : symbol(icon);
     const markFrame = svg('g');
@@ -191,6 +224,7 @@ export function capacityScene(host, {
   const frameLabel = diagramLabel('One application process', centerX, 387, 'capacity-process-label');
   process.append(frameLabel);
   picture.append(process, exploded);
+  const introduce = introChart && capacityIntroduction(picture, introChart);
   const footer = node('div', 'motion__footer capacity-caption');
   const caption = node('span');
   const key = drafting || memoryBenchmark ? node('strong', 'capacity-layer-key') : null;
@@ -206,8 +240,13 @@ export function capacityScene(host, {
   let visibleUnits = units.length;
   let previousCaption;
   return controller(seconds, progress => {
-    // Keep the original close-up timing and leave five seconds to read the live network.
-    const t = clamp(progress * seconds / openingSeconds);
+    const elapsed = progress * seconds;
+    const introducing = introduce && elapsed < introductionSeconds;
+    const time = Math.max(0, elapsed - (introduce ? introductionSeconds : 0));
+    const t = clamp(time / openingSeconds);
+    const roleIndex = elapsed < 4.8 ? 0 : elapsed < 7.7 ? 1 : 2;
+    const role = orderedRoles[roleIndex];
+    if (introduce) introduce(elapsed, roleIndex, role.label);
     const pack = ease((t - .47) / .12);
     const pullBack = ease((t - .59) / .12);
     const showShell = ease((t - .62) / .15);
@@ -216,16 +255,18 @@ export function capacityScene(host, {
     const top = lerp(186, firstCellY, pullBack);
     const marks = 1 - ease((t - .52) / .07);
     actors.forEach(({ group, markFrame, project }, i) => {
-      const shown = ease((t - .04 - i * .06) / .07);
+      const shown = introducing
+        ? ease((elapsed - [2.7, 4.8, 7.7][i]) / .46)
+        : introduce ? 1 : ease((t - .04 - i * .06) / .07);
       const y = lerp(142 + i * 67, top + i * lerp(13, cell / 3, pullBack), pack);
       project(centerX, y - (1 - shown) * 13, actorWidth, actorHeight);
       markFrame.setAttribute('transform', `translate(${centerX} ${y + (drafting ? 5 : -1)})`);
-      markFrame.style.opacity = String(marks);
+      markFrame.style.opacity = String(introducing && i === 0 ? ease((elapsed - 3.05) / .65) : marks);
       group.style.opacity = String(shown * (1 - ease((t - .685) / .027)));
     });
 
     routes.group.style.opacity = String(fade(t, .11, .13, .45, .05));
-    browser.style.opacity = String(1 - ease((t - .46) / .06));
+    browser.style.opacity = String(introducing ? 0 : 1 - ease((t - .46) / .06));
     redis.style.opacity = String(fade(t, .135, .09, .45, .06));
     drawPacket(request, routes, (t - .105) / .177, fade(t, .105, .02, .278, .017));
     updates.forEach((packet, i) => {
@@ -235,10 +276,10 @@ export function capacityScene(host, {
 
     const fill = fillSeconds === undefined
       ? ease((t - .715) / .22)
-      : clamp((progress * seconds - openingSeconds * .715) / fillSeconds);
+      : clamp((time - openingSeconds * .715) / fillSeconds);
     process.style.opacity = String(ease((t - .62) / .09));
     shell.group.style.opacity = frameLabel.style.opacity = String(showShell);
-    network.render(ease((t - .71) / .12), progress * seconds);
+    network.render(ease((t - .71) / .12), time);
 
     const count = t < .69 ? 0 : Math.max(1, Math.round(fill * units.length));
     for (let i = Math.min(count, visibleUnits); i < Math.max(count, visibleUnits); i++) {
@@ -247,10 +288,12 @@ export function capacityScene(host, {
     if (count === 1) units[0].style.opacity = String(ease((t - .69) / .02));
     if (count > 1) units[0].style.opacity = '1';
     const showMemory = benchmark && t >= .69;
-    const currentCaption = t < .47 ? 'WebSocket · request / response · Redis subscription'
+    const currentCaption = introducing ? role.job
+      : t < .47 ? (introduce ? 'WebSocket · Redis subscription · HTTP request' : 'WebSocket · request / response · Redis subscription')
       : showMemory ? 'WebSocket benchmark' : t < .71 ? `One ${connection}` : 'New connections add more sessions';
     if (previousCaption !== currentCaption) {
-      if (key) key.textContent = showMemory ? 'Small actors make room for more sessions' : 'Each layer is a statechart-backed actor';
+      if (key) key.textContent = introducing ? `Layer ${roleIndex + 1} of 3`
+        : showMemory ? 'Small actors make room for more sessions' : 'Each layer is a statechart-backed actor';
       if (showMemory) caption.replaceChildren(benchmark, ' in Node.js.');
       else caption.textContent = currentCaption;
       if (showMemory) footer.insertBefore(population, caption);
