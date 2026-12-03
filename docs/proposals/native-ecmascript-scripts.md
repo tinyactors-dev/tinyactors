@@ -1,32 +1,116 @@
-# The native "ecmascript" datamodel: scripts without a quadratic analysis
+# The native "ecmascript" datamodel: scripts as JavaScript runs them
 
 **Status:** Proposed
 
 **Touches:** tinyactors-napi (`src/datamodel/realm.js`, `src/datamodel/datamodel.c`,
-`src/compile.c`, `wasm/lib/datamodel.mjs`, `wasm/lib/compile.mjs`, `wasm/lib/realms.mjs`,
-the tests that `AGENTS.md` names for scripts, the README and `docs/guide/`)
+`src/datamodel/realms.c`, `src/compile.c`, `wasm/lib/datamodel.mjs`, `wasm/lib/compile.mjs`,
+`wasm/lib/realms.mjs`, the tests that `AGENTS.md` names for scripts, the README and `docs/guide/`)
 
-## Whom it serves, who pays, what is out of scope
+## The goal
 
-- **Served first:** the application developer on Node.js, Bun or a page
-  whose charts carry real JavaScript, such as a chart-level
-  `<script src="policy.js">` of a few thousand lines. Today such a chart
-  takes seconds to compile, and seconds again for each host that attaches
-  it. The second group is the maintainers, because `mise run test` pays
-  the same cost.
-- **What answers them today:** the `{datamodel: "quickjs"}` option. It
-  attaches the same image in 0.45 s, against 31 to 33 s on the native
-  datamodel (measured below). That is a workaround, not an answer:
-  `"native"` is the default.
-- **Who pays:**
-  - Option A changes about 40 lines in `realm.js` and nothing in the API.
-  - Option B changes what a script means, the warnings the compile call
-    gives, and up to ten named tests. It may also add memory for each chart.
-- **Out of scope:**
-  - quickjs, which stays the sandbox for untrusted charts.
-  - The Python binding, whose rewrite already decides declarations at
-    compile time.
-  - Core: no request to core.
+The goal is to make the native datamodel radically simpler and to give
+it the meaning a JavaScript developer already expects. Today the binding
+works out what each script declares by parsing it again, and then makes
+each kind of declaration mean something of its own:
+
+- functions become helpers on a prototype for each chart;
+- a `var` becomes a variable of the session, copied in and out of the
+  scope around each run;
+- `let`, `const` and `class` are refused;
+- the compile call warns about all three.
+
+None of this is how JavaScript behaves anywhere else, and the analysis
+that supports it costs seconds for each chart (below). This proposal
+removes the analysis and the meanings built on it. JavaScript decides
+what a script declares, as it does on a page.
+
+## The design (recommended)
+
+1. **An image is a page.** The chart-level `<script>`s of the charts in
+   one image run once, in order, as global code, in a context the image
+   owns on that host. This is what several `<script>` tags on one page
+   do. Their functions, `var`s, `let`s and `class`es are globals that
+   every expression of those charts sees. The engine knows them; nobody
+   parses for them.
+2. **Then the page's globals are frozen.** Each name the scripts added is
+   made `writable: false, configurable: false`. A session that assigns to
+   one gets a `TypeError` (its `error.execution`). The state of a session
+   lives in `<data>` only, which is what hibernation, migration and
+   snapshots carry. A chart-level `var count = 0` that a chart expected
+   to count with fails loudly at its first write, not silently later.
+3. **Every other script and every expression** is a strict function
+   inside `with (scope)`, as expressions are now. A script's top-level
+   declarations are its own for that run, as in any function. `<data>`
+   is read and written through the scope, and an undeclared assignment
+   throws.
+4. **The compile call checks syntax only.** `advice`, its warnings and
+   `{warningsAsErrors}`'s use for them go.
+5. **quickjs stays the conformant, sandboxed ECMAScript datamodel,** for
+   untrusted charts and for charts that need SCXML's script semantics to
+   the letter (W3C 303, statements that run for each session).
+
+What this deletes:
+
+- `declarations`, `refusal`, `advice` and `script`'s head and tail
+  (`realm.js:222-330`);
+- the copying of a script's `var`s into the scope and back out;
+- the chart's helper prototype in `shape`;
+- `ta_napi_chart_scripts` (`datamodel.c:182-230`);
+- the vars a blob, a snapshot and a migration carry beside `<data>`;
+- the compile call's declaration warnings.
+
+A host keeps one context for itself and the values it copies, plus one
+context for each image whose charts have chart-level scripts.
+
+Spike (`spike5.mjs`, node 22 and bun 1.4, 2026-12-03):
+
+| Check | node | bun |
+|---|---|---|
+| W3C 302, 304: a chart-level `var Var1 = 1`, read in a condition | passes | passes |
+| W3C 452: a chart-level function used as `new testobject()` | passes | passes |
+| A session assigns to a chart's global | `TypeError` | `TypeError` |
+| An undeclared assignment in a script | `ReferenceError` | `ReferenceError` |
+| A script's top-level `var` | local to the run | local to the run |
+| W3C 303: `<data Var1>`, `<assign Var1=2>`, a script's `var Var1 = 1`, then `Var1 == 1` | **fails** (stays 2) | **fails** |
+| A second version of a chart in the same context | refused (`SyntaxError`) | refused (`TypeError`) |
+| Heap for each page with a small script | 135 KB | 21 KB |
+
+The last two rows are why each image gets a page of its own, rather than
+the host sharing one. A new version of a chart is a new image, and it
+must be able to declare the same helper names while the old version's
+sessions still run.
+
+### What it costs and who pays
+
+- **The application developer:**
+  - The meaning of a script changes. A script's top-level `var` is no
+    longer a variable of the session.
+  - A chart-level script's statements run once for each image, not once
+    for each session.
+  - `let`, `const` and `class` work.
+  - Objects held in frozen globals stay mutable, so sessions can still
+    share state through one. This is documented as a mistake that
+    hibernation and snapshots do not carry.
+- **Memory:** one context for each image with chart-level scripts, on
+  each host. That is 135 KB on node and 21 KB on bun with a small
+  script, and 173 KB and 82 KB with policy.js run (`spike.mjs`). On a
+  page it is a hidden iframe, about 600 KB (`wasm/lib/realms.mjs`). An
+  image without chart-level scripts costs nothing extra.
+- **Values:** an expression of an image runs in that image's context, so
+  a value crossing between two images' sessions is copied with the
+  receiving context's constructors. This is the rule that already holds
+  between the host's context and the application's realm. Unverified:
+  how much code that adds in `rows.c` and `datamodel.mjs`.
+- **Restore:** a restore runs the page's scripts again. A script that
+  reads the clock or a random number at its top level gives the restored
+  host other constants.
+- **Conformance:** W3C 303 fails on the native datamodel, and goes into
+  the binding's documented deviations. quickjs passes it. The other
+  script tests (301, 302, 304, 452, 456) pass.
+- **Tests:** the ten that `tinyactors-napi/AGENTS.md` names under "A
+  script's top-level declarations" are rewritten for the new meaning,
+  and the rule's text with them.
+- **Out of scope:** quickjs; the Python binding; core.
 
 ## The problem
 
@@ -83,7 +167,7 @@ Each of these steps needs to know the declarations without running the
 script. That is why `declarations` was introduced, and why it parses by
 trial.
 
-## Option A (recommended): ask the engine first, keep the meaning
+## Option A: keep the meaning, make the analysis fast
 
 An engine lists a script's declarations itself when it instantiates the
 script as global code, before the first statement runs. The new analysis
@@ -155,10 +239,10 @@ Costs and gaps:
   Unicode escape (`var a\u0062 = 1`) is not found today; the engine
   finds it as `ab`.
 
-## Option B: chart scripts as global code, executable scripts local
+## Option B: as the design, with one context for each chart
 
-This is the direction that "make what is free in the engine free" points
-to:
+The first version of this proposal had a context for each chart instead
+of each image:
 
 - A **chart-level script** runs once for each chart, as real global code,
   in a context that the chart owns. The engine knows its declarations
@@ -193,9 +277,8 @@ What it costs, and what breaks:
 | Frozen names | Objects held in them stay mutable, so two sessions of a chart can still share mutable state through a helper's object. |
 | Tests to change (`tinyactors-napi/AGENTS.md`, "A script's top-level declarations") | Of the ten the rule names (`datamodel.test.mjs` five, `compile.test.mjs`, `hibernation.test.mjs` two, `snapshot.test.mjs`, `migration.test.mjs`), up to ten; two look unchanged ("a function a script of executable content declares is that run's", "helpers … are their chart's alone"). Plus the README and the rule's text. |
 
-Option B is a change of meaning, and of the compile call's output, so it
-is the maintainer's to decide. It also does not need to happen for the
-measured problem: option A removes that problem and changes no behaviour.
+A page for each image costs less, and it matches what one compile of
+several charts is.
 
 ## Option C: make quickjs the default
 
@@ -207,26 +290,23 @@ applies to both datamodels.
 
 ## Decisions
 
-1. **Replace `declarations` with the engine's own declaration
-   instantiation, memoized by source text** (option A).
-   *Recommended.* It costs about 60 lines in `realm.js` (the fast path
-   and its two fallbacks), a test that the new and old analyses agree on
-   the suite's scripts, policy.js and the refutation's 33 inputs, and one
-   open question for the wasm package on a page.
-2. Option A, plus option B's meaning for executable scripts only
-   (top-level declarations local to the run). This makes W3C 303 fail on
-   the native datamodel, which then needs an entry in the binding's
-   deviations; quickjs still passes.
-3. Option B whole: chart-level scripts as frozen global code in a
-   context for each chart. It costs 82 to 173 KB a chart on each host, or
-   about 600 KB on a page, has the trade-offs in the table above, and
-   changes up to ten tests.
+1. **The design: an image is a page, its globals frozen, other scripts
+   local, the analysis gone** (recommended). It changes what a script
+   means and the compile call's output, deletes the analysis and the code
+   built on it, costs a context for each scripted image on each host, and
+   documents W3C 303 as a deviation of the native datamodel.
+2. Option A: keep today's meaning and make the analysis fast, with a
+   fast path and two fallbacks. It changes no behaviour, adds about 60
+   lines, and keeps everything the design deletes. It could ship first as
+   a stopgap, but every line of it goes when decision 1 lands.
+3. Option C: make quickjs the default.
 4. Leave it, and document `{datamodel: "quickjs"}` for charts with large
    scripts.
 
 ## Refutation
 
-A fresh agent checked this proposal against the code on 2026-12-03 and
+A fresh agent checked the first version of this proposal, whose
+recommendation was option A, against the code on 2026-12-03 and
 compared option A with `declarations` on 33 inputs under node and bun
 (`refute/cmp.mjs`, in the same scratch directory).
 
@@ -257,6 +337,7 @@ compared option A with `declarations` on 33 inputs under node and bun
   - `spike3.mjs` is option A.
   - `spike4.mjs` is `realm.js`'s `declarations`, copied and timed.
   - `refute/cmp.mjs` is the refutation's comparison.
+  - `spike5.mjs` is the design.
   - `spike.mjs` and `spike2.mjs` are option B: the contexts' memory, a
     sloppy against a strict `with`, and the freeze.
 - Code: the paths above, read at `e361833c`.
