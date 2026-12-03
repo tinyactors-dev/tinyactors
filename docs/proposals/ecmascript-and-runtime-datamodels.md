@@ -1,8 +1,9 @@
 # "ecmascript" is QuickJS; each runtime has a datamodel of its own
 
 **Status:** Accepted (2026-12-03). The maintainer decided the principle and
-decisions 1 to 7 below. Decision 4's mechanism was revised after a fresh
-agent's refutation ("Refutation of decision 4"). Six smaller questions are
+decisions 1 to 7 below, and decisions 8 to 11 from the first open
+questions. Decision 4's mechanism was revised after a fresh
+agent's refutation ("Refutation of decision 4"). Three smaller questions are
 still open, each with a recommendation ("Open questions"). The work has not started. The options
 considered before the principle are kept in "Discarded alternatives".
 
@@ -73,7 +74,8 @@ chart.
    `datamodel` attribute picks one. Python's host already works this way.
 2. **A runtime's datamodel is named for the runtime:**
    - `"node"`, for Node.js and Bun, which share the API (`@tinyactors/node`);
-   - `"browser"`, for `@tinyactors/wasm`;
+   - `"browser"`, for `@tinyactors/wasm`, which registers the same
+     datamodel as `"node"` too (decision 10);
    - `"python"`, for `tinyactors`;
    - `"cloudflare"`, later.
 
@@ -94,7 +96,7 @@ chart.
    `Host(charts, modules={"pricing": pricing})`. A chart calls a module's
    function by its name, `cond="pricing.total(order) > 100"`, and the
    function runs with the evaluating session as `this`. In Python the
-   session is its first parameter (open question b).
+   session is its first parameter (decision 9).
    - **A module is a namespace of free functions:** its own enumerable
      properties whose values are functions. A class instance whose
      methods use `this` for their own state is not a module, because
@@ -190,28 +192,35 @@ chart.
    Which one is decided when it is built. Decision 4's API (modules by
    name, the session as `this`) depends on neither.
 
+8. **Async module functions are refused, with no parsing** (the
+   maintainer, 2026-12-03, from open question a).
+   - At registration, a function whose tag says it is async or a
+     generator is refused: `Object.prototype.toString` gives
+     `[object AsyncFunction]`, `[object GeneratorFunction]` or
+     `[object AsyncGeneratorFunction]`, in any realm. Python uses
+     `inspect.iscoroutinefunction`, `isgeneratorfunction` and
+     `isasyncgenfunction`.
+   - A result that is a thenable (Python: `inspect.isawaitable`) is the
+     evaluation's `error.execution`. This catches a transpiled function
+     that returns a promise, which the tag misses.
+   - The revoked view keeps any continuation from writing the session.
+     The README says that asynchronous work belongs to services and I/O
+     processors.
+9. **In Python, the session is a module function's first parameter**
+   (the maintainer, 2026-12-03, from open question b):
+   `def total(session, order)`, passed by the rewrite (decision 6).
+10. **`@tinyactors/wasm` registers its runtime datamodel under two
+    names,** `"browser"` and `"node"` (the maintainer, 2026-12-03, from
+    open question c). A chart that declares `"node"` then runs on either
+    package, under Node.js, Bun or in a page. The application's modules
+    are what differ between runtimes, not the chart.
+11. **Every chart of a host sees the host's modules** (the maintainer,
+    2026-12-03, from open question d), with the names in decision 4
+    refused. The host's charts are one application's. Open question g
+    asks whether a chart also declares which modules it uses.
+
 ## Open questions, each with a recommendation
 
-a. **Async module functions.** The revoked view already keeps a
-   continuation from writing a session. What is left is the result.
-   **Recommended:** a result that is a thenable is the evaluation's
-   `error.execution`, and the README says that asynchronous work belongs
-   to services and I/O processors. Python refuses an awaitable result
-   (`inspect.isawaitable`). Registration does not check: a check by type
-   misses a transpiled function that returns a promise (refutation).
-b. **The session in Python.** Python has no `this`. **Recommended:** the
-   session view is the first parameter, `def total(session, order)`, as
-   `self` is for a method, passed by the rewrite (decision 6). The
-   alternative is a context variable, which hides the dependency.
-c. **The browser package under Node.js and Bun.** `@tinyactors/wasm` also
-   runs outside a page. **Recommended:** it registers `"browser"`
-   wherever it runs. The name says which package's modules the chart
-   calls, not where it runs. The cost is that a chart does not move
-   between `@tinyactors/node` and `@tinyactors/wasm` under Node.js
-   without changing its `datamodel`.
-d. **Which modules a chart sees.** **Recommended:** every chart of the
-   host sees every module the host was given, since a host's charts are
-   one application's, with the names in decision 4 refused.
 e. **The cost of copying.** Copying arguments, results and the values
    that cross the view costs time in proportion to their size on every
    call. The 160 ns of the spike did not include it. **Recommended:**
@@ -224,6 +233,62 @@ f. **Blobs and snapshots from before the change** carry the script
    word. **Recommended:** a wake or restore refuses a blob that holds a
    name the chart does not declare (`TA_ERROR_INVALID`, naming the
    variable), and the release's Upgrading text says so.
+g. **`<script src>` in a runtime's datamodel: a module the chart
+   declares?** (Raised by the maintainer, 2026-12-03.)
+   - **Today:** the compiler fetches a `src` through the compile call's
+     resolver and puts the text into the image as the script
+     (`tinyactors-core/src/compile/scxml.c:804-816`; `<data src>`
+     likewise, `:1174-1178`). The image keeps the text, not the name, so
+     the datamodel never sees a `src`. Under decision 5 such a text would
+     run as a function body for each session, which is not a module.
+   - **The idea:** in a runtime's datamodel, a chart-level
+     `<script src="pricing.mjs"/>` declares a module. The image keeps the
+     resolved name, not the text, and the chart sees the modules it
+     declares. The logic lives in files beside the charts, and each
+     chart says what it uses.
+   - **What it takes:**
+     1. **A change to core's compiler** (a request to core): the image
+        records a chart-level `<script src>`'s canonical name as a module
+        declaration (a new expression kind) instead of its text. Who
+        decides when: the binding's resolver, through a result that says
+        "keep the name", so that core needs no list of datamodel names.
+        A `<script src>` in executable content stays refused in a
+        runtime's datamodel.
+     2. **The name in expressions:** the file's base name (`pricing.mjs`
+        is `pricing`), refused when it is not an identifier, or when two
+        declarations of one host's charts give one name to two files.
+        SCXML's `<script>` has no attribute for a name. Inventing one is
+        the alternative.
+     3. **Loading happens before the host, outside it.** `import()` is
+        asynchronous in a page and in Node.js, and `new Host` is
+        synchronous. Cloudflare imports nothing at run time (decision 7).
+        So the image's declarations name what the application must give
+        in `modules`:
+        - the convenience layer offers
+          `await importModules(compiled, dir)`, which imports each
+          declared file relative to its chart, confined to `dir` as
+          `compileDir`'s resolver is, and returns the map;
+        - Python can import synchronously (`importlib`), and its
+          `compile_dir` can do the same;
+        - a Worker passes a map of static imports.
+     4. **Visibility:** a chart sees the modules it declares (decision
+        11 then covers only `modules` given without declarations, or
+        goes). A missing module is refused at `chart_attach`, naming the
+        chart and the file, rather than at the first evaluation that
+        calls it. This settles decision 4's "a restored host given fewer
+        modules".
+     5. **Python:** `<script src="reader.py"/>` keeps its spelling and
+        changes its meaning, from "rewrite this file's `def`s into
+        methods" to "import this module".
+   - **Recommended:** adopt it, with the resolver deciding and the base
+     name as the name. Before that, a short spike: the compiler keeping
+     a name, and `importModules` under node, bun and in Chromium.
+   - **Cost:**
+     - core's compiler and image format change;
+     - the bindings gain one function, `importModules` (Python:
+       `import_modules`);
+     - a chart that declares nothing either sees the host's `modules`
+       (decision 11) or nothing, which is still to decide.
 
 ## How it will be built
 
@@ -270,7 +335,7 @@ Adopted.
      - `measure`, `stress`, `migration`, `snapshot` and `scale`;
      - compiling and attaching `policy.js` in milliseconds.
 3. **Host modules** (napi, then cpython; decisions 4 and 6, and open
-   questions a, b, d, e and f).
+   questions e, f and g; decisions 8 to 11).
    - The work: `modules` on the Host in both bindings, typed in
      `index.d.ts` and listed in each `docs/api-map.md`. In Python, `def`
      in a script and the `.py` resolver go.
@@ -1036,6 +1101,11 @@ lets a host hold millions of them.
   through a new view cost 48 ns on node and 219 ns on bun, against 11 ns
   and 5 ns for a direct call, with no copying (open question e). Reads
   through the view were not timed separately.
+- Decision 8's tag (`modules/tag.mjs`, node and bun): an async
+  function, a generator and an async generator, made in the application's
+  realm or in a `vm` context, and a bound async function, each read their
+  own tag; a plain function that returns a promise reads
+  `[object Function]`.
 - Cloudflare Workers and code generation: the web standards page and the
   compatibility flags of Cloudflare's documentation (read 2026-12-03),
   not tried on a Worker.
