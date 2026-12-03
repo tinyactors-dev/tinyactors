@@ -1,118 +1,123 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
   <title>tinyactors · Verifiable logic for live systems</title>
-  <description>Simulate event sequences, see what changes and compare new rules on live traffic.</description>
-  <purpose kind="pitch" for="agent-platform tech-lead workflow-tester"/>
+  <description>An open-source runtime for statecharts that you can simulate, inspect and update inside your application.</description>
+  <purpose kind="pitch" for="workflow-tester agent-platform tech-lead"/>
 
   <hero>
     <headline>Verifiable logic for live systems</headline>
-    <lede>tinyactors runs the rules that tell your application how to respond to events. Bugs like a deleted record reappearing after a sync are hard to reproduce. With tinyactors, you can simulate different sequences of events and catch bugs before they reach production.</lede>
+    <lede>tinyactors runs the rules that tell your application how to respond to events. Run those same rules in tests with a clock you control, then inspect the decisions they make in production.</lede>
+    <stats>
+      <stat href="https://tinyactors.dev/assets/homepage/websocket-capacity.json"><value>≈ 197 B</value><label>Per started WebSocket actor in Node.js</label></stat>
+      <stat href="https://tinyactors.dev/assets/homepage/websocket-capacity.json"><value>4 million</value><label>WebSocket actors measured in one process</label></stat>
+    </stats>
+    <install>
+      <command package="node" guide="https://github.com/tinyactors-dev/tinyactors-napi#readme">npm install @tinyactors/node</command>
+      <command package="python" guide="https://github.com/tinyactors-dev/tinyactors-cpython#readme">pip install tinyactors</command>
+      <command package="wasm" guide="https://tinyactors.dev/guides/browser/">npm install @tinyactors/wasm</command>
+      <command package="c" guide="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-core/docs/embedding.md">curl -L https://github.com/tinyactors-dev/tinyactors-core/releases/download/v{version}/tinyactors-{version}-src.tar.gz | tar xz</command>
+    </install>
     <actions>
-      <action to="home" section="export">Try the export race</action>
-      <action to="home" section="prompt">Get the agent prompt</action>
+      <action to="docs-quickstart">Start building</action>
+      <action to="docs-agents">Build with a coding agent</action>
     </actions>
-    <playground src="../../examples/export-compare/preview.mjs">
-      <description>The first export attempt fails and the worker queues a retry. The requester loses access while the retry waits. The worker picks up the job and emails the file anyway.</description>
-    </playground>
   </hero>
 
-  <section id="export" layout="split">
-    <heading>Race conditions hide everywhere</heading>
-    <p>A teammate asks for a copy of the customer list. The first attempt fails, so the worker queues a retry.</p>
-    <p>While the retry waits, you revoke their access. You’d expect that to be the end of it. Then the file turns up in their inbox.</p>
-    <p>Fail the first attempt and there’s your retry in the queue. Revoke access and run the retry to see what lands in the outbox. Then replay with the fix.</p>
-    <playground src="../../examples/export-compare/demo.mjs">
-      <description>The first failure puts a retry in the queue. Replay with the fix and revoking access takes that retry out before the worker can pick it up.</description>
-    </playground>
+  <section id="use-cases">
+    <heading>What to build with tinyactors</heading>
+    <features>
+      <feature to="recipes" section="workflows"><name>Background jobs</name><text>Put retries, timeouts and cancellation in the job’s statechart.</text></feature>
+      <feature to="recipes" section="sessions"><name>Sessions and connections</name><text>Give each session its own state, limits and timers.</text></feature>
+      <feature to="recipes" section="realtime"><name>Real-time applications</name><text>Track subscriptions and connection state as clients join, leave and reconnect.</text></feature>
+      <feature to="recipes" section="workflows"><name>Multi-step workflows</name><text>Coordinate approvals, deadlines and work waiting on other services.</text></feature>
+    </features>
   </section>
 
-  <section id="property" layout="split">
-    <heading>Catch them in testing</heading>
-    <p>The export can ask to send the file only while the recipient has access. That’s the property.</p>
-    <p>You just tried one order. Let the test try a bunch more and ask the same question each time. Did the export ask to send the file after access was revoked?</p>
-    <p>Run it with the bug first. Follow a failing case through the statechart to see how each event changes the export. Then try the fix.</p>
-    <playground src="../../examples/export-compare/property-demo.mjs">
-      <description>At each of four steps, the test tries a failure report, revocation, or a worker checking the retry queue. It checks all 81 combinations, including repeats.</description>
-    </playground>
-  </section>
-
-  <section id="live">
-    <heading>Compare decisions on live traffic</heading>
-    <p>Start both versions from the same facts and feed them the same live events. The current version delivers exports. Send the new version’s requests to a log.</p>
-    <p>Suppose the new version cancels an export the current one asks to send. <link to="guide-journal">Replay the events</link> leading up to it and see which rule made the difference. When you trust the new decision, let the new version handle delivery.</p>
-  </section>
-
-  <section id="performance">
-    <heading>Run many statecharts in one process</heading>
-    <p>tinyactors keeps the overhead per actor low enough that each export, connection, or session can have its own statechart.</p>
-    <p>In the Performance Lab, choose how many actors to run and see how many events they handle per second on your device. In the Anthill, watch a colony of actors work by sending each other messages.</p>
+  <section id="capacity">
+    <heading>Run millions of actors in one process</heading>
+    <p>One process can host statecharts for individual jobs, connections and sessions. Each running chart is an actor with its own state, mailbox and timers.</p>
+    <p>The <link href="https://tinyactors.dev/assets/homepage/websocket-capacity.json">memory benchmark</link> starts four million WebSocket actors in Node.js with tracing enabled. The actors start online. Live sockets, requests and Redis subscriptions use additional memory.</p>
     <actions>
-      <action to="performance">Measure it in your browser</action>
-      <action to="anthill">Open the Anthill</action>
+      <action to="performance" section="scale">Read the scaling results</action>
+      <action to="performance" section="lab">Measure on your device</action>
     </actions>
   </section>
 
-  <section id="start">
-    <heading>Start with one part of your app</heading>
-    <p>Pick a job that retries or a connection that has to recover. Ask your coding agent to trace the events it handles and what it asks other services to do.</p>
-    <p>Turn those rules into a statechart. Now you can set the clock, pick the order of events, and run the same case again.</p>
+  <section id="simulation">
+    <heading>Simulate your system deterministically</heading>
+    <p>Start from the same state and repeat the same events, clock advances and service replies to reproduce a run. The rules are stored in a statechart, which describes how events move an actor from one state to another.</p>
+    <features>
+      <feature to="guide-testing"><name>Control time and service replies</name><text>Step through timeouts and retries with a simulated clock and handlers your tests supply.</text></feature>
+      <feature to="property-testing"><name>Check a rule across many runs</name><text>Generate sequences in your tests and assert what must hold after each run.</text></feature>
+    </features>
+  </section>
+
+  <section id="updates">
+    <heading>Deploy application logic in milliseconds</heading>
+    <p>Load a compiled chart into the process that’s already running. New actors start on the new version. For actors already running, choose when to <link to="guide-migration" section="why-migrate">move them</link>.</p>
+    <figure src="../images/chart-deploy-flow.svg">
+      <description>The running host loads version 2. A new actor starts there, and messages to an existing actor still reach it on version 1. An explicit migration moves that actor to version 2 under the same address.</description>
+    </figure>
+    <p>In a <link to="guide-migration" section="load-time">Node.js benchmark</link>, at least 95 of 100 trials loaded a precompiled chart and started its first actor in under a millisecond. Moving existing actors is measured separately.</p>
     <actions>
-      <action to="docs-quickstart">Run your first actor</action>
-      <action to="docs-agents">Build with a coding agent</action>
+      <action to="guide-migration">Read the migration guide</action>
+    </actions>
+  </section>
+
+  <section id="runtimes">
+    <heading>Use the runtime you already have</heading>
+    <p>The same C engine powers the Node.js and Python bindings and the WebAssembly package. You can also embed it directly in a C application.</p>
+    <features>
+      <feature to="docs-node"><name>Node.js and Bun</name><text>Install the native binding for JavaScript and TypeScript.</text></feature>
+      <feature to="docs-python"><name>Python</name><text>Run a host through the Python binding.</text></feature>
+      <feature to="guide-browser"><name>Browser</name><text>Run charts in the browser with WebAssembly.</text></feature>
+      <feature to="docs-quickstart" section="run"><name>C</name><text>Embed the core in a native application.</text></feature>
+    </features>
+  </section>
+
+  <section id="tools">
+    <heading>Tools for development and production</heading>
+    <features>
+      <feature to="guide-inspection"><name>Live inspection</name><text>Read an actor’s active states, variables, mailbox and delayed sends.</text></feature>
+      <feature to="telemetry"><name>OpenTelemetry</name><text>Follow events and transitions across actors with traces, logs and metrics.</text></feature>
+      <feature to="cli-ci"><name>Chart checks in CI</name><text>Compile charts, check them for warnings and compare versions before deploying.</text></feature>
+      <feature to="inspector"><name>Snapshot inspector</name><text>Open a captured host in the browser and inspect the state it held at capture time.</text></feature>
+      <feature to="guide-hibernation"><name>Actor hibernation</name><text>Move idle actors out of memory through a store your application provides.</text></feature>
+      <feature to="docs-agents"><name>Coding agent support</name><text>Give your agent the docs and the skill for writing and testing charts.</text></feature>
+    </features>
+  </section>
+
+  <section id="deployment">
+    <heading>Embed tinyactors in your application</heading>
+    <p>The host runs inside your process. Statecharts request outside work by sending events to handlers you supply. Those handlers connect to the services and storage your application already uses.</p>
+    <actions>
+      <action to="architecture">Read the architecture</action>
+      <action to="guide-io-processors">Connect your services</action>
     </actions>
   </section>
 
   <section id="questions">
-    <heading>Questions</heading>
+    <heading>Frequently asked questions</heading>
     <list as="questions">
-      <item><term>When does XState fit?</term><text>XState is a good default for JavaScript and TypeScript. Consider tinyactors when your charts need to run in Python or C, or when you need many stateful actors handling events at a high rate in one process.</text></item>
-      <item><term>Who sends the email?</term><text>The chart requests delivery. The worker in this example sends the file whenever it gets that request. The simulation records the request in the outbox.</text></item>
-      <item><term>Who writes the property tests?</term><text>You choose which sequences to generate and which rules to check. tinyactors runs the chart with the clock and services you supply.</text></item>
-      <item><term>What happens if the process crashes?</term><text>Your application owns durable state and uses it to rebuild what it needs after a restart.</text></item>
+      <item><term>Does tinyactors support Bun?</term><text>Yes. The same <link to="docs-node">package supports Node.js and Bun</link>. In Bun, run <code>bun add @tinyactors/node</code>.</text></item>
+      <item><term>How does tinyactors compare to Temporal?</term><text>Temporal’s service persists workflow history so workers can resume after failure. tinyactors runs statecharts in your process and your application owns durable state. <link to="compare-temporal">Compare tinyactors with Temporal</link>.</text></item>
+      <item><term>How does tinyactors compare to Cloudflare Durable Objects?</term><text>Cloudflare gives each Durable Object a globally addressable identity and attached storage. tinyactors actors run in your application, which chooses how to route messages and where to store data. <link to="compare-durable-objects">Compare tinyactors with Durable Objects</link>.</text></item>
+      <item><term>How does tinyactors compare to Rivet?</term><text>Rivet’s control plane places actors across machines and Rivet provides actor storage. tinyactors embeds a host in your process for actors that run statecharts. <link to="compare-rivet">Compare tinyactors with Rivet</link>.</text></item>
+      <item><term>Is tinyactors like Erlang, Akka or Orleans?</term><text>All use message passing between stateful units. <link href="https://www.erlang.org/doc/system/ref_man_processes.html">Erlang processes</link>, <link href="https://doc.akka.io/libraries/akka-core/current/typed/actors.html">Akka actors</link> and <link href="https://learn.microsoft.com/en-us/dotnet/orleans/overview">Orleans grains</link> run behavior written in their host languages. Each tinyactors actor runs a statechart that your application can load as data.</text></item>
+      <item><term>How is tinyactors different from XState?</term><text>XState is a good fit for statecharts in JavaScript and TypeScript. With tinyactors, the chart is a separate file you can run in Python or C too, and load into a running host as a new version. <link to="compare-xstate">Compare tinyactors with XState</link>.</text></item>
+      <item><term>What is a statechart?</term><text>A statechart describes the states a part of your application can be in, the events it responds to and the transitions those events cause. <link to="docs-statecharts">Read how statecharts work</link>.</text></item>
+      <item><term>What happens if the process stops?</term><text>Actors live in process memory. Save the records your application needs to rebuild them, including any deadlines it must honor after a restart. Read the <link to="when-to-use" section="crash">recovery options</link>.</text></item>
+      <item><term>How do I run actors across machines?</term><text>Run a host in each process and provide a <link to="guide-other-systems">transport between hosts</link>. Your application handles actor placement and failover.</text></item>
+      <item><term>Is tinyactors open source?</term><text>Yes. The <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/LICENSE">source is MIT-licensed</link>. The packages are at version 0.x and the APIs can still change.</text></item>
     </list>
   </section>
 
-  <section id="prompt" layout="closing">
-    <heading>Simulate one job</heading>
-    <p>Paste this prompt into your coding agent. It asks which job you want to test and what must always hold, then builds a simulation you can replay.</p>
-    <prompt>
-      <label>Copy agent prompt</label>
-      <copied>Prompt copied</copied>
-      <preview>Read the prompt</preview>
-      <text>Model one existing job in this repository as a tinyactors statechart. Build a deterministic simulation and use it to test a rule the job must obey.
-
-Read the repository instructions and the using-tinyactors skill first. If you have the tinyactors support tools, load the skill with get_skill. Otherwise read it here:
-https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-support/skills/using-tinyactors/SKILL.md
-
-Read its testing reference and the getting-started guide for this repo’s runtime. Use the installed version’s docs when checking an API.
-
-1. Find a job worth modeling
-
-   Look for a job that waits for an external result, retries, times out, or can be canceled. Trace how it starts, what wakes it up, what it persists, and which outside actions it requests. Recommend one job small enough to simulate on its own. Show where its behavior lives in the code and why you picked it.
-
-2. Ask what must hold
-
-   Ask one question at a time and wait for the user’s answer. Confirm the job first. Ask what must be true regardless of event order and which failure or race they most want to be able to reproduce. Use a concrete sequence from the code to resolve any unclear behavior.
-
-   For example, ask what should happen when a result arrives just after a timeout, or whether a retry can repeat an external action. Agree on one rule you can assert in a test. Use the code and existing tests to answer routine questions. If they disagree, show the user the conflict.
-
-3. Model the job
-
-   Write an SCXML chart for the job’s lifecycle. Keep the state and data it needs to decide what happens next. Keep durable records in the application’s database so it can rebuild the actor after a restart. Put external work behind I/O processors. Account for timeouts, duplicate events, and late results where they apply. Compile with warnings treated as errors.
-
-4. Build a simulation you can replay
-
-   Start each run with the same fixture data and a fresh simulated clock. Drive the chart with an explicit sequence of events and clock advances. Make errors, delays, and replies inputs the test can control. Check that running the same sequence from the same starting state produces the same trace.
-
-   Use stateful stand-ins at the I/O boundary. Implement the service behavior this job depends on. A queue stand-in should show which messages are pending, in flight, or acknowledged. A database stand-in should apply writes to its test data and return those updated rows on later reads. Keep every effect inside the simulation.
-
-   After each event and the work it triggers have settled, record the chart state, emitted requests, and changes to the relevant queues or tables. Include the event and simulated time so the user can see what changed and when.
-
-5. Test the rule
-
-   Start with one ordinary sequence and the failure or race the user chose. Try reversing the events that can race. Then generate more sequences from the events and clock advances the job can encounter, including retries, duplicate deliveries, and late replies where relevant. Check the agreed rule on every run. Assert on the job’s requests and the resulting service state where they matter to the rule.
-
-   Run the tests and point the user to the chart, the simulation, and the assertions. If a sequence breaks the rule, report the exact sequence or seed, the first step that breaks it, and the queue or database changes at that step. If all runs pass, show one trace that exercises the rule and say which cases were covered. Leave the chart and tests ready for review.</text>
-    </prompt>
+  <section id="start" layout="closing">
+    <heading>Build with verifiable logic</heading>
+    <p>Start with one part of your application. Put its rules in a statechart and test what happens as events arrive.</p>
+    <actions>
+      <action to="docs-quickstart">Start building</action>
+      <action to="docs-agents">Build with a coding agent</action>
+    </actions>
   </section>
 </page>

@@ -208,8 +208,6 @@
     <page src="pages/home.xml"/>
     <page src="pages/preview-simulation.xml"/>
     <page src="pages/preview-reminders.xml"/>
-    <page src="pages/preview-undo-send.xml"/>
-    <page src="pages/preview-designs.xml"/>
     <page src="pages/docs.xml"/>
     <page src="pages/docs-node.xml"/>
     <page src="pages/docs-python.xml"/>
@@ -258,18 +256,6 @@
     <page src="pages/changelog.xml"/>
     <page src="pages/blog.xml"/>
     <page src="pages/404.xml"/>
-    <designs from="preview-undo-send">
-      <design id="proof-first"/>
-      <design id="editorial"/>
-      <design id="signal"/>
-      <design id="blueprint"/>
-      <design id="poster"/>
-      <design id="vignettes"/>
-      <design id="research"/>
-      <design id="flow"/>
-      <design id="patchwork"/>
-      <design id="field-guide"/>
-    </designs>
   </pages>
 
   <!-- What a reader installs: each one's version and date come from its changelog. -->

@@ -28,7 +28,6 @@
                 expand-text="yes">
 
   <xsl:include href="markdown.xsl"/>
-  <xsl:include href="preview-visuals.xsl"/>
 
   <xsl:output method="html" html-version="5" indent="no"/>
 
@@ -61,18 +60,7 @@
        <dates site="date"><page path="/x/" date="date"/></dates>. -->
   <xsl:param name="dates" as="xs:string" select="''"/>
   <xsl:variable name="dates-doc" as="element(dates)?" select="if ($dates != '') then doc($dates)/dates else ()"/>
-  <!-- Design previews share the source page's words, links and assets. -->
-  <xsl:variable name="designs" select="$site/s:pages/s:designs"/>
-  <xsl:variable name="design-source" select="$content-pages[@id = $designs/@from][@preview = ('true', '1')]"/>
-  <xsl:variable name="design-pages" as="element(s:page)*">
-    <xsl:for-each select="$designs/s:design">
-      <s:page id="preview-design-{@id}" path="/preview/designs/{@id}/" preview="true" design="{@id}">
-        <xsl:attribute name="xml:base" select="base-uri($design-source[1])"/>
-        <xsl:sequence select="$design-source/*"/>
-      </s:page>
-    </xsl:for-each>
-  </xsl:variable>
-  <xsl:variable name="pages" as="element(s:page)*" select="$content-pages, $design-pages, f:command-pages(), f:namespace-pages()"/>
+  <xsl:variable name="pages" as="element(s:page)*" select="$content-pages, f:command-pages(), f:namespace-pages()"/>
 
   <!-- ===================================================== the site -->
 
@@ -99,9 +87,6 @@
 
   <!-- What the schema cannot check: names across documents. -->
   <xsl:template name="check">
-    <xsl:if test="exists($designs) and count($design-source) != 1">
-      <xsl:message terminate="yes">site: design previews need one source page marked preview: {$designs/@from}</xsl:message>
-    </xsl:if>
     <xsl:if test="count($content-pages//s:commands) gt 1">
       <xsl:message terminate="yes">site: two pages list the command's commands (&lt;commands&gt;); one does, and its command pages are under its path</xsl:message>
     </xsl:if>
@@ -214,15 +199,13 @@
         <link rel="icon" href="/assets/brand/favicon.ico" sizes="any"/>
         <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png"/>
         <link rel="stylesheet" href="/assets/site.css?v={$version}"/>
-        <xsl:if test="@design">
-          <link rel="stylesheet" href="/assets/previews/{@design}.css?v={$version}"/>
-          <link rel="stylesheet" href="/assets/previews/visuals.css?v={$version}"/>
-          <script type="module" src="/assets/components/preview-motion.mjs?v={$version}"></script>
+        <xsl:if test="@id = 'home'">
+          <link rel="stylesheet" href="/assets/homepage/layout.css?v={$version}"/>
           <link rel="stylesheet" href="/vendor/scxmljs/dist/themes/tinyactors.css"/>
-          <xsl:for-each select="('scenes', 'reconnect-visuals', 'capacity-visuals', 'property-visuals', 'prototypes/studio', 'prototypes/gallery')">
-            <link rel="stylesheet" href="/assets/previews/motion/{.}.css"/>
+          <xsl:for-each select="('scenes', 'reconnect-visuals', 'capacity-visuals', 'property-visuals', 'playback')">
+            <link rel="stylesheet" href="/assets/homepage/{.}.css?v={$version}"/>
           </xsl:for-each>
-          <script type="module" src="/assets/previews/motion/prototypes/studio.mjs"></script>
+          <script type="module" src="/assets/homepage/main.mjs?v={$version}"></script>
         </xsl:if>
         <!-- The vendored packages by their names, as a reader's code imports them (mise/website.rb, VENDOR). -->
         <script type="importmap">{$importmap}</script>
@@ -260,20 +243,11 @@
       </head>
       <!-- A page that is one application fills the window: its body has the class style/site.css lays out as an app page. -->
       <body>
-        <xsl:if test="@design">
-          <xsl:attribute name="data-design" select="@design"/>
-          <xsl:attribute name="data-motion-review" select="'true'"/>
-        </xsl:if>
         <xsl:if test="s:app"><xsl:attribute name="class">page--app</xsl:attribute></xsl:if>
         <a class="skip" href="#main">Skip to content</a>
         <xsl:call-template name="header">
           <xsl:with-param name="current" select="."/>
         </xsl:call-template>
-        <xsl:if test="@design">
-          <nav class="prototype-review-nav" aria-label="Design previews">
-            <a href="/preview/designs/">All designs</a>
-          </nav>
-        </xsl:if>
         <main id="main">
           <xsl:choose>
             <xsl:when test="s:command-nav">
@@ -450,7 +424,6 @@
        marks on the construction grid. -->
   <xsl:template match="s:hero">
     <section class="hero{if (s:playground) then ' hero--scene' else ''}" aria-labelledby="title">
-      <xsl:call-template name="preview-hero-art"/>
       <div class="wrap">
         <div class="ta-sheet ta-sheet--grid hero__sheet">
           <div class="ta-sheet__frame">
@@ -672,7 +645,6 @@
         </header>
         <div class="section__body">
           <xsl:apply-templates select="* except s:heading"/>
-          <xsl:call-template name="preview-proof-art"/>
         </div>
       </div>
     </section>
@@ -871,8 +843,7 @@
        accessible name. -->
   <xsl:template match="s:figure">
     <xsl:variable name="id" select="'figure-' || generate-id()"/>
-    <xsl:variable name="motion" select="exists(ancestor::s:page/@design) and @src = '../images/chart-deploy-flow.svg'"/>
-    <figure class="figure{if ($motion) then ' preview-deploy' else ''}">
+    <figure class="figure">
       <div class="figure__scroll" tabindex="0">
         <xsl:for-each select="document(resolve-uri(@src, base-uri(.)))/*">
           <xsl:copy>
@@ -883,7 +854,6 @@
           </xsl:copy>
         </xsl:for-each>
       </div>
-      <xsl:if test="$motion"><xsl:call-template name="preview-playback"/></xsl:if>
       <figcaption class="figure__caption" id="{$id}"><xsl:apply-templates select="s:description/node()"/></figcaption>
     </figure>
   </xsl:template>

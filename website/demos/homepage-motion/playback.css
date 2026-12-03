@@ -1,0 +1,24 @@
+.motion-playback {
+  color: #f5f2e7;
+  background: #171b18;
+  font: 400 .9rem/1.35 system-ui, sans-serif;
+}
+.motion-playback {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .55rem .7rem;
+  border: 1px solid #676f63;
+}
+.motion-playback button {
+  min-width: 4.5rem;
+  padding: .35rem .45rem;
+  border: 1px solid #aeb8a9;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.motion-playback input { flex: 1; min-width: 2rem; accent-color: #c6de9a; }
+.motion-playback output { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.motion-playback :focus-visible { outline: 2px solid #c6de9a; outline-offset: 3px; }

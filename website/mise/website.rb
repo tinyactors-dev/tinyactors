@@ -176,6 +176,12 @@ module Website
   # to an old voice file lands on its successor or, for the voice that
   # covered three kinds, on the index.
   MOVED = {
+    '/preview/designs' => '/',
+    '/preview/designs/' => '/',
+    '/preview/designs/*' => '/',
+    '/preview/undo-send' => '/',
+    '/preview/undo-send/' => '/',
+    '/assets/previews/motion/websocket-capacity.json' => '/assets/homepage/websocket-capacity.json',
     '/voices/literal.xml' => '/voices/index.xml',
     '/voices/deep-dive.xml' => '/voices/explanation.xml',
     '/cli/ci/' => '/cli/guides/ci/',
@@ -306,7 +312,8 @@ module Website
   # (`?v=`): a hash of what they are built from, so a deploy that changes
   # one is fetched anew whatever a cache kept.
   def version
-    inputs = [*ROOT.glob('components/*.mjs'), *PRESENCE_BROWSER, ROOT.join('style/site.css'), *ROOT.glob('style/previews/*.css'), DESIGN.join('styles.css'),
+    inputs = [*ROOT.glob('components/*.mjs'), *PRESENCE_BROWSER, ROOT.join('style/site.css'),
+              *ROOT.glob('demos/homepage-motion/*.{mjs,css,json,scxml,svg}'), DESIGN.join('styles.css'),
               *DESIGN.glob('tokens/*.css'), DESIGN.join('components/components.css')].sort
     Digest::SHA256.hexdigest(inputs.map { |file| "#{file.basename}\0#{file.read}" }.join("\0"))[0, 12]
   end
@@ -324,14 +331,9 @@ module Website
       "/* #{path}, from the design system */\n#{css.strip}\n"
     end
     assets.join('site.css').write([*design, ROOT.join('style/site.css').read].join("\n"))
-    preview_styles = ROOT.join('style/previews')
-    FileUtils.cp_r(preview_styles, assets.join('previews')) if preview_styles.directory?
     motion = ROOT.join('demos/homepage-motion')
-    motion.glob('{*,prototypes/*}.{mjs,css,json,scxml,jpg,svg}').each do |file|
-      target = assets.join('previews/motion', file.relative_path_from(motion))
-      FileUtils.mkdir_p(target.dirname)
-      FileUtils.cp(file, target)
-    end
+    FileUtils.mkdir_p(assets.join('homepage'))
+    FileUtils.cp(motion.glob('*.{mjs,css,json,scxml,svg}'), assets.join('homepage'))
     FileUtils.cp_r(DESIGN.join('assets/fonts'), assets.join('fonts'))
     # The content's images (an author's portrait), served at /assets/images/.
     FileUtils.cp_r(CONTENT.join('images'), assets.join('images')) if CONTENT.join('images').directory?

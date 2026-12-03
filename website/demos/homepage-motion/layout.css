@@ -421,6 +421,8 @@ main #start {
   }
 }
 
+.homepage-motion { display: block; width: 100%; min-width: 0; }
+
 /* Live exhibits are technical plates on the Field Guide's warm paper. */
 .field-guide-motion--ant,
 .field-guide-motion--reconnect,
@@ -446,22 +448,22 @@ main #start {
   border: 0;
   background: var(--motion-paper);
 }
-:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback {
+:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .motion-playback {
   border: 0;
   border-top: 1px solid var(--motion-rule);
   background: var(--field-soft);
   color: var(--field-ink);
   font-family: var(--font-mono);
 }
-:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback button {
+:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .motion-playback button {
   border: 1px solid var(--field-rule);
 }
-:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback :focus-visible,
+:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .motion-playback :focus-visible,
 .field-guide-motion--property .pt-steps button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
-:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback input { accent-color: var(--field-muted); }
+:is(.field-guide-motion--reconnect, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .motion-playback input { accent-color: var(--field-muted); }
 
 .hero__body:has(> .field-guide-motion--ant)::before,
 .hero__body:has(> .field-guide-motion--ant)::after { display: none; }
@@ -567,9 +569,8 @@ main #start {
 
 .field-guide-motion--reconnect { width: min(100%, 62rem); margin-inline: auto; }
 .field-guide-motion--reconnect .motion__chart-frame { background: var(--vellum-150); }
-.field-guide-motion--reconnect .review-playback { border-top: 0; border-bottom: 1px solid var(--instrument-rule); }
+.field-guide-motion--reconnect .motion-playback { border-top: 0; border-bottom: 1px solid var(--instrument-rule); }
 
-#capacity .section__body:has(.field-guide-motion--capacity) > .preview-exhibit--capacity { display: none; }
 .field-guide-motion--capacity { grid-column: 1 / -1; }
 .field-guide-motion--capacity .capacity-illustration { height: clamp(17rem, 27vw, 26rem); }
 .field-guide-motion--capacity .capacity-caption { display: grid; gap: .28rem; }
@@ -621,7 +622,7 @@ main #start {
   font: 600 1.15rem/1.2 var(--font-sans);
 }
 
-#updates .figure:has(.field-guide-motion--deploy) > :is(.figure__scroll, .preview-deploy__controls) { display: none; }
+#updates .figure:has(.field-guide-motion--deploy[data-ready]) > .figure__scroll { display: none; }
 .field-guide-motion--deploy .deploy-plate { display: block; width: 100%; }
 .field-guide-motion--deploy .deploy-host {
   fill: var(--vellum-50);

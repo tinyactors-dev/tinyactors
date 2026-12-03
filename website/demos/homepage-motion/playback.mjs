@@ -1,12 +1,6 @@
-/** Review-only playback controls. The original homepage components stay passive. */
-export function controls(wrapper, scene, title, player, { controlsAbove = false } = {}) {
-  if (scene === 'ant') {
-    wrapper.querySelector('video').controls = true;
-    return;
-  }
-
+export function controls(wrapper, title, player, { controlsAbove = false } = {}) {
   const group = document.createElement('div');
-  group.className = 'review-playback';
+  group.className = 'motion-playback';
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', `${title} playback`);
   const button = document.createElement('button');

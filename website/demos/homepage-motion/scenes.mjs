@@ -1,7 +1,4 @@
 import { liveChart } from '/assets/components/live-chart.mjs';
-export { capacityScene } from './capacity.mjs';
-export { propertyScene } from './property.mjs';
-
 import { clamp, controller, ease, node, stage, svg } from './motion.mjs';
 
 function socketDiagram() {
@@ -114,56 +111,4 @@ export function reconnectScene(host, {
     const restored = frame.event === 'socket.opened';
     signal.style.opacity = String(restored && elapsed < .65 ? .55 + .45 * (1 - clamp(elapsed / .65)) : .55);
   });
-}
-
-/** Mount the Anthill itself as a passive media component after capturing Follow Ant. */
-export function antScene(host, {
-  src, poster, label = 'Follow a foraging ant and see its statechart change alongside it',
-  loop = false, aspect = '16 / 9', manual = false,
-} = {}) {
-  const root = stage(host, 'ant', label);
-  if (!src) throw new TypeError('An Anthill recording is required');
-  const video = node('video', 'motion__ant-video');
-  video.src = src;
-  if (poster) video.poster = poster;
-  video.preload = 'metadata';
-  video.muted = true;
-  video.playsInline = true;
-  video.loop = loop;
-  video.style.aspectRatio = aspect;
-  root.append(video);
-  if (manual) return () => video.pause();
-  const preference = matchMedia('(prefers-reduced-motion: reduce)');
-  let visible = false;
-  function sync() {
-    if (visible && !preference.matches) video.play().catch(() => {});
-    else video.pause();
-  }
-  const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }, { threshold: .35 });
-  observer.observe(video);
-  preference.addEventListener('change', sync);
-  return () => { observer.disconnect(); preference.removeEventListener('change', sync); video.pause(); };
-}
-
-export function playInView(host, player, { loop = false } = {}) {
-  const preference = matchMedia('(prefers-reduced-motion: reduce)');
-  let frame = 0, start = null, visible = false, ended = false;
-  function stop() { cancelAnimationFrame(frame); frame = 0; start = null; }
-  function tick(now) {
-    start ??= now;
-    const elapsed = (now - start) / 1000;
-    player.render(loop ? elapsed % player.seconds : elapsed);
-    if (loop || elapsed < player.seconds) frame = requestAnimationFrame(tick);
-    else { ended = true; frame = 0; }
-  }
-  function sync() {
-    stop();
-    if (preference.matches) player.render(player.seconds);
-    else if (visible && (!ended || loop)) frame = requestAnimationFrame(tick);
-  }
-  preference.addEventListener('change', sync);
-  const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }, { threshold: .35 });
-  observer.observe(host);
-  sync();
-  return () => { stop(); observer.disconnect(); preference.removeEventListener('change', sync); };
 }
