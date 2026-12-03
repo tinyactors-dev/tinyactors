@@ -1,10 +1,10 @@
 # "ecmascript" is QuickJS; each runtime has a datamodel of its own
 
 **Status:** Accepted (2026-12-03). The maintainer decided the principle and
-decisions 1 to 7 below, and decisions 8 to 11 from the first open
-questions. Decision 4's mechanism was revised after a fresh
-agent's refutation ("Refutation of decision 4"). Three smaller questions are
-still open, each with a recommendation ("Open questions"). The work has not started. The options
+decisions 1 to 7 below. Decisions 8 to 14 answer the open questions
+that followed. Decision 4's mechanism was revised after a fresh agent's
+refutation ("Refutation of decision 4"). Nothing is open. The work has not
+started. The options
 considered before the principle are kept in "Discarded alternatives".
 
 **Touches:**
@@ -123,7 +123,7 @@ chart.
      context. Arguments and results are copied into the receiving realm
      with its constructors, and so are values written or read through
      the view. Otherwise `items instanceof Array` would be false on one
-     side. The cost of this is open question e.
+     side. Decision 12 keeps the copy and measures it.
    - **How it is placed:** for each host, each module is a frozen object
      of wrappers, made in the host's context. It sits on a frozen
      prototype between the chart's scope constructor and the system
@@ -140,10 +140,10 @@ chart.
      indexes), a system variable, `In`, or a global of the host's context
      (`Math`, `JSON`) is refused, with both names in the message, rather
      than letting one shadow the other.
-   - **A restored or woken host given fewer modules** finds out only when
-     the call is evaluated, as `error.execution` naming the module. The
-     host cannot know which modules a chart calls without analysing its
-     expressions, which decision 5 removes.
+   - **A restored or woken host given fewer modules** finds out at
+     `chart_attach` for the modules a chart declares (decision 14), and
+     otherwise when the call is evaluated, as `error.execution` naming
+     the module.
    - A module is the application's code. It is trusted, as the native
      datamodel's charts are today.
 5. **In a runtime's datamodel, a `<script>` is a function body.** Its
@@ -216,79 +216,81 @@ chart.
     are what differ between runtimes, not the chart.
 11. **Every chart of a host sees the host's modules** (the maintainer,
     2026-12-03, from open question d), with the names in decision 4
-    refused. The host's charts are one application's. Open question g
-    asks whether a chart also declares which modules it uses.
+    refused. The host's charts are one application's. A chart may also
+    declare the modules it uses (decision 14).
+12. **Values cross by copy, to start with** (the maintainer, 2026-12-03,
+    from open question e): arguments, results and the values that cross
+    the view, measured in step 3.
+13. **A wake or restore refuses a blob from before the change** (the
+    maintainer, 2026-12-03, from open question f): a blob that holds a
+    name the chart does not declare is `TA_ERROR_INVALID`, naming the
+    variable, and the release's Upgrading text says so.
+14. **A chart-level `<script src>` whose file is a module declares a
+    module; the file's suffix decides** (the maintainer, 2026-12-03, from
+    open question g). SCXML predates JavaScript's modules, so its
+    `<script src>` always means "fetch this text and run it". The suffix
+    tells the two apart, and the compiler changes to read it.
+    - **Today, every datamodel gets text.** The compiler fetches a `src`
+      through the compile call's resolver and puts the text into the
+      image as the script (`tinyactors-core/src/compile/scxml.c:804-816`;
+      `<data src>` likewise, `:1174-1178`). The image keeps no file name,
+      so no datamodel ever sees a `src`. Each datamodel then runs the text
+      as it runs an inline script:
+      - **QuickJS** (`"ecmascript"`) compiles it as global code
+        (`JS_EVAL_TYPE_GLOBAL`). A chart-level script runs once per
+        session at its start. It first analyses the script's declarations
+        (`analyze_script`, `datamodel_ecmascript.c:1130-1165`) to choose
+        between the shared realm and a context per session. Decision 3
+        makes that choice, and with it the analysis, unnecessary. A file
+        with `import` or `export` is a `SyntaxError` today.
+      - **Node's native datamodel** treats it as any script: it is
+        analysed for declarations (`realm.js`), and its functions become
+        helpers. Decision 5 removes this.
+      - **`"python"`** has a `.py` file rewritten by the binding's
+        resolver as it is read (`tinyactors-cpython/src/compile.c:119-120`),
+        so errors come at compile time, and its `def`s become the chart's
+        methods. Decision 6 removes this.
+    - **The rule, decided in the compiler** and written into the image,
+      so that an image means the same in every binding: images are
+      bytes, and one compiled by Python runs under Node.
 
-## Open questions, each with a recommendation
+      | The chart's datamodel | `src` ends in | Then |
+      |---|---|---|
+      | `"ecmascript"` | `.mjs` | a compile error, for now: QuickJS would need a loader that finds a module's imports in the image (below) |
+      | `"ecmascript"` | anything else | today's meaning: the text, run as global code for each session |
+      | a runtime's (`"node"`, `"browser"`, `"python"`, `"cloudflare"`) | a module suffix: `.mjs`; `.py` | a module declaration: the image keeps the name as written and the chart's file, as a new expression kind (`TA_EXPRESSION_MODULE`), and the resolver is not called |
+      | a runtime's | anything else (`.js`) | the text, run as a function body for each session (decision 5) |
+      | any | any, on a `<script>` in executable content | a module suffix is a compile error: a module is declared at the chart's top level only |
 
-e. **The cost of copying.** Copying arguments, results and the values
-   that cross the view costs time in proportion to their size on every
-   call. The 160 ns of the spike did not include it. **Recommended:**
-   copy, as the datamodel's rule says, and measure it in step 3 with
-   `policy.js`-sized arguments. The alternative is to share values
-   between the realms and document that `instanceof` is unreliable.
-f. **Blobs and snapshots from before the change** carry the script
-   `var`s of the old meaning. A restore keeps only the names the scope
-   has (`realm.js:382-384`), so those variables would be lost without a
-   word. **Recommended:** a wake or restore refuses a blob that holds a
-   name the chart does not declare (`TA_ERROR_INVALID`, naming the
-   variable), and the release's Upgrading text says so.
-g. **`<script src>` in a runtime's datamodel: a module the chart
-   declares?** (Raised by the maintainer, 2026-12-03.)
-   - **Today:** the compiler fetches a `src` through the compile call's
-     resolver and puts the text into the image as the script
-     (`tinyactors-core/src/compile/scxml.c:804-816`; `<data src>`
-     likewise, `:1174-1178`). The image keeps the text, not the name, so
-     the datamodel never sees a `src`. Under decision 5 such a text would
-     run as a function body for each session, which is not a module.
-   - **The idea:** in a runtime's datamodel, a chart-level
-     `<script src="pricing.mjs"/>` declares a module. The image keeps the
-     resolved name, not the text, and the chart sees the modules it
-     declares. The logic lives in files beside the charts, and each
-     chart says what it uses.
-   - **What it takes:**
-     1. **A change to core's compiler** (a request to core): the image
-        records a chart-level `<script src>`'s canonical name as a module
-        declaration (a new expression kind) instead of its text. Who
-        decides when: the binding's resolver, through a result that says
-        "keep the name", so that core needs no list of datamodel names.
-        A `<script src>` in executable content stays refused in a
-        runtime's datamodel.
-     2. **The name in expressions:** the file's base name (`pricing.mjs`
-        is `pricing`), refused when it is not an identifier, or when two
-        declarations of one host's charts give one name to two files.
-        SCXML's `<script>` has no attribute for a name. Inventing one is
-        the alternative.
-     3. **Loading happens before the host, outside it.** `import()` is
-        asynchronous in a page and in Node.js, and `new Host` is
-        synchronous. Cloudflare imports nothing at run time (decision 7).
-        So the image's declarations name what the application must give
-        in `modules`:
-        - the convenience layer offers
-          `await importModules(compiled, dir)`, which imports each
-          declared file relative to its chart, confined to `dir` as
-          `compileDir`'s resolver is, and returns the map;
-        - Python can import synchronously (`importlib`), and its
-          `compile_dir` can do the same;
-        - a Worker passes a map of static imports.
-     4. **Visibility:** a chart sees the modules it declares (decision
-        11 then covers only `modules` given without declarations, or
-        goes). A missing module is refused at `chart_attach`, naming the
-        chart and the file, rather than at the first evaluation that
-        calls it. This settles decision 4's "a restored host given fewer
-        modules".
-     5. **Python:** `<script src="reader.py"/>` keeps its spelling and
-        changes its meaning, from "rewrite this file's `def`s into
-        methods" to "import this module".
-   - **Recommended:** adopt it, with the resolver deciding and the base
-     name as the name. Before that, a short spike: the compiler keeping
-     a name, and `importModules` under node, bun and in Chromium.
-   - **Cost:**
-     - core's compiler and image format change;
-     - the bindings gain one function, `importModules` (Python:
-       `import_modules`);
-     - a chart that declares nothing either sees the host's `modules`
-       (decision 11) or nothing, which is still to decide.
+      The table of module suffixes is core's, short and extended by a
+      commit (a `.rb` for a later binding). A suffix names a language,
+      and a binding refuses at `chart_attach` a module whose suffix it
+      cannot load (`"node"` and a `.py` file).
+    - **The name** a chart calls a module by is its file's base name
+      (`lib/pricing.mjs` is `pricing`). The compiler refuses one that is
+      not an identifier, and the host refuses two files with one base
+      name.
+    - **Loading is the application's, before the host:**
+      - `await importModules(compiled, dir)` in the convenience layer
+        imports each declared file relative to its chart, confined to
+        `dir` as `compileDir`'s resolver is, and returns the map for
+        `modules`;
+      - Python's `import_modules` imports with `importlib`;
+      - a Worker passes a map of static imports.
+    - **What a chart sees:** the host's whole `modules` map (decision
+      11), whatever it declares. A chart's declaration adds a check: a
+      declared module missing from the host's map is refused at
+      `chart_attach`, naming the chart and the file. A chart that
+      declares nothing calls what the host has, and finds a missing one
+      at evaluation.
+    - **QuickJS and `.mjs`, later:** QuickJS evaluates modules
+      (`JS_EVAL_TYPE_MODULE`), but a module's own `import`s need a loader
+      (`JS_SetModuleLoaderFunc`) that finds them in the image. The
+      compiler cannot list them without parsing JavaScript. One way is
+      for the compile call to compile each module with QuickJS
+      (`JS_EVAL_FLAG_COMPILE_ONLY`) and fetch what it requests. That is
+      for a proposal of its own; until then `.mjs` is refused there, with
+      a message that says so.
 
 ## How it will be built
 
@@ -334,11 +336,18 @@ Adopted.
        QuickJS;
      - `measure`, `stress`, `migration`, `snapshot` and `scale`;
      - compiling and attaching `policy.js` in milliseconds.
-3. **Host modules** (napi, then cpython; decisions 4 and 6, and open
-   questions e, f and g; decisions 8 to 11).
-   - The work: `modules` on the Host in both bindings, typed in
-     `index.d.ts` and listed in each `docs/api-map.md`. In Python, `def`
-     in a script and the `.py` resolver go.
+3. **Host modules** (core's compiler, then napi, then cpython; decisions
+   4, 6 and 8 to 14).
+   - The work:
+     - core's compiler reads the suffix of a chart-level `<script src>`
+       and writes a module declaration (`TA_EXPRESSION_MODULE`: the name
+       as written and the chart's file) into the image, with the
+       refusals of decision 14's table;
+     - `modules` on the Host in both bindings, typed in `index.d.ts` and
+       listed in each `docs/api-map.md`, with `importModules` and
+       `import_modules`;
+     - in Python, `def` in a script and the `.py` rewrite in the
+       resolver go.
    - Verified by:
      - a test for each rule of decision 4:
        - `this` is the session;
@@ -349,6 +358,12 @@ Adopted.
        - each refused name;
        - values arrive in the receiving realm;
        - a call to the host from a module is refused;
+     - core's compile tests for each row of decision 14's table, and an
+       image with a declaration read back by `ta_image_expression`;
+     - `importModules` under node, bun and in Chromium, confined to its
+       directory;
+     - a declared module missing from the host's map refused at
+       `chart_attach`;
      - hibernation, migration and a snapshot of a session whose chart
        calls modules;
      - the cost per call with copying, measured;
@@ -399,7 +414,7 @@ session's scratch directory). The text above has its fixes.
   - a module that calls its host during a run;
   - the module object's placement and its realm;
   - a restored host given fewer modules;
-  - blobs carrying the old meaning's `var`s (open question f);
+  - blobs carrying the old meaning's `var`s (decision 13);
   - in Python: the rewrite's refusal of undeclared names, the session
     passed by value, `In`, and the writable slots.
 - **Refuted as a guarantee:** refusing async functions by type. A
@@ -1099,7 +1114,7 @@ lets a host hold millions of them.
   was still defined again on the scope; an async function's write after
   its call threw a `TypeError` and left the session unchanged. A call
   through a new view cost 48 ns on node and 219 ns on bun, against 11 ns
-  and 5 ns for a direct call, with no copying (open question e). Reads
+  and 5 ns for a direct call, with no copying (decision 12). Reads
   through the view were not timed separately.
 - Decision 8's tag (`modules/tag.mjs`, node and bun): an async
   function, a generator and an async generator, made in the application's
