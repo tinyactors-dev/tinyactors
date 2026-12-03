@@ -33,6 +33,7 @@ export async function mount(root, {
   if (fixedPopulation !== undefined && (!Number.isInteger(fixedPopulation) || fixedPopulation < 2 || fixedPopulation % 2 !== 0 || fixedPopulation > POPULATIONS.at(-1))) {
     throw new RangeError('Set an even population between 2 and 4,000,000 ants');
   }
+  const narrow = matchMedia('(max-width: 700px)');
   const colors = palette(root);
   const slider = el('input', { type: 'range', min: 0, max: POPULATIONS.length - 1, step: 1, value: initialPopulation, 'aria-label': 'Population' });
   slider.disabled = fixedPopulation !== undefined;
@@ -106,7 +107,7 @@ export async function mount(root, {
   const sprites = bakedSprites ?? await atlas(antArtwork, colors.colony);
   const closeUp = followRig(antArtwork, stage);
   const paint = terrain.getContext('2d');
-  const plates = HILLS.map((_, colony) => mound(60 + colony));
+  const plates = HILLS.map((_, colony) => compiledModule ? null : mound(60 + colony));
 
   // ---- following one ant. Its colony's worker reports it after every
   // frame (world.mjs, inspect()); the panel loads with the first follow.
@@ -193,9 +194,11 @@ export async function mount(root, {
     costs.actors.setLimit(count);
     costs.speed.setLimit(1, 'real time');
     let canvas = el('canvas', { class: 'anthill__ants', width: WIDTH, height: HEIGHT, 'aria-hidden': 'true' });
-    let renderer = createRenderer(canvas, count, sprites, { allowSoftware: allowSoftwareWebGL });
-    if (!renderer) { // a canvas that tried WebGL takes no 2D context: the dots get a fresh one
-      canvas = el('canvas', { class: 'anthill__ants', width: WIDTH, height: HEIGHT, 'aria-hidden': 'true' });
+    const useWebGL = !(compact && narrow.matches);
+    let renderer = useWebGL && createRenderer(canvas, count, sprites, { allowSoftware: allowSoftwareWebGL });
+    if (!renderer) {
+      // A canvas that tried WebGL takes no 2D context.
+      if (useWebGL) canvas = el('canvas', { class: 'anthill__ants', width: WIDTH, height: HEIGHT, 'aria-hidden': 'true' });
       renderer = dots(canvas, count, colors, sprites);
     }
     canvas.dataset.renderer = renderer.kind;
@@ -215,6 +218,7 @@ export async function mount(root, {
       } : undefined,
       onFrame: (state) => show(state),
       onMessage: (data) => {
+        if (data.mound) plates[data.colony] = data.mound;
         if (data.picked !== undefined) picked(current, data);
         if (data.followed) followed(current, data.followed);
       },
@@ -370,17 +374,16 @@ export async function mount(root, {
     frames = 0;
   }, 1000);
 
-  const narrow = matchMedia('(max-width: 700px)');
   let lastFrame = 0;
   function draw(time) {
     requestAnimationFrame(draw);
-    if (!visible || (stageTarget && !stage.clientWidth)) return;
+    const state = world;
+    if (!visible || (stageTarget && !stage.clientWidth) || (compact && !state?.follow?.report)) return;
     const compactMobile = compact && narrow.matches;
     if (compactMobile && time - lastFrame < 32) return;
     lastFrame = time;
     const maxWidth = compactMobile ? WIDTH : Infinity;
     frames++;
-    const state = world;
     if (state?.ready) {
       fit(state.canvas, state.renderer.kind === 'webgl', maxWidth);
       // The simulation's time now: the last frame's, moved on by the wall
@@ -412,7 +415,7 @@ export async function mount(root, {
       const colony = state?.stats?.colonies[i];
       const share = colony && state.ready ? Math.min(1, (colony.workers + colony.brood) / (state.population / 2)) : 1;
       const radius = Math.max(4, HILL_RADIUS * Math.sqrt(share)) * 1.28;
-      paint.drawImage(plates[i], hill.x - radius, hill.y - radius, radius * 2, radius * 2);
+      if (plates[i]) paint.drawImage(plates[i], hill.x - radius, hill.y - radius, radius * 2, radius * 2);
     });
     const report = state?.follow?.report;
     if (report && !state.follow.ended) {

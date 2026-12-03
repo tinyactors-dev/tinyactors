@@ -53,7 +53,12 @@ async function start({ population, colony: index, seed, offset, rest, port, comp
   // The homepage compiles once and shares the module between both colonies.
   const runtime = compiledModule ? '/vendor/tinyactors-wasm/init.mjs' : '/vendor/tinyactors-wasm/index.mjs';
   const [tinyactors, { createColony }] = await Promise.all([import(runtime), import('./world.mjs')]);
-  if (compiledModule) await tinyactors.init(compiledModule);
+  if (compiledModule) {
+    await tinyactors.init(compiledModule);
+    const { mound } = await import('./terrain.mjs');
+    const bitmap = mound(60 + index).transferToImageBitmap();
+    postMessage({ mound: bitmap, colony: index }, [bitmap]);
+  }
   const charts = { ant: await text('ant'), queen: await text('queen') };
   colony = await createColony(tinyactors, { charts, population, colony: index, seed, offset, rest });
   const base = memory?.buffer.byteLength ?? null; // the module and an empty host, before any ant
