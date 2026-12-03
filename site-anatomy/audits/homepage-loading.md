@@ -37,8 +37,9 @@ largest session window of shifts that occurred without recent input.
 
 These are synthetic lab tests from one cloud machine, with fresh browser
 contexts and browser cache disabled. Network values are Chromium DevTools
-settings. There was no scrolling or input. Full mobile loads transferred
-about 1.26 MB by the time the chart appeared. A browser without JavaScript
+settings. There was no scrolling or input. The original Chrome recording captured
+about 1.26 MB in the page target by the time the chart appeared. Worker
+network events were outside that recording. A browser without JavaScript
 still showed the deployment explanation. This audit does not measure
 field percentiles or responsiveness during real visitor sessions.
 
@@ -52,13 +53,12 @@ field percentiles or responsiveness during real visitor sessions.
    about 4.4 seconds and the old deployment SVG at about 3.5 seconds. The deployment explanation is now ordinary page
    content, so it remains readable while the animation is unavailable.
    [Homepage content](../../website/content/pages/home.xml) · [Homepage styles](../../website/demos/homepage-motion/layout.css)
-2. **The headline can arrive long before the exhibit.** On throttled
-   mobile, the late hero work includes the Worker runtime, about 479 kB
-   just for the completed WebAssembly download. On mobile that download
-   ended well after the headline and before the follow control appeared.
-   On the slow profile, the WebAssembly response had started, but its transfer
-   had yet to finish at the observation cutoff. LCP understates the wait for
-   the demo.
+2. **The headline can arrive long before the exhibit.** On throttled mobile,
+   the chart appeared around 21 seconds. The original Chrome resource
+   timing covered the page-level WebAssembly fetch for presence. A
+   follow-up Lighthouse trace also saw both anthill Workers fetch the
+   same URL. The page-level transfer end does not measure when the
+   Workers finished loading or compiling their copies.
 3. **Below-the-fold exhibits compete for startup bandwidth.** The
    homepage entry module statically imports the exhibit modules and
    starts all their data requests. In the mobile tests the four other
@@ -85,3 +85,45 @@ field percentiles or responsiveness during real visitor sessions.
    chart, with a working text path when the Worker cannot start.
 3. Deduplicate the variable Sans requests and retest cold mobile. Check
    the actual hero type and wrapping when changing the font declarations.
+
+
+## Cache and Lighthouse follow-up
+
+The [WebAssembly response](https://tinyactors.dev/vendor/tinyactors-wasm/tinyactors.wasm)
+sent `Cache-Control: public, max-age=0, must-revalidate`, an ETag, and
+`CF-Cache-Status: HIT`. An explicit request with the returned ETag got
+`304 Not Modified`. The browser may store the bytes but must revalidate a
+stale response before reusing them. An edge hit does not establish a
+browser cache hit.
+
+Lighthouse 12.8.2, one cold navigation per preset, used its default
+simulated throttling. The results are lab measurements.
+
+| Metric | Mobile | Desktop |
+| --- | ---: | ---: |
+| Performance score | 70 | 97 |
+| First Contentful Paint | 1.29 s | 0.37 s |
+| Largest Contentful Paint | 1.29 s | 0.39 s |
+| Speed Index | 5.92 s | 1.73 s |
+| Total Blocking Time | 1,241 ms | 14 ms |
+| Cumulative Layout Shift | 0.033 | 0.002 |
+
+Both Lighthouse runs observed three full responses at roughly 479 kB each
+for the same file. The mobile initiator trace shows one request from
+presence on the page and two from anthill Workers. This explains why
+Lighthouse counted 2.4 MB while the original page-target capture measured
+1.26 MB. They observed different sets of requests.
+
+Two cold and repeat-visit pairs used the mobile profile with browser cache
+enabled. On the repeat visits the Follow another ant control appeared at
+18.4 and 19.0 seconds. Both repeat visits still received a full 200
+response for the page-level WebAssembly fetch. The explicit 304 check and
+the browser capture therefore describe different requests.
+
+The earlier 21-second result measured startup. Once the chart was
+visible, four separate four-second animation-frame samples ranged from
+about 12 to 30 FPS under 4× CPU slowdown in Chromium's 2D renderer.
+The 95th-percentile frame interval ranged from 67 to 117 ms. Those
+measurements show that rendering can also be choppy on this setup.
+They measure frame delivery for the page and do not isolate actor
+throughput or predict physical phone performance.
