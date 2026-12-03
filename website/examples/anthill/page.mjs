@@ -28,6 +28,7 @@ const FOLLOW_ZOOM = 8; // the least zoom while following, so the ant is seen
 export async function mount(root, {
   initialPopulation = DEFAULT, fixedPopulation, initialRest = REST,
   followOffset = .19, followZoom = FOLLOW_ZOOM, allowSoftwareWebGL = false, compact = false,
+  stageTarget,
 } = {}) {
   if (fixedPopulation !== undefined && (!Number.isInteger(fixedPopulation) || fixedPopulation < 2 || fixedPopulation % 2 !== 0 || fixedPopulation > POPULATIONS.at(-1))) {
     throw new RangeError('Set an even population between 2 and 4,000,000 ants');
@@ -61,7 +62,11 @@ export async function mount(root, {
     'aria-label': compact ? 'Anthill field. Select an ant to follow it.' : 'Two anthills. Select to drop food, squash ants or follow an ant; drag to move when zoomed in; plus, minus and 0 zoom; arrow keys move; Escape stops following.' });
   const terrain = el('canvas', { class: 'anthill__terrain', width: WIDTH, height: HEIGHT, 'aria-hidden': 'true' });
   const stage = el('div', { class: 'anthill__stage' }, terrain, overlay);
-  const scene = el('div', { class: 'anthill__scene' }, stage);
+  const scene = el('div', { class: 'anthill__scene' });
+  if (stageTarget) {
+    stage.inert = true;
+    stageTarget.append(stage);
+  } else scene.append(stage);
   const status = el('p', { class: 'anthill__status', ...(compact ? {} : { 'aria-live': 'polite' }) });
   const hills = el('p', { class: 'anthill__hills' });
   const costs = {
@@ -359,7 +364,7 @@ export async function mount(root, {
 
   function draw() {
     requestAnimationFrame(draw);
-    if (!visible) return;
+    if (!visible || (stageTarget && !stage.clientWidth)) return;
     frames++;
     const state = world;
     if (state?.ready) {

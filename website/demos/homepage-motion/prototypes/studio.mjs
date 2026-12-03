@@ -43,10 +43,21 @@ for (const { scene, target, position = 'beforeend', className = '', options, stu
   let player;
   if (scene === 'ant' && options?.live && !film) {
     wrapper.setAttribute('aria-label', 'Live Anthill');
+    let backdrop;
     try {
       const { mount } = await import('/examples/anthill/page.mjs');
-      await mount(wrapper, { compact: true, fixedPopulation: 20, initialRest: 0, followOffset: 0, followZoom: 6 });
+      if (options.backdrop) {
+        backdrop = document.createElement('div');
+        backdrop.className = options.backdrop;
+        backdrop.setAttribute('aria-hidden', 'true');
+        wrapper.closest('.hero').prepend(backdrop);
+      }
+      await mount(wrapper, {
+        compact: true, fixedPopulation: 20, initialRest: 0, followOffset: 0,
+        followZoom: backdrop ? 9 : 6, stageTarget: backdrop,
+      });
     } catch (error) {
+      backdrop?.remove();
       const message = document.createElement('p');
       message.setAttribute('role', 'status');
       message.textContent = 'The live Anthill could not start.';

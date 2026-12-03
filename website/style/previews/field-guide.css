@@ -460,19 +460,56 @@ main #start {
 
 .hero__body:has(> .field-guide-motion--ant)::before,
 .hero__body:has(> .field-guide-motion--ant)::after { display: none; }
+.hero:has(> .field-guide-anthill-backdrop) {
+  position: relative;
+  isolation: isolate;
+}
+.field-guide-anthill-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: clip;
+  container-type: size;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 56% 50%, color-mix(in srgb, var(--ochre-400) 18%, var(--field-soft)), var(--field-soft) 67%);
+}
+.field-guide-anthill-backdrop .anthill__stage {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: max(100cqw, calc(100cqh * 5 / 3));
+  aspect-ratio: 5 / 3;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.field-guide-anthill-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, var(--field-soft) 21%, color-mix(in srgb, var(--field-soft) 94%, transparent) 38%, transparent 58%),
+    linear-gradient(0deg, var(--field-soft), transparent 16%, transparent 86%, var(--field-soft));
+}
 .field-guide-motion--ant {
   align-self: center;
   --fg-1: var(--instrument-ink);
-  --fg-2: var(--motion-muted);
-  --fg-3: var(--motion-muted);
+  --fg-2: var(--graphite-600);
+  --fg-3: var(--graphite-600);
   --surface-1: var(--instrument-paper);
   --border-1: var(--instrument-rule);
   --border-2: var(--instrument-rule);
-  --accent: var(--motion-green);
-  --accent-fg: var(--motion-green);
+  --accent: var(--pine-600);
+  --accent-fg: var(--pine-600);
 }
-.field-guide-motion--ant .anthill__scene { min-height: 15rem; }
-.field-guide-motion--ant .anthill__stage { border: 0; align-self: center; }
+.hero:has(> .field-guide-anthill-backdrop) .field-guide-motion--ant {
+  justify-self: end;
+  width: min(100%, 26rem);
+}
+.field-guide-motion--ant .anthill__scene {
+  --field-chart-height: clamp(22rem, 34vw, 31rem);
+  min-height: calc(var(--field-chart-height) + 4.5rem);
+}
 .field-guide-motion--ant .anthill__status:not([data-error]) { display: none; }
 .field-guide-motion--ant .anthill__follow {
   position: static;
@@ -480,13 +517,12 @@ main #start {
   height: auto;
   margin: 0;
   border: 0;
-  border-top: 1px solid var(--instrument-rule);
   border-radius: 0;
   box-shadow: none;
   background: var(--instrument-paper);
 }
 .field-guide-motion--ant .anthill__follow-title { color: var(--instrument-ink); font-family: var(--font-mono); }
-.field-guide-motion--ant .anthill__follow-chart { height: 20rem; flex: none; }
+.field-guide-motion--ant .anthill__follow-chart { height: var(--field-chart-height); flex: none; }
 .field-guide-motion--ant scxml-view {
   --scxml-color-scheme: light;
   --scxml-bg: var(--vellum-50);
@@ -560,16 +596,19 @@ main #start {
   .hero__body:has(> .field-guide-motion--ant) { grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); column-gap: clamp(1.65rem, 4vw, 3.25rem); }
   .hero__body > .field-guide-motion--ant { grid-area: 1 / 2 / span 5; }
 }
-@media (min-width: 1000px) {
-  .field-guide-motion--ant .anthill__scene { display: grid; grid-template-columns: minmax(0, 1fr) minmax(11.25rem, .75fr); }
-  .field-guide-motion--ant .anthill__follow { border-top: 0; border-left: 1px solid var(--instrument-rule); }
-}
 @media (min-width: 980px) {
   #capacity .section__body > .field-guide-motion--capacity { grid-area: 1 / 2 / span 3; align-self: start; }
   #capacity .section__body:has(.field-guide-motion--capacity) > :is(.prose, .actions) { grid-column: 1; }
 }
 @media (max-width: 879px) {
   .hero__body > .field-guide-motion--ant { grid-column: 1 / -1; }
+  .hero:has(> .field-guide-anthill-backdrop) .field-guide-motion--ant { justify-self: center; }
+  .field-guide-anthill-backdrop::after {
+    background: linear-gradient(180deg, var(--field-soft), color-mix(in srgb, var(--field-soft) 94%, transparent) 44%, transparent 73%, var(--field-soft));
+  }
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .field-guide-anthill-backdrop { display: none; }
 }
 @media (max-width: 520px) {
   .field-guide-motion--deploy .deploy-chip-text { font-size: 17px; }
