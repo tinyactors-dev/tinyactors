@@ -152,3 +152,18 @@ as a link to the full demo with JavaScript disabled.
 | Desktop 1 | 100 | 0.36 s | 0.48 s | 0.39 s | 0 ms | 0.000 | 221 KiB |
 | Mobile 2 | 100 | 1.15 s | 1.60 s | 1.15 s | 0 ms | 0.000 | 203 KiB |
 | Desktop 2 | 100 | 0.36 s | 0.44 s | 0.37 s | 0 ms | 0.000 | 220 KiB |
+
+## Automatic anthill startup
+
+The `a0207a69` deployment uses a high-density capture for the preview
+and replaces it when the first live actor report and chart are ready.
+The preview stays in place if loading fails. After the initial page
+paints, the homepage fetches and compiles one WebAssembly module and
+shares it with both colonies. Each colony Worker also prepares its own
+terrain bitmap.
+
+A cold Lighthouse 12.8.2 run on the public homepage scored 96 on mobile
+and 100 on desktop. Largest Contentful Paint was 1.43 seconds on mobile
+and 0.52 seconds on desktop. Total Blocking Time was 203 ms and 10 ms,
+respectively. The earlier 100 scores on both presets applied to the
+click-to-start version.
