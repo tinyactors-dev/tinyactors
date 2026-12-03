@@ -8,7 +8,9 @@ spike of QuickJS's module loader and the maintainer's framing of the
 two kinds of chart: `"ecmascript"` is the portable one, so its modules
 travel in the image; a runtime's chart is bespoke, so its modules are
 the host's. "What changes on the surface" lists every public item the
-decisions change; four questions about it are open there. The work has not
+decisions change; its four questions are decided (decisions 16 to 19),
+and "Opportunities" lists what owning the portable datamodel in core
+makes possible (16 items). One question is open: decision 15's default. The work has not
 started. The options
 considered before the principle are kept in "Discarded alternatives".
 
@@ -76,8 +78,8 @@ chart.
 1. **`datamodel="ecmascript"` always runs on QuickJS**, in every binding.
    Node's host option `{datamodel: "native" | "quickjs"}` goes, together
    with the maintainer's exception that made native the default. A host
-   registers QuickJS and its runtime's datamodel, and each chart's
-   `datamodel` attribute picks one. Python's host already works this way.
+   registers the datamodels decision 15 names, and each chart's
+   `datamodel` attribute picks one of them.
 2. **A runtime's datamodel is named for the runtime:**
    - `"node"`, for Node.js and Bun, which share the API (`@tinyactors/node`);
    - `"browser"`, for `@tinyactors/wasm`, which registers the same
@@ -354,6 +356,57 @@ chart.
         starts over, with the same code. The README says that state which
         must survive belongs in `<data>`.
 
+15. **A host's datamodels are an option, `datamodels`** (the maintainer,
+    2026-12-03), so one host runs charts of several datamodels: an
+    object keyed by the datamodel's name, each value that datamodel's
+    options.
+
+    ```js
+    new Host(charts, {modules: {pricing},
+                      datamodels: {ecmascript: {maxOps: 50000, memoryLimit: 64 << 20}, node: {}}});
+    ```
+
+    ```python
+    Host(charts, system="shop", modules={"pricing": pricing},
+         datamodels={"ecmascript": {"max_ops": 50000}, "python": {}})
+    ```
+
+    - It replaces Node's `datamodel` and `quickjs` options, and gives
+      Python the QuickJS limits it lacks (decision 18). `ecmascript`'s
+      options are `ta_datamodel_ecmascript_config`'s: `maxOps`,
+      `memoryLimit`, `stackLimit`, `realm` (`max_ops`, ... in Python).
+      The runtime's datamodel has none yet.
+    - A host registers the names it is given, in that order; in
+      `@tinyactors/wasm`, `browser` registers the runtime's datamodel
+      under both names (decision 10). A chart whose datamodel the host
+      lacks is refused when its image is added, naming the chart and the
+      datamodel. `Host.restore` must be given every datamodel the
+      snapshot's charts use.
+    - **It is also the sandbox's boundary.** An uploaded chart that
+      declares `"node"` would run in the application's engine with its
+      modules. A host for charts it does not trust registers
+      `ecmascript` only (`iot-rules`, the QuickJS guide), and the README
+      says so.
+    - **Open: the default when it is absent.** Recommended: every
+      datamodel the package has (`ecmascript` and the runtime's), since
+      the common host runs the application's own charts, with the guide
+      and the README making an untrusted host list `ecmascript` alone.
+      The alternative, `ecmascript` alone by default, is safe for an
+      untrusted chart, and every application with a runtime chart then
+      names its datamodels.
+16. **A version-1 image is still read** (the maintainer, 2026-12-03): it
+    is a version-2 image with an empty module table, so stored images,
+    and the snapshots that hold them, keep working.
+17. **`REALM_AUTO` is renamed `REALM_SHARED`** (the maintainer,
+    2026-12-03): it no longer chooses. `--realm shared`, the driver's
+    `"shared"` and the `realm` option of decision 15 follow.
+18. **Python gets QuickJS's limits** (the maintainer, 2026-12-03), as
+    decision 15's `datamodels={"ecmascript": {...}}`, in place of the
+    `quickjs=` keyword first proposed.
+19. **QuickJS's runtime is made at the first chart attached** (the
+    maintainer, 2026-12-03), so a host that registers it and runs no
+    portable chart pays for none; measured before and after (step 1).
+
 ## What changes on the surface
 
 Every public item the decisions change, by product, read at `d025f6c3`.
@@ -393,13 +446,13 @@ changelog (root `AGENTS.md`, "Releases and changelogs").
 | Item | Change | Breaking |
 |---|---|---|
 | `third_party/quickjs-ng`, `mise run vendor-quickjs` | the release plus `quickjs.patch`; `AGENTS.md`'s "never edit" becomes "never edit by hand" | no |
-| `ta_datamodel_ecmascript_config.realm`, `TA_DATAMODEL_ECMASCRIPT_REALM_AUTO` and `_ISOLATED` | `AUTO` no longer chooses: every session is a global object in the shared context (decision 3), and the analysis that chose goes. `ISOLATED`, a context per session, stays for charts that must not share builtins. Open question 2: rename `AUTO` | if renamed |
+| `ta_datamodel_ecmascript_config.realm`, `TA_DATAMODEL_ECMASCRIPT_REALM_AUTO` and `_ISOLATED` | `AUTO` becomes `SHARED` (decision 17): every session is a global object in the shared context (decision 3), and the analysis that chose goes. `ISOLATED`, a context per session, stays for charts that must not share builtins | yes |
 | the header's prose (`datamodel_ecmascript.h:1-60`): realms, hibernation of "isolated sessions" | rewritten: a session's own globals and its `let`/`const` record are what a blob holds; module namespaces are the chart's and never stored | no |
 | `TA_EXPRESSION_MODULE` (`image.h`, beside `TA_EXPRESSION_GLOBAL_SCRIPT`) | new: a chart's declaration of a module | no |
 | the image's module table and its readers (`ta_image_module`, the name decided with the code) | new: the texts, keyed by the resolver's name | no |
-| `TA_IMAGE_VERSION` (`src/image/records.h:21`) | 1 becomes 2 (open question 1: whether 1 is still read) | yes, for stored images |
+| `TA_IMAGE_VERSION` (`src/image/records.h:21`) | 1 becomes 2; version 1 is still read (decision 16) | no |
 | `ta_compile_charts`, `ta_compile_system` | no new parameter: a `.mjs` `src` is resolved as any `src` is and stored in the module table; the refusals of decision 14's table | no |
-| `ta_datamodel_ecmascript_new` | its runtime and auxiliary context are made at creation (`datamodel_ecmascript.c:3642-3659`), so every host that registers QuickJS pays for them, now every Node host too. Open question 4: make them at the first chart attached | no |
+| `ta_datamodel_ecmascript_new` | its runtime and auxiliary context are made at creation (`datamodel_ecmascript.c:3642-3659`); they are made at the first chart attached (decision 19) | no |
 | `ta_datamodel_ecmascript_snapshot`, `_restore` | sessions written as decision 3 makes them; a module's state is not written | the state's format |
 | `docs/durability.md`, `docs/architecture.md`, `docs/layout.md` | the ECMAScript rows rewritten; `mise run layout` unchanged | no |
 
@@ -410,16 +463,15 @@ changelog (root `AGENTS.md`, "Releases and changelogs").
 | `compile`, `check` | an `"ecmascript"` chart's `.mjs` files go into the image; an import the image lacks or a syntax error in a module is found when the image is attached, so `check` attaches the image to report them | no |
 | `inspect`, `disassemble` | show the module table and each chart's declarations | no |
 | `run`, `serve`, `snapshot`, the inspector and the simulations the website shows | run what they ran: they register QuickJS only, so they run portable charts, modules included, and refuse a `"node"` or `"python"` chart at attach, as they refused a `"python"` chart before. A Node chart that stays `"ecmascript"` keeps every tool; one moved to `"node"` keeps the static ones (`compile`, `check`, `lint`, `graph`, `diff`, `inspect`) | for a chart moved to `"node"` |
-| `--realm auto\|isolated` (`program.c:131-155`, `docs/cli.md:718-733`) | follows `realm` (open question 2) | if renamed |
+| `--realm auto\|isolated` (`program.c:131-155`, `docs/cli.md:718-733`) | `--realm shared\|isolated` (decision 17) | yes |
 
 ### Node.js and Bun (`@tinyactors/node`)
 
 | Item | Change | Breaking |
 |---|---|---|
-| `HostOptions.datamodel` (`'native' \| 'quickjs'`, `index.d.ts:486-491`) | removed: a host registers QuickJS and `"node"`, and a chart's `datamodel` picks | yes |
-| `HostOptions.quickjs` (`QuickJSOptions`) | applies to every `"ecmascript"` chart of the host, no longer only to a quickjs host | behaviour |
+| `HostOptions.datamodel` (`'native' \| 'quickjs'`, `index.d.ts:486-491`) and `HostOptions.quickjs` (`QuickJSOptions`) | replaced by `HostOptions.datamodels` (decision 15); `QuickJSOptions` gains `realm` | yes |
 | `HostOptions.modules` | new (decision 4) | no |
-| `Host.restore(snapshot, charts, options)` | no `datamodel` to match; the snapshot's state holds both datamodels' rows | yes, for stored snapshots |
+| `Host.restore(snapshot, charts, options)` | `datamodels` must hold every datamodel the snapshot's charts use; the snapshot's state holds both datamodels' rows | yes, for stored snapshots |
 | `host.quickjsHeapBytes`, `quickjsHeapBlocks` | defined on every open host, no longer `undefined` on a native one | behaviour |
 | `compileCharts` and `compileDir` (`warningsAsErrors`) | the warnings for a script's top-level declarations go (decision 5); the syntax check parses an `"ecmascript"` chart's expressions with QuickJS and a `"node"` chart's with the engine; a `.mjs` `src` is stored | behaviour |
 | `Snapshot.datamodel` and the snapshot's packed state (`index.d.ts:1553-1559`) | the state is `{"quickjs": ..., "node": ...}`, as Python's holds both | the state's format |
@@ -443,9 +495,10 @@ nothing from the network: the texts are in the image.
 | Item | Change | Breaking |
 |---|---|---|
 | `Host(..., modules=)` | new (decisions 4, 6 and 9) | no |
+| `Host(..., datamodels=)` | new (decision 15): the datamodels a host registers, `"ecmascript"`'s with QuickJS's limits; today every host registers both | no |
 | `def` in a `"python"` script; a `.py` `src` rewritten in the resolver (`src/compile.c:105-120`) | refused; a `.py` `src` is statements, rewritten with the chart's other code | yes |
 | `compile_charts`' diagnostics of a `.py` file | come when the chart is attached instead of at compile time | behaviour |
-| QuickJS's limits | none settable today (`src/host.c:759` passes the defaults). Sandboxing is a feature in Python as in Node, so open question 3: a `quickjs=` option | if added |
+| QuickJS's limits | none settable today (`src/host.c:759` passes the defaults); `datamodels={"ecmascript": {...}}` (decisions 15 and 18) | no |
 | `quickjs_heap_bytes`, `quickjs_heap_blocks` | unchanged | no |
 | README ("Charts in Python", "Limits", "Memory", "Performance"), `docs/api-map.md`, `docs/guide/missing-actors.md` | modules, the sandbox, the rerun numbers | no |
 | examples `chat`, `chat-tutorial` | their `.py` files become modules | no |
@@ -454,7 +507,7 @@ nothing from the network: the texts are in the image.
 
 | Item | Change | Breaking |
 |---|---|---|
-| `docs/driver.md`: `datamodel` (`"quickjs"`, `"native"`) and `realm` params of `scenario.run`, `w3c.run`, `host.create` | `"native"` becomes the runtime's name; `realm` follows open question 2 | for adapters |
+| `docs/driver.md`: `datamodel` (`"quickjs"`, `"native"`) and `realm` params of `scenario.run`, `w3c.run`, `host.create` | `"native"` becomes the runtime's name; `realm`'s `"auto"` becomes `"shared"` (decision 17) | for adapters |
 | the W3C suite | runs on QuickJS only, in every binding | no |
 | `ta-conform` (`tools/conform/datamodel.c`) | `realm` as above | no |
 | scenarios | a few for modules: a module in the image, its imports, its state across sessions, a `.mjs` refused by a runtime's datamodel | no |
@@ -479,36 +532,164 @@ nothing from the network: the texts are in the image.
 
 ### Images, snapshots and blobs
 
-- **Images:** version 2 holds the module table. A version-1 image is
-  refused unless open question 1 says otherwise; then every stored `.tai`
-  file is compiled again.
+- **Images:** version 2 holds the module table, and a version-1 image is
+  still read (decision 16).
 - **Snapshots** hold their images, so the same applies to them; their
   datamodels' state also changes format (Node's holds both datamodels).
 - **Blobs** from before the change are refused when they hold a name the
   chart does not declare (decision 13).
 
-### Open questions
+## Opportunities: what owning the portable datamodel buys
 
-1. **Read version-1 images?** A version-1 image is a version-2 image with
-   an empty module table, so reading both is a few lines in
-   `src/image/image.c:330`. Recommended: read both, so stored images and
-   snapshots of charts with no script variables keep working. The
-   alternative refuses them, which "before 1.0" allows.
-2. **Rename `REALM_AUTO`?** It no longer chooses anything. Recommended:
-   `TA_DATAMODEL_ECMASCRIPT_REALM_SHARED`, `--realm shared`, and the
-   driver's `"shared"`; the cost is a rename in core, the command line,
-   the driver and both bindings' adapters. The alternative keeps `auto`
-   with a new meaning.
-3. **A `quickjs=` option on Python's `Host`?** Node has
-   `quickjs: {maxOps, memoryLimit, stackLimit}`; Python has none, and its
-   `"ecmascript"` charts are the sandboxed ones. Recommended, for parity:
-   `quickjs={"max_ops": ..., "memory_limit": ..., "stack_limit": ...}`,
-   one new keyword over `ta_datamodel_ecmascript_config`. A new binding
-   API is the maintainer's to ask for.
-4. **Make QuickJS's runtime at the first chart attached?** Every Node host
-   now registers QuickJS, and today's datamodel makes its runtime and a
-   context at creation. Recommended: lazily, with no API change, after
-   measuring what an unused one costs a host (unmeasured).
+Before this change a chart's `"ecmascript"` could mean V8, JavaScriptCore
+or QuickJS, so core could assume nothing about it. After it, every
+binding and the command line run `"ecmascript"` on core's own datamodel,
+the same code and the same engine. Each item below uses that fact. None
+is decided: each says whom it serves, what it costs, and what is
+unverified, for the maintainer to take or leave. They are ordered by
+what they unlock.
+
+### Snapshots and blobs that any program reads
+
+1. **One encoding for every stored value: CBOR, not `JS_WriteObject`.**
+   QuickJS writes a blob's and a snapshot's values with its own
+   serializer (`datamodel_ecmascript.c:2013`, `:2817`), whose format is
+   the engine's and may change with the vendored release. Written as the
+   value table's CBOR, with standard tags for what JSON lacks (a date,
+   tag 1; a `Map` and a `Set`; shared references and cycles, tags 28 and
+   29), a blob survives a QuickJS upgrade, is the same format as a
+   runtime datamodel's blob, and is readable by a program with no
+   engine. Serves the operator and the inspector. Costs: a writer and a
+   reader of those tags in core's CBOR layer, and a measure of
+   hibernation's speed against `JS_WriteObject`'s. Unverified: what
+   `JS_WriteObject` keeps today that the tags would lose (typed arrays,
+   object identity across variables).
+2. **Portable snapshots.** A snapshot holds one datamodel state, labelled
+   by the program that packed it (`host.h:532`), and a program refuses
+   another's (`tinyactors-core/tools/tinyactors/serve.c:1018`). With
+   QuickJS's state written by core under core's label, beside each
+   runtime datamodel's, a snapshot whose charts are all portable restores
+   in Node, in Python and in `tinyactors serve` alike. A production
+   snapshot from a Node service can be opened, run and replayed with the
+   command line. Costs: the pack holds several labelled states (a format
+   change of `ta_host_snapshot_pack`), and decision 15's `datamodels`
+   decides which a host can restore.
+3. **Portable blobs:** for the same reason a hibernated portable actor
+   can be woken in another binding's host, given the nonce the
+   application already controls. Unverified: whether anything else in a
+   blob is the binding's.
+
+### The command line and the inspector see JavaScript
+
+4. **The snapshot inspector restores the datamodel.** `tinyactors actors`
+   restores a snapshot "without its datamodels"
+   (`tools/tinyactors/program.c:423`). With QuickJS's state core's own
+   (item 2), it shows each portable actor's variables and `_event`
+   decoded, and a hibernated actor's blob too (item 1 makes that possible
+   without restoring at all).
+5. **Evaluate in an actor, read-only:** `tinyactors eval SNAPSHOT
+   --session N 'order.items.length'` restores a copy and evaluates an
+   expression in the actor's scope, for debugging production state. The
+   same as a typed method, `actor.eval`, is not proposed: it would run
+   code a chart does not hold.
+6. **Source and bytecode in `inspect` and `disassemble`.** They show the
+   module table and each declaration with its file and line, and each
+   expression's and module's compiled bytecode (`disassemble
+   --bytecode`): its size, and its listing. quickjs-ng has a bytecode
+   dumper behind `ENABLE_DUMPS` and `JS_SetDumpFlags`
+   (`third_party/quickjs-ng/quickjs.h:478-513`), which prints to standard
+   output; the command line would need a build with it and a way to
+   capture it through `ta_output`. Unverified.
+7. **`check` and `lint` use the engine's parser.** `check` compiles every
+   expression, script and module of a portable chart (compile only, run
+   nothing), so a syntax error is a diagnostic at its line instead of an
+   `error.execution` at run time; `lint` resolves `pricing.totl` against
+   the module's exports, which the engine knows once the modules are
+   linked, and flags a name that is neither a `<data>` id nor a module.
+   The bindings' compile calls report the same through core, so Node's
+   syntax check of `"ecmascript"` charts with V8 goes: one checker, the
+   engine that runs them. Costs: `check` links QuickJS (the command line
+   does already).
+
+### One behaviour everywhere
+
+8. **Deterministic portable charts in every binding.** QuickJS can draw
+   `Math.random` from a seed and read `Date` from the host's clock
+   (`ta_datamodel_ecmascript_config.random_seed`, `.clock`), but neither
+   binding sets them: they pass the defaults (`tinyactors-napi/src/host.c:784`,
+   `tinyactors-cpython/src/host.c:756`), so a `SimulatedClock` does not
+   move a chart's `Date.now()`. Setting `clock` to the host's and the
+   seed from the binding's trace seed makes a portable chart's run the
+   same in Node, Python and `tinyactors run` for the same inputs: a test
+   with a simulated clock controls the chart's time, and a recorded run
+   replays on the command line. Costs: none per event; a chart that
+   wanted the machine's time reads the host's.
+9. **One value path into a portable chart.** A value the application
+   gives an `"ecmascript"` chart is its binding's CBOR (`encode`), read
+   by core (`ta_datamodel_ecmascript_payload_from_cbor`), and a payload
+   that crosses datamodels inside a host is already converted by core,
+   once (`ta_core_payload_convert`, `tinyactors-core/src/host/host.c:1550-1562`).
+   Node's native datamodel's copy between realms leaves the
+   `"ecmascript"` path, and the binding's ECMAScript value tests become
+   core's vectors, run once. Costs: a CBOR round trip where the native
+   datamodel shared an object, measured with decision 12's copy.
+10. **The W3C suite runs once, in core.** Each binding's conformance run
+    of `"ecmascript"` checks its integration, not the engine's
+    semantics; the bindings' suite runs shorten. Serves the maintainers.
+
+### Memory and speed
+
+11. **QuickJS allocates through the host's allocator.** Its runtime
+    allocates with `malloc` (`datamodel_ecmascript.c:3560-3566`) and
+    counts its own heap. Given the host's `ta_allocator`, a host's memory
+    is one number: Node's `napi_adjust_external_memory` and Python's
+    `PyMem_RawMalloc` see the engine too, and the capacity planner reads
+    one figure. Costs: the allocator's size header, which QuickJS needs
+    for `realloc` and `usable_size`, kept as today.
+12. **Bytecode ahead of time, optional.** The image has a datamodel
+    section per chart that nothing writes (`ta_image_ahead_of_time_section`,
+    `image.h:152`). `tinyactors compile --bytecode` could store each
+    expression's and module's QuickJS bytecode there, used when the
+    engine's version matches and ignored otherwise, so a large chart
+    attaches without compiling (`policy.js` takes the longest today).
+    Costs: bytecode is tied to the vendored release, so the text stays
+    and the section is a cache. Unverified: the attach time saved.
+13. **Cost per expression.** The interrupt handler already charges fuel
+    per evaluation; counted per expression, `host.stats` and
+    `tinyactors run --profile` show which expressions of which chart
+    cost the most. Serves the application developer and the capacity
+    planner. Costs: a counter per expression in the chart's row.
+
+### For agents and the support server
+
+14. **The MCP tools and `tinyactors-support` check charts with the
+    engine** (item 7) instead of only compiling them, so an agent hears
+    of a syntax error in a chart or a module before it runs; and the
+    snapshot tools (`snapshot_variables`, `rehearse`,
+    `tinyactors-core/mcp/tools.json`) read a portable actor's variables
+    from any binding's snapshot (items 2 and 4), where today they read
+    only what the packing program's label allows.
+
+### Checking and replay
+
+15. **The model checker explores portable charts with the engine that
+    runs them.** The sketch (`docs/proposals/model-checking.md`) compiles
+    ECMAScript expressions to TLA+ and holds a random generator in the
+    datamodel. With QuickJS core's own, a checker in core runs the image
+    itself: the seed of item 8 makes each step deterministic, and an
+    actor's state is fingerprinted as the CBOR of its variables (item 1),
+    so two runs that reach the same values are one state. Serves the
+    application developer, who checks the charts they ship rather than a
+    translation. Costs: the checker's own work; nothing in the
+    datamodel beyond items 1 and 8. Unverified: the cost of a
+    fingerprint per step against the sketch's.
+16. **A recorded run replays anywhere.** With items 2 and 8, a snapshot
+    and the inputs after it, recorded by a Node or Python service, replay
+    under `tinyactors run` to the same states, because the portable
+    datamodel, its clock and its random draws are the same code in each.
+    Serves the operator reproducing a production fault on a laptop.
+    Costs: none beyond those items; recording inputs stays the
+    application's.
 
 ## How it will be built
 
@@ -528,7 +709,11 @@ Adopted.
        sessions' prototype;
      - `serialize`, `deserialize` and the snapshot write a session
        global's own properties and its `let`/`const` record;
-     - `globalThis` is the session's global.
+     - `globalThis` is the session's global;
+     - `REALM_AUTO` is renamed `REALM_SHARED` and the command line's
+       `--realm auto` becomes `--realm shared` (decision 17);
+     - the runtime and its auxiliary context are made at the first
+       `chart_attach`, not at creation (decision 19).
    - Verified by:
      - the W3C suite on QuickJS in both realms;
      - a test for each of the three differences the research note lists;
@@ -537,14 +722,17 @@ Adopted.
        copy so far);
      - about 240 B a session for `policy.js`, with `mise run layout`
        unchanged;
+     - a host with no `"ecmascript"` chart allocates nothing in QuickJS;
      - `mise run test:full` (a per-actor cost);
      - the tests of core, napi and cpython.
 2. **`"node"` and `"browser"`** (napi; decisions 1, 2 and 5).
    - The work:
      - the native datamodel is renamed, and each host registers QuickJS
        beside it;
-     - the host option goes, as a breaking change (`refactor(napi)!`),
-       with every caller moved in the same change;
+     - the host options `datamodel` and `quickjs` go, replaced by
+       `datamodels` (decision 15), as a breaking change
+       (`refactor(napi)!`), with every caller moved in the same change;
+       `Host.restore` takes the same option;
      - the analysis is deleted;
      - the wasm package follows in the same step, so that
        `tools/parity.mjs` keeps passing.
@@ -553,7 +741,10 @@ Adopted.
      - `mise run conform` under node and bun, with the W3C suite on
        QuickJS;
      - `measure`, `stress`, `migration`, `snapshot` and `scale`;
-     - compiling and attaching `policy.js` in milliseconds.
+     - compiling and attaching `policy.js` in milliseconds;
+     - one host running an `"ecmascript"` chart and a `"node"` chart side
+       by side, and a host whose `datamodels` leaves one out refusing its
+       charts at `addImage`.
 3. **Host modules** (core's compiler, then napi, then cpython; decisions
    4, 6 and 8 to 14).
    - The work:
@@ -567,7 +758,11 @@ Adopted.
      - `modules` on the Host in both bindings, typed in `index.d.ts` and
        listed in each `docs/api-map.md`;
      - in Python, `def` in a script and the `.py` rewrite in the
-       resolver go.
+       resolver go;
+     - in Python, `datamodels=` with QuickJS's limits (decisions 15 and
+       18), as a breaking change (`refactor(cpython)!`);
+     - core's image writer writes version 2, and its reader reads
+       version 1 as an image with no modules (decision 16).
    - Verified by:
      - a test for each rule of decision 4:
        - `this` is the session;
@@ -594,7 +789,10 @@ Adopted.
      - hibernation, migration and a snapshot of a session whose chart
        calls modules;
      - the cost per call with copying, measured;
-     - the same cases in both bindings.
+     - the same cases in both bindings;
+     - a version-1 image from the last release attached and run;
+     - a Python host whose `max_ops` stops a looping `"ecmascript"`
+       chart with `error.execution`.
 4. **The suite** (tinyactors-test).
    - The work:
      - the driver's `datamodel` names follow the charts' (`"quickjs"`
