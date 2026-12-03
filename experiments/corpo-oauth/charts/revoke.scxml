@@ -78,10 +78,10 @@
     <state id="verify">
       <onentry>
         <send type="urn:corpo:crypto" event="verify" id="verify">
-          <content expr="({keyRef:'corpo',jwt:jws,algorithm:accessTokenAlgorithm(cfg)})" />
+          <content expr="({keyRef:'corpo',jwt:jws,algorithm:accessTokenAlgorithm(cfg),expect:{kind:'access-token',issuer:cfg.issuer,audience:cfg.resource}})" />
         </send>
       </onentry>
-      <transition event="verify.ok" cond="accessClaimsShape(_event.data,cfg) &amp;&amp; _event.data.claims.client_id===client.client_id" target="family">
+      <transition event="verify.ok" cond="_event.data.conforms===true &amp;&amp; _event.data.claims.client_id===client.client_id" target="family">
         <assign location="family" expr="_event.data.claims.sid || _event.data.claims.jti" />
         <assign location="claims" expr="_event.data.claims" />
       </transition>

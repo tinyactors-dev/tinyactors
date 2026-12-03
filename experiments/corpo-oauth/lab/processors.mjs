@@ -13,6 +13,7 @@
 import {hash,oidcHash,importKeyPair,importPublicJWK,signJWT,parts,verifySignature,importES256,signES256JWT,verifyES256} from './crypto.mjs';
 import {unsafeFixtureKeys} from '../testing/unsafe-fixture-keys.mjs';
 import {EncryptionKeyring,joseEffect,rsaPrivateJWK,macVerify} from '../protocol/jose-encryption.mjs';
+import {expectedReply} from '../protocol/jwt-expect.mjs';
 import {jwkThumbprint} from '../protocol/jwk.mjs';
 
 export const labEffects=Object.freeze({
@@ -74,7 +75,7 @@ export class LabProcessors {
     if(!labEffects[type]?.includes(event))throw Error('Unknown lab effect '+type+':'+event);
     const request={type,event,session:String(session),data:copy(data)};
     this.effects.push(request);this.world.trace?.({kind:'effect',party:this.name,...copy(request)});
-    const result=await this.receive(type,event,copy(data),session);
+    const result=expectedReply(event,data,await this.receive(type,event,copy(data),session));
     if(result)this.world.trace?.({kind:'reply',party:this.name,type,session:String(session),event:result[0],data:copy(result[1])});
     return copy(result);
   }

@@ -681,12 +681,18 @@
           <xs:element name="map">
             <xs:complexType>
               <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'expect'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
                 <xs:element name="string">
                   <xs:alternative test="@key = ('keyRef', 'jwt', 'algorithm')" type="j:string"/>
                   <xs:alternative type="xs:error"/>
                 </xs:element>
               </xs:choice>
               <xs:attribute name="key"/>
+              <xs:assert test="every $kind in j:map[@key = 'expect']/j:string[@key = 'kind'] satisfies $kind = ('dpop-proof', 'access-token', 'client-attestation', 'client-attestation-pop')"/>
+              <xs:assert test="every $expect in j:map[@key = 'expect'] satisfies $expect/j:string/@key = 'kind'"/>
               <xs:assert test="every $key in ('keyRef', 'jwt', 'algorithm') satisfies */@key = $key"/>
               <xs:assert test="every $value in j:string[@key = 'keyRef'] satisfies $value = ('google', 'corpo')"/>
               <xs:assert test="every $value in j:string[@key = 'algorithm'] satisfies $value = ('RS256', 'ES256')"/>
@@ -714,7 +720,7 @@
                   <xs:alternative type="xs:error"/>
                 </xs:element>
                 <xs:element name="boolean">
-                  <xs:alternative test="@key = 'valid'" type="j:boolean"/>
+                  <xs:alternative test="@key = ('valid', 'conforms')" type="j:boolean"/>
                   <xs:alternative type="xs:error"/>
                 </xs:element>
               </xs:choice>
@@ -2199,12 +2205,18 @@
           <xs:element name="map">
             <xs:complexType>
               <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'expect'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
                 <xs:element name="string">
                   <xs:alternative test="@key = 'jwt'" type="j:string"/>
                   <xs:alternative type="xs:error"/>
                 </xs:element>
               </xs:choice>
               <xs:attribute name="key"/>
+              <xs:assert test="every $kind in j:map[@key = 'expect']/j:string[@key = 'kind'] satisfies $kind = ('dpop-proof', 'access-token', 'client-attestation', 'client-attestation-pop')"/>
+              <xs:assert test="every $expect in j:map[@key = 'expect'] satisfies $expect/j:string/@key = 'kind'"/>
               <xs:assert test="*/@key = 'jwt'"/>
             </xs:complexType>
           </xs:element>
@@ -2230,7 +2242,7 @@
                   <xs:alternative type="xs:error"/>
                 </xs:element>
                 <xs:element name="boolean">
-                  <xs:alternative test="@key = ('valid', 'unsecured')" type="j:boolean"/>
+                  <xs:alternative test="@key = ('valid', 'unsecured', 'conforms')" type="j:boolean"/>
                   <xs:alternative type="xs:error"/>
                 </xs:element>
               </xs:choice>

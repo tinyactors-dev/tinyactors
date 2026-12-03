@@ -88,10 +88,10 @@
     <state id="dpopDecode">
       <onentry>
         <send type="urn:corpo:crypto" event="jwt-decode" id="dpopDecode">
-          <content expr="({jwt:typeof req.dpop==='string'?req.dpop:''})" />
+          <content expr="({jwt:typeof req.dpop==='string'?req.dpop:'',expect:{kind:'dpop-proof',htm:'POST',htu:cfg.issuer+'/token',ath:false}})" />
         </send>
       </onentry>
-      <transition event="jwt-decode.ok" cond="dpopProofShape(_event.data,cfg)" target="dpopSignature">
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true" target="dpopSignature">
         <assign location="dpopProof" expr="_event.data" />
       </transition>
       <transition event="jwt-decode.ok" target="invalidDpopProof" />

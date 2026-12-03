@@ -4,6 +4,7 @@ import {createHash,createPrivateKey,createPublicKey,sign,verify,constants} from 
 import {unsafeFixtureKeys} from './unsafe-fixture-keys.mjs';
 import {EncryptionKeyring,joseEffect,rsaPrivateJWK,macVerify} from '../protocol/jose-encryption.mjs';
 import {es256JWT,es256Valid,es256ValidJWK} from '../protocol/es256-node.mjs';
+import {expectedReply} from '../protocol/jwt-expect.mjs';
 import {jwkThumbprint} from '../protocol/jwk.mjs';
 
 export const NOW=1795680000;
@@ -87,7 +88,7 @@ export class DeterministicAdapters {
   if(!deterministicEffects[type]?.includes(event))throw Error('Unknown deterministic effect '+type+':'+event);
   const d=copy(data),request={type,event,session:String(session),data:copy(d)};if(this.record)this.effects.push(copy(request));
   this.transcript.push({direction:'request',...copy(request)});
-  const result=await this.receive(type,event,d,session);this.transcript.push({direction:'reply',result:copy(result)});return copy(result);
+  const result=expectedReply(event,d,await this.receive(type,event,d,session));this.transcript.push({direction:'reply',result:copy(result)});return copy(result);
  }
  async receive(type,event,d,session){
   if(type==='urn:corpo:authentication'){

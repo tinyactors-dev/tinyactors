@@ -37,6 +37,13 @@ try{
   assert.equal((await call('crypto','public-key',{keyRef:'self-issued'}))[1].jwk.kty,'RSA');
   assert.equal((await call('crypto','jwt-decode',{jwt:signed}))[1].claims.sub,'alice');
   assert.equal((await call('crypto','jwt-decode',{jwt:'bad'}))[1].valid,false);
+  // expect: the processor checks the token's shape and answers conforms (RFC 9068 for an access token).
+  {const at=(await call('crypto','sign',{keyRef:'corpo',type:'at+jwt',claims:{iss:'https://corpo.dev',aud:'https://api.corpo.dev',sub:'alice',client_id:'c',jti:'j',exp:NOW+60,iat:NOW,scope:'read'}}))[1].jwt;
+  const expect={kind:'access-token',issuer:'https://corpo.dev',audience:'https://api.corpo.dev'};
+  assert.equal((await call('crypto','verify',{keyRef:'corpo',jwt:at,expect}))[1].conforms,true);
+  assert.equal((await call('crypto','jwt-decode',{jwt:at,expect:{...expect,audience:'https://other.example'}}))[1].conforms,false);
+  assert.equal((await call('crypto','jwt-decode',{jwt:signed,expect}))[1].conforms,false);
+  assert.equal((await call('crypto','jwt-decode',{jwt:signed}))[1].conforms,undefined);}
   assert.equal((await call('crypto','request-signature',{jwt:signed,jwk:a.signingKeys.jwks()[0]}))[1].valid,true);
   assert.equal((await call('crypto','request-signature',{jwt:signed,jwk:{}}))[1].valid,false);
   // client_secret_jwt (registration stream): an HS256 assertion verifies with its secret only.

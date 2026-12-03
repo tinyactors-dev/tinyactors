@@ -43,10 +43,10 @@
     <state id="decode">
       <onentry>
         <send type="urn:corpo:crypto" event="jwt-decode" id="decode">
-          <content expr="({jwt:typeof req.clientAttestation==='string'?req.clientAttestation:''})" />
+          <content expr="({jwt:typeof req.clientAttestation==='string'?req.clientAttestation:'',expect:{kind:'client-attestation',algorithms:joseOffered(cfg).privateKey,issuers:clientAttesters(cfg).map(function(a){return a.iss;}),subject:null,now:now,ecKeys:offers(cfg,'es256-signing')}})" />
         </send>
       </onentry>
-      <transition event="jwt-decode.ok" cond="_event.data.valid===true &amp;&amp; _event.data.claims &amp;&amp; typeof _event.data.claims.sub==='string' &amp;&amp; clientAttestationShape(_event.data,cfg,{client_id:_event.data.claims.sub},now) &amp;&amp; !!clientAttesterKey(cfg,_event.data)" target="signature">
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true &amp;&amp; !!clientAttesterKey(cfg,_event.data)" target="signature">
         <assign location="attestation" expr="_event.data" />
       </transition>
       <transition event="jwt-decode.ok" target="invalid" />
@@ -64,10 +64,10 @@
     <state id="popDecode">
       <onentry>
         <send type="urn:corpo:crypto" event="jwt-decode" id="popDecode">
-          <content expr="({jwt:typeof req.clientAttestationPoP==='string'?req.clientAttestationPoP:''})" />
+          <content expr="({jwt:typeof req.clientAttestationPoP==='string'?req.clientAttestationPoP:'',expect:{kind:'client-attestation-pop',algorithm:attestation.claims.cnf.jwk.kty==='EC'?'ES256':'RS256',audience:here.issuer,now:now}})" />
         </send>
       </onentry>
-      <transition event="jwt-decode.ok" cond="clientAttestationPopShape(_event.data,here,{client_id:attestation.claims.sub},attestation,now)" target="popSignature">
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true" target="popSignature">
         <assign location="pop" expr="_event.data" />
       </transition>
       <transition event="jwt-decode.ok" target="invalid" />

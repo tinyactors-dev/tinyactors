@@ -96,15 +96,8 @@ function authorizationResponse(req,cfg,values) {
   if(req.response_mode==='web_message' && offers(cfg,'web-message') && webMessageOrigin(req.redirect_uri))return {requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'web_message',targetOrigin:webMessageOrigin(req.redirect_uri),fields:fields}};
   return req.response_mode==='form_post'?{requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'form_post',action:req.redirect_uri,fields:fields}}:{requestId:req.requestId,status:302,headers:{'Cache-Control':'no-store',Location:authorizationLocation(req,cfg,values)},body:''};
 }
-function accessClaimsShape(d,cfg) {
-  if(!d.valid || !d.claims || typeof d.claims!=='object' || Array.isArray(d.claims) || !d.header || typeof d.header.typ!=='string' || ['at+jwt','application/at+jwt'].indexOf(d.header.typ.toLowerCase())<0)return false;var c=d.claims;
-  return c.iss===cfg.issuer && (c.aud===cfg.resource || Array.isArray(c.aud) && c.aud.length>0 && c.aud.every(function(a){return typeof a==='string';}) && c.aud.indexOf(cfg.resource)>=0) && typeof c.sub==='string' && c.sub.length>0 && typeof c.client_id==='string' && c.client_id.length>0 && typeof c.jti==='string' && c.jti.length>0 && typeof c.exp==='number' && isFinite(c.exp) && typeof c.iat==='number' && isFinite(c.iat) && (c.nbf===undefined || typeof c.nbf==='number' && isFinite(c.nbf)) && typeof c.scope==='string';
-}
 function accessClaimsTime(claims,now) {
   return claims.exp>now && claims.iat<=now+60 && (claims.nbf===undefined || claims.nbf<=now);
-}
-function accessClaims(d,cfg) {
-  return accessClaimsShape(d,cfg) && accessClaimsTime(d.claims,cfg.now);
 }
 
 function authenticationIdentity(identity,cfg,now) {
@@ -303,17 +296,6 @@ function softwareStatementMetadata(input,claims) {
   var merged=Object.assign({},input);
   Object.keys(claims).forEach(function(name){if(['iss','iat','exp','nbf','jti','aud','sub','software_statement','client_id','client_secret'].indexOf(name)<0)merged[name]=claims[name];});
   delete merged.software_statement;return merged;
-}
-// --- tokens stream: optional token-side features (each behind offers(cfg, ...)) ---
-// RFC 9449 4.2-4.3 (DPoP-bound refresh tokens, OAuth 2.1 4.3.1): a proof for a
-// token request is a JWS of type dpop+jwt, RS256, a public RSA key in its header,
-// the token endpoint's method and URI, a jti and an iat. Its signature, time
-// window and single use are the chart's checks.
-function dpopProofShape(d,cfg) {
-  if(!d || d.valid!==true || d.unsecured || !d.header || !d.claims)return false;
-  var h=d.header,c=d.claims;
-  return h.typ==='dpop+jwt' && h.alg==='RS256' && !!h.jwk && typeof h.jwk==='object' && !Array.isArray(h.jwk) && publicJWKS({keys:[h.jwk]}) &&
-    c.htm==='POST' && dpopHtuMatches(c.htu,cfg.issuer+'/token') && dpopNonceShape(c.nonce) && typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat);
 }
 // A self-contained refresh token (OAuth 2.1 4.3.2 implementation note): the
 // grant it belongs to, signed by this issuer, typed rt+jwt so no other token
@@ -886,16 +868,6 @@ function accessTokenType(cfg,client,jkt) {return Object.prototype.hasOwnProperty
 // RFC 9449 5.2: a client registered with dpop_bound_access_tokens true must
 // send a proof with every token request.
 function dpopRequired(cfg,client) {return offers(cfg,'dpop-access-binding') && !!client && client.dpop_bound_access_tokens===true;}
-// RFC 9449 4.2-4.3 and 7.1: a proof sent to the protected resource with a
-// DPoP-bound access token: dpop+jwt, RS256 with a public RSA key in its header,
-// the request's method and URI (the resource), a jti, an iat, and ath, the
-// hash of the access token.
-function resourceDpopProofShape(d,cfg,method) {
-  if(!d || d.valid!==true || d.unsecured || !d.header || !d.claims)return false;
-  var h=d.header,c=d.claims;
-  return h.typ==='dpop+jwt' && h.alg==='RS256' && !!h.jwk && typeof h.jwk==='object' && !Array.isArray(h.jwk) && publicJWKS({keys:[h.jwk]}) && h.jwk.kty==='RSA' &&
-    c.htm===method && dpopHtuMatches(c.htu,cfg.resource) && dpopNonceShape(c.nonce) && typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat) && typeof c.ath==='string' && /^[A-Za-z0-9_-]{43}$/.test(c.ath);
-}
 // RFC 9449 7.1 with RFC 9728 5.1: beside the Bearer challenge, a resource that
 // takes DPoP-bound access tokens offers the DPoP scheme, with the algorithms it
 // accepts and the resource metadata URL ("This parameter MAY also be used in
@@ -914,30 +886,10 @@ function loopbackRedirects(client) {
 }
 function clientAttesters(cfg) {return offers(cfg,'client-attestation') && Array.isArray(cfg.clientAttesters)?cfg.clientAttesters.filter(function(a){return a && typeof a.iss==='string' && a.jwks && Array.isArray(a.jwks.keys);}):[];}
 function clientAttestationRequired(cfg,client) {return clientAttesters(cfg).length>0 && loopbackRedirects(client);}
-// The Client Attestation JWT (draft section 5.1): typed
-// oauth-client-attestation+jwt, issued by a trusted attester for this client
-// (sub), unexpired, with the client instance's public key in cnf.jwk.
-function clientAttestationShape(d,cfg,client,now) {
-  if(!d || d.valid!==true || d.unsecured || !d.header || !d.claims || !client)return false;
-  var h=d.header,c=d.claims,jwk=c.cnf && c.cnf.jwk;
-  return h.typ==='oauth-client-attestation+jwt' && joseOffered(cfg).privateKey.indexOf(h.alg)>=0 && clientAttesters(cfg).some(function(a){return a.iss===c.iss;}) && c.sub===client.client_id &&
-    typeof c.exp==='number' && isFinite(c.exp) && c.exp>now && typeof c.iat==='number' && isFinite(c.iat) && c.iat<=now+60 &&
-    !!jwk && typeof jwk==='object' && !Array.isArray(jwk) && (jwk.kty==='RSA' && publicJWKS({keys:[jwk]}) || jwk.kty==='EC' && p256PublicPoint(jwk) && offers(cfg,'es256-signing'));
-}
 // The attester's key that verifies an attestation: by its iss and kid.
 function clientAttesterKey(cfg,d) {
   var found=clientAttesters(cfg).filter(function(a){return a.iss===d.claims.iss;});
   return found.length===1?clientAssertionKey(found[0].jwks.keys,d.header,cfg):null;
-}
-// The Client Attestation PoP JWT (draft section 5.2): typed
-// oauth-client-attestation-pop+jwt, signed by the attested instance key (its
-// algorithm that key's), issued by the client for this issuer, recent, with a jti.
-function clientAttestationPopShape(d,cfg,client,attestation,now) {
-  if(!d || d.valid!==true || d.unsecured || !d.header || !d.claims || !attestation)return false;
-  var h=d.header,c=d.claims,kty=attestation.claims.cnf.jwk.kty;
-  return h.typ==='oauth-client-attestation-pop+jwt' && h.alg===(kty==='EC'?'ES256':'RS256') && (c.aud===cfg.issuer || Array.isArray(c.aud) && c.aud.length===1 && c.aud[0]===cfg.issuer) &&
-    typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat) && Math.abs(c.iat-now)<=300 && (c.exp===undefined || typeof c.exp==='number' && c.exp>now) &&
-    (c.challenge===undefined || typeof c.challenge==='string' && /^[\x21-\x7e]{1,255}$/.test(c.challenge));
 }
 
 
@@ -991,25 +943,6 @@ function refreshConfirmation(cfg,client,req,jkt,grant) {
   if(offers(cfg,'mtls-client-auth') && client && client.token_endpoint_auth_method==='none' && client.tls_client_certificate_bound_access_tokens===true && req && req.clientCertificate && typeof req.clientCertificate.thumbprint==='string' && cnf['x5t#S256']===undefined)cnf['x5t#S256']=req.clientCertificate.thumbprint;
   return Object.keys(cnf).length?{cnf:cnf}:{};
 }
-// RFC 9449 4.3 (items 9 and the note after the list): htu matches the URI of the
-// request, ignoring query and fragment, after syntax- and scheme-based
-// normalization (RFC 3986 6.2.2, 6.2.3): scheme and host compared without case,
-// the scheme's default port dropped, an empty path as "/", percent-encoded
-// unreserved characters decoded and other percent-encodings in upper case.
-function normalizedHTTPURI(value) {
-  if(typeof value!=='string')return null;
-  var m=/^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^\/?#@]*)([^?#]*)(?:\?[^#]*)?(?:#[\s\S]*)?$/.exec(value);
-  if(!m)return null;
-  var scheme=m[1].toLowerCase();if(scheme!=='https' && scheme!=='http')return null;
-  var host=m[2].toLowerCase(),port=/:([0-9]*)$/.exec(host);
-  if(!host)return null;
-  if(port && (port[1]==='' || scheme==='https' && port[1]==='443' || scheme==='http' && port[1]==='80'))host=host.slice(0,host.length-port[0].length);
-  var path=(m[3] || '/').replace(/%([0-9A-Fa-f]{2})/g,function(all,hex){var c=String.fromCharCode(parseInt(hex,16));return /[A-Za-z0-9\-._~]/.test(c)?c:'%'+hex.toUpperCase();});
-  return scheme+'://'+host+path;
-}
-function dpopHtuMatches(htu,uri) {var a=normalizedHTTPURI(htu);return a!==null && a===normalizedHTTPURI(uri);}
-// RFC 9449 8.1: a nonce is 1*NQCHAR (%x21 / %x23-5B / %x5D-7E).
-function dpopNonceShape(nonce) {return nonce===undefined || typeof nonce==='string' && /^[\x21\x23-\x5b\x5d-\x7e]{1,255}$/.test(nonce);}
 // RFC 9449 8 (feature dpop-nonce): a deployment that wants proofs bound to a
 // nonce it supplied (cfg.dpopNonce) requires one in every proof at its token
 // endpoint.

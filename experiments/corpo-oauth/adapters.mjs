@@ -8,6 +8,7 @@ import {clientMetadataFetchOptions,forgetClientMetadata} from './client-metadata
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, generateKeyPairSync, createPrivateKey, createPublicKey, sign, verify, constants, X509Certificate } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, closeSync, fstatSync, fchmodSync, lstatSync, constants as fsConstants } from 'node:fs';
+import {expectedReply} from './protocol/jwt-expect.mjs';
 import {jwkThumbprint} from './protocol/jwk.mjs';
 
 export const b64 = value => Buffer.from(value).toString('base64url');
@@ -138,7 +139,8 @@ export class Adapters {
     this.googleCodes.set(code,{challenge,idToken:this.jwt('google',{iss:'https://accounts.google.com',sub:'google-user-123',aud:config().googleClientId,nonce,...(requested&&authTimeAvailable===true?{auth_time:this.googleAuthTime}:{}),iat:this.now(),exp:this.now()+300,...overrides})});
     return code;
   }
-  async perform(type,event,d,session,{signal}={}) {
+  async perform(type,event,d,session,options={}) {return expectedReply(event,d,await this.performEffect(type,event,d,session,options));}
+  async performEffect(type,event,d,session,{signal}={}) {
     signal?.throwIfAborted();
     if(this.record)this.effects.push({type,event,session:String(session),data:structuredClone(d)});
     if(type==='urn:corpo:authentication'){

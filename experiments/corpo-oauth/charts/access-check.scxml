@@ -47,10 +47,10 @@
     <state id="verify">
       <onentry>
         <send type="urn:corpo:crypto" event="verify" id="verify">
-          <content expr="({keyRef:'corpo',jwt:jws,algorithm:accessTokenAlgorithm(cfg)})" />
+          <content expr="({keyRef:'corpo',jwt:jws,algorithm:accessTokenAlgorithm(cfg),expect:{kind:'access-token',issuer:cfg.issuer,audience:cfg.resource}})" />
         </send>
       </onentry>
-      <transition event="verify.ok" cond="accessClaimsShape(_event.data,cfg)" target="binding">
+      <transition event="verify.ok" cond="_event.data.conforms===true" target="binding">
         <assign location="claims" expr="_event.data.claims" />
       </transition>
       <transition event="verify.ok" target="invalid" />
@@ -82,10 +82,10 @@
     <state id="dpopDecode">
       <onentry>
         <send type="urn:corpo:crypto" event="jwt-decode" id="dpopDecode">
-          <content expr="({jwt:req.dpop})" />
+          <content expr="({jwt:req.dpop,expect:{kind:'dpop-proof',htm:'POST',htu:cfg.resource,ath:true}})" />
         </send>
       </onentry>
-      <transition event="jwt-decode.ok" cond="resourceDpopProofShape(_event.data,cfg,'POST')" target="dpopSignature">
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true" target="dpopSignature">
         <assign location="proof" expr="_event.data" />
       </transition>
       <transition event="jwt-decode.ok" target="invalidProof" />

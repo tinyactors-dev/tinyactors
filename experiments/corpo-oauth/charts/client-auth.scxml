@@ -203,25 +203,27 @@
     </state>
     <state id="attestationDecode">
       <onentry>
-        <send type="urn:corpo:crypto" event="jwt-decode" id="attestation-decode">
-          <content expr="({jwt:typeof req.clientAttestation==='string'?req.clientAttestation:''})" />
-        </send>
-      </onentry>
-      <transition event="jwt-decode.ok" target="attestationTime">
-        <assign location="attestation" expr="_event.data" />
-      </transition>
-    </state>
-    <state id="attestationTime">
-      <onentry>
         <send type="urn:corpo:clock" event="now" id="attestation-now">
           <content expr="({})" />
         </send>
       </onentry>
-      <transition event="now.ok" cond="clientAttestationShape(attestation,cfg,client,_event.data.seconds) &amp;&amp; !!clientAttesterKey(cfg,attestation) &amp;&amp; !attestationFresh(attestation,cfg,_event.data.seconds)" target="useFreshAttestation" />
-      <transition event="now.ok" cond="clientAttestationShape(attestation,cfg,client,_event.data.seconds) &amp;&amp; !!clientAttesterKey(cfg,attestation)" target="attestationSignature">
+      <transition event="now.ok" target="attestationTime">
         <assign location="attestedAt" expr="_event.data.seconds" />
       </transition>
-      <transition event="now.ok" target="invalid" />
+    </state>
+    <state id="attestationTime">
+      <onentry>
+        <send type="urn:corpo:crypto" event="jwt-decode" id="attestation-decode">
+          <content expr="({jwt:typeof req.clientAttestation==='string'?req.clientAttestation:'',expect:{kind:'client-attestation',algorithms:joseOffered(cfg).privateKey,issuers:clientAttesters(cfg).map(function(a){return a.iss;}),subject:client.client_id,now:attestedAt,ecKeys:offers(cfg,'es256-signing')}})" />
+        </send>
+      </onentry>
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true &amp;&amp; !!clientAttesterKey(cfg,_event.data) &amp;&amp; !attestationFresh(_event.data,cfg,attestedAt)" target="useFreshAttestation">
+        <assign location="attestation" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true &amp;&amp; !!clientAttesterKey(cfg,_event.data)" target="attestationSignature">
+        <assign location="attestation" expr="_event.data" />
+      </transition>
+      <transition event="jwt-decode.ok" target="invalid" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0115">client-attestation-12-b0115</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0117">client-attestation-12-b0117</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0121">client-attestation-12-b0121</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0122">client-attestation-12-b0122</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0141">client-attestation-12-b0141</h:a></h:p></h:aside>
     </state>
     <state id="attestationSignature">
@@ -280,10 +282,10 @@
     <state id="attestationPopDecode">
       <onentry>
         <send type="urn:corpo:crypto" event="jwt-decode" id="attestation-pop-decode">
-          <content expr="({jwt:typeof req.clientAttestationPoP==='string'?req.clientAttestationPoP:''})" />
+          <content expr="({jwt:typeof req.clientAttestationPoP==='string'?req.clientAttestationPoP:'',expect:{kind:'client-attestation-pop',algorithm:attestation.claims.cnf.jwk.kty==='EC'?'ES256':'RS256',audience:cfg.issuer,now:attestedAt}})" />
         </send>
       </onentry>
-      <transition event="jwt-decode.ok" cond="clientAttestationPopShape(_event.data,cfg,client,attestation,attestedAt)" target="attestationPopSignature">
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true" target="attestationPopSignature">
         <assign location="attestationPop" expr="_event.data" />
       </transition>
       <transition event="jwt-decode.ok" target="invalid" />
