@@ -68,7 +68,7 @@ static ta_token ta_peek(const ta_reader *reader)
 {
     if (reader->position < reader->source->count)
         return reader->source->tokens[reader->position];
-    return (ta_token){.offset = (uint32_t)reader->compilation->request->sources[reader->source_index].text.length};
+    return (ta_token){.offset = (uint32_t)reader->compilation->sources[reader->source_index].text.length};
 }
 
 static bool ta_is(ta_token token, const char *spelling)
@@ -133,7 +133,7 @@ static bool ta_line_break(const ta_reader *reader)
     ta_token previous = reader->source->tokens[reader->position - 1];
     size_t start = previous.offset + previous.text.length;
     size_t end = ta_peek(reader).offset;
-    ta_bytes bytes = reader->compilation->request->sources[reader->source_index].text;
+    ta_bytes bytes = reader->compilation->sources[reader->source_index].text;
     for (size_t index = start; index < end; ++index)
         if (bytes.data[index] == '\n' || bytes.data[index] == '\r') return true;
     return false;
@@ -213,25 +213,72 @@ static bool ta_signature(ta_reader *reader, ta_function *function)
     return ta_error(reader, "unterminated function body");
 }
 
+static bool ta_relative_path(ta_bytes path)
+{
+    size_t start = 0;
+    for (size_t index = 0; index <= path.length; ++index) {
+        uint8_t byte = index == path.length ? '/' : path.data[index];
+        if (byte == '/') {
+            ta_bytes part = {path.data + start, index - start};
+            if (part.length == 0 || ta_equal(part, ta_text(".")) || ta_equal(part, ta_text(".."))) return false;
+            start = index + 1;
+        } else if (byte < 32 || byte == '\\' || byte == ':') return false;
+    }
+    return true;
+}
+
+static uint32_t ta_resolve_source(ta_reader *reader, ta_bytes folder, ta_bytes relative)
+{
+    ta_compilation *compilation = reader->compilation;
+    const ta_tinyscript_compile_request *request = compilation->request;
+    if (request->resolve == NULL || !ta_relative_path(relative) ||
+        (folder.length != 0 && !ta_relative_path((ta_bytes){folder.data, folder.length - 1}))) return UINT32_MAX;
+    ta_token token = ta_peek(reader);
+    uint8_t *path = NULL;
+    if (compilation->source_count < TA_MAX_FUNCTIONS && folder.length <= SIZE_MAX - relative.length)
+        path = ta_allocate(&compilation->arena, folder.length + relative.length, 1);
+    if (path == NULL) {
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT,
+                (ta_tinyscript_diagnostic){"module workspace exhausted", reader->source_index, token.offset});
+        return UINT32_MAX;
+    }
+    ta_copy(path, folder.data, folder.length);
+    ta_copy(path + folder.length, relative.data, relative.length);
+    ta_bytes name = {path, folder.length + relative.length};
+    ta_bytes text = {0};
+    ta_tinyscript_status status = request->resolve(request->resolve_context, name, &text);
+    if (status != TA_TINYSCRIPT_OK || (text.length != 0 && text.data == NULL) || text.length > UINT32_MAX) {
+        ta_fail(compilation, status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_INVALID : status,
+                (ta_tinyscript_diagnostic){"could not resolve imported source", reader->source_index, token.offset});
+        return UINT32_MAX;
+    }
+    uint32_t index = compilation->source_count++;
+    compilation->sources[index] = (ta_tinyscript_source){name, text};
+    return index;
+}
+
 static uint32_t ta_import_source(ta_reader *reader)
 {
     ta_token path = ta_peek(reader);
     if (path.kind != TA_LITERAL_STRING || path.text.length < 5 ||
         path.text.data[1] != '.' || path.text.data[2] != '/') return UINT32_MAX;
-    ++reader->position;
     ta_bytes relative = {path.text.data + 3, path.text.length - 4};
-    const ta_tinyscript_compile_request *request = reader->compilation->request;
-    ta_bytes caller = request->sources[reader->source_index].name;
+    const ta_compilation *compilation = reader->compilation;
+    ta_bytes caller = compilation->sources[reader->source_index].name;
     size_t parent = caller.length;
     while (parent != 0 && caller.data[parent - 1] != '/')
         --parent;
-    for (uint32_t index = 0; index < request->source_count; ++index) {
-        ta_bytes name = request->sources[index].name;
+    for (uint32_t index = 0; index < compilation->source_count; ++index) {
+        ta_bytes name = compilation->sources[index].name;
         if (name.length >= parent && ta_equal((ta_bytes){name.data, parent}, (ta_bytes){caller.data, parent}) &&
-            ta_equal((ta_bytes){name.data + parent, name.length - parent}, relative))
+            ta_equal((ta_bytes){name.data + parent, name.length - parent}, relative)) {
+            ++reader->position;
             return index;
+        }
     }
-    return UINT32_MAX;
+    uint32_t resolved = ta_resolve_source(reader, (ta_bytes){caller.data, parent}, relative);
+    if (resolved != UINT32_MAX) ++reader->position;
+    return resolved;
 }
 
 static void ta_include_module(ta_program *program, uint32_t source)
@@ -506,7 +553,7 @@ static void ta_emit_matcher(ta_body *body, ta_regex_table table)
 
 static ta_bytes ta_regex_literal(ta_reader *reader)
 {
-    ta_bytes source = reader->compilation->request->sources[reader->source_index].text;
+    ta_bytes source = reader->compilation->sources[reader->source_index].text;
     size_t start = (size_t)ta_peek(reader).offset + 1;
     bool in_class = false;
     for (size_t position = start; position < source.length; ++position) {
@@ -1144,13 +1191,24 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     result->image.length = 0;
     result->diagnostic = (ta_tinyscript_diagnostic){0};
     ta_compilation compilation = {
-        request, &result->diagnostic,
-        {request->workspace.data, request->workspace.capacity, 0}, TA_TINYSCRIPT_OK,
+        .request = request, .source_count = request->source_count, .diagnostic = &result->diagnostic,
+        .arena = {request->workspace.data, request->workspace.capacity, 0},
     };
+    uint32_t capacity_sources = request->resolve == NULL ? request->source_count : TA_MAX_FUNCTIONS;
+    size_t source_bytes = (size_t)capacity_sources * sizeof(ta_tinyscript_source);
+    compilation.sources = ta_allocate(&compilation.arena, source_bytes, _Alignof(ta_tinyscript_source));
+    if (compilation.sources == NULL) return TA_TINYSCRIPT_LIMIT;
+    for (uint32_t index = 0; index < request->source_count; ++index) {
+        ta_tinyscript_source source = request->sources[index];
+        if (source.name.length == 0 || source.name.data == NULL || source.name.length > UINT32_MAX ||
+            (source.text.length != 0 && source.text.data == NULL) || source.text.length > UINT32_MAX)
+            return TA_TINYSCRIPT_INVALID;
+        compilation.sources[index] = source;
+    }
     ta_program *program = ta_allocate(&compilation.arena, sizeof *program, _Alignof(ta_program));
     if (program == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program, sizeof *program);
-    size_t sources_size = (size_t)request->source_count * sizeof(ta_tokens);
+    size_t sources_size = (size_t)capacity_sources * sizeof(ta_tokens);
     program->sources = ta_allocate(&compilation.arena, sources_size, _Alignof(ta_tokens));
     if (program->sources == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program->sources, sources_size);

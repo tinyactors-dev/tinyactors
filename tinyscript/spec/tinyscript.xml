@@ -14,9 +14,11 @@
     <section title="Performance">Measure cold compile, prepare and steady-state invocation separately. Compare the same program and result against QuickJS. Prefer shared code, known bindings, typed locals and eliminating host crossings over instruction tuning.</section>
   </design>
   <sources>
-    <source name="Global_Objects" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects" />
-    <source name="Statements" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements" />
-    <source name="Operators" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators" />
+    <source name="MDN JavaScript built-ins" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects" />
+    <source name="MDN JavaScript statements" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements" />
+    <source name="MDN JavaScript operators" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators" />
+    <source name="TypeScript Handbook" href="https://www.typescriptlang.org/docs/handbook/intro.html"/>
+    <source name="TypeScript erasableSyntaxOnly" href="https://www.typescriptlang.org/tsconfig/erasableSyntaxOnly.html"/>
   </sources>
   <features>
     <feature name="AbstractModuleSource" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -97,12 +99,11 @@
     <feature name="undefined" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="unescape" area="built-in" status="excluded">Legacy Annex B API.</feature>
     <feature name="function" area="language" status="partial">Named scalar functions, typed numeric parameters, local bindings and direct calls.</feature>
-    <feature name="module" area="language" status="partial">Exports and explicit named imports over the supplied source set.</feature>
+    <feature name="module" area="language" status="partial">Named function exports and explicit relative named imports. A host may supply sources up front or resolve each missing source on demand.</feature>
     <feature name="let and const" area="language" status="partial">Function-local numeric and boolean bindings; initialization precedes use.</feature>
     <feature name="control flow" area="language" status="partial">Return, if/else, while, classic for, break, continue, and short-circuit logic on booleans.</feature>
     <feature name="assignments" area="language" status="partial">Simple and compound numeric assignments, with const write refusal.</feature>
     <feature name="number operations" area="language" status="partial">Addition, subtraction, multiplication, division, unary minus and comparisons.</feature>
-    <feature name="TypeScript" area="language" status="partial">Erasable number and boolean annotations and main argument annotations. No bundled type checker.</feature>
     <feature name="string values" area="language" status="partial">Literal strings and command-line argument joining for console output.</feature>
     <feature name="generators" area="language" status="partial">Embeddable generator exports support numeric yield and resume, including early return or throw without cleanup. Delegated yield, generator objects and completion through finally are planned.</feature>
     <feature name="iteration" area="language" status="planned">Iterator protocol and iterator closing for loops, spread and destructuring.</feature>
@@ -112,8 +113,7 @@
     <feature name="async" area="language" status="planned">Host-driven resumption without an ambient job scheduler.</feature>
     <feature name="dynamic import" area="language" status="excluded">Image dependencies are resolved before deployment.</feature>
     <feature name="with" area="language" status="excluded">Lexical binding remains statically resolvable.</feature>
-    <feature name="JSX and TSX" area="language" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
-    <feature name="enum and namespaces" area="language" status="excluded">The initial TypeScript profile supports erasable syntax.</feature>
+    <feature name="JSX" area="language" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
     <feature name="regular-expression backreferences" area="language" status="excluded">Outside the automata profile.</feature>
     <feature name="SCXML datamodel" area="language" status="planned">Separate adapter for a chart environment. This standalone profile does not claim W3C conformance.</feature>
     <feature name="Empty" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -223,6 +223,19 @@
     <feature name="void" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Generator objects and unwind semantics are planned.</feature>
     <feature name="yield*" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Scalar annotations" area="TypeScript" status="implemented">Optional number and boolean annotations on named function parameters, return types, and initialized local bindings. A void return annotation marks a procedure. The compiler checks the supported representations and emits no annotation data in the WASM body.</feature>
+    <feature name="Command-line argument annotation" area="TypeScript" status="implemented">The single string[] parameter on exported main uses the CLI input boundary. This syntax supports that parameter convention alone.</feature>
+    <feature name="Relative TypeScript imports" area="TypeScript" status="implemented">Explicit named value imports with a literal .ts specifier relative to the importing source. Source discovery uses the same module graph as JavaScript.</feature>
+    <feature name="Type aliases and interfaces" area="TypeScript" status="planned">A future structural facts layer can erase these declarations after resolving and validating them.</feature>
+    <feature name="Union, intersection, and object types" area="TypeScript" status="planned">Requires a general value representation and validation of the facts used to specialize it.</feature>
+    <feature name="Generics and overloads" area="TypeScript" status="planned">Generic schemas, constraints, and overload selection require binding and representation analysis beyond the scalar compiler.</feature>
+    <feature name="Type-only imports and declarations" area="TypeScript" status="planned">Type-only dependency tracking is separate from loading a runtime source. Declaration files provide no runtime representation guarantees.</feature>
+    <feature name="Assertions and satisfies" area="TypeScript" status="planned">Erasure may preserve TypeScript source compatibility. Specialization requires independent proof or a boundary check.</feature>
+    <feature name="Enums" area="TypeScript" status="excluded">Emitting enum objects and reverse mappings requires TypeScript-specific runtime code.</feature>
+    <feature name="Runtime namespaces" area="TypeScript" status="excluded">Namespacing uses standard modules. Namespace emit requires TypeScript-specific runtime code.</feature>
+    <feature name="Parameter properties and decorators" area="TypeScript" status="excluded">Implicit class initialization and decoration are outside the erasable scalar profile.</feature>
+    <feature name="TSX" area="TypeScript" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
+    <feature name="tsconfig and project type checking" area="TypeScript" status="excluded">The standalone compiler consumes an explicit source graph and checks the facts it needs to emit executable code. Project-wide diagnostics belong to a separate TypeScript tool.</feature>
   </features>
   <modules>
     <module path="grammar/tokens.scm" layer="tool">Packed tinyparse scanner grammar.</module>
@@ -249,7 +262,7 @@
   <api>
     <function name="ta_tinyscript_compiler_init">Load the packed grammar once in retained compiler memory.</function>
     <function name="ta_tinyscript_compile_with">Compile with a reusable compiler and separate operation scratch.</function>
-    <function name="ta_tinyscript_compile">Compile supplied source modules into caller-owned WebAssembly bytes.</function>
+    <function name="ta_tinyscript_compile">Compile source modules into caller-owned WebAssembly bytes. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns.</function>
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>

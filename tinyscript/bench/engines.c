@@ -100,7 +100,9 @@ int main(int count, char **arguments)
     void *module_memory = malloc(RUN_BYTES);
     void *invocation_memory = malloc(RUN_BYTES);
     if (!scratch || !image || !module_memory || !invocation_memory) return 1;
-    const ta_tinyscript_compile_request request = {&input, 1, 0, 0, {scratch, COMPILE_BYTES, 0}};
+    const ta_tinyscript_compile_request request = {
+        .sources = &input, .source_count = 1, .workspace = {scratch, COMPILE_BYTES, 0},
+    };
     ta_tinyscript_compile_result compiled = {.image = {image, RUN_BYTES, 0}};
     double begin = seconds();
     if (ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK) return 1;

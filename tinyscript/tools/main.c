@@ -1,7 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "tinyscript.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +17,7 @@ enum {
 
 typedef struct {
     ta_tinyscript_source sources[SOURCE_LIMIT];
-    char *names[SOURCE_LIMIT];
+    char *root;
     uint32_t count;
 } source_set;
 
@@ -92,80 +91,41 @@ static ta_tinyscript_bytes read_file(const char *path)
     return (ta_tinyscript_bytes){bytes, length};
 }
 
-static int add_source(source_set *set, const char *root, const char *name)
+static ta_tinyscript_status load_source(void *context, ta_tinyscript_bytes name,
+                                        ta_tinyscript_bytes *source)
 {
-    if (set->count == SOURCE_LIMIT) return 0;
-    char *path = join_path(root, name, "/");
-    char *copy = strdup(name);
-    if (path == NULL || copy == NULL) {
-        free(path);
+    source_set *set = context;
+    if (set->count == SOURCE_LIMIT) return TA_TINYSCRIPT_LIMIT;
+    char *copy = strndup((const char *)name.data, name.length);
+    if (copy == NULL) return TA_TINYSCRIPT_LIMIT;
+    if (!suffix(copy, ".js") && !suffix(copy, ".ts")) {
         free(copy);
-        return 0;
+        return TA_TINYSCRIPT_UNSUPPORTED;
     }
-    ta_tinyscript_bytes source = read_file(path);
+    char *path = join_path(set->root, copy, "/");
+    if (path == NULL) {
+        free(copy);
+        return TA_TINYSCRIPT_LIMIT;
+    }
+    struct stat status;
+    *source = stat(path, &status) == 0 && S_ISREG(status.st_mode) ?
+        read_file(path) : (ta_tinyscript_bytes){0};
     free(path);
-    if (source.data == NULL) {
+    if (source->data == NULL) {
         free(copy);
-        return 0;
+        return TA_TINYSCRIPT_INVALID;
     }
-    uint32_t index = set->count++;
-    set->names[index] = copy;
-    set->sources[index] = (ta_tinyscript_source){text(copy), source};
-    return 1;
+    set->sources[set->count++] = (ta_tinyscript_source){text(copy), *source};
+    return TA_TINYSCRIPT_OK;
 }
 
 static void free_sources(source_set *set)
 {
     for (uint32_t index = 0; index < set->count; ++index) {
-        free(set->names[index]);
+        free((void *)set->sources[index].name.data);
         free((void *)set->sources[index].text.data);
     }
-}
-
-static int collect_folder(source_set *set, const char *root, const char *entry)
-{
-    char *folders[SOURCE_LIMIT] = {strdup("")};
-    uint32_t pending = 1;
-    int good = folders[0] != NULL;
-    while (good && pending != 0) {
-        char *relative = folders[--pending];
-        char *path = join_path(root, relative, "/");
-        DIR *folder = path != NULL ? opendir(path) : NULL;
-        if (folder == NULL) good = 0;
-        struct dirent *item;
-        while (good && (item = readdir(folder)) != NULL) {
-            if (item->d_name[0] == '.' || strcmp(item->d_name, "node_modules") == 0 ||
-                strcmp(item->d_name, "build") == 0) continue;
-            char *name = join_path(relative, item->d_name, relative[0] ? "/" : "");
-            char *full = name != NULL ? join_path(root, name, "/") : NULL;
-            struct stat status;
-            if (full == NULL || lstat(full, &status) != 0) good = 0;
-            else if (S_ISDIR(status.st_mode)) {
-                if (pending == SOURCE_LIMIT) good = 0;
-                else {
-                    folders[pending++] = name;
-                    name = NULL;
-                }
-            } else if (S_ISREG(status.st_mode) && strcmp(name, entry) != 0 &&
-                       !suffix(name, ".d.ts") && (suffix(name, ".js") || suffix(name, ".ts"))) {
-                good = add_source(set, root, name);
-            }
-            free(name);
-            free(full);
-        }
-        if (folder != NULL) closedir(folder);
-        free(relative);
-        free(path);
-    }
-    while (pending != 0) free(folders[--pending]);
-    return good;
-}
-
-static int compare_sources(const void *left, const void *right)
-{
-    const ta_tinyscript_source *a = left;
-    const ta_tinyscript_source *b = right;
-    return strcmp((const char *)a->name.data, (const char *)b->name.data);
+    free(set->root);
 }
 
 static char *source_root(const char *path, const char **entry)
@@ -182,30 +142,22 @@ static char *source_root(const char *path, const char **entry)
 static int source_input(const command *options, source_set *set, const char **entry)
 {
     int directory = is_directory(options->path);
-    char *root;
     if (directory) {
-        root = strdup(options->path);
+        set->root = strdup(options->path);
         *entry = options->entry;
         if (*entry == NULL) {
             char *candidate = join_path(options->path, "index.ts", "/");
-            if (candidate == NULL) { free(root); return 0; }
-            FILE *file = fopen(candidate, "rb");
-            *entry = file != NULL ? "index.ts" : "index.js";
-            if (file != NULL) fclose(file);
+            if (candidate == NULL) return 0;
+            struct stat status;
+            *entry = stat(candidate, &status) == 0 && S_ISREG(status.st_mode) ? "index.ts" : "index.js";
             free(candidate);
         }
     } else {
         if (options->entry != NULL) return 0;
-        root = source_root(options->path, entry);
+        set->root = source_root(options->path, entry);
     }
-    int good = root != NULL && add_source(set, root, *entry);
-    if (good && directory) {
-        good = collect_folder(set, root, *entry);
-        if (good && set->count > 1)
-            qsort(set->sources + 1, set->count - 1, sizeof set->sources[0], compare_sources);
-    }
-    free(root);
-    return good;
+    ta_tinyscript_bytes source;
+    return set->root != NULL && load_source(set, text(*entry), &source) == TA_TINYSCRIPT_OK;
 }
 
 static ta_tinyscript_bytes compile(const command *options, const char **entry)
@@ -219,7 +171,8 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     void *workspace = malloc(COMPILE_BYTES);
     void *output = malloc(ARTIFACT_BYTES);
     ta_tinyscript_compile_request request = {
-        set.sources, set.count, 0, options->debug, {workspace, COMPILE_BYTES, 0},
+        .sources = set.sources, .source_count = set.count, .debug = options->debug,
+        .workspace = {workspace, COMPILE_BYTES, 0}, .resolve = load_source, .resolve_context = &set,
     };
     ta_tinyscript_compile_result result = {.image = {output, ARTIFACT_BYTES, 0}};
     ta_tinyscript_status status = workspace == NULL || output == NULL ? TA_TINYSCRIPT_LIMIT :

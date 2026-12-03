@@ -27,6 +27,7 @@ typedef struct {
     uint32_t argument;
     uint32_t target;
     double number;
+    uint32_t block_end;
     uint8_t opcode;
     bool starts_empty;
 } ta_instruction;
@@ -320,6 +321,7 @@ static bool ta_control_instruction(ta_validation *state, ta_instruction *instruc
         if (!ta_close_control(state, current)) return false;
         if (!outer) {
             ta_instruction *opener = &state->instructions[current->instruction];
+            opener->block_end = state->count + 1;
             if (current->alternative == TA_NO_TARGET) {
                 if (opener->opcode == TA_OP_IF && current->result != TA_VOID) return false;
                 opener->target = state->count + 1;
@@ -464,7 +466,8 @@ static void ta_prepare_regions(ta_prepared_function *function, ta_arena *arena)
         if (end == function->count || end - start < 3 || builder.operand_count != 1)
             continue;
         uint8_t terminal = function->instructions[end].opcode;
-        if (terminal != TA_OP_LOCAL_SET && terminal != TA_OP_BR_IF && terminal != TA_OP_RETURN)
+        if (terminal != TA_OP_LOCAL_SET && terminal != TA_OP_BR_IF && terminal != TA_OP_IF &&
+            terminal != TA_OP_RETURN)
             continue;
         if (function->regions == NULL) {
             function->regions = ta_allocate(arena, function->count * sizeof *function->regions,
@@ -506,6 +509,12 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
     state->control[0].result = function->type->result;
     while (state->control_count != 0)
         if (!ta_decode_instruction(input, state)) return false;
+    for (uint32_t index = 0; index < state->count; ++index) {
+        ta_instruction *instruction = &state->instructions[index];
+        if (instruction->opcode != TA_OP_BR && instruction->opcode != TA_OP_BR_IF) continue;
+        const ta_instruction *label = &state->instructions[instruction->target];
+        instruction->target = label->opcode == TA_OP_LOOP ? instruction->target + 1 : label->block_end;
+    }
     arena->used -= (capacity - state->count) * sizeof(ta_instruction);
     if (arena->used < mark) return false;
     function->count = state->count;
@@ -786,13 +795,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_BLOCK: case TA_OP_LOOP: break;
         case TA_OP_IF: if (ta_pop(invocation) == 0) frame->position = operation->target; break;
         case TA_OP_ELSE: frame->position = operation->target; break;
-        case TA_OP_BR: case TA_OP_BR_IF:
-            if (operation->opcode == TA_OP_BR || ta_pop(invocation) != 0) {
-                uint32_t index = operation->target;
-                const ta_instruction *target = &frame->function->instructions[index];
-                frame->position = target->opcode == TA_OP_LOOP ? index + 1 : target->target;
-            }
-            break;
+        case TA_OP_BR: frame->position = operation->target; break;
+        case TA_OP_BR_IF: if (ta_pop(invocation) != 0) frame->position = operation->target; break;
         case TA_OP_END:
             if (frame->position == frame->function->count) return ta_leave_frame(invocation);
             break;
@@ -843,6 +847,10 @@ static bool ta_run_region(ta_tinyscript_invocation *invocation, ta_frame *frame,
     frame->position = region->end + 1;
     if (terminal->opcode == TA_OP_LOCAL_SET) {
         frame->locals[terminal->argument] = value;
+        return true;
+    }
+    if (terminal->opcode == TA_OP_IF || terminal->opcode == TA_OP_BR_IF) {
+        if ((value == 0) == (terminal->opcode == TA_OP_IF)) frame->position = terminal->target;
         return true;
     }
     return ta_push(invocation, value) && ta_step(invocation, frame, terminal);
