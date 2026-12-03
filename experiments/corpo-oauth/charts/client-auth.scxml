@@ -15,6 +15,7 @@
     <data id="key" expr="null" />
     <data id="outcome" expr="null" />
     <data id="attestation" expr="null" />
+    <data id="attesterJWK" expr="null" />
     <data id="attestationPop" expr="null" />
     <data id="attestedAt" expr="0" />
     <data id="instanceKey" expr="''" />
@@ -136,10 +137,14 @@
     </state>
     <state id="selectKey">
       <onentry>
-        <assign location="key" expr="clientAssertionKey(client.jwks.keys,assertion.header,cfg)" />
+        <send type="urn:corpo:crypto" event="select-key" id="assertion-key">
+          <content expr="({keys:Array.isArray(client.jwks.keys)?client.jwks.keys:[],use:'sig',header:assertion.header,algorithms:offers(cfg,'es256-signing')?['RS256','ES256']:['RS256']})" />
+        </send>
       </onentry>
-      <transition cond="!key" target="invalid" />
-      <transition target="signature" />
+      <transition event="select-key.ok" cond="_event.data.found===true" target="signature">
+        <assign location="key" expr="_event.data.jwk" />
+      </transition>
+      <transition event="select-key.ok" target="invalid" />
     </state>
     <state id="signature">
       <onentry>
@@ -217,19 +222,29 @@
           <content expr="({jwt:typeof req.clientAttestation==='string'?req.clientAttestation:'',expect:{kind:'client-attestation',algorithms:joseOffered(cfg).privateKey,issuers:clientAttesters(cfg).map(function(a){return a.iss;}),subject:client.client_id,now:attestedAt,ecKeys:offers(cfg,'es256-signing')}})" />
         </send>
       </onentry>
-      <transition event="jwt-decode.ok" cond="_event.data.conforms===true &amp;&amp; !!clientAttesterKey(cfg,_event.data) &amp;&amp; !attestationFresh(_event.data,cfg,attestedAt)" target="useFreshAttestation">
-        <assign location="attestation" expr="_event.data" />
-      </transition>
-      <transition event="jwt-decode.ok" cond="_event.data.conforms===true &amp;&amp; !!clientAttesterKey(cfg,_event.data)" target="attestationSignature">
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true" target="attesterKey">
         <assign location="attestation" expr="_event.data" />
       </transition>
       <transition event="jwt-decode.ok" target="invalid" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0115">client-attestation-12-b0115</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0117">client-attestation-12-b0117</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0121">client-attestation-12-b0121</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0122">client-attestation-12-b0122</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0141">client-attestation-12-b0141</h:a></h:p></h:aside>
     </state>
+    <!-- The key of the attester that issued it (by its iss and the header's kid). -->
+    <state id="attesterKey">
+      <onentry>
+        <send type="urn:corpo:crypto" event="select-key" id="attester-key">
+          <content expr="({keys:clientAttesterKeys(cfg,attestation),use:'sig',header:attestation.header,algorithms:offers(cfg,'es256-signing')?['RS256','ES256']:['RS256']})" />
+        </send>
+      </onentry>
+      <transition event="select-key.ok" cond="_event.data.found===true &amp;&amp; !attestationFresh(attestation,cfg,attestedAt)" target="useFreshAttestation" />
+      <transition event="select-key.ok" cond="_event.data.found===true" target="attestationSignature">
+        <assign location="attesterJWK" expr="_event.data.jwk" />
+      </transition>
+      <transition event="select-key.ok" target="invalid" />
+    </state>
     <state id="attestationSignature">
       <onentry>
         <send type="urn:corpo:crypto" event="request-signature" id="attestation-signature">
-          <content expr="({jwt:req.clientAttestation,jwk:clientAttesterKey(cfg,attestation),algorithm:attestation.header.alg==='ES256'?'ES256':'RS256'})" />
+          <content expr="({jwt:req.clientAttestation,jwk:attesterJWK,algorithm:attestation.header.alg==='ES256'?'ES256':'RS256'})" />
         </send>
       </onentry>
       <transition event="request-signature.ok" cond="_event.data.valid===true" target="attestationKey" />

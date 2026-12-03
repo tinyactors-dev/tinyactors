@@ -68,10 +68,14 @@
     </state>
     <state id="selectKey">
       <onentry>
-        <assign location="key" expr="clientAssertionKey(issuer.jwks.keys,assertion.header,cfg)" />
+        <send type="urn:corpo:crypto" event="select-key" id="assertion-key">
+          <content expr="({keys:Array.isArray(issuer.jwks.keys)?issuer.jwks.keys:[],use:'sig',header:assertion.header,algorithms:offers(cfg,'es256-signing')?['RS256','ES256']:['RS256']})" />
+        </send>
       </onentry>
-      <transition cond="!key" target="invalidGrant" />
-      <transition target="signature" />
+      <transition event="select-key.ok" cond="_event.data.found===true" target="signature">
+        <assign location="key" expr="_event.data.jwk" />
+      </transition>
+      <transition event="select-key.ok" target="invalidGrant" />
     </state>
     <!-- RFC 7523 3 item 9: "The authorization server MUST reject JWTs with an
          invalid signature or MAC." -->

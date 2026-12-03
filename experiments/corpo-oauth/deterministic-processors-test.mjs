@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
+import {generateKeyPairSync} from 'node:crypto';
+// Two public keys for select-key, made once so both replays see the same.
+const testKeys=[1,2].map(()=>generateKeyPairSync('rsa',{modulusLength:1024}).publicKey.export({format:'jwk'}));
 import {compileContracts} from './verify/contract.mjs';
 import {DeterministicAdapters,deterministicEffects,MissingFixtureError,NOW,hash} from './testing/deterministic-adapters.mjs';
 const started=performance.now();
@@ -26,6 +29,16 @@ try{
    const ec=(await call('crypto','jwk-thumbprint',{jwk:{kty:'EC',crv:'P-256',x:'x',y:'y'}}))[1];assert.equal(ec.thumbprint,hash('{"crv":"P-256","kty":"EC","x":"x","y":"y"}'));
    assert.equal((await call('crypto','jwk-thumbprint',{jwk:{kty:'RSA',n,e,d:'secret'}}))[1].bare,false);
    assert.deepEqual((await call('crypto','jwk-thumbprint',{jwk:{kty:'oct',k:'k'}}))[1],{valid:false,thumbprint:'',bare:false});}
+  // select-key: the one key for a JWS header (RFC 7515 4.1.4, RFC 7523 3) or for encryption (OIDC Core 10.2); public-key-set (RFC 7517 5).
+  {const [r1,r2]=testKeys,signing=[{...r1,kid:'a'},{...r2,kid:'b'}];
+  assert.equal((await call('crypto','select-key',{keys:signing,use:'sig',header:{alg:'RS256',kid:'b'},algorithms:['RS256']}))[1].kid,'b');
+  assert.equal((await call('crypto','select-key',{keys:signing,use:'sig',header:{alg:'RS256'},algorithms:['RS256']}))[1].found,false);
+  assert.equal((await call('crypto','select-key',{keys:[{...r1,d:'private'}],use:'sig',header:{alg:'RS256'},algorithms:['RS256']}))[1].found,false);
+  const encryption=(await call('crypto','select-key',{keys:[{...r1,use:'sig'},{...r2,use:'enc',kid:'e'}],use:'enc',alg:'RSA-OAEP-256'}))[1];
+  assert.deepEqual(encryption,{found:true,jwk:{kty:'RSA',n:r2.n,e:r2.e},kid:'e'});
+  assert.equal((await call('crypto','select-key',{keys:[],use:'enc',alg:'ECDH-ES'}))[1].found,false);
+  assert.equal((await call('crypto','public-key-set',{jwks:{keys:signing}}))[1].valid,true);
+  assert.equal((await call('crypto','public-key-set',{jwks:{keys:[signing[0],signing[0]]}}))[1].valid,false);}
   const signed=(await call('crypto','sign',{keyRef:'corpo',claims:{sub:'alice',iat:NOW},type:'JWT'}))[1].jwt;
   assert.equal((await call('crypto','verify',{keyRef:'corpo',jwt:signed}))[1].valid,true);
   assert.equal((await call('crypto','verify',{keyRef:'google',jwt:signed}))[1].valid,false);

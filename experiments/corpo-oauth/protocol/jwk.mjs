@@ -90,3 +90,53 @@ export function publicKey(jwk, {ec = false} = {}) {
   if (jwk.kty === 'EC') return ec && p256PublicPoint(jwk);
   return publicKeySet({keys: [jwk]});
 }
+
+const privateRSA = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+const forKid = header => k => header.kid === undefined || k.kid === header.kid;
+// A key for signatures: no use, or "sig"; no alg, or this one.
+const forSignatures = alg => k => (k.alg === undefined || k.alg === alg) && (k.use === undefined || k.use === 'sig');
+const verifies = k => k.key_ops === undefined || Array.isArray(k.key_ops) && k.key_ops.includes('verify') &&
+  k.key_ops.every((op, i, all) => typeof op === 'string' && all.indexOf(op) === i);
+
+// The key that verifies a JWS with this header (RFC 7515 4.1.4: its kid, when it
+// names one): with an ES256 header and ES256 allowed, the one public P-256 point
+// for ES256 signatures (RFC 7518 3.4); otherwise the one public RSA key for RS256
+// (RFC 7523 3, OIDC Core 6.2). null unless exactly one key qualifies.
+function signatureKey(keys, header, algorithms) {
+  if (!header || typeof header !== 'object') return null;
+  const ok = k => !!k && typeof k === 'object';
+  if (header.alg === 'ES256') {
+    if (!algorithms.includes('ES256')) return null;
+    const found = keys.filter(k => ok(k) && p256PublicPoint(k) && k.d === undefined && forSignatures('ES256')(k) && forKid(header)(k));
+    return found.length === 1 ? found[0] : null;
+  }
+  const found = keys.filter(k => ok(k) && k.kty === 'RSA' && typeof k.n === 'string' && typeof k.e === 'string' &&
+    privateRSA.every(name => k[name] === undefined) && forSignatures('RS256')(k) && verifies(k) && forKid(header)(k));
+  return found.length === 1 ? found[0] : null;
+}
+
+// OIDC Core 10.2: the recipient's key to encrypt to, from its JWK Set: a key for
+// encryption ("use":"enc" or none) of the algorithm's type. With several, the
+// one chosen must have a kid, which goes in the JOSE Header.
+function encryptionKey(keys, alg) {
+  const usable = keys.filter(k => {
+    if (!k || typeof k !== 'object' || k.use !== undefined && k.use !== 'enc' || k.alg !== undefined && k.alg !== alg) return false;
+    if (Array.isArray(k.key_ops) && !k.key_ops.includes(alg === 'ECDH-ES' ? 'deriveKey' : 'wrapKey') && !k.key_ops.includes('encrypt') && !k.key_ops.includes('deriveBits')) return false;
+    return alg === 'RSA-OAEP-256' ? k.kty === 'RSA' && typeof k.n === 'string' && typeof k.e === 'string' :
+      alg === 'ECDH-ES' ? k.kty === 'EC' && k.crv === 'P-256' && typeof k.x === 'string' && typeof k.y === 'string' : false;
+  });
+  if (!usable.length || usable.length > 1 && typeof usable[0].kid !== 'string') return null;
+  const k = usable[0];
+  return {kid: k.kid, jwk: k.kty === 'EC' ? {kty: 'EC', crv: k.crv, x: k.x, y: k.y} : {kty: 'RSA', n: k.n, e: k.e}};
+}
+
+// The answer to urn:corpo:crypto select-key: {found, jwk, kid}.
+export function selectKey({keys, use, header, algorithms, alg}) {
+  if (!Array.isArray(keys)) return {found: false};
+  if (use === 'enc') {
+    const key = encryptionKey(keys, alg);
+    return key ? {found: true, jwk: key.jwk, ...(typeof key.kid === 'string' ? {kid: key.kid} : {})} : {found: false};
+  }
+  const key = signatureKey(keys, header, Array.isArray(algorithms) ? algorithms : ['RS256']);
+  return key ? {found: true, jwk: key, ...(typeof key.kid === 'string' ? {kid: key.kid} : {})} : {found: false};
+}

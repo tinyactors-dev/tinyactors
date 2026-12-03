@@ -41,12 +41,16 @@
   </state>
   <state id="selectKey">
     <onentry>
-      <assign location="key" expr="publisher.jwks &amp;&amp; requestObjectKey(publisher.jwks.keys,decoded.header)" />
+      <send type="urn:corpo:crypto" event="select-key" id="statement-key">
+        <content expr="({keys:publisher.jwks &amp;&amp; Array.isArray(publisher.jwks.keys)?publisher.jwks.keys:[],use:'sig',header:decoded.header,algorithms:['RS256']})" />
+      </send>
     </onentry>
-    <transition cond="!key" target="refused">
+    <transition event="select-key.ok" cond="_event.data.found===true" target="signature">
+      <assign location="key" expr="_event.data.jwk" />
+    </transition>
+    <transition event="select-key.ok" target="refused">
       <assign location="error" expr="fail('invalid_software_statement','No key of the publisher verifies the software statement')" />
     </transition>
-    <transition target="signature" />
   </state>
   <state id="signature">
     <onentry>

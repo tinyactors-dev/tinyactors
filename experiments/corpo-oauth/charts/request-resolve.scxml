@@ -122,10 +122,14 @@
     </state>
     <state id="selectKey">
       <onentry>
-        <assign location="jwk" expr="requestObjectKey(keys,decoded.header)" />
+        <send type="urn:corpo:crypto" event="select-key" id="request-key">
+          <content expr="({keys:Array.isArray(keys)?keys:[],use:'sig',header:decoded.header,algorithms:['RS256']})" />
+        </send>
       </onentry>
-      <transition cond="!!jwk" target="signature" />
-      <transition target="invalid" />
+      <transition event="select-key.ok" cond="_event.data.found===true" target="signature">
+        <assign location="jwk" expr="_event.data.jwk" />
+      </transition>
+      <transition event="select-key.ok" target="invalid" />
       <h:aside class="specification-links">
         <h:p>
           <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0568">oidc-core-b0568</h:a>

@@ -611,6 +611,136 @@
     </xs:complexContent>
   </xs:complexType>
 
+  <xs:complexType name="crypto-select-key" id="crypto-select-key">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="select-key"/></xs:appinfo>
+      <xs:documentation>The one key of a JWK Set for an operation. use 'sig': the key that verifies a JWS with this header (its kid, when it names one): an RSA key for RS256, or a P-256 key when the header's alg is ES256 and algorithms allows it (RFC 7515 4.1.4, RFC 7518 3.4, RFC 7523 3, OIDC Core 6.2). use 'enc': the recipient's key for alg (OIDC Core 10.2). The processor parses the keys; the chart sends the set as received.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="array">
+                  <xs:alternative test="@key = ('keys', 'algorithms')" type="j:any-array"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'header'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('use', 'alg')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('keys', 'use') satisfies */@key = $key"/>
+              <xs:assert test="j:string[@key = 'use'] = ('sig', 'enc')"/>
+              <xs:assert test="if (j:string[@key = 'use'] = 'sig') then (every $key in ('header', 'algorithms') satisfies */@key = $key) else */@key = 'alg'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'select-key'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-select-key-ok" id="crypto-select-key-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="select-key.ok"/></xs:appinfo>
+      <xs:documentation>found: exactly one key qualifies; jwk: that key (for 'enc', its public members only); kid: its key id, when it has one.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'found'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'jwk'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'kid'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'found'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'select-key.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-public-key-set" id="crypto-public-key-set">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="public-key-set"/></xs:appinfo>
+      <xs:documentation>Whether an embedded JWK Set holds public keys only (RFC 7517 4 and 5, RFC 7518 6): RSA keys, and P-256 keys when ec is set (for ES256 signatures too when ecSignatures is set); canonical integers, distinct kids, use and key_ops that agree.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'jwks'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = ('ec', 'ecSignatures')" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'jwks'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'public-key-set'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-public-key-set-ok" id="crypto-public-key-set-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="public-key-set.ok"/></xs:appinfo>
+      <xs:documentation>valid: the set holds public keys only, as the request describes.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'valid'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'valid'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'public-key-set.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
   <xs:complexType name="crypto-sign" id="crypto-sign">
     <xs:annotation>
       <xs:appinfo><c:message processor="urn:corpo:crypto" event="sign"/></xs:appinfo>

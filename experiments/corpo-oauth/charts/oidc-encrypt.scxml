@@ -51,10 +51,14 @@
          If there are multiple keys ..., a kid value MUST be provided." -->
     <state id="selectKey">
       <onentry>
-        <assign location="key" expr="encryptionKey(keys,alg)" />
+        <send type="urn:corpo:crypto" event="select-key" id="encryption-key">
+          <content expr="({keys:Array.isArray(keys)?keys:[],use:'enc',alg:alg})" />
+        </send>
       </onentry>
-      <transition cond="!!key" target="encrypt" />
-      <transition target="unavailable" />
+      <transition event="select-key.ok" cond="_event.data.found===true" target="encrypt">
+        <assign location="key" expr="_event.data" />
+      </transition>
+      <transition event="select-key.ok" target="unavailable" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0684">oidc-core-b0684</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0686">oidc-core-b0686</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0687">oidc-core-b0687</h:a></h:p></h:aside>
     </state>
     <!-- OIDC Core 10: signed first, then encrypted: the plaintext is the JWS, a

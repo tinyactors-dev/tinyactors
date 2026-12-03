@@ -39,6 +39,7 @@
     <data id="failure" expr="''" />
     <data id="lastIdToken" expr="''" />
     <data id="hintToken" expr="null" />
+    <data id="keySet" expr="null" />
     <data id="hintMode" expr="null" />
   </datamodel>
   <script src="../protocol/policy.js" />
@@ -111,10 +112,23 @@
         <content expr="({url:cfg.jwks,method:'GET'})" />
       </send>
     </onentry>
-    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; encryptionKey(_event.data.body.keys,'RSA-OAEP-256')" target="hintEncrypt">
-      <assign location="hintToken" expr="encryptionKey(_event.data.body.keys,'RSA-OAEP-256')" />
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; _event.data.body &amp;&amp; Array.isArray(_event.data.body.keys)" target="hintKey">
+      <assign location="keySet" expr="_event.data.body.keys" />
     </transition>
     <transition event="client.response error.communication" target="failed">
+      <assign location="failure" expr="'The provider publishes no key to encrypt to'" />
+    </transition>
+  </state>
+  <state id="hintKey">
+    <onentry>
+      <send type="urn:corpo:crypto" event="select-key" id="hintKey">
+        <content expr="({keys:keySet,use:'enc',alg:'RSA-OAEP-256'})" />
+      </send>
+    </onentry>
+    <transition event="select-key.ok" cond="_event.data.found===true" target="hintEncrypt">
+      <assign location="hintToken" expr="_event.data" />
+    </transition>
+    <transition event="select-key.ok" target="failed">
       <assign location="failure" expr="'The provider publishes no key to encrypt to'" />
     </transition>
   </state>
@@ -432,10 +446,21 @@
         <content expr="({url:sourceDecoded.claims.iss+'/jwks',method:'GET'})" />
       </send>
     </onentry>
-    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; requestObjectKey(_event.data.body.keys,sourceDecoded.header)" target="sourceSignature">
-      <assign location="source" expr="Object.assign({},source,{jwk:requestObjectKey(_event.data.body.keys,sourceDecoded.header)})" />
+    <transition event="client.response" cond="_event.data.status===200 &amp;&amp; _event.data.body &amp;&amp; Array.isArray(_event.data.body.keys)" target="sourceKey">
+      <assign location="keySet" expr="_event.data.body.keys" />
     </transition>
     <transition event="client.response error.communication" target="claimSources" />
+  </state>
+  <state id="sourceKey">
+    <onentry>
+      <send type="urn:corpo:crypto" event="select-key" id="sourceKey">
+        <content expr="({keys:keySet,use:'sig',header:sourceDecoded.header,algorithms:['RS256']})" />
+      </send>
+    </onentry>
+    <transition event="select-key.ok" cond="_event.data.found===true" target="sourceSignature">
+      <assign location="source" expr="Object.assign({},source,{jwk:_event.data.jwk})" />
+    </transition>
+    <transition event="select-key.ok" target="claimSources" />
   </state>
   <state id="sourceSignature">
     <onentry>

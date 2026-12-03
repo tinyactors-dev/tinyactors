@@ -15,6 +15,7 @@
     <data id="req" expr="null" />
     <data id="here" expr="null" />
     <data id="attestation" expr="null" />
+    <data id="attesterJWK" expr="null" />
     <data id="pop" expr="null" />
     <data id="now" expr="0" />
     <data id="challenge" expr="''" />
@@ -46,15 +47,26 @@
           <content expr="({jwt:typeof req.clientAttestation==='string'?req.clientAttestation:'',expect:{kind:'client-attestation',algorithms:joseOffered(cfg).privateKey,issuers:clientAttesters(cfg).map(function(a){return a.iss;}),subject:null,now:now,ecKeys:offers(cfg,'es256-signing')}})" />
         </send>
       </onentry>
-      <transition event="jwt-decode.ok" cond="_event.data.conforms===true &amp;&amp; !!clientAttesterKey(cfg,_event.data)" target="signature">
+      <transition event="jwt-decode.ok" cond="_event.data.conforms===true" target="attesterKey">
         <assign location="attestation" expr="_event.data" />
       </transition>
       <transition event="jwt-decode.ok" target="invalid" />
     </state>
+    <state id="attesterKey">
+      <onentry>
+        <send type="urn:corpo:crypto" event="select-key" id="attester-key">
+          <content expr="({keys:clientAttesterKeys(cfg,attestation),use:'sig',header:attestation.header,algorithms:offers(cfg,'es256-signing')?['RS256','ES256']:['RS256']})" />
+        </send>
+      </onentry>
+      <transition event="select-key.ok" cond="_event.data.found===true" target="signature">
+        <assign location="attesterJWK" expr="_event.data.jwk" />
+      </transition>
+      <transition event="select-key.ok" target="invalid" />
+    </state>
     <state id="signature">
       <onentry>
         <send type="urn:corpo:crypto" event="request-signature" id="signature">
-          <content expr="({jwt:req.clientAttestation,jwk:clientAttesterKey(cfg,attestation),algorithm:attestation.header.alg==='ES256'?'ES256':'RS256'})" />
+          <content expr="({jwt:req.clientAttestation,jwk:attesterJWK,algorithm:attestation.header.alg==='ES256'?'ES256':'RS256'})" />
         </send>
       </onentry>
       <transition event="request-signature.ok" cond="_event.data.valid===true &amp;&amp; !attestationFresh(attestation,cfg,now)" target="stale" />

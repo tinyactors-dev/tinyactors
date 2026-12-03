@@ -14,12 +14,12 @@ import {hash,oidcHash,importKeyPair,importPublicJWK,signJWT,parts,verifySignatur
 import {unsafeFixtureKeys} from '../testing/unsafe-fixture-keys.mjs';
 import {EncryptionKeyring,joseEffect,rsaPrivateJWK,macVerify} from '../protocol/jose-encryption.mjs';
 import {expectedReply} from '../protocol/jwt-expect.mjs';
-import {jwkThumbprint} from '../protocol/jwk.mjs';
+import {jwkThumbprint,publicKeySet,selectKey} from '../protocol/jwk.mjs';
 
 export const labEffects=Object.freeze({
   'urn:corpo:authentication':['authentication.start','authentication.complete'],
   'urn:corpo:http':['http.response','http.expired','http.request-object','http.document','http.document.forget','http.fetch'],
-  'urn:corpo:crypto':['oidc-hash','jwt-decode','request-signature','mac-signature','key-status','key-maintain','random','hash','jwk-thumbprint','sign','verify','encrypt','decrypt','public-key','mac-sign'],
+  'urn:corpo:crypto':['oidc-hash','jwt-decode','request-signature','mac-signature','key-status','key-maintain','random','hash','jwk-thumbprint','select-key','public-key-set','sign','verify','encrypt','decrypt','public-key','mac-sign'],
   'urn:corpo:store':['collect-budget','list','get','insert','put','cas','revoke-client-families'],
   'urn:corpo:clock':['now'],
   'urn:corpo:audit':['compatibility.applied'],
@@ -143,6 +143,8 @@ export class LabProcessors {
       }
       if(event==='random')return['random.ok',{values:Array.from({length:d.count},()=>this.random())}];
       if(event==='hash')return['hash.ok',{digest:await hash(d.value)}];
+      if(event==='select-key')return['select-key.ok',selectKey(d)];
+      if(event==='public-key-set')return['public-key-set.ok',{valid:publicKeySet(d.jwks,{ec:d.ec===true,ecSignatures:d.ecSignatures===true})}];
       if(event==='jwk-thumbprint')return['jwk-thumbprint.ok',await jwkThumbprint(d.jwk,hash)];
       if(event==='sign'&&d.keyRef==='self-issued')return['sign.ok',{jwt:await signJWT(this.selfIssued.privateKey,{alg:'RS256',typ:d.type},d.claims)}];
       // A client instance's own key (instanceKey, {privateKey, jwk}): its DPoP proofs carry the public key in their header (RFC 9449 4.2); its attestation PoP JWTs do not.

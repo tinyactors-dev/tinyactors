@@ -46,30 +46,6 @@ function redirectMatches(actual, registered, kind) {
   return withoutPort(actual,a)===withoutPort(registered,b);
 }
 function responseType(value){if(typeof value!=='string')return null;var parts=words(value);if(!parts.length || parts.some(function(p,i){return parts.indexOf(p)!==i;}))return null;return parts.sort().join(' ');}
-// An embedded JWK Set of public RSA keys (RFC 7517 5, RFC 7518 6.3.1): no
-// private or symmetric members, canonical base64url integers, unique kids, and
-// use and key_ops that agree.
-function publicJWKS(jwks,cfg) {
-  var ecAllowed=['id-token-encryption','userinfo-encryption','es256-signing'].some(function(f){return offers(cfg,f);});
-  var keyIds=[];
-  function integerEncoding(value) {
-    if(typeof value!=='string' || !/^[A-Za-z0-9_-]+$/.test(value) || value.length%4===1 || value.length<2)return false;
-    var alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',last=alphabet.indexOf(value[value.length-1]);
-    return (alphabet.indexOf(value[0])<<2 | alphabet.indexOf(value[1])>>4)!==0 && (value.length%4!==2 || (last&15)===0) && (value.length%4!==3 || (last&3)===0);
-  }
-  if(!jwks || typeof jwks!=='object' || Array.isArray(jwks) || !Array.isArray(jwks.keys))return false;
-  return !jwks.keys.some(function(k){
-    // OIDC Core 10.2 (ECDH-ES): a P-256 public key on the curve, for encryption only;
-    // with es256-signing (RFC 7518 3.4) also for ES256 signatures.
-    if(ecAllowed && k && typeof k==='object' && !Array.isArray(k) && k.kty==='EC')return !p256PublicPoint(k) || ['d','k'].some(function(name){return k[name]!==undefined;}) || k.use!==undefined && k.use!=='enc' && !(k.use==='sig' && offers(cfg,'es256-signing')) || k.kid!==undefined && (typeof k.kid!=='string' || !k.kid || keyIds.indexOf(k.kid)>=0) || (k.kid!==undefined && !keyIds.push(k.kid));
-    if(!k || typeof k!=='object' || Array.isArray(k) || k.kty!=='RSA' || !integerEncoding(k.n) || !integerEncoding(k.e) || ['d','p','q','dp','dq','qi','oth','k'].some(function(name){return k[name]!==undefined;}))return true;
-    if(k.kid!==undefined && (typeof k.kid!=='string' || !k.kid || keyIds.indexOf(k.kid)>=0))return true;
-    if(k.kid!==undefined)keyIds.push(k.kid);
-    if(k.use!==undefined && ['sig','enc'].indexOf(k.use)<0 || k.alg!==undefined && typeof k.alg!=='string')return true;
-    if(k.key_ops!==undefined && (!Array.isArray(k.key_ops) || k.key_ops.some(function(op,i){return typeof op!=='string' || !op || k.key_ops.indexOf(op)!==i;}) || k.use==='sig' && k.key_ops.some(function(op){return ['sign','verify'].indexOf(op)<0;}) || k.use==='enc' && k.key_ops.some(function(op){return ['encrypt','decrypt','wrapKey','unwrapKey','deriveKey','deriveBits'].indexOf(op)<0;})))return true;
-    return false;
-  });
-}
 function safeClient(c) {var out=Object.assign(Object.create(null),c);delete out.client_secret_hash;delete out.registration_access_token_hash;delete out.client_secret_key;delete out.configuration_read;return out;}
 function clientAuth(req,c) {
   if(!c) return false;
@@ -168,9 +144,6 @@ function assembleRequest(req,claims,strict) {
  if(strict && typeof claims.dpop_jkt==='string')out.dpop_jkt=claims.dpop_jkt;
  delete out.request;delete out.request_uri;return out;
 }
-function requestObjectKey(keys,header) {
- if(!Array.isArray(keys))return null;var found=keys.filter(function(k){return k && k.kty==='RSA' && typeof k.n==='string' && typeof k.e==='string' && ['d','p','q','dp','dq','qi','oth','k'].every(function(name){return k[name]===undefined;}) && (k.alg===undefined||k.alg==='RS256') && (k.use===undefined||k.use==='sig') && (k.key_ops===undefined||Array.isArray(k.key_ops)&&k.key_ops.indexOf('verify')>=0&&k.key_ops.every(function(operation,index,all){return typeof operation==='string'&&all.indexOf(operation)===index;})) && (header.kid===undefined||k.kid===header.kid);});return found.length===1?found[0]:null;
-}
 function validCallback(req,client) {return typeof req.redirect_uri==='string' && client.redirect_uris.some(function(value){return redirectMatches(req.redirect_uri,value,client.application_type);});}
 // Whether the issuer's profile offers an optional feature (authorization-profiles.xml,
 // <p:feature>). Every optional behaviour asks this, so a profile that does not list
@@ -250,22 +223,6 @@ function encryptionPreference(alg,enc,algorithms) {
 // client_secret_jwt assertions, HS256 ID tokens and "dir" encryption.
 function keepsSecretKey(c) {
   return !!c && (c.token_endpoint_auth_method==='client_secret_jwt' || c.id_token_signed_response_alg==='HS256' || c.id_token_encrypted_response_alg==='dir' || c.userinfo_encrypted_response_alg==='dir');
-}
-// The number of a P-256 public key coordinate (base64url, 32 octets), or null.
-function p256Coordinate(value) {
-  if(typeof value!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(value))return null;
-  var alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',n=BigInt(0),bits=0;
-  for(var i=0;i<value.length;i++){n=n*BigInt(64)+BigInt(alphabet.indexOf(value[i]));bits+=6;}
-  if(n%BigInt(4)!==BigInt(0))return null;return n/BigInt(4);
-}
-// SP 800-56A rev. 3, 5.6.2.3.4 (ECC Partial Public-Key Validation) for P-256:
-// not the point at infinity, coordinates in [0, p-1], and on the curve.
-function p256PublicPoint(jwk) {
-  if(!jwk || jwk.kty!=='EC' || jwk.crv!=='P-256')return false;
-  var x=p256Coordinate(jwk.x),y=p256Coordinate(jwk.y);if(x===null || y===null)return false;
-  var p=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),b=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
-  if(x>=p || y>=p || x===BigInt(0) && y===BigInt(0))return false;
-  return (y*y)%p===((x*x%p)*x+(p-BigInt(3))*x+b)%p;
 }
 // A client authentication JWT (RFC 7523 3, CIMD 03 4, RFC 8725 3.11): explicitly
 // typed when typed, signed with an allowed algorithm (the registered one when
@@ -522,20 +479,6 @@ function pairwiseClient(client,cfg) {return offers(cfg,'pairwise-subjects') && c
 function oidcReleaseNeeded(req,client,cfg) {
   return !!cfg.features.oidc && has(req.scope,'openid') && (scopeClaimNames(req.scope).length>0 || ['claims-parameter','claims-languages','pairwise-subjects','aggregated-claims','id-token-encryption','userinfo-signing','userinfo-encryption'].some(function(feature){return offers(cfg,feature);}));
 }
-// OIDC Core 10.2: the recipient's key to encrypt to, from its JWK Set: a key for
-// encryption ("use":"enc" or none) of the algorithm's type. With several, the
-// one chosen must have a kid, which goes in the JOSE Header.
-function encryptionKey(keys,alg) {
-  if(!Array.isArray(keys))return null;
-  var usable=keys.filter(function(k){
-    if(!k || typeof k!=='object' || k.use!==undefined && k.use!=='enc' || k.alg!==undefined && k.alg!==alg)return false;
-    if(Array.isArray(k.key_ops) && k.key_ops.indexOf(alg==='ECDH-ES'?'deriveKey':'wrapKey')<0 && k.key_ops.indexOf('encrypt')<0 && k.key_ops.indexOf('deriveBits')<0)return false;
-    return alg==='RSA-OAEP-256'?k.kty==='RSA' && typeof k.n==='string' && typeof k.e==='string':alg==='ECDH-ES'?k.kty==='EC' && k.crv==='P-256' && typeof k.x==='string' && typeof k.y==='string':false;
-  });
-  if(!usable.length || usable.length>1 && typeof usable[0].kid!=='string')return null;
-  var k=usable[0];
-  return {kid:k.kid,jwk:k.kty==='EC'?{kty:'EC',crv:k.crv,x:k.x,y:k.y}:{kty:'RSA',n:k.n,e:k.e}};
-}
 // The JWE request of the crypto processor for a recipient key and payload.
 function encryptionRequest(key,alg,enc,plaintext,nested) {
   return Object.assign({plaintext:plaintext,alg:alg,enc:enc || 'A128CBC-HS256',jwk:key.jwk},nested===false?{}:{cty:'JWT'},typeof key.kid==='string'?{kid:key.kid}:{});
@@ -759,17 +702,6 @@ function assertionAudience(aud,cfg,legacyAudience) {
   return audiences.length>0 && audiences.every(function(a){return typeof a==='string';}) && audiences.some(function(a){return a===cfg.issuer || a===cfg.issuer+'/token';});
 }
 
-// --- final-transport stream: ES256, mutual TLS, DPoP-bound access tokens, client attestation ---
-// The key that verifies a client assertion (RFC 7523 3): an RSA key for RS256
-// (requestObjectKey), or, with es256-signing and an ES256 header, the one public
-// P-256 key of the client's set that is a point on the curve, allowed for
-// signatures and ES256, with the header's kid when it names one.
-function clientAssertionKey(keys,header,cfg) {
-  if(!header || header.alg!=='ES256')return requestObjectKey(keys,header);
-  if(!offers(cfg,'es256-signing') || !Array.isArray(keys))return null;
-  var found=keys.filter(function(k){return k && p256PublicPoint(k) && k.d===undefined && (k.alg===undefined||k.alg==='ES256') && (k.use===undefined||k.use==='sig') && (header.kid===undefined||k.kid===header.kid);});
-  return found.length===1?found[0]:null;
-}
 // The algorithm an ID token for client is signed with: ES256 when the issuer
 // offers it and the client registered for it (OIDC Registration 2), else RS256.
 function idTokenAlgorithm(client,cfg) {return offers(cfg,'es256-signing') && !!client && client.id_token_signed_response_alg==='ES256'?'ES256':'RS256';}
@@ -886,10 +818,11 @@ function loopbackRedirects(client) {
 }
 function clientAttesters(cfg) {return offers(cfg,'client-attestation') && Array.isArray(cfg.clientAttesters)?cfg.clientAttesters.filter(function(a){return a && typeof a.iss==='string' && a.jwks && Array.isArray(a.jwks.keys);}):[];}
 function clientAttestationRequired(cfg,client) {return clientAttesters(cfg).length>0 && loopbackRedirects(client);}
-// The attester's key that verifies an attestation: by its iss and kid.
-function clientAttesterKey(cfg,d) {
+// The key set of the attester that issued an attestation, by its iss; empty
+// when no single trusted attester has that iss.
+function clientAttesterKeys(cfg,d) {
   var found=clientAttesters(cfg).filter(function(a){return a.iss===d.claims.iss;});
-  return found.length===1?clientAssertionKey(found[0].jwks.keys,d.header,cfg):null;
+  return found.length===1?found[0].jwks.keys:[];
 }
 
 

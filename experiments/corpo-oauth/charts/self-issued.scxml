@@ -51,7 +51,7 @@
     <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; _event.data.unsecured &amp;&amp; _event.data.header.alg==='none'" target="assembled">
       <assign location="decoded" expr="_event.data" />
     </transition>
-    <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; _event.data.header.alg==='RS256' &amp;&amp; registrationObject(req.registration) &amp;&amp; registrationObject(req.registration).jwks &amp;&amp; requestObjectKey(registrationObject(req.registration).jwks.keys,_event.data.header)" target="requestSignature">
+    <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; _event.data.header.alg==='RS256' &amp;&amp; registrationObject(req.registration) &amp;&amp; registrationObject(req.registration).jwks" target="requestKey">
       <assign location="decoded" expr="_event.data" />
     </transition>
     <transition event="jwt-decode.ok" target="errorResponse">
@@ -59,10 +59,23 @@
     </transition>
     <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0598">oidc-core-b0598</h:a></h:p></h:aside>
   </state>
+  <state id="requestKey">
+    <onentry>
+      <send type="urn:corpo:crypto" event="select-key" id="request-key">
+        <content expr="({keys:Array.isArray(registrationObject(req.registration).jwks.keys)?registrationObject(req.registration).jwks.keys:[],use:'sig',header:decoded.header,algorithms:['RS256']})" />
+      </send>
+    </onentry>
+    <transition event="select-key.ok" cond="_event.data.found===true" target="requestSignature">
+      <assign location="jwk" expr="_event.data.jwk" />
+    </transition>
+    <transition event="select-key.ok" target="errorResponse">
+      <assign location="error" expr="'invalid_request_object'" />
+    </transition>
+  </state>
   <state id="requestSignature">
     <onentry>
       <send type="urn:corpo:crypto" event="request-signature" id="request-signature">
-        <content expr="({jwt:req.request,jwk:requestObjectKey(registrationObject(req.registration).jwks.keys,decoded.header)})" />
+        <content expr="({jwt:req.request,jwk:jwk})" />
       </send>
     </onentry>
     <transition event="request-signature.ok" cond="_event.data.valid" target="assembled" />
