@@ -1,0 +1,85 @@
+#ifndef TA_TINYSCRIPT_INTERNAL_H
+#define TA_TINYSCRIPT_INTERNAL_H
+
+#include "tinyscript.h"
+#include <stdbool.h>
+
+typedef ta_tinyscript_bytes ta_bytes;
+typedef ta_tinyscript_buffer ta_buffer;
+
+typedef struct { uint8_t *data; size_t capacity; size_t used; } ta_arena;
+typedef struct { ta_buffer *output; bool failed; } ta_writer;
+
+enum {
+    TA_NUMBER = 0x7c,
+    TA_BOOLEAN = 0x7f,
+    TA_VOID = 0x40,
+    TA_IMPORT_COUNT = 3,
+    TA_MAX_PARAMETERS = 16,
+    TA_MAX_LOCALS = 128,
+    TA_MAX_FUNCTIONS = 256,
+    TA_PAGE_BYTES = 65536,
+};
+
+typedef struct {
+    ta_bytes text;
+    uint32_t offset;
+    uint32_t kind;
+} ta_token;
+
+enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_PUNCTUATION };
+
+typedef struct {
+    const ta_tinyscript_compile_request *request;
+    ta_tinyscript_diagnostic *diagnostic;
+    ta_arena arena;
+    ta_tinyscript_status status;
+} ta_compilation;
+
+typedef struct {
+    ta_token *tokens;
+    uint32_t count;
+} ta_tokens;
+
+typedef struct {
+    ta_bytes name;
+    ta_bytes parameters[TA_MAX_PARAMETERS];
+    uint8_t parameter_types[TA_MAX_PARAMETERS];
+    uint8_t local_types[TA_MAX_LOCALS];
+    uint32_t parameter_count;
+    uint32_t local_count;
+    uint32_t source;
+    uint32_t body;
+    uint32_t end;
+    uint8_t result_type;
+    bool exported;
+    bool arguments_main;
+    ta_bytes code;
+} ta_function;
+
+typedef struct {
+    const ta_function *functions;
+    uint32_t count;
+    uint32_t entry_source;
+    ta_bytes data;
+    bool debug;
+} ta_image;
+
+void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);
+void ta_copy(void *destination, const void *source, size_t length);
+void ta_zero(void *destination, size_t length);
+ta_bytes ta_text(const char *text);
+bool ta_equal(ta_bytes left, ta_bytes right);
+void ta_write(ta_writer *writer, ta_bytes bytes);
+void ta_write_byte(ta_writer *writer, uint8_t value);
+void ta_write_unsigned(ta_writer *writer, uint32_t value);
+void ta_write_signed(ta_writer *writer, int32_t value);
+void ta_write_double(ta_writer *writer, double value);
+void ta_write_text(ta_writer *writer, const char *text);
+void ta_write_decimal(ta_writer *writer, uint32_t value);
+void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
+             ta_tinyscript_diagnostic diagnostic);
+bool ta_scan(ta_compilation *compilation, ta_tokens *sources);
+bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
+
+#endif

@@ -1,0 +1,96 @@
+#include "internal.h"
+#include "tinyparse.h"
+#include "grammar.inc"
+
+static uint32_t ta_token_kind(tinyparse_string kind)
+{
+    ta_bytes name = {kind.pointer, kind.length};
+    if (ta_equal(name, ta_text("word"))) return TA_WORD;
+    if (ta_equal(name, ta_text("number"))) return TA_LITERAL_NUMBER;
+    if (ta_equal(name, ta_text("string"))) return TA_LITERAL_STRING;
+    if (ta_equal(name, ta_text("operator"))) return TA_PUNCTUATION;
+    return UINT32_MAX;
+}
+
+static bool ta_scan_one(ta_compilation *compilation, ta_tokens *output, uint32_t index,
+                        tinyparse_parser *parser);
+
+typedef struct { tinyparse_engine *engine; tinyparse_grammar *grammar; } ta_scanner;
+
+static bool ta_scan_module(ta_compilation *compilation, ta_tokens *tokens, ta_scanner scanner,
+                           uint32_t index)
+{
+    const ta_bytes text = compilation->request->sources[index].text;
+    tinyparse_parser *parser = NULL;
+    if (text.length > UINT32_MAX ||
+        tinyparse_parser_new(scanner.engine, scanner.grammar, (tinyparse_string){0}, &parser) != TINYPARSE_OK) {
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"parser workspace exhausted", index, 0});
+        return false;
+    }
+    if (tinyparse_push(parser, (tinyparse_string){text.data, (uint32_t)text.length}) != TINYPARSE_OK) {
+        tinyparse_parser_free(parser);
+        return false;
+    }
+    tinyparse_result status = tinyparse_finish(parser);
+    if (status != TINYPARSE_OK || tinyparse_parser_diagnostic_count(parser) != 0) {
+        const tinyparse_diagnostic *diagnostic = tinyparse_parser_diagnostic(parser, 0);
+        uint32_t offset = diagnostic && diagnostic->label_count ? diagnostic->labels[0].start_byte : 0;
+        ta_fail(compilation, status == TINYPARSE_OUT_OF_MEMORY ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID,
+                (ta_tinyscript_diagnostic){"unsupported token or invalid source", index, offset});
+        tinyparse_parser_free(parser);
+        return false;
+    }
+    bool good = ta_scan_one(compilation, tokens, index, parser);
+    tinyparse_parser_free(parser);
+    return good;
+}
+
+static bool ta_scan_one(ta_compilation *compilation, ta_tokens *output, uint32_t index,
+                        tinyparse_parser *parser)
+{
+    const tinyparse_tree *tree = tinyparse_parser_tree(parser);
+    tinyparse_tree_cursor *cursor = NULL;
+    if (tinyparse_tree_cursor_new(tree, &cursor) != TINYPARSE_OK) return false;
+    const ta_bytes text = compilation->request->sources[index].text;
+    output->tokens = ta_allocate(&compilation->arena, 0, _Alignof(ta_token));
+    if (output->tokens == NULL) return false;
+    uint32_t depth = 0;
+    for (;;) {
+        uint32_t kind = ta_token_kind(tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor)));
+        if (kind != UINT32_MAX) {
+            uint32_t start = tinyparse_tree_cursor_start_byte(cursor);
+            uint32_t end = tinyparse_tree_cursor_end_byte(cursor);
+            ta_token *token = ta_allocate(&compilation->arena, sizeof *token, _Alignof(ta_token));
+            if (token == NULL) return false;
+            *token = (ta_token){{text.data + start, end - start}, start, kind};
+            ++output->count;
+        } else if (tinyparse_tree_cursor_goto_first_child(cursor)) {
+            ++depth;
+            continue;
+        }
+        while (!tinyparse_tree_cursor_goto_next_sibling(cursor)) {
+            if (depth == 0) return true;
+            tinyparse_tree_cursor_goto_parent(cursor);
+            --depth;
+        }
+    }
+}
+
+bool ta_scan(ta_compilation *compilation, ta_tokens *sources)
+{
+    size_t available = compilation->arena.capacity - compilation->arena.used;
+    size_t grant_size = available / 2;
+    void *grant = ta_allocate(&compilation->arena, grant_size, 16);
+    if (grant == NULL) return false;
+    ta_scanner scanner = { .engine = tinyparse_open((tinyparse_configuration){
+        .memory = { .base = grant, .size = grant_size },
+    }) };
+    if (scanner.engine == NULL ||
+        tinyparse_load_binary_grammar(scanner.engine,
+            (tinyparse_source){.bytes = {packed_grammar, sizeof packed_grammar}},
+            &scanner.grammar) != TINYPARSE_OK)
+        return false;
+    for (uint32_t index = 0; index < compilation->request->source_count; ++index)
+        if (!ta_scan_module(compilation, &sources[index], scanner, index)) return false;
+    return true;
+}

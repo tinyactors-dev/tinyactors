@@ -1,0 +1,72 @@
+CC ?= cc
+AR ?= ar
+SXML ?= sxml
+CFLAGS ?= -O2 -g
+WARN := -std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -Wpedantic
+CPPFLAGS += -Iinclude -Isrc -Ibuild -I../tinyparse/include
+BUILD := build
+PARSE_SRC := $(filter-out ../tinyparse/src/cli.c,$(wildcard ../tinyparse/src/*.c))
+PARSE_OBJ := $(patsubst ../tinyparse/src/%.c,build/parse/%.o,$(PARSE_SRC))
+OBJ := $(patsubst src/%.c,build/%.o,$(wildcard src/*.c))
+
+.PHONY: all clean test spec
+all: build/tinyscript build/libtinyscript.a
+spec: build/reference.md build/instructions.inc
+
+build/instructions.inc: spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/instructions.xsl | build
+	$(SXML) validate --schema=spec/tinyscript.xsd $<
+	$(SXML) xquery --context-item=$< spec/validate.xq
+	$(SXML) transform --output=$@ spec/instructions.xsl $<
+
+build/reference.md: spec/tinyscript.xml spec/reference.xsl | build
+	$(SXML) transform --output=$@ spec/reference.xsl $<
+
+build/parse/%.o: ../tinyparse/src/%.c | build/parse
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
+
+build/pack: tools/pack.c $(PARSE_OBJ) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
+build/grammar.inc: grammar/tokens.scm build/pack
+	./build/pack $< > $@.tmp
+	mv $@.tmp $@
+
+build/%.o: src/%.c | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
+
+build/source.o: build/grammar.inc
+build/compiler.o: build/instructions.inc
+build/wasm.o: build/instructions.inc
+build/libtinyscript.a: $(OBJ) $(PARSE_OBJ)
+	$(AR) rcs $@ $^
+
+build/tinyscript: tools/main.c build/libtinyscript.a | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
+build build/parse:
+	mkdir -p $@
+
+test: all spec
+	sh tests/cli.sh ./build/tinyscript
+
+clean:
+	rm -rf build
+
+-include $(wildcard build/*.d build/parse/*.d)
+
+QUICKJS := ../tinyactors-core/third_party/quickjs-ng
+QUICKJS_OBJ := $(addprefix build/benchmark/,$(addsuffix .o,quickjs dtoa libregexp libunicode))
+
+.PHONY: bench
+bench: build/benchmark/engines
+	./build/benchmark/engines bench/scalar.js
+	./build/benchmark/engines bench/calls.js
+
+build/benchmark:
+	mkdir -p $@
+
+build/benchmark/%.o: $(QUICKJS)/%.c | build/benchmark
+	$(CC) $(CFLAGS) -std=c11 -D_GNU_SOURCE -I$(QUICKJS) -c $< -o $@
+
+build/benchmark/engines: bench/engines.c build/libtinyscript.a $(QUICKJS_OBJ)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -I$(QUICKJS) $^ -lm -pthread -o $@

@@ -1,0 +1,280 @@
+<?xml version='1.0' encoding='utf-8'?>
+<tinyscript version="0.1">
+  <design>
+    <section title="Audience">Embedders load prepared chart helpers and standalone tools on native or WebAssembly hosts. Authors and agents can compile familiar source and inspect the artifact.</section>
+    <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
+    <section title="Compilation">Tinyparse scans source with a packed grammar. Binding and expression lowering use C. SXML checks the catalogue and emits the instruction register and reference.</section>
+    <section title="Effects">The core has no ambient filesystem, clock, output or random source. An effect parks an invocation until the embedder acknowledges it. Future capabilities use request IDs and typed replies.</section>
+    <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
+    <section title="Target">The first profile implements a numerical and command-line subset. ECMAScript conformance, SCXML interoperability, resumable generators and a complete JavaScript object model require additional work.</section>
+    <section title="Performance">Measure cold compile, prepare and steady-state invocation separately. Compare the same program and result against QuickJS. Prefer shared code, known bindings, typed locals and eliminating host crossings over instruction tuning.</section>
+  </design>
+  <sources>
+    <source name="Global_Objects" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects" />
+    <source name="Statements" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements" />
+    <source name="Operators" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators" />
+  </sources>
+  <features>
+    <feature name="AbstractModuleSource" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="AggregateError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Array" area="built-in" status="planned">Dense and sparse arrays, iteration, spreads and standard methods. Initial main argument joining is a CLI boundary operation.</feature>
+    <feature name="ArrayBuffer" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="AsyncDisposableStack" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="AsyncFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="AsyncGenerator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="AsyncGeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="AsyncIterator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Atomics" area="built-in" status="excluded">Thread operations are outside the deterministic profile.</feature>
+    <feature name="BigInt" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="BigInt64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="BigUint64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Boolean" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="DataView" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Date" area="built-in" status="planned">Pure operations on explicit timestamps, with current time supplied by the embedder.</feature>
+    <feature name="DisposableStack" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Error" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="EvalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="FinalizationRegistry" area="built-in" status="excluded">Collection timing would schedule user code.</feature>
+    <feature name="Float16Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Float32Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Float64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Function" area="built-in" status="planned">Functions, closure environments, and budgeted new Function. Direct calls between numeric functions are available in the initial profile.</feature>
+    <feature name="Generator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="GeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Infinity" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Int16Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Int32Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Int8Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="InternalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Intl" area="built-in" status="excluded">Locale data and host-sensitive formatting are deferred to a separate profile.</feature>
+    <feature name="Iterator" area="built-in" status="excluded">Iterator protocol is planned; iterator helpers are excluded from the initial profile.</feature>
+    <feature name="JSON" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
+    <feature name="Math" area="built-in" status="planned">Pure numeric functions; random is an embedder capability.</feature>
+    <feature name="NaN" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Number" area="built-in" status="partial">Finite decimal literals in the documented exact input range and IEEE-754 arithmetic. The Number constructor and static methods are pending.</feature>
+    <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Promise" area="built-in" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
+    <feature name="Proxy" area="built-in" status="excluded">Interception would change the initial object layout and property fast paths.</feature>
+    <feature name="RangeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Reflect" area="built-in" status="excluded">Reflective operations are outside the initial profile.</feature>
+    <feature name="RegExp" area="built-in" status="planned">Compile regular patterns to ordered automata in WASM. Share matcher code and keep lastIndex on each RegExp object. Backreferences are excluded from this profile.</feature>
+    <feature name="Set" area="built-in" status="planned">Ordered SameValueZero set with mutation-visible iterators.</feature>
+    <feature name="SharedArrayBuffer" area="built-in" status="excluded">Shared mutable memory is outside the deterministic profile.</feature>
+    <feature name="String" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="SuppressedError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Symbol" area="built-in" status="planned">Identity keys, own symbol properties and well-known protocol symbols.</feature>
+    <feature name="SyntaxError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Temporal" area="built-in" status="excluded">The standalone profile starts with explicit timestamps and an optional clock capability.</feature>
+    <feature name="TypeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="TypedArray" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="URIError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Uint16Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Uint32Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Uint8Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Uint8ClampedArray" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="WeakMap" area="built-in" status="planned">Ephemeron semantics with weak object and eligible symbol keys.</feature>
+    <feature name="WeakRef" area="built-in" status="excluded">Collection timing would become observable.</feature>
+    <feature name="WeakSet" area="built-in" status="planned">Weak membership with object and eligible symbol keys.</feature>
+    <feature name="WebAssembly" area="built-in" status="excluded">Guest code does not get direct access to the underlying artifact engine.</feature>
+    <feature name="console" area="built-in" status="partial">Host-mediated log for a numeric expression, a string literal, or main argument joining.</feature>
+    <feature name="contributors.txt" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="decodeURI" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="decodeURIComponent" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="encodeURI" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="encodeURIComponent" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="escape" area="built-in" status="excluded">Legacy Annex B API.</feature>
+    <feature name="eval" area="built-in" status="excluded">Dynamic scope injection prevents reliable binding resolution.</feature>
+    <feature name="globalThis" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="isFinite" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="isNaN" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="parseFloat" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="parseInt" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="undefined" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="unescape" area="built-in" status="excluded">Legacy Annex B API.</feature>
+    <feature name="function" area="language" status="partial">Named scalar functions, typed numeric parameters, local bindings and direct calls.</feature>
+    <feature name="module" area="language" status="partial">Exports and explicit named imports over the supplied source set.</feature>
+    <feature name="let and const" area="language" status="partial">Function-local numeric and boolean bindings; initialization precedes use.</feature>
+    <feature name="control flow" area="language" status="partial">Return, if/else, while, comparisons and structured branches.</feature>
+    <feature name="assignments" area="language" status="partial">Simple and compound numeric assignments, with const write refusal.</feature>
+    <feature name="number operations" area="language" status="partial">Addition, subtraction, multiplication, division, unary minus and comparisons.</feature>
+    <feature name="TypeScript" area="language" status="partial">Erasable number and boolean annotations and main argument annotations. No bundled type checker.</feature>
+    <feature name="string values" area="language" status="partial">Literal strings and command-line argument joining for console output.</feature>
+    <feature name="generators" area="language" status="planned">Resumable frames, delegated yield and completion through finally.</feature>
+    <feature name="iteration" area="language" status="planned">Iterator protocol and iterator closing for loops, spread and destructuring.</feature>
+    <feature name="objects" area="language" status="planned">Identity, descriptors, symbol keys, prototypes, getters and setters.</feature>
+    <feature name="classes" area="language" status="planned">Class construction, inheritance and private fields after the object model.</feature>
+    <feature name="exceptions" area="language" status="planned">Throw, catch, finally and completion propagation.</feature>
+    <feature name="async" area="language" status="planned">Host-driven resumption without an ambient job scheduler.</feature>
+    <feature name="dynamic import" area="language" status="excluded">Image dependencies are resolved before deployment.</feature>
+    <feature name="with" area="language" status="excluded">Lexical binding remains statically resolvable.</feature>
+    <feature name="JSX and TSX" area="language" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
+    <feature name="enum and namespaces" area="language" status="excluded">The initial TypeScript profile supports erasable syntax.</feature>
+    <feature name="regular-expression backreferences" area="language" status="excluded">Outside the automata profile.</feature>
+    <feature name="SCXML datamodel" area="language" status="planned">Separate adapter for a chart environment. This standalone profile does not claim W3C conformance.</feature>
+    <feature name="Empty" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Expression_statement" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="async_function" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="async_function*" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="await_using" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="block" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="break" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="class" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="const" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="continue" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="contributors.txt" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="debugger" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="do...while" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="export" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="for" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="for-await...of" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="for...in" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="for...of" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="function" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="function*" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="if...else" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="import" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="label" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="let" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="return" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="switch" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="throw" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="try...catch" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="using" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="var" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="while" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="with" area="statements" status="excluded">Outside the first executable profile.</feature>
+    <feature name="Addition" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Addition_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Array_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Bitwise_AND" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Bitwise_AND_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Bitwise_NOT" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Bitwise_OR" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Bitwise_OR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Bitwise_XOR" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Bitwise_XOR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Comma_operator" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Conditional_operator" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Decrement" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Destructuring" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Division" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Division_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Equality" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Exponentiation" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Exponentiation_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Function_call" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Greater_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Greater_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Grouping" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Increment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Inequality" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Left_shift" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Left_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Less_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Less_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Logical_AND" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Logical_AND_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Logical_NOT" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Logical_OR" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Logical_OR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Multiplication" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Multiplication_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Nullish_coalescing" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Nullish_coalescing_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Object_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Operator_precedence" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Optional_chaining" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Property_accessors" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Remainder" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Remainder_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Right_shift" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Right_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Spread_syntax" area="operators" status="excluded">Outside the first executable profile.</feature>
+    <feature name="Strict_equality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Strict_inequality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Subtraction" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Subtraction_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Unary_negation" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Unary_plus" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Unsigned_right_shift" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Unsigned_right_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="async_function" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="async_function*" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="await" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="class" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="contributors.txt" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="delete" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="function" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="function*" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="import" area="operators" status="excluded">Outside the first executable profile.</feature>
+    <feature name="import.meta" area="operators" status="excluded">Outside the first executable profile.</feature>
+    <feature name="in" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="instanceof" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="new" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="new.target" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="null" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="super" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="this" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="typeof" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="void" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="yield" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="yield*" area="operators" status="planned">Outside the first executable profile.</feature>
+  </features>
+  <modules>
+    <module path="grammar/tokens.scm" layer="tool">Packed tinyparse scanner grammar.</module>
+    <module path="tools/pack.c" layer="tool">Build-only grammar packer.</module>
+    <module path="spec/tinyscript.xml" layer="tool">Source catalogue, API inventory and instruction numbers.</module>
+    <module path="spec/instructions.xsl" layer="tool">SXML transform for the C opcode register.</module>
+    <module path="src/source.c" layer="compiler">Tinyparse token projection and original source locations.</module>
+    <module path="src/compiler.c" layer="compiler">Binding, scalar types, arithmetic and structured WASM lowering.</module>
+    <module path="src/emit.c" layer="compiler">Standard binary sections, LEB128 and optional debug names.</module>
+    <module path="src/wasm.c" layer="runtime">Decoder, structural validation, disassembly and interpreter.</module>
+    <module path="src/common.c" layer="runtime">Supplied memory and byte handling.</module>
+    <module path="tools/main.c" layer="host">Directory and file resolution, CLI dispatch, platform effects.</module>
+    <module path="include/tinyscript.h" layer="public">Standalone C functions and caller-owned buffers.</module>
+  </modules>
+  <dependencies>
+    <dependency name="sxml">Build-time specification validation and generation</dependency>
+    <dependency name="tinyparse">Tokenizer generation and compiler front end</dependency>
+  </dependencies>
+  <api>
+    <function name="ta_tinyscript_compile">Compile supplied source modules into caller-owned WebAssembly bytes.</function>
+    <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>
+    <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
+    <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
+    <function name="ta_tinyscript_ack">Accept the current output effect and allow the invocation to continue.</function>
+    <function name="ta_tinyscript_disassemble">Render decoded standard instructions into a caller-owned byte buffer.</function>
+  </api>
+  <instructions>
+    <instruction code="0" name="unreachable" operand="none" />
+    <instruction code="2" name="block" operand="block" />
+    <instruction code="3" name="loop" operand="block" />
+    <instruction code="4" name="if" operand="block" />
+    <instruction code="5" name="else" operand="none" />
+    <instruction code="11" name="end" operand="none" />
+    <instruction code="12" name="br" operand="index" />
+    <instruction code="13" name="br_if" operand="index" />
+    <instruction code="15" name="return" operand="none" />
+    <instruction code="16" name="call" operand="index" />
+    <instruction code="26" name="drop" operand="none" />
+    <instruction code="32" name="local.get" operand="index" />
+    <instruction code="33" name="local.set" operand="index" />
+    <instruction code="65" name="i32.const" operand="signed" />
+    <instruction code="68" name="f64.const" operand="double" />
+    <instruction code="69" name="i32.eqz" operand="none" />
+    <instruction code="97" name="f64.eq" operand="none" />
+    <instruction code="98" name="f64.ne" operand="none" />
+    <instruction code="99" name="f64.lt" operand="none" />
+    <instruction code="100" name="f64.gt" operand="none" />
+    <instruction code="101" name="f64.le" operand="none" />
+    <instruction code="102" name="f64.ge" operand="none" />
+    <instruction code="154" name="f64.neg" operand="none" />
+    <instruction code="160" name="f64.add" operand="none" />
+    <instruction code="161" name="f64.sub" operand="none" />
+    <instruction code="162" name="f64.mul" operand="none" />
+    <instruction code="163" name="f64.div" operand="none" />
+  </instructions>
+</tinyscript>
