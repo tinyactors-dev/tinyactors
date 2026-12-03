@@ -268,12 +268,31 @@ H reaches the same meaning with the engine:
    and at chart level `let` and `const`, which are written back after the
    run. They hibernate as `<data>` does. A script's statements run for each
    session, chart-level ones when it starts, as SCXML says and as today.
-4. **Scripts in executable content and all expressions** are strict
-   functions inside `with (scope)`, as today, including their `var`s (W3C
-   303).
-5. **Refused at load: async functions and generators as helpers**, which
-   would resume with no session. Python refuses `await` and `yield` the same
-   way.
+4. **Scripts run with no local copies of the session's variables**
+   (revised after H's refutation, below). A script is sloppy code inside
+   `with (guard)`, where the guard is a proxy over the session's scope
+   that answers for every name but the context's globals:
+   - a `var` initializer and every read and write of a session name reach
+     the scope directly, so a helper called in the middle of a script sees
+     what the script wrote, and the reverse (W3C 303 too);
+   - an undeclared read or write throws a `ReferenceError` that names
+     `<data>`, as strict code would;
+   - a script's `let`, `const` and functions stay the run's, except that a
+     chart-level `let` or `const` is written back when the run ends.
+
+   Expressions stay strict functions inside `with (scope)`, as today.
+5. **Refused:**
+   - async functions and generators as helpers, at load. They would resume
+     with no session, and Python refuses `await` and `yield` the same way.
+   - a chart-level declaration whose value is a function or a class
+     (`const f = () => ...`, `var f = function () {}`, `class X {}`), as
+     `error.execution` naming `function f() {}`. Such a value is a closure
+     over one run, and its session could not hibernate. Python refuses
+     `lambda` and `class`, so a helper is a function declaration in both
+     bindings.
+6. **When no session is evaluating** (a helper's `.then` callback), the
+   proxy throws a `ReferenceError` naming the variable. The README says
+   that helpers run inside an evaluation. The helpers object is frozen.
 
 What H changes against today:
 
@@ -300,10 +319,13 @@ Results on the same charts, prototypes (`options/mini.mjs`, option
 | A helper counting in a chart-level `var`, per session | ✗ | ✗ | ✗ | — | ✗ | **✓** | ✓ | — |
 | A counter in a chart-level `var` | ✓ | ✓ | ✗ | ✗ | ✗ | **✓** | ✓ | ✓ |
 | elevator-control: a helper in `<data>` | ⊘ | ⊘ | ⊘ | ⊘ | ✗ | **⊘** | — | ⊘ |
-| policy.js | ✓ | ✓ | ✗ | ✓ | ✓ | **✓** | — | ✓ |
+| policy.js (`typeof subset`; its helpers called in the refutation) | ✓ | ✓ | ✗ | ✓ | ✓ | **✓** | — | ✓ |
+| A script's `var` and a helper that reads it, mid-script (`var n = 5; bump()`) | ✗ | ✗ | ✗ | — | — | **✓** ⁴ | ✓ | ✓ |
+| A chart-level `const f = () => count++` | refused | refused | ✗ | — | — | **refused** ⁴ | refused (`lambda`) | ✓ |
 
 Legend: ✓ passes, ✗ fails, ⊘ passes but the session cannot hibernate,
-— not run. The Python column is the Python agent's run of the same charts
+— not run. ⁴ From H as revised (`spike9.mjs`); the first H prototype
+failed both, as its refutation found. The Python column is the Python agent's run of the same charts
 written in Python, on the built extension. Under H, elevator-control can
 write its helpers as functions over `<data>`, which hibernate.
 
@@ -314,6 +336,10 @@ Costs and open questions:
   helper call in `spike8.mjs`.
 - **Each helper is compiled twice when a chart attaches**: 168 for
   policy.js, 2 ms in total.
+- **`typeof` of an undeclared name throws** inside a script, because the
+  guard answers for it, where JavaScript gives `"undefined"`. Unverified:
+  whether any chart relies on it. A script's statements are sloppy code, as
+  a `<script>` on a page is.
 - **In a Worker the reading has no fresh global** (`realms.mjs:8-10`).
   Either keep today's trial parse there, or carry the names from the
   compile call. Unverified.
@@ -327,6 +353,41 @@ Costs and open questions:
     allow-list.
   
   Neither changes what a chart means for state.
+
+### H's refutation
+
+A fresh agent checked H on 2026-12-03 (`refute4/`):
+
+- **Confirmed break, fixed in step 4:** a script's `var` was a local copy
+  written back in `finally`. A helper called in the middle of the script
+  read the old value, and the write-back then overwrote what the helper
+  had written: `var n = 5; bump()` ended at 5, where quickjs and Python give
+  6. `spike9.mjs` gives 6 on node and bun with no copies.
+- **Confirmed break, fixed in step 5:** `const f = () => count++` at chart
+  level counted on a local copy (0, where quickjs gives 2), silently.
+  Today refuses it with a warning, so H keeps a refusal.
+- **Confirmed gap, fixed in step 5:** the engine reading cannot tell
+  `class X {}` from `const X = class {}`. A class is now refused as a
+  function value is, as Python's allow-list refuses `class`.
+- **Plausible, addressed in step 6:**
+  - a helper's `.then` callback ran with no session and dereferenced null;
+  - the helpers object was shared and mutable.
+- **Plausible, documented:** `let total = 0` in executable content, beside
+  a `<data total>`, is the run's own, while quickjs reports a redeclaration.
+- **No issue:**
+  - remaking helpers from `toString`: recursion, `arguments`, default
+    parameters, `extends` and `super`, a parameter shadowing a `<data>` id;
+  - the proxy's read-only names;
+  - copying refusing functions (`realm.js:137-166`).
+- **The repository's charts are unaffected:**
+  - across the 148 ECMAScript charts there are 8,825 top-level function
+    declarations and 3 `var`s, all literals of 44 bytes or less;
+  - there is no top-level `let`, `const` or `class`, no variable holding a
+    function, and no async function or generator;
+  - `policy.js` and `server-common.js` declare only functions, so a
+    session costs 0 bytes more;
+  - compiling takes 49 ms against 2.6 s, and attaching 2.7 ms against
+    1.2 s.
 
 ## Option A: keep the meaning, make the analysis fast
 
