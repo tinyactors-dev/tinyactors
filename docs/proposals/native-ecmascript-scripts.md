@@ -293,6 +293,79 @@ and makes their values cross by CBOR. That is a larger change than either
 option above, and it does not address the cost at compile time, which
 applies to both datamodels.
 
+## Option D: a script is a function body
+
+This is the simplest meaning there is, and the only one that needs
+neither an analysis nor a context of its own:
+
+- Every `<script>`, chart-level or in executable content, is a strict
+  function run inside `with (scope)`, as an expression is. A
+  chart-level script runs when each session loads, as today.
+- Its declarations are its own, for that run only, as in any JavaScript
+  function. Nothing the engine has to tell us; nothing analysed.
+- A session's state is its `<data>`, read and written through the scope.
+  An undeclared assignment throws.
+- A helper that later expressions call is a `<data>` the chart-level
+  script assigns: `<data id="ahead"/>` with `ahead = (car) => ...` in the
+  script. `examples/elevator-control` is written this way already
+  (`charts/car.scxml:65-76`).
+- quickjs stays the conformant datamodel.
+
+Spike (`spike6.mjs`, node 22 and bun 1.4, 2026-12-03):
+
+| Check | node | bun |
+|---|---|---|
+| W3C 302, 304: a chart-level `var Var1 = 1`, read in a condition | **fails** (`ReferenceError`) | **fails** |
+| W3C 303: `<data Var1>` at 2, a script's `var Var1 = 1` | **fails** (stays 2) | **fails** |
+| W3C 452: a chart-level `function testobject`, then `new testobject()` | **fails** (`ReferenceError`) | **fails** |
+| W3C 456: `Var1 += 1` on `<data>` | passes | passes |
+| A helper assigned to `<data>`, called from a later expression | passes | passes |
+
+W3C 301 (a bad `src`) is unaffected. So four of the six W3C script tests
+fail on the native datamodel and go into its documented deviations;
+quickjs passes them.
+
+What it deletes, beyond what decision 1 deletes:
+
+- `declarations` and everything it feeds: `refusal`, `advice`, `script`'s
+  head and tail, `ta_napi_chart_scripts` (`datamodel.c:182-230`),
+  `ta_napi_script_function` (`expressions.c:88-118`);
+- the chart's helper prototype in `shape`, and the frozen prototype for
+  each chart that holds it;
+- the copying of a script's `var`s into the scope and back out;
+- the vars that blobs, snapshots and migrations carry beside `<data>`;
+- the compile call's declaration warnings. Its syntax check stays as it
+  is (a strict function body, `compile.c:186,193`).
+
+What it costs:
+
+- **Every chart with helpers is rewritten.** A chart-level `function f`
+  becomes `<data id="f"/>` and `f = function (...) {...}`, or the
+  function is declared inside the expression that uses it.
+- **Memory for each session.** A helper is a closure for each session,
+  not one for each chart: 363 B a session with three helpers against 89
+  B without, about 90 B a helper on node. Bun's figure was not measured
+  reliably (its `heapUsed` before a collection). Unverified.
+- **Hibernation, migration and snapshots.** A function is outside the
+  value table, so a session holding helpers in `<data>` stays resident
+  and cannot be hibernated, migrated or snapshotted (`tinyactors-napi/AGENTS.md`,
+  "Hibernation writes the session out": "a value outside the table (a
+  function ...) refuses too"). Today's chart helpers do not have this
+  problem, because they live on the chart's prototype. To fix it, the
+  value table would have to skip functions, or the datamodel would have
+  to recreate them, and either of those brings back a mechanism of its
+  own.
+- **Expectations.** A JavaScript developer who writes
+  `<script>function total(order) {...}</script>` and then
+  `cond="total(order) > 100"` gets a `ReferenceError`. A page would
+  have defined `total`, and so would quickjs and every other SCXML
+  ECMAScript implementation.
+
+The meaning becomes the smallest one possible, and the code with it. The
+cost falls on the charts: every chart with helpers is rewritten, and
+those helpers stop sessions from hibernating, which is the feature that
+lets a host hold millions of them.
+
 ## Decisions
 
 1. **Read a script as a page reads it, and keep what it means today**
@@ -322,6 +395,10 @@ applies to both datamodels.
 3. Option C: make quickjs the default.
 4. Leave it, and document `{datamodel: "quickjs"}` for charts with large
    scripts.
+5. Option D: a script is a function body. Its meaning is the smallest,
+   and it deletes the most code. Four of the six W3C script tests become
+   native deviations, every chart with helpers is rewritten, and a
+   session that keeps helpers in `<data>` can no longer hibernate.
 
 ## Refutation
 
@@ -395,7 +472,8 @@ A second fresh agent checked the page design on 2026-12-03
   - `spike3.mjs` is option A.
   - `spike4.mjs` is `realm.js`'s `declarations`, copied and timed.
   - `refute/cmp.mjs` is the refutation's comparison.
-  - `spike5.mjs` is the design.
+  - `spike5.mjs` is the page design.
+  - `spike6.mjs` is option D.
   - `spike.mjs` and `spike2.mjs` are option B: the contexts' memory, a
     sloppy against a strict `with`, and the freeze.
 - Code: the paths above, read at `e361833c`.
