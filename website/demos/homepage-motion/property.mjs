@@ -112,9 +112,17 @@ export function propertyScene(host, {
   lanes.append(wires);
   const tests = cases.map(({ inputs }) => testLane(inputs));
   const candidate = testLane();
+  candidate.row.classList.add('pt-lane--candidate');
   lanes.append(...tests.map(lane => lane.row), candidate.row);
   const status = node('div', 'pt-takeaway');
-  status.append(node('p', '', `The first timer ends the second reconnect ${failure.remaining}s early.`));
+  if (bookmarks) {
+    status.append(
+      node('strong', 'pt-failure-gap', `${failure.remaining} seconds early`),
+      node('p', '', `The first timer fires at ${deadline}s. The second reconnect has until ${deadline + failure.remaining}s.`),
+    );
+  } else {
+    status.append(node('p', '', `The first timer ends the second reconnect ${failure.remaining}s early.`));
+  }
   const timers = node('div', 'pt-timers');
   const end = deadline + failure.remaining;
   for (const [label, start, stop] of [

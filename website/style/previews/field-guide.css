@@ -313,6 +313,10 @@ main #questions .questions {
   width: 100%;
   max-width: 52rem;
 }
+main #questions .question__ask { -webkit-tap-highlight-color: transparent; }
+main #questions .question__ask:active {
+  background: color-mix(in srgb, var(--field-paper) 80%, var(--field-rule));
+}
 
 main #start {
   background: #194733;
@@ -524,6 +528,15 @@ main #start {
 }
 .field-guide-motion--ant .anthill__follow-title { color: var(--instrument-ink); font-family: var(--font-mono); }
 .field-guide-motion--ant .anthill__follow-chart { height: var(--field-chart-height); flex: none; }
+.field-guide-motion--ant .anthill__follow-details > summary {
+  padding: .5rem 0;
+  cursor: pointer;
+  font: 500 .85rem/1.3 var(--font-mono);
+}
+@media (min-width: 701px) {
+  .field-guide-motion--ant .anthill__follow-details > summary { display: none; }
+  .field-guide-motion--ant .anthill__follow-state { order: 1; }
+}
 :is(.field-guide-motion--ant, .field-guide-motion--reconnect) scxml-view {
   --scxml-color-scheme: light;
   --scxml-bg: var(--vellum-50);
@@ -554,6 +567,7 @@ main #start {
 
 .field-guide-motion--reconnect { width: min(100%, 62rem); margin-inline: auto; }
 .field-guide-motion--reconnect .motion__chart-frame { background: var(--vellum-150); }
+.field-guide-motion--reconnect .review-playback { border-top: 0; border-bottom: 1px solid var(--instrument-rule); }
 
 #capacity .section__body:has(.field-guide-motion--capacity) > .preview-exhibit--capacity { display: none; }
 .field-guide-motion--capacity { grid-column: 1 / -1; }
@@ -570,8 +584,6 @@ main #start {
   font: 600 clamp(.85rem, 1.65vw, 1.13rem)/1.35 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.capacity-terminal:is([data-icon-frame="plain"], [data-icon-frame="schematic"]) > :is(rect, path) { display: none; }
-.capacity-terminal[data-icon-frame="paper"] > path { display: none; }
 .capacity-schematic-hatch {
   fill: none;
   stroke: var(--graphite-600);
@@ -581,51 +593,6 @@ main #start {
 .capacity-drawing-interior,
 .capacity-drawing-projection { fill: none; stroke: var(--graphite-600); stroke-width: .75; }
 .capacity-drawing-projection { stroke-dasharray: 2 2; }
-.capacity-choice-ink { filter: grayscale(1); }
-.capacity-icon-picker {
-  container-type: inline-size;
-  min-width: 0;
-  margin: .75rem .4rem .35rem;
-  padding: .6rem;
-  border: 1px solid var(--instrument-rule);
-  color: var(--instrument-ink);
-}
-.capacity-icon-picker legend {
-  padding-inline: .35rem;
-  font: 500 .81rem/1.3 var(--font-mono);
-}
-.capacity-icon-picker__grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: .35rem;
-}
-@container (max-width: 340px) {
-  .capacity-icon-picker__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-.capacity-icon-picker label { position: relative; cursor: pointer; }
-.capacity-icon-picker input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-}
-.capacity-icon-picker__tile {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: .25rem;
-  height: 100%;
-  min-height: 3.7rem;
-  padding: .2rem;
-  border: 1px solid var(--instrument-rule);
-  text-align: center;
-  font: 500 .72rem/1.2 var(--font-sans);
-}
-.capacity-icon-picker__tile svg { width: min(100%, 3.75rem); }
-.capacity-icon-picker label:hover .capacity-icon-picker__tile,
-.capacity-icon-picker input:checked + .capacity-icon-picker__tile { background: var(--pine-100); border-color: var(--pine-600); }
-.capacity-icon-picker input:focus-visible + .capacity-icon-picker__tile { outline: 2px solid currentColor; outline-offset: 2px; }
-.field-guide-motion--capacity .capacity-terminal .ta-schematic-node { stroke: var(--instrument-ink); }
 .field-guide-motion--capacity .capacity-terminal text,
 .field-guide-motion--capacity .capacity-network-label { fill: var(--instrument-ink); }
 
@@ -647,6 +614,11 @@ main #start {
   background: var(--pine-700);
   color: var(--vellum-50);
   border-color: var(--pine-700);
+}
+.field-guide-motion--property .pt-failure-gap {
+  display: block;
+  margin-bottom: .3rem;
+  font: 600 1.15rem/1.2 var(--font-sans);
 }
 
 #updates .figure:has(.field-guide-motion--deploy) > :is(.figure__scroll, .preview-deploy__controls) { display: none; }
@@ -692,6 +664,47 @@ main #start {
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .field-guide-anthill-backdrop { display: none; }
 }
+@media (max-width: 700px) {
+  .field-guide-motion--ant .anthill__scene { --field-chart-height: 43rem; min-height: 7rem; }
+  #use-cases .field-guide-motion--reconnect .motion__pairing { padding: .55rem; gap: .55rem; }
+  #use-cases .field-guide-motion--reconnect .motion__editor-workspace { padding: 0; gap: .4rem; }
+  #use-cases .field-guide-motion--reconnect .motion__editor-head,
+  #use-cases .field-guide-motion--reconnect .motion__draft,
+  #use-cases .field-guide-motion--reconnect .motion__status { padding: .45rem .65rem; }
+  #use-cases .field-guide-motion--reconnect .motion__draft { min-height: 0; }
+  #use-cases .field-guide-motion--reconnect .motion__socket { padding: .3rem .65rem; }
+  #use-cases .field-guide-motion--reconnect .motion__socket-diagram { max-height: 2rem; }
+  #use-cases .field-guide-motion--reconnect .motion__chart-frame { height: 21rem; }
+  .field-guide-motion--deploy .deploy-chart-title { font-size: 21px; }
+  .field-guide-motion--deploy :is(.deploy-address, .deploy-state-label) { font-size: 22px; }
+  .field-guide-motion--deploy .deploy-host-label { font-size: 25px; }
+}
 @media (max-width: 520px) {
   .field-guide-motion--property .pt-steps button { padding: .4rem; }
+  .field-guide-motion--property .pt-lanes:has(.pt-takeaway:not([hidden])) {
+    grid-template-rows: 3.4rem auto;
+    height: auto;
+  }
+  .field-guide-motion--property .pt-lanes:has(.pt-takeaway:not([hidden])) .pt-processor {
+    grid-row: 1;
+  }
+  .field-guide-motion--property .pt-lanes:has(.pt-takeaway:not([hidden])) .pt-lane--candidate {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    position: relative;
+    top: auto;
+    transform: none;
+    min-height: 3.4rem;
+  }
+  .field-guide-motion--property .pt-takeaway:not([hidden]) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    position: relative;
+    top: auto;
+    margin-top: .75rem;
+    padding: .65rem 0 0;
+    border-top: 1px solid var(--motion-rule);
+    font: .88rem/1.35 var(--font-sans);
+  }
+  .field-guide-motion--property .pt-timers { gap: .5rem; }
 }

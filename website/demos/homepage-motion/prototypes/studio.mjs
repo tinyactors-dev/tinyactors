@@ -17,7 +17,7 @@ async function data(name, format = 'json') {
 async function sharedOptions(scene, options) {
   if (scene === 'ant') return { src: review ? '/assets/videos/homepage-anthill.mp4' : asset('anthill-embed.mp4'), poster: asset('anthill-embed.jpg'), aspect: '1280 / 556' };
   if (scene === 'capacity' && options?.benchmark) {
-    return { memoryBenchmark: { ...await data(options.benchmark), href: asset(options.benchmark) }, reviewIcons: review && !film };
+    return { memoryBenchmark: { ...await data(options.benchmark), href: asset(options.benchmark) } };
   }
   if (scene === 'property') return { recording: await data('property-capture.json') };
   if (scene === 'reconnect') {
@@ -69,9 +69,8 @@ for (const { scene, target, position = 'beforeend', className = '', options, stu
     }
   } else {
     player = factories[scene](wrapper, { ...await sharedOptions(scene, options), ...options, manual: film || review });
-    if (review && !film) controls(wrapper, scene, titles[scene], player);
+    if (review && !film) controls(wrapper, scene, titles[scene], player, options);
     else if (!film && scene !== 'ant') playInView(wrapper, player);
-    if (player.iconPicker) wrapper.append(player.iconPicker);
   }
   components.push({ scene, title: titles[scene], wrapper, player, study });
 }

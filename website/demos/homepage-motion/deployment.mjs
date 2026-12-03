@@ -25,7 +25,7 @@ function chartSheet(value, x, y) {
     svg('path', { d: 'M17 25L30 13H40M36 9L40 13L36 17', class: 'deploy-chart-wire' }),
     svg('circle', { cx: 15, cy: 26, r: 3.25, class: 'deploy-state' }),
     svg('circle', { cx: 44, cy: 13, r: 3.25, class: 'deploy-state' }),
-    label(value, 56, 24, 'deploy-chart-title'),
+    label(value, 50, 25, 'deploy-chart-title'),
   );
   return sheet;
 }
@@ -35,12 +35,12 @@ function runningActor(address, x, y, active) {
   const actor = svg('g', { class: 'deploy-actor', transform: position(x, y) });
   const states = ['online', 'recovering', 'offline'];
   const positions = [26, 78, 130];
-  const dots = positions.map(cx => svg('circle', { cx, cy: 41, r: 6, class: 'deploy-state' }));
-  const marker = svg('circle', { cy: 41, r: 2.5, class: 'deploy-running-dot' });
-  const stateLabel = label('', 78, 60, 'deploy-state-label');
+  const dots = positions.map(cx => svg('circle', { cx, cy: 38, r: 5, class: 'deploy-state' }));
+  const marker = svg('circle', { cy: 38, r: 2.5, class: 'deploy-running-dot' });
+  const stateLabel = label('', 78, 61, 'deploy-state-label');
   actor.append(
     svg('rect', { width: 156, height: 66, rx: 1, class: 'ta-schematic-node deploy-actor-case' }),
-    svg('path', { d: 'M0 28H156M34 41H69M65 37L69 41L65 45M86 41H122M118 37L122 41L118 45', class: 'deploy-chart-wire' }),
+    svg('path', { d: 'M0 28H156M34 38H69M65 34L69 38L65 42M86 38H122M118 34L122 38L118 42', class: 'deploy-chart-wire' }),
     svg('circle', { cx: 15, cy: 14, r: 3.5, class: 'deploy-running-dot' }),
     label(address, 26, 19, 'deploy-address'),
     stateLabel, ...dots, marker,

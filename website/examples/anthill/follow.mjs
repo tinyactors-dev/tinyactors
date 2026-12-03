@@ -20,8 +20,18 @@ export function followPanel(text, { onStop, onAnother, compact = false }) {
   const frame = el('div', { class: 'anthill__follow-chart' });
   const state = el('p', { class: 'anthill__follow-state', 'aria-live': 'polite' });
   const log = el('ol', { class: 'anthill__follow-events' });
+  let contents = [frame, state, log];
+  if (compact) {
+    const chart = el('details', { class: 'anthill__follow-details' },
+      el('summary', {}, 'Live statechart'), frame);
+    const narrow = matchMedia('(max-width: 700px)');
+    const sync = () => { chart.open = !narrow.matches; };
+    narrow.addEventListener('change', sync);
+    sync();
+    contents = [state, chart];
+  }
   const element = el('aside', { class: 'anthill__follow', 'aria-label': 'The ant you follow', hidden: '' },
-    el('div', { class: 'anthill__follow-head' }, title, another, ...(compact ? [] : [stop])), frame, state, ...(compact ? [] : [log]));
+    el('div', { class: 'anthill__follow-head' }, title, another, ...(compact ? [] : [stop])), ...contents);
   const chart = liveChart(text, frame);
   let events = [], following = false;
 

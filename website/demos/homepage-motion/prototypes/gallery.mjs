@@ -1,5 +1,5 @@
 /** Review-only playback controls. The original homepage components stay passive. */
-export function controls(wrapper, scene, title, player) {
+export function controls(wrapper, scene, title, player, { controlsAbove = false } = {}) {
   if (scene === 'ant') {
     wrapper.querySelector('video').controls = true;
     return;
@@ -20,7 +20,8 @@ export function controls(wrapper, scene, title, player) {
   const time = document.createElement('output');
   time.setAttribute('aria-hidden', 'true');
   group.append(button, position, time);
-  wrapper.append(group);
+  if (controlsAbove) wrapper.prepend(group);
+  else wrapper.append(group);
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let elapsed = motion.matches ? player.seconds : 0;

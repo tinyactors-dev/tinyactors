@@ -1,5 +1,5 @@
 import { clamp, controller, ease, node, stage, svg } from './motion.mjs';
-import { capacityIconPicker, draftingLayerMark } from './capacity-icons.mjs';
+import { capacityTerminalMark, draftingLayerMark } from './capacity-icons.mjs';
 
 const actorRoles = [
   { icon: 'socket', tone: 'pine' },
@@ -50,27 +50,15 @@ function prism(className) {
   };
 }
 
-function terminal(name, position, label, drafting, picker) {
+function terminal(name, position, label, drafting) {
   const group = svg('g', { class: 'capacity-terminal', transform: `translate(${position.join(' ')})` });
-  const outline = svg('rect', { x: -27, y: -27, width: 54, height: 54, rx: drafting ? 1 : 2 });
-  const mark = symbol(name);
   if (drafting) {
-    outline.setAttribute('class', 'ta-schematic-node');
-    mark.setAttribute('class', 'capacity-icon ta-schematic-glyph');
-    // Match the pressed linework and connection pads of the architecture sheets.
-    mark.setAttribute('d', name === 'browser'
-      ? 'M3 6H29V24H3ZM3 11H29M7 8.5h1m3 0h1m3 0h1M9 15l4 3-4 3m7-1h6'
-      : 'M3 10L16 4L29 10L16 16ZM3 15L16 21L29 15M3 20L16 26L29 20M10 10h12m-7-3-4 5m10-4-4 5');
     group.append(
-      svg('path', { d: 'M-23 -29v-5m8 5v-5m30 5v-5m8 5v-5M-23 29v5m8-5v5m30-5v5m8-5v5', class: 'ta-schematic-glyph' }),
+      capacityTerminalMark(name),
       svg('circle', { cx: name === 'browser' ? 27 : -27, cy: 0, r: 2.8, class: 'ta-schematic-pad' }),
     );
-  }
-  group.prepend(outline, mark);
-  if (picker) {
-    const frame = svg('g', { transform: 'translate(-19 -19) scale(1.1875)' });
-    mark.replaceWith(frame);
-    picker.attach(name, frame);
+  } else {
+    group.append(svg('rect', { x: -27, y: -27, width: 54, height: 54, rx: 2 }), symbol(name));
   }
   if (label) group.append(diagramLabel(label, 0, 48));
   return group;
@@ -106,7 +94,7 @@ function drawPacket(packet, route, progress, alpha = 1) {
   packet.setAttribute('cy', y.toFixed(2));
 }
 
-function connectProcess(parent, drafting, picker) {
+function connectProcess(parent, drafting) {
   const network = svg('g', { class: 'capacity-network' });
   const browserYs = [155, 224, 293];
   const clients = [
@@ -124,9 +112,9 @@ function connectProcess(parent, drafting, picker) {
     return { route, call, reply };
   });
   network.append(
-    ...browserYs.map(y => terminal('browser', [130, y], null, drafting, picker)),
+    ...browserYs.map(y => terminal('browser', [130, y], null, drafting)),
     diagramLabel('Browsers', 130, 351, 'capacity-network-label'),
-    terminal('redis', [590, 207], 'Redis', drafting, picker),
+    terminal('redis', [590, 207], 'Redis', drafting),
   );
   parent.append(network);
   return {
@@ -147,11 +135,10 @@ function connectProcess(parent, drafting, picker) {
 /** Three actors pass messages for a session, which is the unit repeated in one process. */
 export function capacityScene(host, {
   seconds = 19, depth = 6, connection = 'WebSocket session', openingSeconds = seconds * .79,
-  fillSeconds, drafting = false, memoryBenchmark, reviewIcons = false,
+  fillSeconds, drafting = false, memoryBenchmark,
 } = {}) {
   if (!Number.isInteger(depth) || depth < 2 || depth > 10) throw new RangeError('Use a cube depth of 2–10');
   const root = stage(host, 'capacity', 'WebSocket, request-response and Redis subscription actors combine into one session. Many browsers keep separate sessions in the same process, exchanging messages through the process and with Redis.');
-  const picker = reviewIcons ? capacityIconPicker() : null;
   const picture = svg('svg', { class: 'capacity-illustration', viewBox: '65 0 570 420', 'aria-hidden': 'true' });
   const exploded = svg('g');
   const routes = track(exploded, [
@@ -160,8 +147,8 @@ export function capacityScene(host, {
     'M350 209L390 232H473L485 244V252L473 264H412L350 276',
     'M350 276L398 294H523L535 282H553',
   ]);
-  const browser = terminal('browser', [130, 135], 'Browser', drafting, picker);
-  const redis = terminal('redis', [580, 282], 'Redis', drafting, picker);
+  const browser = terminal('browser', [130, 135], 'Browser', drafting);
+  const redis = terminal('redis', [580, 282], 'Redis', drafting);
   exploded.append(browser, redis);
 
   const stack = svg('g');
@@ -200,7 +187,7 @@ export function capacityScene(host, {
       }
     }
   }
-  const network = connectProcess(process, drafting, picker);
+  const network = connectProcess(process, drafting);
   const frameLabel = diagramLabel('One application process', centerX, 387, 'capacity-process-label');
   process.append(frameLabel);
   picture.append(process, exploded);
@@ -218,7 +205,7 @@ export function capacityScene(host, {
 
   let visibleUnits = units.length;
   let previousCaption;
-  const player = controller(seconds, progress => {
+  return controller(seconds, progress => {
     // Keep the original close-up timing and leave five seconds to read the live network.
     const t = clamp(progress * seconds / openingSeconds);
     const pack = ease((t - .47) / .12);
@@ -278,5 +265,4 @@ export function capacityScene(host, {
     visibleUnits = count;
     previousCaption = currentCaption;
   });
-  return { ...player, iconPicker: picker?.element };
 }

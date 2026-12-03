@@ -1,7 +1,7 @@
 export default {
   placements: [
     { scene: 'ant', target: '.hero__body', className: 'ta-instrument field-guide-motion--ant', options: { live: true, backdrop: 'field-guide-anthill-backdrop' } },
-    { scene: 'reconnect', target: '#use-cases .features', position: 'afterend', className: 'ta-instrument field-guide-motion--reconnect', options: { seconds: 15 } },
+    { scene: 'reconnect', target: '#use-cases .features', position: 'afterend', className: 'ta-instrument field-guide-motion--reconnect', options: { seconds: 15, controlsAbove: true } },
     {
       scene: 'capacity', target: '#capacity .preview-exhibit--capacity', position: 'afterend',
       className: 'ta-instrument field-guide-motion--capacity',
