@@ -1,28 +1,33 @@
-# The native "ecmascript" datamodel: scripts as JavaScript runs them
+# "ecmascript" is QuickJS; each runtime has a datamodel of its own
 
-**Status:** Proposed (the principle below, the maintainer's, 2026-12-03, supersedes the options for "ecmascript"; option H, the page design and option G are kept as the record)
+**Status:** Accepted (2026-12-03). The maintainer decided the principle and
+decisions 1 to 7 below. Four smaller questions are still open, each with a
+recommendation ("Open questions"). The work has not started. The options
+considered before the principle are kept in "Discarded alternatives".
 
-**Touches:** tinyactors-napi (`src/datamodel/realm.js`, `src/datamodel/datamodel.c`,
-`src/datamodel/realms.c`, `src/compile.c`, `wasm/lib/datamodel.mjs`, `wasm/lib/compile.mjs`,
-`wasm/lib/realms.mjs`, the tests that `AGENTS.md` names for scripts, the README and `docs/guide/`)
+**Touches:**
+
+- tinyactors-core: the vendoring task, `third_party/quickjs-ng` and
+  `src/datamodel_ecmascript/`;
+- tinyactors-napi: `src/datamodel/`, `src/compile.c`, `src/host.c`,
+  `wasm/lib/`, `lib/convenience.mjs`, `index.d.ts`, the tests, the
+  examples, the README, `docs/guide/` and `AGENTS.md`;
+- tinyactors-cpython: `src/datamodel/`, `src/compile.c`, the tests, the
+  examples, the README and `AGENTS.md`;
+- tinyactors-test: `docs/driver.md` and the datamodels the suites run on;
+- the charts of the website, `experiments/corpo-oauth` and
+  `tinyactors-support`.
 
 ## The goal
 
-The goal is to make the native datamodel radically simpler and to give
-it the meaning a JavaScript developer already expects. Today the binding
-works out what each script declares by parsing it again, and then makes
-each kind of declaration mean something of its own:
-
-- functions become helpers on a prototype for each chart;
-- a `var` becomes a variable of the session, copied in and out of the
-  scope around each run;
-- `let`, `const` and `class` are refused;
-- the compile call warns about all three.
-
-None of this is how JavaScript behaves anywhere else, and the analysis
-that supports it costs seconds for each chart (below). This proposal
-removes the analysis and the meanings built on it. JavaScript decides
-what a script declares, as it does on a page.
+The goal is to make the runtimes' datamodels radically simpler, and to
+give each chart one clear meaning. Today the Node binding's native
+datamodel and QuickJS both answer to `datamodel="ecmascript"`. The
+native one then has to emulate SCXML's script semantics. To do that, it
+parses every script again to find what it declares, and gives each kind
+of declaration a meaning of its own ("Background"). That analysis is not
+how JavaScript behaves anywhere else, and it costs seconds for each
+chart.
 
 ## The principle (the maintainer, 2026-12-03)
 
@@ -31,48 +36,328 @@ what a script declares, as it does on a page.
 > specific data model, like Python or Node, then most of the logic should
 > live in host code and not actually in the chart.
 
-This makes the options below unnecessary for `"ecmascript"`. Every
-binding works the same way:
+## Whom it serves, and who pays
 
-- **`datamodel="ecmascript"` always runs on QuickJS**, which is
-  compliant. The host option `{datamodel: "native" | "quickjs"}` goes
-  away.
-- **A runtime's datamodel is named for the runtime:** `"node"` (Node.js
-  and Bun, which share the API), `"browser"`, `"cloudflare"`, and
-  `"python"`. State lives in `<data>` as values. Logic lives in host
-  modules that the application registers with the binding. An
-  expression calls a module's function with the session as `this`
-  (calling through a `with` object gives that object as `this`). A
-  `<script>` is a function body. Nothing analyses scripts, so option H's
-  emulation is not needed.
-- **QuickJS must then cost little per session**, or `"ecmascript"`
-  breaks the promise of millions of actors in a process. Today a chart
-  whose scripts declare anything gets a QuickJS context per session:
-  264,641 B for this repository's `policy.js`. A spike
-  ([research note](../research/quickjs-session-globals.md)) keeps every
-  session in one context with a global object of its own, and makes a
-  chart's function declarations once per chart. That cost **240 B per
-  session** for `policy.js` with the same results, and three
-  differences, which the note lists. Neither QuickJS-ng (main, and
-  v0.18.0) nor Bellard's QuickJS has an API for this (checked
-  2026-12-03).
-- **The QuickJS patch is kept locally** (the maintainer, 2026-12-03):
-  [`quickjs.patch`](../research/quickjs-session-globals/quickjs.patch),
-  about 30 lines against QuickJS-ng v0.17.0. It adds a global object per
-  session (`JS_SwapGlobals`, `JS_NewGlobalVarRecord`), and helpers made
-  once per chart (`JS_DefineGlobalFunction` skips a declaration that the
-  global's prototype already holds from the same bytecode). It is kept
-  as a patch, not applied to `tinyactors-core/third_party/` and not sent
-  upstream. Applying it when this proposal is built changes the rule
-  that the vendored tree is never edited; the vendored tree would then
-  be the release plus this patch.
+- **The application developer** first. A chart that declares
+  `"ecmascript"` means what SCXML says it means, on every binding, because
+  QuickJS runs it. A chart that declares its runtime keeps its state in
+  `<data>`. It calls the application's own functions, written in the
+  application's own language and tested with the application's own tools.
+- **The capacity planner:** QuickJS sessions must cost little, or
+  `"ecmascript"` breaks the promise of millions of actors in a process
+  (decision 3).
+- **The binding author and the maintainers:** the script analysis, its
+  warnings and its ten rule tests go. Every binding has the same two
+  kinds of datamodel.
+- **Who pays:**
+  - Every chart that runs on Node's native datamodel today moves, either
+    to QuickJS or to `"node"` with a module. That is 58 `"ecmascript"`
+    charts in the napi examples, 62 in the website's examples and 88 in
+    corpo-oauth.
+  - Python's charts move their `def`s out of `<script>` into modules.
+  - QuickJS's vendored tree becomes the release plus a patch of about 30
+    lines.
+- **Out of scope:**
+  - a `"cloudflare"` datamodel, which is named here so that the mechanism
+    is shown to extend, and built later (decision 7);
+  - run-time fetching (`TA_EFFECT_REQUEST`);
+  - a chart builder.
 
-## A design that was refuted: an image is a page
+## Decisions
 
-*Kept as a record. A fresh agent's refutation (below, "Refutation of the
-page design") showed that it breaks charts that exist; the
-recommendation is now decision 1, a page's reading with today's
-meaning.*
+1. **`datamodel="ecmascript"` always runs on QuickJS**, in every binding.
+   Node's host option `{datamodel: "native" | "quickjs"}` goes, together
+   with the maintainer's exception that made native the default. A host
+   registers QuickJS and its runtime's datamodel, and each chart's
+   `datamodel` attribute picks one. Python's host already works this way.
+2. **A runtime's datamodel is named for the runtime:**
+   - `"node"`, for Node.js and Bun, which share the API (`@tinyactors/node`);
+   - `"browser"`, for `@tinyactors/wasm`;
+   - `"python"`, for `tinyactors`;
+   - `"cloudflare"`, later.
+
+   In every one of them, state lives in `<data>` as values, and logic
+   lives in host modules (decision 4).
+3. **QuickJS sessions share one context**, each with a global object of
+   its own. A chart's function declarations are made once for each chart
+   ([research note](../research/quickjs-session-globals.md)). This is
+   240 B a session for `policy.js` in the spike, against 264,641 B with a
+   context for each session today. **`mise run vendor-quickjs` applies
+   [`quickjs.patch`](../research/quickjs-session-globals/quickjs.patch)**
+   after it unpacks the pinned release. The vendored tree is then "the
+   release plus this patch", and the task reproduces it. The rule in
+   `tinyactors-core/AGENTS.md` changes from "never edit" to "never edit by
+   hand". The patch is not sent upstream.
+4. **Host modules.** The application gives the host its modules by name:
+   `new Host(charts, {modules: {pricing}})`, and in Python
+   `Host(charts, modules={"pricing": pricing})`. A chart calls a module's
+   function by its name, `cond="pricing.total(order) > 100"`, and the
+   function runs with the evaluating session as `this`. In Python the
+   session is its first parameter (open question b).
+   - The session is the scope that expressions already see: its `<data>`,
+     `_event`, `_sessionid`, `_name`, `_ioprocessors` and `In`. The
+     function reads and writes `<data>` through it (`this.count += 1`), as
+     the chart does.
+   - The scope is sealed, so a write to a name the chart does not declare
+     is a `TypeError`. The evaluation turns it into `error.execution`.
+   - How it works: for each host, each module is a frozen object of
+     wrappers on the prototype of the charts' scopes. A wrapper calls the
+     module's function with the session that the datamodel is evaluating
+     as `this`. A call made when no evaluation is running throws a
+     `ReferenceError`. There is nothing per session, and nothing per
+     chart beyond one prototype slot. The spike for this is listed under
+     "Evidence".
+   - A module is the application's code: it runs in the application's
+     realm, takes values as the datamodel copies them, and is trusted, as
+     the native datamodel's charts are today.
+5. **In a runtime's datamodel, a `<script>` is a function body.** Its
+   declarations are its own for the run, and a session's state is its
+   `<data>`. Nothing analyses a script.
+   - In `"node"` and `"browser"`, every script, chart-level or not, is a
+     strict function inside `with (scope)`, as expressions are now.
+   - Deleted: `declarations`, `refusal`, `advice` and the head and tail of
+     `script` (`realm.js`); `ta_napi_chart_scripts` and
+     `ta_napi_script_function`; the chart's helper prototype in `shape`;
+     the copying of a script's `var`s; the variables that blobs,
+     snapshots and migrations carry beside `<data>`; and the compile
+     call's declaration warnings. The compile call keeps its syntax check.
+6. **Python follows the same principle.** `"python"` keeps its rewrite,
+   which enforces SCXML's scope rules. A script's top-level `def`s are no
+   longer the chart's methods, and a `.py` file is no longer read
+   through `src` (the rewrite stops running in the resolver). The logic
+   moves into modules given with `modules=`. A script's statements run
+   as a function body: a name the chart declares is the session's, and
+   any other name is local to the run. Python's ECMAScript charts already
+   run on QuickJS, and they gain from decision 3 with no change of their
+   own.
+7. **`"cloudflare"` is named so that the mechanism must extend to it, and
+   it is built later.** Its constraint is recorded now, so that nothing
+   built here depends on what Workers refuse. Workers allow `eval` and
+   `new Function` only while a Worker starts, and never while it handles
+   a request; `WebAssembly.compile` is refused as well
+   ([Cloudflare's docs](https://developers.cloudflare.com/workers/runtime-apis/web-standards/),
+   [compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)).
+   So a `"cloudflare"` datamodel can compile a chart's expressions only
+   at startup. The images then have to be added at startup, or the
+   expressions have to take a form that runs without generated code.
+   Which one is decided when it is built. Decision 4's API (modules by
+   name, the session as `this`) depends on neither.
+
+## Open questions, each with a recommendation
+
+a. **Async module functions.** An async function keeps `this` after its
+   evaluation ends. It would write to a session between macrosteps, or to
+   a session that has since hibernated (spike: after the evaluation, the
+   promise read the session's count). **Recommended:** the host refuses
+   an async function or a generator at registration
+   (`Symbol.toStringTag`; Python `inspect.iscoroutinefunction`), and a
+   thenable result is the evaluation's `error.execution`. Asynchronous
+   work belongs to services and I/O processors, as it does now.
+b. **The session in Python.** Python has no `this`. **Recommended:** the
+   session is the first parameter, `def total(session, order)`, as
+   `self` is for a method. The alternative is a context variable, which
+   hides the dependency.
+c. **The browser package under Node.js and Bun.** `@tinyactors/wasm` also
+   runs outside a page. **Recommended:** it registers `"browser"`
+   wherever it runs. The name says which package's modules the chart
+   calls, not where it runs.
+d. **Which modules a chart sees.** **Recommended:** every chart of the
+   host sees every module the host was given, since a host's charts are
+   one application's. A chart whose `<data>` id is a module's name is
+   refused at `chart_attach` with both names, rather than letting the
+   one shadow the other.
+
+## How it will be built
+
+Each step lands as commits that pass the tests of the projects they
+change. Every design claim of a step is checked by a fresh agent before
+the step is built (the `reasoned-analysis` skill). The steps go to the root
+`ROADMAP.md` when the work starts, and this proposal is then marked
+Adopted.
+
+1. **QuickJS sessions in one context** (core; decision 3).
+   - The work:
+     - `vendor-quickjs` applies the patch;
+     - the session's realm (`instance_realm`) becomes a global object in
+       the shared context, swapped in around every entry, instead of a
+       context of its own;
+     - a chart's script runs once on a chart object, which is the
+       sessions' prototype;
+     - `serialize`, `deserialize` and the snapshot write a session
+       global's own properties and its `let`/`const` record;
+     - `globalThis` is the session's global.
+   - Verified by:
+     - the W3C suite on QuickJS in both realms;
+     - a test for each of the three differences the research note lists;
+     - hibernation, migration and snapshot round trips of a chart that
+       declares `var`, `let` and functions (unverified on the patched
+       copy so far);
+     - about 240 B a session for `policy.js`, with `mise run layout`
+       unchanged;
+     - `mise run test:full` (a per-actor cost);
+     - the tests of core, napi and cpython.
+2. **`"node"` and `"browser"`** (napi; decisions 1, 2 and 5).
+   - The work:
+     - the native datamodel is renamed, and each host registers QuickJS
+       beside it;
+     - the host option goes, as a breaking change (`refactor(napi)!`),
+       with every caller moved in the same change;
+     - the analysis is deleted;
+     - the wasm package follows in the same step, so that
+       `tools/parity.mjs` keeps passing.
+   - Verified by:
+     - the rule tests rewritten for the new meaning;
+     - `mise run conform` under node and bun, with the W3C suite on
+       QuickJS;
+     - `measure`, `stress`, `migration`, `snapshot` and `scale`;
+     - compiling and attaching `policy.js` in milliseconds.
+3. **Host modules** (napi, then cpython; decisions 4 and 6, and open
+   questions a, b and d).
+   - The work: `modules` on the Host in both bindings, typed in
+     `index.d.ts` and listed in each `docs/api-map.md`. In Python, the
+     `def`s and the `.py` resolver go.
+   - Verified by:
+     - a test for each rule of decision 4: `this` is the session, an
+       undeclared write is refused, a call outside an evaluation throws,
+       an async function is refused, a module name clashes with a
+       `<data>` id;
+     - hibernation of a session whose chart calls modules;
+     - the same cases in both bindings.
+4. **The suite** (tinyactors-test).
+   - The work:
+     - the driver's `datamodel` names follow the charts' (`"quickjs"`
+       for `"ecmascript"`, and the runtime's name);
+     - the W3C suite runs on QuickJS only;
+     - a few scenarios cover modules.
+   - Verified by: the tests of tinyactors-test, core, napi and cpython.
+5. **The charts** (examples, website, corpo-oauth, tinyactors-support).
+   - The work: a chart whose logic is the application's moves to
+     `"node"` with a module; the others stay on `"ecmascript"`, now
+     QuickJS. elevator-control is the first: its helpers in `<data>` keep
+     its cars from hibernating today.
+   - Verified by: `mise run examples` under node and bun, the website's
+     tests and corpo-oauth's tests.
+6. **The documentation and the published numbers.**
+   - The work:
+     - the bindings' `AGENTS.md`, READMEs and guides;
+     - an ADR for the principle;
+     - the memory tables, rerun with the repository's memory sweep, since
+       both datamodels' cost per session changes.
+   - Verified by: `mise run test --force --full`, then `mise run
+     test:full`.
+
+## Background
+
+### The problem
+
+The native datamodel runs each `<script>` as a strict function inside
+`with (scope)`, and so it must know what the script declares at its top
+level: functions become the chart's helpers, a `var` becomes a variable
+of the session, and `let`, `const` and `class` are refused. The kit
+answers this with `declarations(source)` (`src/datamodel/realm.js:247`).
+For each distinct identifier in the text, it parses the whole script up
+to three times: as itself, followed by `let <name>`, and followed by
+`var <name>`. For a script of n bytes with k distinct names, that is
+O(n·k).
+
+`declarations` runs in two places, and nothing caches it:
+
+- **The compile call**, through `advice` (`realm.js:280`, called from
+  `src/compile.c:282` and `wasm/lib/compile.mjs:275`). It runs for every
+  `"ecmascript"` chart, whichever datamodel will run the image.
+- **Every `chart_attach` of a native host**, through `script`
+  (`realm.js:295`, called from `ta_napi_chart_scripts` in
+  `src/datamodel/datamodel.c:198-215` and from `wasm/lib/datamodel.mjs:324`).
+
+Measured on corpo-oauth's `policy.js` (86,516 bytes, 1,430 distinct
+names, 168 top-level functions), node 22 and bun 1.4, this container:
+
+| | node | bun |
+|---|---|---|
+| `declarations(policy.js)`, as `realm.js` has it | 2.88 s | 1.32 s |
+| the same names from the engine's global declaration instantiation (option A) | 22.6 ms | 25.1 ms |
+
+On the whole lab image (experiments/corpo-oauth, measured 2026-12-02):
+
+- compiling takes 29 s;
+- creating a native host and attaching the image takes 31 to 33 s each,
+  against 0.45 s on quickjs;
+- 93 % of the profile is in `parses`.
+
+The lab now ships its image precompiled (`37c8561c`). The cost of each
+host stays.
+
+### How it got here
+
+- Before `2081069a` (2026-11-19, root ROADMAP step 8.6, items 16 and 17),
+  a chart whose scripts declared names got a `vm` context for each
+  session. That cost about 143 KB on node and 60 KB on bun, and a session
+  that declared with `let` could not hibernate.
+- Item 16 removed those contexts and refused top-level declarations.
+- Item 17 made a chart-level script's functions the chart's helpers.
+- W3C 302, 303 and 304 declare a top-level `var`, so the implementation
+  made such a `var` a variable of the session, copied into the scope and
+  back out.
+
+Each of these steps needs to know the declarations without running the
+script. That is why `declarations` was introduced, and why it parses by
+trial.
+
+### What users write: Qt, XState and this repository
+
+Before choosing a meaning, three sources were read (2026-12-03):
+
+- **Qt SCXML's examples** (github.com/qt/qtscxml, `dev` and `5.15`):
+  - Chart-level scripts hold helper functions only, never state; state is
+    always `<data>`.
+  - The helpers read and write `<data>` by free name: sudoku's `play()`
+    pushes onto `undoStack` and assigns `currentState`.
+  - Scripts in executable content are one-line calls of a helper.
+  - No example uses a top-level `var` as state.
+  - The C++ datamodel makes the same split: methods are the helpers and
+    members are the state.
+- **XState** (stately.ai docs; the xstate examples; coder/coder):
+  - Logic stays with the machine, mostly inline: guards, assigns and
+    small helpers.
+  - The application supplies effects (actors, services) by name.
+  - Context is JSON: "you cannot persist functions, classes, or other
+    non-serializable values".
+- **This repository:**
+  - 160 of 395 charts have scripts.
+  - 93 of those scripts load a `.js` file with `src`. The shared ones
+    dominate: `policy.js` in 33 charts, `server-common.js` in 32.
+  - Top-level `var`s are mostly constants.
+  - elevator-control keeps its helpers in `<data>`. Today's helpers cannot
+    see session variables, so they take everything as arguments, and that
+    keeps every car actor from hibernating.
+
+What this rules out:
+
+- **The application supplying helpers by name** (an option E): neither Qt
+  nor XState moves logic out of the chart, and effects already come from
+  the application through services and I/O processors.
+- **Helpers that cannot see the session**, which is today's rule: Qt's
+  sudoku pattern fails on today's native datamodel (measured on the
+  addon) and passes on quickjs.
+
+The principle settles this differently from the options below. A chart
+whose logic belongs in the chart declares `"ecmascript"` and gets
+SCXML's meaning from QuickJS, which passes Qt's sudoku pattern. A chart
+that declares its runtime gets its logic from the application, which is
+the option E this section ruled out for `"ecmascript"`.
+
+## Discarded alternatives
+
+*Kept as the record. Each was considered for Node's native datamodel
+while it still answered to `"ecmascript"`. The principle made all of them
+unnecessary: none of them is built. Before the principle the
+recommendation was option H. "Decision 1" in these sections means the
+decisions of that time, not the ones above.*
+
+### A design that was refuted: an image is a page
+
+*A fresh agent's refutation (below, "Refutation of the page design")
+showed that it breaks charts that exist.*
 
 1. **An image is a page.** The chart-level `<script>`s of the charts in
    one image run once, in order, as global code, in a context the image
@@ -128,7 +413,7 @@ the host sharing one. A new version of a chart is a new image, and it
 must be able to declare the same helper names while the old version's
 sessions still run.
 
-### What it costs and who pays
+#### What it costs and who pays
 
 - **The application developer:**
   - The meaning of a script changes. A script's top-level `var` is no
@@ -160,99 +445,45 @@ sessions still run.
   and the rule's text with them.
 - **Out of scope:** quickjs; the Python binding; core.
 
-## The problem
+### Refutation of the page design
 
-The native datamodel runs each `<script>` as a strict function inside
-`with (scope)`, and so it must know what the script declares at its top
-level: functions become the chart's helpers, a `var` becomes a variable
-of the session, and `let`, `const` and `class` are refused. The kit
-answers this with `declarations(source)` (`src/datamodel/realm.js:247`).
-For each distinct identifier in the text, it parses the whole script up
-to three times: as itself, followed by `let <name>`, and followed by
-`var <name>`. For a script of n bytes with k distinct names, that is
-O(n·k).
+A second fresh agent checked the page design on 2026-12-03
+(`refute2/`: `freeze.mjs`, `collide.mjs`, `mem.mjs`, `scripts.mjs`).
 
-`declarations` runs in two places, and nothing caches it:
+- **Confirmed:** only six W3C tests have a `<script>` (301, 302, 303,
+  304, 452, 456), and only 303 fails. Every row of the spike's table
+  reproduces.
+- **Refuted, the decisive point:** chart-level scripts need the session.
+  SCXML runs one when each session loads, and
+  `examples/elevator-control/charts/car.scxml:65-76` and
+  `dispatcher.scxml:30-36` set `<data>` from one. As global code the
+  script creates a global, the scope's `undefined` hides it, and the
+  example breaks. `_sessionid` and `In` are not globals
+  (`realm.js:213`), so they are `ReferenceError`s.
+  `test/datamodel.test.mjs:133` asserts that the statements run for each
+  session.
+- **Refuted:** the freeze does not hold. `let` and `class` are lexical
+  bindings, not properties of the global object, so sessions reassign
+  and share them. A getter freezes to `undefined`, and
+  `globalThis.x = ...` still adds globals.
+- **Refuted:** charts in one image collide. A later chart's
+  `function fmt` replaces an earlier chart's, and two `let x` are a
+  `SyntaxError`. Today each chart's helpers are its own.
+- **Refuted:** in a Worker the realm is the worker's own global
+  (`wasm/lib/realms.mjs:111-117`), shared by every host and version.
+- **Refuted:** payloads and JSON `<content>` are made in the host's
+  shared context (`datamodel.c:508`). In a scripted image,
+  `_event.data instanceof Array` would be false unless every event were
+  copied.
+- **Refuted:** bun's 21 KB is `heapUsed` before a collection. After
+  `Bun.gc(true)`, `heapSize` grows 55 KB a page and resident memory
+  134 KB. Node's figure, 134 to 162 KB, holds.
+- **Missing from the deletion list:** `ta_napi_script_function`
+  (`expressions.c:88-118`). The compile call's syntax check
+  (`compile.c:186,193`) must change from a function body to global code.
+  Decision 1 needs the same change.
 
-- **The compile call**, through `advice` (`realm.js:280`, called from
-  `src/compile.c:282` and `wasm/lib/compile.mjs:275`). It runs for every
-  `"ecmascript"` chart, whichever datamodel will run the image.
-- **Every `chart_attach` of a native host**, through `script`
-  (`realm.js:295`, called from `ta_napi_chart_scripts` in
-  `src/datamodel/datamodel.c:198-215` and from `wasm/lib/datamodel.mjs:324`).
-
-Measured on corpo-oauth's `policy.js` (86,516 bytes, 1,430 distinct
-names, 168 top-level functions), node 22 and bun 1.4, this container:
-
-| | node | bun |
-|---|---|---|
-| `declarations(policy.js)`, as `realm.js` has it | 2.88 s | 1.32 s |
-| the same names from the engine's global declaration instantiation (option A) | 22.6 ms | 25.1 ms |
-
-On the whole lab image (experiments/corpo-oauth, measured 2026-12-02):
-
-- compiling takes 29 s;
-- creating a native host and attaching the image takes 31 to 33 s each,
-  against 0.45 s on quickjs;
-- 93 % of the profile is in `parses`.
-
-The lab now ships its image precompiled (`37c8561c`). The cost of each
-host stays.
-
-## How it got here
-
-- Before `2081069a` (2026-11-19, root ROADMAP step 8.6, items 16 and 17),
-  a chart whose scripts declared names got a `vm` context for each
-  session. That cost about 143 KB on node and 60 KB on bun, and a session
-  that declared with `let` could not hibernate.
-- Item 16 removed those contexts and refused top-level declarations.
-- Item 17 made a chart-level script's functions the chart's helpers.
-- W3C 302, 303 and 304 declare a top-level `var`, so the implementation
-  made such a `var` a variable of the session, copied into the scope and
-  back out.
-
-Each of these steps needs to know the declarations without running the
-script. That is why `declarations` was introduced, and why it parses by
-trial.
-
-## What users write: Qt, XState and this repository
-
-Before choosing a meaning, three sources were read (2026-12-03):
-
-- **Qt SCXML's examples** (github.com/qt/qtscxml, `dev` and `5.15`):
-  - Chart-level scripts hold helper functions only, never state; state is
-    always `<data>`.
-  - The helpers read and write `<data>` by free name: sudoku's `play()`
-    pushes onto `undoStack` and assigns `currentState`.
-  - Scripts in executable content are one-line calls of a helper.
-  - No example uses a top-level `var` as state.
-  - The C++ datamodel makes the same split: methods are the helpers and
-    members are the state.
-- **XState** (stately.ai docs; the xstate examples; coder/coder):
-  - Logic stays with the machine, mostly inline: guards, assigns and
-    small helpers.
-  - The application supplies effects (actors, services) by name.
-  - Context is JSON: "you cannot persist functions, classes, or other
-    non-serializable values".
-- **This repository:**
-  - 160 of 395 charts have scripts.
-  - 93 of those scripts load a `.js` file with `src`. The shared ones
-    dominate: `policy.js` in 33 charts, `server-common.js` in 32.
-  - Top-level `var`s are mostly constants.
-  - elevator-control keeps its helpers in `<data>`. Today's helpers cannot
-    see session variables, so they take everything as arguments, and that
-    keeps every car actor from hibernating.
-
-What this rules out:
-
-- **The application supplying helpers by name** (an option E): neither Qt
-  nor XState moves logic out of the chart, and effects already come from
-  the application through services and I/O processors.
-- **Helpers that cannot see the session**, which is today's rule: Qt's
-  sudoku pattern fails on today's native datamodel (measured on the
-  addon) and passes on quickjs.
-
-## Option G, refuted: a chart-level script is the chart's module
+### Option G, refuted: a chart-level script is the chart's module
 
 The script runs once for each chart, its top-level names all belong to the
 chart, and helpers see the session through a proxy. A fresh agent's
@@ -276,7 +507,7 @@ Fixes 1 to 3 turn G back into SCXML's meaning: chart-level statements run
 for each session, and a script's variables are the session's. That meaning
 is the Python binding's.
 
-## Option H (recommended): the Python binding's model, in JavaScript
+### Option H (recommended before the principle): the Python binding's model, in JavaScript
 
 The `"python"` datamodel already has the meaning that Qt's users and
 XState's users expect, with path:line evidence in
@@ -397,7 +628,7 @@ Costs and open questions:
   
   Neither changes what a chart means for state.
 
-### H's refutation
+#### H's refutation
 
 A fresh agent checked H on 2026-12-03 (`refute4/`):
 
@@ -432,7 +663,7 @@ A fresh agent checked H on 2026-12-03 (`refute4/`):
   - compiling takes 49 ms against 2.6 s, and attaching 2.7 ms against
     1.2 s.
 
-## Option A: keep the meaning, make the analysis fast
+### Option A: keep the meaning, make the analysis fast
 
 An engine lists a script's declarations itself when it instantiates the
 script as global code, before the first statement runs. The new analysis
@@ -504,7 +735,32 @@ Costs and gaps:
   Unicode escape (`var a\u0062 = 1`) is not found today; the engine
   finds it as `ab`.
 
-## Option B: as the design, with one context for each chart
+### Refutation of option A
+
+A fresh agent checked the first version of this proposal, whose
+recommendation was option A, against the code on 2026-12-03 and
+compared option A with `declarations` on 33 inputs under node and bun
+(`refute/cmp.mjs`, in the same scratch directory).
+
+- **Refuted, and revised above:** that global instantiation gives the
+  same answer for every script. It differs for scripts valid only as a
+  function body (`return`, `new.target`), for names the global already
+  has (`var Object`, `function Map`; on node `var hasOwnProperty`), for
+  `let undefined` and `let Infinity`, and on bun in order after an HTML
+  comment. Option A now falls back for each.
+- **Refuted, and corrected:** "nine tests" against "ten"; the rule names
+  ten.
+- **Confirmed:** `declarations` runs at the compile call and at every
+  `chart_attach`, uncached (`src/compile.c:279-284`,
+  `wasm/lib/compile.mjs:275`, `src/datamodel/datamodel.c:198-206`,
+  `wasm/lib/datamodel.mjs:324`); `shape` parses a chart-level script once
+  more for each chart. W3C 303 fails under option B with a strict local
+  `var`, and passes under a sloppy `with`, which leaks.
+- **Not re-timed by the refuter:** 2.88 s and 22.6 ms. The fallbacks add
+  per-name parses only for builtin names, which the revised fast path has
+  not been timed with. Unverified.
+
+### Option B: as the design, with one context for each chart
 
 The first version of this proposal had a context for each chart instead
 of each image:
@@ -545,7 +801,7 @@ What it costs, and what breaks:
 A page for each image costs less, and it matches what one compile of
 several charts is.
 
-## Option C: make quickjs the default
+### Option C: make quickjs the default
 
 `"native"` is the maintainer's exception ("it's what most people will
 expect"). Changing it moves every application's charts into the sandbox
@@ -553,7 +809,7 @@ and makes their values cross by CBOR. That is a larger change than either
 option above, and it does not address the cost at compile time, which
 applies to both datamodels.
 
-## Option D: a script is a function body
+### Option D: a script is a function body
 
 This is the simplest meaning there is, and the only one that needs
 neither an analysis nor a context of its own:
@@ -626,80 +882,12 @@ cost falls on the charts: every chart with helpers is rewritten, and
 those helpers stop sessions from hibernating, which is the feature that
 lets a host hold millions of them.
 
-## Decisions
+### The decisions offered before the principle
 
-1. **H: the Python binding's model in the native datamodel** (recommended).
-   Chart helpers see the session; a script's variables are the session's;
-   statements run for each session. The engine reads the names. The Python
-   binding needs no change. W3C 302, 303, 304, 452 and 456 keep passing.
-   It changes the rule and tests "helpers see no session variable" and
-   "let, const and class refused", and the compile warnings go.
-2. Option 1 only: today's meaning, fast. Qt's sudoku pattern keeps
-   failing, and helpers keep taking everything as arguments.
-3. G, D, E or quickjs as the default: each refuted or more costly above.
-
-## Refutation
-
-A fresh agent checked the first version of this proposal, whose
-recommendation was option A, against the code on 2026-12-03 and
-compared option A with `declarations` on 33 inputs under node and bun
-(`refute/cmp.mjs`, in the same scratch directory).
-
-- **Refuted, and revised above:** that global instantiation gives the
-  same answer for every script. It differs for scripts valid only as a
-  function body (`return`, `new.target`), for names the global already
-  has (`var Object`, `function Map`; on node `var hasOwnProperty`), for
-  `let undefined` and `let Infinity`, and on bun in order after an HTML
-  comment. Option A now falls back for each.
-- **Refuted, and corrected:** "nine tests" against "ten"; the rule names
-  ten.
-- **Confirmed:** `declarations` runs at the compile call and at every
-  `chart_attach`, uncached (`src/compile.c:279-284`,
-  `wasm/lib/compile.mjs:275`, `src/datamodel/datamodel.c:198-206`,
-  `wasm/lib/datamodel.mjs:324`); `shape` parses a chart-level script once
-  more for each chart. W3C 303 fails under option B with a strict local
-  `var`, and passes under a sloppy `with`, which leaks.
-- **Not re-timed by the refuter:** 2.88 s and 22.6 ms. The fallbacks add
-  per-name parses only for builtin names, which the revised fast path has
-  not been timed with. Unverified.
-
-## Refutation of the page design
-
-A second fresh agent checked the page design on 2026-12-03
-(`refute2/`: `freeze.mjs`, `collide.mjs`, `mem.mjs`, `scripts.mjs`).
-
-- **Confirmed:** only six W3C tests have a `<script>` (301, 302, 303,
-  304, 452, 456), and only 303 fails. Every row of the spike's table
-  reproduces.
-- **Refuted, the decisive point:** chart-level scripts need the session.
-  SCXML runs one when each session loads, and
-  `examples/elevator-control/charts/car.scxml:65-76` and
-  `dispatcher.scxml:30-36` set `<data>` from one. As global code the
-  script creates a global, the scope's `undefined` hides it, and the
-  example breaks. `_sessionid` and `In` are not globals
-  (`realm.js:213`), so they are `ReferenceError`s.
-  `test/datamodel.test.mjs:133` asserts that the statements run for each
-  session.
-- **Refuted:** the freeze does not hold. `let` and `class` are lexical
-  bindings, not properties of the global object, so sessions reassign
-  and share them. A getter freezes to `undefined`, and
-  `globalThis.x = ...` still adds globals.
-- **Refuted:** charts in one image collide. A later chart's
-  `function fmt` replaces an earlier chart's, and two `let x` are a
-  `SyntaxError`. Today each chart's helpers are its own.
-- **Refuted:** in a Worker the realm is the worker's own global
-  (`wasm/lib/realms.mjs:111-117`), shared by every host and version.
-- **Refuted:** payloads and JSON `<content>` are made in the host's
-  shared context (`datamodel.c:508`). In a scripted image,
-  `_event.data instanceof Array` would be false unless every event were
-  copied.
-- **Refuted:** bun's 21 KB is `heapUsed` before a collection. After
-  `Bun.gc(true)`, `heapSize` grows 55 KB a page and resident memory
-  134 KB. Node's figure, 134 to 162 KB, holds.
-- **Missing from the deletion list:** `ta_napi_script_function`
-  (`expressions.c:88-118`). The compile call's syntax check
-  (`compile.c:186,193`) must change from a function body to global code.
-  Decision 1 needs the same change.
+1. H: the Python binding's model in the native datamodel (recommended
+   then).
+2. Option A only: today's meaning, made fast.
+3. G, D, E, or QuickJS as the default: each was refuted or cost more.
 
 ## Evidence
 
@@ -718,3 +906,20 @@ A second fresh agent checked the page design on 2026-12-03
     sloppy against a strict `with`, and the freeze.
 - Code: the paths above, read at `e361833c`.
 - W3C tests: `tinyactors-test/suites/w3c/irp/{301,302,303,304,452,456}`.
+- Spike for decision 4, 2026-12-03, node 22.23.5 and bun 1.4.4, this
+  session's scratch directory (`modules/spike.mjs`, about 30 lines, not
+  committed). A module's functions were wrapped in a frozen object on
+  the prototype of a per-chart scope constructor, in a `vm` context, and
+  called from a strict expression inside `with (scope)`:
+  - `this` was the evaluating session: one session's count moved and
+    another's did not;
+  - in a sealed scope, `this.nope = 1` threw a `TypeError` on both
+    runtimes;
+  - an async function's continuation still read the session after the
+    evaluation ended (open question a);
+  - a call took about 160 ns on node and 200 ns on bun, the function's
+    own work included. The wrapper's share was not separated, so it is
+    unverified.
+- Cloudflare Workers and code generation: the web standards page and the
+  compatibility flags of Cloudflare's documentation (read 2026-12-03),
+  not tried on a Worker.

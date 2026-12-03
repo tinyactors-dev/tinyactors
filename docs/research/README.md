@@ -20,4 +20,4 @@ plans in roadmaps, and possible future work in `docs/proposals/`.
 | [tinyjs, the small way: a CEK machine over the syntax tree](tinyjs-small.md) | 2026-09-30 | nothing yet; a competing design to [tinyjs](tinyjs.md), with the same goals and constraints |
 | [Running other people's expressions: QuickJS, sandboxed JavaScript and rule languages, read for staticjs](staticjs-market.md) | 2026-10-14 | the [staticjs site](../../staticjs/site/)'s front page |
 | [How command-line tools document themselves: nine docs sites](cli-docs-survey.md) | 2026-11-26 | the website's CLI section (`website/content/pages/cli*.xml`) |
-| [QuickJS sessions in one context: a global object per session](quickjs-session-globals.md) | 2026-12-03 | the [native "ecmascript" datamodel proposal](../proposals/native-ecmascript-scripts.md), "The principle" |
+| [QuickJS sessions in one context: a global object per session](quickjs-session-globals.md) | 2026-12-03 | the proposal ["ecmascript" is QuickJS; each runtime has a datamodel of its own](../proposals/ecmascript-and-runtime-datamodels.md), decision 3 |
