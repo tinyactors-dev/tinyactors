@@ -20,6 +20,8 @@
 // runs in Node.js (main.mjs, with @tinyactors/wasm from npm) and in a
 // browser Worker (worker.mjs, with the copy the website serves).
 
+import { bodyLength, strides } from './kinematics.mjs';
+
 export const WIDTH = 1000;
 export const HEIGHT = 600;
 export const FRAME = 50; // simulated milliseconds per step
@@ -50,11 +52,13 @@ export async function createColony(tinyactors, { charts, population, colony, see
   const clock = new SimulatedClock();
   const now = () => clock.now / 1000;
   const hill = HILLS[colony];
+  const length = bodyLength(CAP * HILLS.length);
 
   // ---- the ants' slots: where each one is, and what it is waiting for
   const x0 = new Float32Array(CAP), y0 = new Float32Array(CAP), x1 = new Float32Array(CAP), y1 = new Float32Array(CAP);
   const t0 = new Float32Array(CAP), t1 = new Float32Array(CAP), tripsLeft = new Uint8Array(CAP);
   const stage = new Uint8Array(CAP), outside = new Uint8Array(CAP);
+  const phase = new Float32Array(CAP);
   const carrying = new Uint8Array(CAP), pending = new Uint8Array(CAP), target = new Int16Array(CAP);
   const sessionOf = new Float64Array(CAP); // 0: the slot is free
   let slotOf = new Int32Array(1024).fill(-1); // session → slot (sessions are never reused)
@@ -114,6 +118,12 @@ export async function createColony(tinyactors, { charts, population, colony, see
   // ---- the world: what an ant asks for
   function trip(slot, x, y, kind, seconds) {
     const t = now();
+    const previousSpan = t1[slot] - t0[slot];
+    if (outside[slot] && previousSpan > 0) {
+      const distance = Math.hypot(x1[slot] - x0[slot], y1[slot] - y0[slot]);
+      const progress = Math.min(1, (t - t0[slot]) / previousSpan);
+      phase[slot] = (phase[slot] + strides(distance, previousSpan, length) * progress) % 2;
+    }
     x0[slot] = x1[slot]; y0[slot] = y1[slot]; x1[slot] = x; y1[slot] = y;
     t0[slot] = t; t1[slot] = t + seconds;
     touch(slot);
@@ -190,6 +200,8 @@ export async function createColony(tinyactors, { charts, population, colony, see
     slotOf[session] = slot;
     sessionOf[slot] = session;
     stage[slot] = BROOD; carrying[slot] = 0;
+    phase[slot] = ((slot * .61803398875) % 1) * 2;
+    t0[slot] = t1[slot] = 0;
     placeInHill(slot);
     counts.brood++; counts.born++;
     touch(slot);
@@ -335,7 +347,10 @@ export async function createColony(tinyactors, { charts, population, colony, see
     return [x0[slot] + (x1[slot] - x0[slot]) * f, y0[slot] + (y1[slot] - y0[slot]) * f];
   }
 
-  /** The trips that changed since the last call: [slot, x0, y0, x1, y1, t0, t1, look] each, look 0 hidden, 1 or 2 its colony. */
+  /** Changed trips [slot, x0, y0, x1, y1, t0, t1, look].
+   * The integer part of look is 0 for hidden or 1–2 for its colony.
+   * Its fraction carries the starting gait phase divided by eight.
+   */
   function delta() {
     const out = new Float32Array(changes * 8);
     for (let i = 0; i < changes; i++) {
@@ -343,7 +358,7 @@ export async function createColony(tinyactors, { charts, population, colony, see
       marked[slot] = 0;
       const at = i * 8;
       out[at] = offset + slot; out[at + 1] = x0[slot]; out[at + 2] = y0[slot]; out[at + 3] = x1[slot]; out[at + 4] = y1[slot];
-      out[at + 5] = t0[slot]; out[at + 6] = t1[slot]; out[at + 7] = sessionOf[slot] && outside[slot] ? colony + 1 : 0;
+      out[at + 5] = t0[slot]; out[at + 6] = t1[slot]; out[at + 7] = sessionOf[slot] && outside[slot] ? colony + 1 + phase[slot] / 8 : 0;
     }
     changes = 0;
     return out;

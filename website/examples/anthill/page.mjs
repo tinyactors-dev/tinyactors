@@ -9,6 +9,9 @@ import { WIDTH, HEIGHT, HILLS, HILL_RADIUS } from './world.mjs';
 import { atlas } from './sprites.mjs';
 import { createRenderer } from './renderer.mjs';
 import { launch, ants as antsOf, now, fit, dots, palette, el } from './field.mjs';
+import { drawFood, mound } from './terrain.mjs';
+import { bodyLength } from './kinematics.mjs';
+import { followRig } from './follow-rig.mjs';
 import { chart } from '/assets/components/costs.mjs';
 
 const POPULATIONS = [1_000, 10_000, 100_000, 250_000, 500_000, 1_000_000, 2_000_000, 4_000_000];
@@ -19,19 +22,27 @@ const RESTS = [5, 10, 30, 60, 120, 300];
 const REST = 3; // a minute
 const duration = (seconds) => (seconds < 60 ? `${seconds} s` : `${seconds / 60} min`);
 const number = new Intl.NumberFormat('en');
-const FOOD_RADIUS = 12; // a full source, in field units
 const megabytes = (bytes) => `${number.format(Math.round(bytes / 1048576))} MB`;
 const FOLLOW_ZOOM = 8; // the least zoom while following, so the ant is seen
 
-export async function mount(root) {
+export async function mount(root, {
+  initialPopulation = DEFAULT, fixedPopulation, initialRest = REST,
+  followOffset = .19, followZoom = FOLLOW_ZOOM, allowSoftwareWebGL = false, compact = false,
+} = {}) {
+  if (fixedPopulation !== undefined && (!Number.isInteger(fixedPopulation) || fixedPopulation < 2 || fixedPopulation % 2 !== 0 || fixedPopulation > POPULATIONS.at(-1))) {
+    throw new RangeError('Set an even population between 2 and 4,000,000 ants');
+  }
   const colors = palette(root);
-  const slider = el('input', { type: 'range', min: 0, max: POPULATIONS.length - 1, step: 1, value: DEFAULT, 'aria-label': 'Population' });
+  const slider = el('input', { type: 'range', min: 0, max: POPULATIONS.length - 1, step: 1, value: initialPopulation, 'aria-label': 'Population' });
+  slider.disabled = fixedPopulation !== undefined;
+  slider.hidden = slider.disabled;
+  const population = () => fixedPopulation ?? POPULATIONS[slider.value];
   const count = el('output', { class: 'anthill__count' });
-  const restSlider = el('input', { type: 'range', min: 0, max: RESTS.length - 1, step: 1, value: REST, 'aria-label': 'Rest between outings' });
+  const restSlider = el('input', { type: 'range', min: 0, max: RESTS.length - 1, step: 1, value: initialRest, 'aria-label': 'Rest between outings' });
   const restCount = el('output', { class: 'anthill__count' });
   const restart = el('button', { type: 'button', class: 'ta-btn ta-btn--primary' }, 'Restart');
   const tools = el('div', { role: 'radiogroup', class: 'ta-tabs ta-tabs--segmented', 'aria-label': 'Tool' });
-  let tool = 'food';
+  let tool = compact ? 'follow' : 'food';
   for (const [name, label] of [['food', 'Drop food'], ['squash', 'Squash ants'], ['follow', 'Follow an ant']]) {
     const button = el('button', { type: 'button', role: 'radio', class: 'ta-tab', 'aria-checked': String(name === tool) }, label);
     button.addEventListener('click', () => {
@@ -47,10 +58,11 @@ export async function mount(root) {
   const zoomLevel = el('output', { class: 'anthill__zoom-level', 'aria-live': 'polite' });
   const zoom = el('div', { class: 'anthill__zoom', role: 'group', 'aria-label': 'Zoom' }, zoomOut, zoomLevel, zoomIn, zoomFit);
   const overlay = el('canvas', { class: 'anthill__overlay', width: WIDTH, height: HEIGHT, tabindex: '0',
-    'aria-label': 'Two anthills. Select to drop food, squash ants or follow an ant; drag to move when zoomed in; plus, minus and 0 zoom; arrow keys move; Escape stops following.' });
-  const stage = el('div', { class: 'anthill__stage' }, overlay);
+    'aria-label': compact ? 'Anthill field. Select an ant to follow it.' : 'Two anthills. Select to drop food, squash ants or follow an ant; drag to move when zoomed in; plus, minus and 0 zoom; arrow keys move; Escape stops following.' });
+  const terrain = el('canvas', { class: 'anthill__terrain', width: WIDTH, height: HEIGHT, 'aria-hidden': 'true' });
+  const stage = el('div', { class: 'anthill__stage' }, terrain, overlay);
   const scene = el('div', { class: 'anthill__scene' }, stage);
-  const status = el('p', { class: 'anthill__status', 'aria-live': 'polite' });
+  const status = el('p', { class: 'anthill__status', ...(compact ? {} : { 'aria-live': 'polite' }) });
   const hills = el('p', { class: 'anthill__hills' });
   const costs = {
     actors: chart({ title: 'Actors', format: (v) => number.format(Math.round(v)) }),
@@ -64,14 +76,16 @@ export async function mount(root) {
     // the world together, the wait for the other colony left out.
     perMessage: chart({ title: 'Time per message', format: (v) => `${v.toFixed(1)} µs`, describe: (v) => `${v.toFixed(1)} microseconds` }),
   };
-  root.append(
+  if (compact) root.append(scene, status);
+  else root.append(
     el('div', { class: 'anthill__controls' }, el('label', { class: 'anthill__population' }, 'Ants ', slider, count),
       el('label', { class: 'anthill__population' }, 'Rest ', restSlider, restCount), restart, tools, zoom),
     scene, hills, status,
     el('div', { class: 'anthill__costs' }, ...Object.values(costs).map((c) => c.element)),
   );
+  let visible = !compact;
   let world = null; // the running anthill: its Workers, renderer and latest numbers
-  const showCount = () => { count.textContent = number.format(POPULATIONS[slider.value]); };
+  const showCount = () => { count.textContent = number.format(population()); };
   slider.addEventListener('input', showCount);
   showCount();
   // The population applies when the slider is let go: a new colony of that
@@ -83,8 +97,11 @@ export async function mount(root) {
   restSlider.addEventListener('change', () => world?.workers.forEach((worker) => worker.postMessage({ rest: RESTS[restSlider.value] })));
   showRest();
 
-  const sprites = await atlas(await (await fetch('/assets/brand/ant.svg')).text(), colors.colony);
-  const paint = overlay.getContext('2d');
+  const antArtwork = await (await fetch('/assets/brand/ant.svg')).text();
+  const sprites = await atlas(antArtwork, colors.colony);
+  const closeUp = followRig(antArtwork, stage);
+  const paint = terrain.getContext('2d');
+  const plates = HILLS.map((_, colony) => mound(60 + colony));
 
   // ---- following one ant. Its colony's worker reports it after every
   // frame (world.mjs, inspect()); the panel loads with the first follow.
@@ -94,7 +111,7 @@ export async function mount(root) {
     if (panel) return panel;
     const [{ followPanel }, text] = await Promise.all([import('./follow.mjs'),
       fetch(new URL('./ant.scxml', import.meta.url)).then((response) => response.text())]);
-    panel ??= followPanel(text, { onStop: stopFollowing, onAnother: followAny });
+    panel ??= followPanel(text, { onStop: stopFollowing, onAnother: followAny, compact });
     if (!panel.element.isConnected) scene.append(panel.element);
     return panel;
   }
@@ -121,18 +138,29 @@ export async function mount(root) {
       const other = 1 - picks.tried[0];
       state.picks = { ...picks, answers: [], tried: [...picks.tried, other] };
       state.workers[other].postMessage({ pick: true, any: true, request: picks.request });
+    } else if (compact && picks.any && !state.follow) {
+      // Workers can be ready before an ant's first trip leaves the nest.
+      setTimeout(() => { if (world === state && !state.follow && !state.picks) followAny(); }, 500);
     }
   }
   function followAny() { pick(); }
   async function startFollowing(slot) {
     const state = world;
     const colony = slot < state.population / 2 ? 0 : 1;
-    state.workers.forEach((worker, c) => worker.postMessage({ follow: c === colony ? slot : null }));
+    const request = requests;
+    const display = await showPanel();
+    if (world !== state || request !== requests) return;
+    display.follow(slot, colony);
     state.follow = { slot, colony, report: null };
-    if (view.scale < FOLLOW_ZOOM) zoomTo(FOLLOW_ZOOM);
-    (await showPanel()).follow(slot, colony);
+    state.workers.forEach((worker, c) => worker.postMessage({ follow: c === colony ? slot : null }));
+    state.renderer.focus(slot);
+    state.canvas.setAttribute('data-following', '');
+    if (view.scale < followZoom) zoomTo(followZoom);
   }
   function stopFollowing() {
+    closeUp.hide();
+    world?.renderer.focus(null);
+    world?.canvas.removeAttribute('data-following');
     world?.workers.forEach((worker) => worker.postMessage({ follow: null }));
     if (world) world.follow = null;
     panel?.hide();
@@ -150,28 +178,36 @@ export async function mount(root) {
     world?.renderer.destroy?.();
     world?.canvas.remove();
     Object.values(costs).forEach((c) => c.clear());
-    const population = POPULATIONS[slider.value];
-    costs.actors.setLimit(population);
+    const count = population();
+    costs.actors.setLimit(count);
     costs.speed.setLimit(1, 'real time');
     let canvas = el('canvas', { class: 'anthill__ants', width: WIDTH, height: HEIGHT, 'aria-hidden': 'true' });
-    let renderer = createRenderer(canvas, population, sprites, colors.groundHex);
+    let renderer = createRenderer(canvas, count, sprites, { allowSoftware: allowSoftwareWebGL });
     if (!renderer) { // a canvas that tried WebGL takes no 2D context: the dots get a fresh one
       canvas = el('canvas', { class: 'anthill__ants', width: WIDTH, height: HEIGHT, 'aria-hidden': 'true' });
-      renderer = dots(canvas, population, colors);
+      renderer = dots(canvas, count, colors, sprites);
     }
-    stage.prepend(canvas);
-    status.textContent = `Hatching ${number.format(population)} ants…`;
+    canvas.dataset.renderer = renderer.kind;
+    terrain.after(canvas);
+    status.textContent = `Hatching ${number.format(count)} ants…`;
     const current = world = launch({
-      population, rest: RESTS[restSlider.value], renderer,
-      onProgress: (done) => { status.textContent = `Hatching ${number.format(population)} ants… ${Math.round(done * 100)}%`; },
-      onError: (error) => { status.textContent = `The simulation stopped: ${error}`; },
+      population: count, rest: RESTS[restSlider.value], renderer,
+      onProgress: (done) => { status.textContent = `Hatching ${number.format(count)} ants… ${Math.round(done * 100)}%`; },
+      onError: (error) => {
+        status.textContent = `The simulation stopped: ${error}`;
+        status.dataset.error = '';
+      },
+      onReady: compact ? () => {
+        HILLS.forEach(({ x, y }, i) => current.workers[0].postMessage({ food: true, x: x + (i ? -45 : 45), y }));
+        followAny();
+      } : undefined,
       onFrame: (state) => show(state),
       onMessage: (data) => {
         if (data.picked !== undefined) picked(current, data);
         if (data.followed) followed(current, data.followed);
       },
     });
-    Object.assign(current, { canvas, follow: null, picks: null, antSize: Math.max(2.5, 16 * (1000 / population) ** 0.25) });
+    Object.assign(current, { canvas, follow: null, picks: null, antSize: bodyLength(count) });
   }
   restart.addEventListener('click', begin);
 
@@ -286,7 +322,7 @@ export async function mount(root) {
     const step = 0.1 * WIDTH / view.scale;
     const keys = {
       '+': () => zoomTo(view.scale * 2), '=': () => zoomTo(view.scale * 2), '-': () => zoomTo(view.scale / 2), '0': () => zoomTo(1),
-      Escape: () => stopFollowing(),
+      Escape: () => compact ? followAny() : stopFollowing(),
       ArrowLeft: () => panBy(-step, 0), ArrowRight: () => panBy(step, 0), ArrowUp: () => panBy(0, -step), ArrowDown: () => panBy(0, step),
     };
     if (!keys[event.key]) return;
@@ -323,6 +359,7 @@ export async function mount(root) {
 
   function draw() {
     requestAnimationFrame(draw);
+    if (!visible) return;
     frames++;
     const state = world;
     if (state?.ready) {
@@ -334,39 +371,35 @@ export async function mount(root) {
       const trip = state.follow?.report?.trip;
       if (trip) {
         const [fx, fy] = along(trip, t);
-        view.cx = fx; view.cy = fy;
+        // Keep the ant in the left half, clear of the overlay chart.
+        view.cx = fx + (scene.clientWidth > 680 ? WIDTH * followOffset / view.scale : 0);
+        view.cy = fy;
         settle();
       }
       state.renderer.draw(t, state.antSize, view);
     }
+    fit(terrain, true);
     paint.setTransform(1, 0, 0, 1, 0, 0);
-    paint.clearRect(0, 0, WIDTH, HEIGHT);
-    paint.setTransform(view.scale, 0, 0, view.scale, -view.left * view.scale, -view.top * view.scale);
+    paint.clearRect(0, 0, terrain.width, terrain.height);
+    const xScale = view.scale * terrain.width / WIDTH, yScale = view.scale * terrain.height / HEIGHT;
+    paint.setTransform(xScale, 0, 0, yScale, -view.left * xScale, -view.top * yScale);
     // A source's area is what is left of it, a hill's its colony against
     // the colony's room: both shrink as they empty.
     for (const [x, y, left, held] of state?.stats?.food ?? []) {
       if (left <= 0) continue;
-      paint.fillStyle = colors.food;
-      paint.beginPath(); paint.arc(x, y, Math.max(1.5, FOOD_RADIUS * Math.sqrt(left / held)), 0, Math.PI * 2); paint.fill();
+      drawFood(paint, x, y, left / held);
     }
     HILLS.forEach((hill, i) => {
       const colony = state?.stats?.colonies[i];
       const share = colony && state.ready ? Math.min(1, (colony.workers + colony.brood) / (state.population / 2)) : 1;
-      paint.fillStyle = colors.hill[i];
-      paint.strokeStyle = colors.ink;
-      paint.lineWidth = 1.5 / view.scale;
-      paint.beginPath(); paint.arc(hill.x, hill.y, Math.max(4, HILL_RADIUS * Math.sqrt(share)), 0, Math.PI * 2); paint.fill(); paint.stroke();
+      const radius = Math.max(4, HILL_RADIUS * Math.sqrt(share)) * 1.28;
+      paint.drawImage(plates[i], hill.x - radius, hill.y - radius, radius * 2, radius * 2);
     });
-    // A ring around the followed ant, dashed while it is inside the hill.
     const report = state?.follow?.report;
     if (report && !state.follow.ended) {
-      const [fx, fy] = along(report.trip, now(state));
-      paint.strokeStyle = colors.ink;
-      paint.lineWidth = 2 / view.scale;
-      paint.setLineDash(report.outside ? [] : [4 / view.scale, 3 / view.scale]);
-      paint.beginPath(); paint.arc(fx, fy, Math.max(3, state.antSize * 0.9), 0, Math.PI * 2); paint.stroke();
-      paint.setLineDash([]);
-    }
+      const t = now(state);
+      closeUp.draw(report, view, along(report.trip, t), t, state.antSize);
+    } else closeUp.hide();
   }
   requestAnimationFrame(draw);
 
@@ -377,6 +410,13 @@ export async function mount(root) {
     begin();
   }, { rootMargin: '200px' });
   near.observe(root);
+  if (compact) {
+    // The preview need not step the field while readers inspect a lower exhibit.
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      world?.pause(!visible);
+    }, { rootMargin: '200px' }).observe(root);
+  }
 }
 
 /** Where a trip [x0, y0, x1, y1, t0, t1] puts its ant at time t. */

@@ -3,6 +3,7 @@
 // numbers; dots() draws the ants where WebGL2 is missing; palette() reads
 // the design system's colours.
 import { WIDTH, HEIGHT, HILLS } from './world.mjs';
+import { CELL, EXTENT, SPEEDS, poseFrame, poseRow } from './sprites.mjs';
 
 /**
  * Starts a field of `population` ants (half in each colony) resting
@@ -96,14 +97,16 @@ export function fit(canvas, sharp) {
 
 // Where WebGL2 is missing: a block of pixels per ant, at least one screen
 // pixel wide, on a 2D canvas at the field's resolution.
-export function dots(canvas, population, colors) {
+export function dots(canvas, population, colors, atlas) {
   const context = canvas.getContext('2d');
   const image = context.createImageData(WIDTH, HEIGHT);
   const pixels = new Uint32Array(image.data.buffer);
   const trips = { x0: new Float32Array(population), y0: new Float32Array(population), x1: new Float32Array(population),
-    y1: new Float32Array(population), t0: new Float32Array(population), t1: new Float32Array(population), look: new Uint8Array(population) };
+    y1: new Float32Array(population), t0: new Float32Array(population), t1: new Float32Array(population), look: new Float32Array(population) };
   const ants = [0, ...colors.colonyPixels];
+  let focused = null;
   return {
+    focus(slot) { focused = slot; },
     kind: '2d',
     apply(delta) {
       for (let i = 0; i < delta.length; i += 8) {
@@ -113,23 +116,42 @@ export function dots(canvas, population, colors) {
       }
     },
     draw(t, antSize, view) {
-      pixels.fill(colors.groundPixel);
+      const detailed = view.scale >= 4;
+      if (detailed) {
+        context.clearRect(0, 0, WIDTH, HEIGHT);
+      } else pixels.fill(0);
       const base = Math.max(population <= 20_000 ? 2 : 1, Math.ceil(WIDTH / Math.max(1, canvas.clientWidth)));
       const size = Math.min(16, Math.round(Math.max(base, antSize * 0.4 * view.scale)));
       const { left, top, scale } = view;
       for (let slot = 0; slot < population; slot++) {
         const look = trips.look[slot];
-        if (!look) continue;
+        if (!look || slot === focused) continue;
+        const colony = Math.floor(look);
         const span = trips.t1[slot] - trips.t0[slot];
         const f = span > 0 ? Math.min(1, Math.max(0, (t - trips.t0[slot]) / span)) : 1;
-        const x = ((trips.x0[slot] + (trips.x1[slot] - trips.x0[slot]) * f - left) * scale) | 0;
-        const y = ((trips.y0[slot] + (trips.y1[slot] - trips.y0[slot]) * f - top) * scale) | 0;
+        const dx = trips.x1[slot] - trips.x0[slot], dy = trips.y1[slot] - trips.y0[slot];
+        const x = ((trips.x0[slot] + dx * f - left) * scale) | 0;
+        const y = ((trips.y0[slot] + dy * f - top) * scale) | 0;
+        if (detailed) {
+          const width = antSize * view.scale * EXTENT;
+          if (x < -width || y < -width || x > WIDTH + width || y > HEIGHT + width) continue;
+          const distance = Math.hypot(dx, dy);
+          const speed = span > 0 ? distance / (span * antSize) : 0;
+          const frame = poseFrame(distance, span, antSize, f, (look - colony) * 8);
+          const row = (colony - 1) * SPEEDS.length + poseRow(speed);
+          context.save();
+          context.translate(x, y);
+          context.rotate(Math.atan2(dy, dx) + Math.PI / 2);
+          context.drawImage(atlas, frame * CELL, row * CELL, CELL, CELL, -width / 2, -width / 2, width, width);
+          context.restore();
+          continue;
+        }
         if (x < 0 || y < 0 || x > WIDTH - size || y > HEIGHT - size) continue;
         for (let dy = 0, at = y * WIDTH + x; dy < size; dy++, at += WIDTH) {
-          for (let dx = 0; dx < size; dx++) pixels[at + dx] = ants[look];
+          for (let dx = 0; dx < size; dx++) pixels[at + dx] = ants[colony];
         }
       }
-      context.putImageData(image, 0, 0);
+      if (!detailed) context.putImageData(image, 0, 0);
     },
   };
 }
@@ -151,12 +173,8 @@ export function palette(root) {
   const groundHex = css('--surface-1', '#FAF6EE');
   return {
     groundHex,
-    groundPixel: pixel(groundHex),
     colony,
     colonyPixels: colony.map(pixel),
-    hill: colony,
-    food: css('--data-1', '#D8A64E'),
-    ink: css('--fg-1', '#2A2622'),
   };
 }
 

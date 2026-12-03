@@ -237,6 +237,7 @@ main #start {
   --surface-2: #2a4733;
   --accent: var(--field-leaf);
   --accent-fg: var(--field-leaf);
+  --text-link: var(--field-leaf);
   color: var(--field-inverse);
 }
 
@@ -414,4 +415,163 @@ main #start {
   .hero__body::after {
     display: none;
   }
+}
+
+/* Live exhibits are technical plates on the Field Guide's warm paper. */
+.field-guide-motion--ant,
+.field-guide-motion--capacity,
+.field-guide-motion--property,
+.field-guide-motion--deploy {
+  --instrument-paper: var(--vellum-50);
+  --instrument-ink: var(--graphite-900);
+  --instrument-rule: var(--vellum-400);
+  margin-block: 0;
+  padding: .5rem;
+  color-scheme: light;
+}
+:is(.field-guide-motion--ant, .field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) > .motion {
+  --motion-paper: var(--instrument-paper);
+  --motion-ink: var(--instrument-ink);
+  --motion-muted: var(--graphite-600);
+  --motion-rule: var(--instrument-rule);
+  --motion-green: var(--pine-600);
+  --motion-green-bg: var(--pine-100);
+  --motion-red: var(--madder-600);
+  --motion-ochre: var(--ochre-600);
+  border: 0;
+  background: var(--motion-paper);
+}
+:is(.field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback {
+  border: 0;
+  border-top: 1px solid var(--motion-rule);
+  background: var(--field-soft);
+  color: var(--field-ink);
+  font-family: var(--font-mono);
+}
+:is(.field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback button {
+  border: 1px solid var(--field-rule);
+}
+:is(.field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback :focus-visible,
+.field-guide-motion--property .pt-steps button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+:is(.field-guide-motion--capacity, .field-guide-motion--property, .field-guide-motion--deploy) .review-playback input { accent-color: var(--field-muted); }
+
+.hero__body:has(> .field-guide-motion--ant)::before,
+.hero__body:has(> .field-guide-motion--ant)::after { display: none; }
+.field-guide-motion--ant {
+  align-self: center;
+  --fg-1: var(--instrument-ink);
+  --fg-2: var(--motion-muted);
+  --fg-3: var(--motion-muted);
+  --surface-1: var(--instrument-paper);
+  --border-1: var(--instrument-rule);
+  --border-2: var(--instrument-rule);
+  --accent: var(--motion-green);
+  --accent-fg: var(--motion-green);
+}
+.field-guide-motion--ant .anthill__scene { min-height: 15rem; }
+.field-guide-motion--ant .anthill__stage { border: 0; align-self: center; }
+.field-guide-motion--ant .anthill__status:not([data-error]) { display: none; }
+.field-guide-motion--ant .anthill__follow {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--instrument-rule);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--instrument-paper);
+}
+.field-guide-motion--ant .anthill__follow-title { color: var(--instrument-ink); font-family: var(--font-mono); }
+.field-guide-motion--ant .anthill__follow-chart { height: 20rem; flex: none; }
+.field-guide-motion--ant scxml-view {
+  --scxml-color-scheme: light;
+  --scxml-bg: var(--vellum-50);
+  --scxml-fg: var(--graphite-900);
+  --scxml-fg-muted: var(--graphite-600);
+  --scxml-fg-subtle: var(--graphite-600);
+  --scxml-accent: var(--pine-600);
+  --scxml-accent-text: var(--pine-600);
+  --scxml-running: var(--pine-600);
+  --scxml-running-bg: var(--pine-100);
+}
+.field-guide-motion--ant .anthill__follow-state code {
+  color: var(--graphite-900);
+  background: var(--vellum-150);
+}
+.field-guide-motion--ant .anthill__follow-head button {
+  --accent: var(--pine-600);
+  --accent-hover: var(--pine-900);
+  color: var(--vellum-50);
+}
+
+#capacity .section__body:has(.field-guide-motion--capacity) > .preview-exhibit--capacity { display: none; }
+.field-guide-motion--capacity { grid-column: 1 / -1; }
+.field-guide-motion--capacity .capacity-illustration { height: clamp(17rem, 27vw, 26rem); }
+.field-guide-motion--capacity .capacity-caption { display: grid; gap: .28rem; }
+.field-guide-motion--capacity .capacity-caption strong { font-family: var(--font-serif); font-size: 1.13rem; }
+.field-guide-motion--capacity .capacity-terminal .ta-schematic-node { stroke: var(--instrument-ink); }
+.field-guide-motion--capacity .capacity-terminal text,
+.field-guide-motion--capacity .capacity-network-label { fill: var(--instrument-ink); }
+
+.field-guide-motion--property { width: min(100%, 61rem); margin: clamp(1.6rem, 4vw, 3rem) auto 0; }
+.field-guide-motion--property .pt-rule { color: var(--instrument-ink); font-family: var(--font-display); }
+.field-guide-motion--property .pt-board { background: var(--vellum-150); }
+.field-guide-motion--property .pt-processor { background: var(--pine-100); }
+.field-guide-motion--property .pt-steps li { padding: 0; border: 0; }
+.field-guide-motion--property .pt-steps button {
+  border: 1px solid var(--motion-muted);
+  background: var(--instrument-paper);
+  color: var(--instrument-ink);
+  font: 500 .81rem/1.3 var(--font-mono);
+  padding: .45rem .6rem;
+  cursor: pointer;
+}
+.field-guide-motion--property .pt-steps button:hover { background: var(--vellum-200); }
+.field-guide-motion--property .pt-steps button[aria-current] {
+  background: var(--pine-700);
+  color: var(--vellum-50);
+  border-color: var(--pine-700);
+}
+
+#updates .figure:has(.field-guide-motion--deploy) > :is(.figure__scroll, .preview-deploy__controls) { display: none; }
+.field-guide-motion--deploy .deploy-plate { display: block; width: 100%; }
+.field-guide-motion--deploy .deploy-host {
+  fill: var(--vellum-50);
+  fill-opacity: .63;
+  stroke: var(--motion-muted);
+  stroke-dasharray: 4 3;
+}
+.field-guide-motion--deploy :is(.deploy-divider, .deploy-trace) {
+  fill: none;
+  stroke: var(--motion-rule);
+  vector-effect: non-scaling-stroke;
+}
+.field-guide-motion--deploy .deploy-trace.is-current { stroke: var(--motion-green); stroke-width: 1.7; }
+.field-guide-motion--deploy .deploy-chip-text { font: 500 15px var(--font-mono); fill: var(--instrument-ink); }
+.field-guide-motion--deploy .deploy-host-label { font: 500 19px var(--font-serif); fill: var(--instrument-ink); }
+.field-guide-motion--deploy .deploy-actor .ta-schematic-node { fill: var(--pine-100); }
+.field-guide-motion--deploy .deploy-caption { font-family: var(--font-mono); font-size: .85rem; justify-content: center; text-align: center; }
+
+@media (min-width: 880px) {
+  .hero__body:has(> .field-guide-motion--ant) { grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); column-gap: clamp(1.65rem, 4vw, 3.25rem); }
+  .hero__body > .field-guide-motion--ant { grid-area: 1 / 2 / span 5; }
+}
+@media (min-width: 1000px) {
+  .field-guide-motion--ant .anthill__scene { display: grid; grid-template-columns: minmax(0, 1fr) minmax(11.25rem, .75fr); }
+  .field-guide-motion--ant .anthill__follow { border-top: 0; border-left: 1px solid var(--instrument-rule); }
+}
+@media (min-width: 980px) {
+  #capacity .section__body > .field-guide-motion--capacity { grid-area: 1 / 2 / span 3; align-self: start; }
+  #capacity .section__body:has(.field-guide-motion--capacity) > :is(.prose, .actions) { grid-column: 1; }
+}
+@media (max-width: 879px) {
+  .hero__body > .field-guide-motion--ant { grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  .field-guide-motion--deploy .deploy-chip-text { font-size: 17px; }
+  .field-guide-motion--property .pt-steps button { padding: .4rem; }
 }

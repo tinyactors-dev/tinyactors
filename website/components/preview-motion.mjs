@@ -98,7 +98,7 @@ class DeploymentPlayback {
 
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const figure = document.querySelector('.preview-deploy');
-if (figure) {
+if (figure && document.body.dataset.design !== 'field-guide') {
   const playback = new DeploymentPlayback(figure, motion);
   if ('IntersectionObserver' in window) {
     let offered = false;

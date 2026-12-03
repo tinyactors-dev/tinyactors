@@ -1,7 +1,8 @@
+import { deploymentScene } from '../deployment.mjs';
 import { antScene, capacityScene, playInView, propertyScene, reconnectScene } from '../scenes.mjs';
 
-const factories = { ant: antScene, capacity: capacityScene, property: propertyScene, reconnect: reconnectScene };
-const titles = { ant: 'Follow one ant', capacity: 'Actors in one process', property: 'Property testing', reconnect: 'WebSocket reconnect' };
+const factories = { ant: antScene, capacity: capacityScene, property: propertyScene, reconnect: reconnectScene, deployment: deploymentScene };
+const titles = { ant: 'Follow one ant', capacity: 'Actors in one process', property: 'Property testing', reconnect: 'WebSocket reconnect', deployment: 'Deploy application logic' };
 
 function asset(name) {
   return new URL(`../${name}`, import.meta.url);
@@ -39,9 +40,24 @@ for (const { scene, target, position = 'beforeend', className = '', options, stu
   wrapper.className = `prototype-motion ${className}`.trim();
   wrapper.dataset.scene = scene;
   anchor.insertAdjacentElement(position, wrapper);
-  const player = factories[scene](wrapper, { ...await sharedOptions(scene), ...options, manual: film || review });
-  if (review && !film) controls(wrapper, scene, titles[scene], player);
-  else if (!film && scene !== 'ant') playInView(wrapper, player);
+  let player;
+  if (scene === 'ant' && options?.live && !film) {
+    wrapper.setAttribute('aria-label', 'Live Anthill');
+    try {
+      const { mount } = await import('/examples/anthill/page.mjs');
+      await mount(wrapper, { compact: true, fixedPopulation: 20, initialRest: 0, followOffset: 0, followZoom: 6 });
+    } catch (error) {
+      const message = document.createElement('p');
+      message.setAttribute('role', 'status');
+      message.textContent = 'The live Anthill could not start.';
+      wrapper.replaceChildren(message);
+      console.error(error);
+    }
+  } else {
+    player = factories[scene](wrapper, { ...await sharedOptions(scene), ...options, manual: film || review });
+    if (review && !film) controls(wrapper, scene, titles[scene], player);
+    else if (!film && scene !== 'ant') playInView(wrapper, player);
+  }
   components.push({ scene, title: titles[scene], wrapper, player, study });
 }
 window.motionPrototype = { components, summary: recipe.summary };

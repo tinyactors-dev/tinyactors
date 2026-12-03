@@ -603,7 +603,9 @@ html:has(> #tinyactors-copywriter) .app { --app-inset-start: 68px; --app-inset-b
 .anthill__count { font: var(--type-code); color: var(--fg-1); min-width: 6em; font-variant-numeric: tabular-nums; }
 .anthill__controls .ta-tab[aria-checked="true"] { color: var(--fg-1); background: var(--surface-1); }
 .anthill__stage { position: relative; aspect-ratio: 1000 / 600; border: 1px solid var(--border-1); border-radius: var(--radius-2); overflow: hidden; background: var(--surface-1); }
-.anthill__ants, .anthill__overlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.anthill__terrain, .anthill__ants, .anthill__overlay, .anthill__follow-rig { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.anthill__ants[data-following] { opacity: .43; }
+.anthill__follow-rig { pointer-events: none; }
 .anthill__overlay { cursor: crosshair; touch-action: pan-y; } /* a swipe scrolls the page; a pinch zooms the field */
 .anthill__overlay--zoomed { touch-action: none; } /* zoomed in, a drag moves the view */
 .anthill__overlay--zoomed:active { cursor: grabbing; }

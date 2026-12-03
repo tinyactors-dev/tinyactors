@@ -158,6 +158,7 @@ No source defined a component inventory, so this is a standard set sized to a de
 - **RingBuffer**: mailbox/stream slots with head/tail. Same reason.
 - **ExplodedLayout**, **MailboxStack**: perspective views for docs, from the depth exploration (`explorations/Depth Sketches.html`).
 - **Sheet**: drafting-sheet frame with registration marks and optional construction grid. The brand's signature container.
+- **Instrument plate** (`ta-instrument`): inset drafting rule for a self-contained live or animated exhibit. Use the shared schematic outline, glyph and connection pad classes for its SVG terminals.
 - **CodeBlock**: mono code with a filename/language header and copy action. Docs and the inspector both need it.
 - **SpanTree**: OpenTelemetry trace waterfall (collapsible span tree + duration bars on a shared ruler), after otel-tui/Jaeger. Requested for tracing actor message flow.
 - **Kbd**: key hints for the keyboard-driven inspector.

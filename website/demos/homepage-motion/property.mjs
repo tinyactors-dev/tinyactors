@@ -62,7 +62,7 @@ function sendPacket(lane, progress) {
 }
 
 export function propertyScene(host, {
-  seconds = 26, recording, rule = 'Give every reconnect 30 seconds',
+  seconds = 26, recording, rule = 'Give every reconnect 30 seconds', bookmarks = false,
 } = {}) {
   const { deadline, cases, steps, smallest, failure } = recording;
   const failIndex = cases.findIndex(({ result }) => result.failed);
@@ -72,10 +72,28 @@ export function propertyScene(host, {
 
   const head = node('div', 'pt-head');
   const chapters = node('ol', 'pt-steps');
-  const tabs = ['Run one case', 'Generate more', 'Shrink the failure'].map(label => {
-    const item = node('li', '', label);
+  const tabLabels = ['Run one case', 'Generate more', 'Shrink the failure'];
+  const chapterStarts = [0, .21, .51];
+  const chapterEnds = [.20, .50, 1];
+  if (bookmarks) head.classList.add('pt-head--bookmarks');
+  const tabs = tabLabels.map((label, index) => {
+    const item = node('li');
     chapters.append(item);
-    return item;
+    if (!bookmarks) {
+      item.textContent = label;
+      return item;
+    }
+    const button = node('button', '', label);
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      root.dispatchEvent(new CustomEvent('motion-seek', {
+        bubbles: true,
+        detail: { time: seconds * (reduced ? chapterEnds[index] : chapterStarts[index]), play: !reduced },
+      }));
+    });
+    item.append(button);
+    return button;
   });
   const title = node('h2', 'pt-rule', rule);
   const legend = node('div', 'pt-key');

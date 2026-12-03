@@ -26,7 +26,7 @@ export const LEGS = {
   'leg-hind-right':   { pivot: [548.8, 563.5], foot: [734.4, 866.0], group: 1 },
 };
 export const CENTER = [512, 530];      // the point the ant turns about, SVG units
-const BODY = 633;                      // mandibles to gaster tip, SVG units
+export const BODY = 633;                      // mandibles to gaster tip, SVG units
 const DUTY = 0.6;                      // the part of a cycle a foot is down
 const TURN_RADIUS = 290;               // a foot's distance from the centre, SVG units
 const TUCK = { front: -34, middle: -14, hind: 22 }; // legs folded along the body, degrees
@@ -81,14 +81,19 @@ export function makeAnt(init) {
 }
 
 /** Advance one ant by dt seconds. */
-export function advance(a, dt) {
+export function advance(a, dt, position) {
   a.time += dt;
   const wasAsleep = a.target.tuck;
   a.v = approach(a.v, a.target.v, 5, dt);
   a.w = approach(a.w, a.target.w, 6, dt);
   const h = rad(a.heading);
-  a.x += a.v * Math.sin(h) * dt;
-  a.y -= a.v * Math.cos(h) * dt;
+  if (position) {
+    // When the simulation owns the route, solve planted feet at its position.
+    [a.x, a.y] = position;
+  } else {
+    a.x += a.v * Math.sin(h) * dt;
+    a.y -= a.v * Math.cos(h) * dt;
+  }
   a.heading += a.w * dt;
 
   // gait rate from the speed the feet see: forward travel plus the arc of turning

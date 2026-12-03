@@ -55,12 +55,15 @@ export function controls(wrapper, scene, title, player) {
     if (frame !== null) { stop(); paint(); }
     else play();
   });
-  position.addEventListener('input', () => {
+  function seek(at, resume = false) {
     attempted = true;
     stop();
-    elapsed = position.valueAsNumber;
-    paint();
-  });
+    elapsed = Math.max(0, Math.min(player.seconds, at));
+    if (resume) play();
+    else paint();
+  }
+  position.addEventListener('input', () => seek(position.valueAsNumber));
+  wrapper.addEventListener('motion-seek', ({ detail }) => seek(detail.time, detail.play));
 
   const visibility = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting && !attempted && !motion.matches) play();

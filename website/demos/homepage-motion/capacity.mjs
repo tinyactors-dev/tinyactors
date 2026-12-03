@@ -49,12 +49,23 @@ function prism(className) {
   };
 }
 
-function terminal(name, position, label) {
+function terminal(name, position, label, drafting) {
   const group = svg('g', { class: 'capacity-terminal', transform: `translate(${position.join(' ')})` });
-  group.append(
-    svg('rect', { x: -27, y: -27, width: 54, height: 54, rx: 2 }),
-    symbol(name),
-  );
+  const outline = svg('rect', { x: -27, y: -27, width: 54, height: 54, rx: drafting ? 1 : 2 });
+  const mark = symbol(name);
+  if (drafting) {
+    outline.setAttribute('class', 'ta-schematic-node');
+    mark.setAttribute('class', 'capacity-icon ta-schematic-glyph');
+    // Match the pressed linework and connection pads of the architecture sheets.
+    mark.setAttribute('d', name === 'browser'
+      ? 'M3 6H29V24H3ZM3 11H29M7 8.5h1m3 0h1m3 0h1M9 15l4 3-4 3m7-1h6'
+      : 'M3 10L16 4L29 10L16 16ZM3 15L16 21L29 15M3 20L16 26L29 20M10 10h12m-7-3-4 5m10-4-4 5');
+    group.append(
+      svg('path', { d: 'M-23 -29v-5m8 5v-5m30 5v-5m8 5v-5M-23 29v5m8-5v5m30-5v5m8-5v5', class: 'ta-schematic-glyph' }),
+      svg('circle', { cx: name === 'browser' ? 27 : -27, cy: 0, r: 2.8, class: 'ta-schematic-pad' }),
+    );
+  }
+  group.prepend(outline, mark);
   if (label) group.append(diagramLabel(label, 0, 48));
   return group;
 }
@@ -89,7 +100,7 @@ function drawPacket(packet, route, progress, alpha = 1) {
   packet.setAttribute('cy', y.toFixed(2));
 }
 
-function connectProcess(parent) {
+function connectProcess(parent, drafting) {
   const network = svg('g', { class: 'capacity-network' });
   const browserYs = [155, 224, 293];
   const clients = [
@@ -107,9 +118,9 @@ function connectProcess(parent) {
     return { route, call, reply };
   });
   network.append(
-    ...browserYs.map(y => terminal('browser', [130, y])),
+    ...browserYs.map(y => terminal('browser', [130, y], null, drafting)),
     diagramLabel('Browsers', 130, 351, 'capacity-network-label'),
-    terminal('redis', [590, 207], 'Redis'),
+    terminal('redis', [590, 207], 'Redis', drafting),
   );
   parent.append(network);
   return {
@@ -128,7 +139,10 @@ function connectProcess(parent) {
 }
 
 /** Three actors pass messages for a session, which is the unit repeated in one process. */
-export function capacityScene(host, { seconds = 19, depth = 6, connection = 'WebSocket session' } = {}) {
+export function capacityScene(host, {
+  seconds = 19, depth = 6, connection = 'WebSocket session', openingSeconds = seconds * .79,
+  fillSeconds, drafting = false,
+} = {}) {
   if (!Number.isInteger(depth) || depth < 2 || depth > 10) throw new RangeError('Use a cube depth of 2–10');
   const root = stage(host, 'capacity', 'WebSocket, request-response and Redis subscription actors combine into one session. Many browsers keep separate sessions in the same process, exchanging messages through the process and with Redis.');
   const picture = svg('svg', { class: 'capacity-illustration', viewBox: '65 0 570 420', 'aria-hidden': 'true' });
@@ -139,8 +153,8 @@ export function capacityScene(host, { seconds = 19, depth = 6, connection = 'Web
     'M350 209L390 232H473L485 244V252L473 264H412L350 276',
     'M350 276L398 294H523L535 282H553',
   ]);
-  const browser = terminal('browser', [130, 135], 'Browser');
-  const redis = terminal('redis', [580, 282], 'Redis');
+  const browser = terminal('browser', [130, 135], 'Browser', drafting);
+  const redis = terminal('redis', [580, 282], 'Redis', drafting);
   exploded.append(browser, redis);
 
   const stack = svg('g');
@@ -179,12 +193,13 @@ export function capacityScene(host, { seconds = 19, depth = 6, connection = 'Web
       }
     }
   }
-  const network = connectProcess(process);
+  const network = connectProcess(process, drafting);
   const frameLabel = diagramLabel('One application process', centerX, 387, 'capacity-process-label');
   process.append(frameLabel);
   picture.append(process, exploded);
   const footer = node('div', 'motion__footer capacity-caption');
   const caption = node('span');
+  if (drafting) footer.append(node('strong', 'capacity-layer-key', 'Each layer is a statechart-backed actor'));
   footer.append(caption);
   root.append(picture, footer);
 
@@ -192,7 +207,7 @@ export function capacityScene(host, { seconds = 19, depth = 6, connection = 'Web
   let previousCaption;
   return controller(seconds, progress => {
     // Keep the original close-up timing and leave five seconds to read the live network.
-    const t = clamp(progress / .79);
+    const t = clamp(progress * seconds / openingSeconds);
     const pack = ease((t - .47) / .12);
     const pullBack = ease((t - .59) / .12);
     const showShell = ease((t - .62) / .15);
@@ -218,7 +233,9 @@ export function capacityScene(host, { seconds = 19, depth = 6, connection = 'Web
       drawPacket(packet, routes, 1 - (t - start) / .117, fade(t, start, .014, start + .101, .016));
     });
 
-    const fill = ease((t - .715) / .22);
+    const fill = fillSeconds === undefined
+      ? ease((t - .715) / .22)
+      : clamp((progress * seconds - openingSeconds * .715) / fillSeconds);
     process.style.opacity = String(ease((t - .62) / .09));
     shell.group.style.opacity = frameLabel.style.opacity = String(showShell);
     network.render(ease((t - .71) / .12), progress * seconds);

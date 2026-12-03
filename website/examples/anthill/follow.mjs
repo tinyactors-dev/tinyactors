@@ -11,7 +11,7 @@ const number = new Intl.NumberFormat('en');
  * The panel for the chart in `text`. `onStop` and `onAnother` are its two
  * buttons'. Answers {element, follow(slot, colony), show(report), hide()}.
  */
-export function followPanel(text, { onStop, onAnother }) {
+export function followPanel(text, { onStop, onAnother, compact = false }) {
   const title = el('span', { class: 'anthill__follow-title' });
   const stop = el('button', { type: 'button', class: 'ta-btn ta-btn--secondary ta-btn--sm' }, 'Stop following');
   stop.addEventListener('click', onStop);
@@ -21,7 +21,7 @@ export function followPanel(text, { onStop, onAnother }) {
   const state = el('p', { class: 'anthill__follow-state', 'aria-live': 'polite' });
   const log = el('ol', { class: 'anthill__follow-events' });
   const element = el('aside', { class: 'anthill__follow', 'aria-label': 'The ant you follow', hidden: '' },
-    el('div', { class: 'anthill__follow-head' }, title, another, stop), frame, state, log);
+    el('div', { class: 'anthill__follow-head' }, title, another, ...(compact ? [] : [stop])), frame, state, ...(compact ? [] : [log]));
   const chart = liveChart(text, frame);
   let events = [], following = false;
 
@@ -36,16 +36,18 @@ export function followPanel(text, { onStop, onAnother }) {
       title.textContent = `Ant ${number.format(slot + 1)}, hill ${colony + 1}`;
       state.textContent = 'Asking its host…';
       log.replaceChildren();
-      another.hidden = true;
+      another.hidden = !compact;
     },
     /** A worker's report of the followed ant (world.mjs, inspect()). */
     show(report) {
       if (!following || chart.ended) return;
       const received = report.events.filter((event) => !event.sent).map((event) => event.event);
-      events.push(...report.events);
-      events = events.slice(-KEEP);
-      log.replaceChildren(...events.slice().reverse().map((event) =>
-        el('li', {}, event.sent ? 'sent ' : 'received ', el('code', {}, event.event))));
+      if (!compact) {
+        events.push(...report.events);
+        events = events.slice(-KEEP);
+        log.replaceChildren(...events.slice().reverse().map((event) =>
+          el('li', {}, event.sent ? 'sent ' : 'received ', el('code', {}, event.event))));
+      }
       if (report.ended) {
         chart.end(received);
         state.textContent = 'This ant died.';

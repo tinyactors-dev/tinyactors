@@ -11,7 +11,8 @@
 // missing; page.mjs then draws dots on a 2D canvas.
 
 import { WIDTH, HEIGHT } from './world.mjs';
-import { FRAMES } from './sprites.mjs';
+import { CELL, COLUMNS, EXTENT, FRAMES, ROWS, SPEEDS } from './sprites.mjs';
+import { STRIDE_BASE, STRIDE_LIMIT, STRIDE_PER_SPEED } from './kinematics.mjs';
 
 const SIDE = 2048; // texels a row of the trip textures
 
@@ -32,47 +33,71 @@ layout(location = 0) out vec4 outA;
 layout(location = 1) out vec4 outB;
 void main() { outA = va; outB = vb; }`;
 
-const DRAW_VERTEX = `#version 300 es
+function drawVertex(quads) {
+  const edges = SPEEDS.slice(1).map((speed, i) => ((speed + SPEEDS[i]) / 2).toFixed(2));
+  return `#version 300 es
 precision highp float;
 uniform highp sampler2D tripsA, tripsB;
-uniform float time, size, unitPixels, scale, maxPoint;
-uniform vec2 field, origin; // the view: its top left corner in the field, and its zoom
-out float angle; flat out int frame; flat out int colony;
+uniform float time, size, scale, pointSize;
+uniform int focused;
+uniform vec2 field, origin, sprite;
+out vec2 uv;
+flat out float angle;
+flat out int frame, row;
 void main() {
-  ivec2 texel = ivec2(gl_VertexID % ${SIDE}, gl_VertexID / ${SIDE});
+  int slot = ${quads ? 'gl_InstanceID' : 'gl_VertexID'};
+  ivec2 texel = ivec2(slot % ${SIDE}, slot / ${SIDE});
   vec4 a = texelFetch(tripsA, texel, 0), b = texelFetch(tripsB, texel, 0);
-  if (b.z < 0.5) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 0.0; return; }
-  vec2 from = a.xy, to = a.zw, way = to - from;
+  if (slot == focused || b.z < 0.5) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 0.0; return; }
+  vec2 way = a.zw - a.xy;
   float span = b.y - b.x;
   float f = span > 0.0 ? clamp((time - b.x) / span, 0.0, 1.0) : 1.0;
-  vec2 at = from + way * f;
-  vec2 seen = (at - origin) * scale;
-  gl_Position = vec4(seen.x / field.x * 2.0 - 1.0, 1.0 - seen.y / field.y * 2.0, 0.0, 1.0);
-  gl_PointSize = min(size * scale * unitPixels * 1.42, maxPoint);
-  angle = atan(way.y, way.x);
-  bool walking = f > 0.0 && f < 1.0 && length(way) > 0.5;
-  float stride = length(way) * f / (size * 0.35) + float(gl_VertexID % 7);
-  frame = walking ? int(mod(stride, ${FRAMES}.0)) : 0;
-  colony = int(b.z) - 1;
+  vec2 seen = (a.xy + way * f - origin) * scale;
+  vec2 centered = seen / field;
+  angle = atan(way.y, way.x) + 1.570796327;
+  ${quads ? `
+    // A clipped, rotated quad at close range. It has no hardware point limit.
+    uv = vec2(float(gl_VertexID % 2), float(gl_VertexID / 2));
+    vec2 p = uv - 0.5;
+    float c = cos(angle), s = sin(angle);
+    centered += vec2(c * p.x - s * p.y, s * p.x + c * p.y) * sprite / field;
+  ` : `gl_PointSize = pointSize;`}
+  gl_Position = vec4(centered.x * 2.0 - 1.0, 1.0 - centered.y * 2.0, 0.0, 1.0);
+  float distance = length(way);
+  float speed = span > 0.0 ? distance / (span * size) : 0.0;
+  float stride = min(${STRIDE_LIMIT.toFixed(1)}, ${STRIDE_BASE} + ${STRIDE_PER_SPEED} * speed) * size;
+  float phase = fract(b.z) * 8.0 + distance * f / stride;
+  frame = distance > 0.5 && span > 0.0 ? 1 + int(mod(phase, 2.0) * ${(FRAMES / 2).toFixed(1)}) : 0;
+  int speedRow = speed < ${edges[0]} ? 0 : speed < ${edges[1]} ? 1 : speed < ${edges[2]} ? 2 : 3;
+  row = (int(b.z) - 1) * ${SPEEDS.length} + speedRow;
 }`;
-const DRAW_FRAGMENT = `#version 300 es
+}
+
+function drawFragment(quads) {
+  return `#version 300 es
 precision highp float;
 uniform sampler2D atlas;
-in float angle; flat in int frame; flat in int colony;
+in vec2 uv;
+flat in float angle;
+flat in int frame, row;
 out vec4 color;
 void main() {
-  // The sprite faces up; turn the lookup so it faces where it walks.
-  vec2 p = (gl_PointCoord - 0.5) * 1.42;
-  float turn = angle + 1.5707963;
-  vec2 uv = vec2(cos(turn) * p.x + sin(turn) * p.y, -sin(turn) * p.x + cos(turn) * p.y) + 0.5;
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
-  color = texture(atlas, vec2((float(frame) + uv.x) / ${FRAMES}.0, (float(colony) + uv.y) / 2.0));
-  if (color.a < 0.1) discard;
+  ${quads ? 'vec2 samplePoint = uv;' : `
+    // The point fits a rotated square, unlike the sprite sampled inside it.
+    vec2 p = (gl_PointCoord - 0.5) * 1.41421356;
+    float c = cos(angle), s = sin(angle);
+    vec2 samplePoint = vec2(c * p.x + s * p.y, -s * p.x + c * p.y) + 0.5;
+    if (any(lessThan(samplePoint, vec2(0.0))) || any(greaterThan(samplePoint, vec2(1.0)))) discard;
+  `}
+  vec2 cell = (vec2(0.5) + samplePoint * ${(CELL - 1).toFixed(1)}) / ${CELL.toFixed(1)};
+  color = texture(atlas, (vec2(float(frame), float(row)) + cell) / vec2(${COLUMNS.toFixed(1)}, ${ROWS.toFixed(1)}));
+  if (color.a < 0.075) discard;
 }`;
+}
 
-export function createRenderer(canvas, population, atlasCanvas, ground) {
-  const gl = canvas.getContext('webgl2', { premultipliedAlpha: false, antialias: false });
-  if (!gl || !gl.getExtension('EXT_color_buffer_float') || software(gl)) return null;
+export function createRenderer(canvas, population, atlasCanvas, { allowSoftware = false } = {}) {
+  const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
+  if (!gl || !gl.getExtension('EXT_color_buffer_float') || (!allowSoftware && software(gl))) return null;
   const rows = Math.ceil(population / SIDE);
 
   const trips = [0, 1].map(() => {
@@ -103,7 +128,14 @@ export function createRenderer(canvas, population, atlasCanvas, ground) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
   const scatter = program(gl, SCATTER_VERTEX, SCATTER_FRAGMENT);
-  const draw = program(gl, DRAW_VERTEX, DRAW_FRAGMENT);
+  const draws = [false, true].map((quads) => {
+    const shader = program(gl, drawVertex(quads), drawFragment(quads));
+    const uniforms = Object.fromEntries(
+      ['tripsA', 'tripsB', 'atlas', 'time', 'focused', 'size', 'field', 'origin', 'scale', 'pointSize', 'sprite']
+        .map((name) => [name, gl.getUniformLocation(shader, name)]),
+    );
+    return { shader, uniforms };
+  });
   const deltaBuffer = gl.createBuffer();
   const scatterVAO = gl.createVertexArray();
   gl.bindVertexArray(scatterVAO);
@@ -120,9 +152,10 @@ export function createRenderer(canvas, population, atlasCanvas, ground) {
   gl.bindVertexArray(null);
   const drawVAO = gl.createVertexArray();
   const maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(ground.slice(i, i + 2), 16) / 255);
 
+  let focused = -1;
   return {
+    focus(slot) { focused = slot ?? -1; },
     kind: 'webgl',
     /** Writes the changed trips into the textures. */
     apply(delta) {
@@ -143,26 +176,38 @@ export function createRenderer(canvas, population, atlasCanvas, ground) {
     draw(time, antSize, view) {
       const width = canvas.width, height = canvas.height;
       gl.viewport(0, 0, width, height);
-      gl.clearColor(r, g, b, 1);
+      gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.useProgram(draw);
+      const sprite = antSize * view.scale * EXTENT;
+      const pointSize = sprite * width / WIDTH * Math.SQRT2;
+      const quads = pointSize > maxPoint;
+      const { shader, uniforms } = draws[Number(quads)];
+      gl.useProgram(shader);
       gl.bindVertexArray(drawVAO);
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, trips[0]);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, trips[1]);
-      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlas);
-      gl.uniform1i(gl.getUniformLocation(draw, 'tripsA'), 0);
-      gl.uniform1i(gl.getUniformLocation(draw, 'tripsB'), 1);
-      gl.uniform1i(gl.getUniformLocation(draw, 'atlas'), 2);
-      gl.uniform1f(gl.getUniformLocation(draw, 'time'), time);
-      gl.uniform1f(gl.getUniformLocation(draw, 'size'), antSize);
-      gl.uniform1f(gl.getUniformLocation(draw, 'unitPixels'), width / WIDTH);
-      gl.uniform2f(gl.getUniformLocation(draw, 'field'), WIDTH, HEIGHT);
-      gl.uniform2f(gl.getUniformLocation(draw, 'origin'), view.left, view.top);
-      gl.uniform1f(gl.getUniformLocation(draw, 'scale'), view.scale);
-      gl.uniform1f(gl.getUniformLocation(draw, 'maxPoint'), maxPoint);
-      gl.drawArrays(gl.POINTS, 0, population);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, trips[0]);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, trips[1]);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, atlas);
+      gl.uniform1i(uniforms.tripsA, 0);
+      gl.uniform1i(uniforms.tripsB, 1);
+      gl.uniform1i(uniforms.atlas, 2);
+      gl.uniform1f(uniforms.time, time);
+      gl.uniform1i(uniforms.focused, focused);
+      gl.uniform1f(uniforms.size, antSize);
+      gl.uniform2f(uniforms.field, WIDTH, HEIGHT);
+      gl.uniform2f(uniforms.origin, view.left, view.top);
+      gl.uniform1f(uniforms.scale, view.scale);
+      if (quads) {
+        gl.uniform2f(uniforms.sprite, sprite, sprite);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, population);
+      } else {
+        gl.uniform1f(uniforms.pointSize, pointSize);
+        gl.drawArrays(gl.POINTS, 0, population);
+      }
       gl.bindVertexArray(null);
     },
     destroy() {

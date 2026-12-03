@@ -393,8 +393,9 @@ module Website
   # page (examples/hero-ants).
   PRESENCE = ROOT.join('presence')
   PRESENCE_BROWSER = [PRESENCE.join('client.mjs'), PRESENCE.join('layer.mjs'), PRESENCE.join('link.scxml'),
-                      PRESENCE.join('world.mjs'), PRESENCE.join('visitor.scxml'),
-                      ROOT.join('.agents/skills/ant-animation/scripts/ant.mjs')].freeze
+                      PRESENCE.join('world.mjs'), PRESENCE.join('visitor.scxml'), PRESENCE.join('food.mjs'),
+                      ROOT.join('.agents/skills/ant-animation/scripts/ant.mjs'),
+                      ROOT.join('.agents/skills/ant-animation/scripts/rig.mjs')].freeze
 
   # website/'s packages (and the build's own: TypeScript, which reads the
   # declarations of the API reference), installed before the transform and vendor!:
