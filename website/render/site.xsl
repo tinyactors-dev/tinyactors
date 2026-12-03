@@ -727,7 +727,7 @@
       <div class="ta-code__head">
         <span>{(@file, @language)[1]}</span>
         <div role="tablist" class="ta-tabs ta-tabs--segmented chart__views" aria-label="View">
-          <button type="button" role="tab" class="ta-tab" id="{$id}-tab-1" aria-controls="{$id}-panel-1" aria-selected="true" tabindex="0">Document</button>
+          <button type="button" role="tab" class="ta-tab" id="{$id}-tab-1" aria-controls="{$id}-panel-1" aria-selected="true" tabindex="0">Source</button>
           <button type="button" role="tab" class="ta-tab" id="{$id}-tab-2" aria-controls="{$id}-panel-2" aria-selected="false" tabindex="-1">Diagram</button>
         </div>
       </div>
@@ -1336,7 +1336,9 @@
   <!-- Where the site serves a file of examples/. -->
   <xsl:function name="f:url" as="xs:string">
     <xsl:param name="src" as="xs:string"/>
-    <xsl:sequence select="replace($src, '^.*?examples/', '/examples/')"/>
+    <xsl:sequence select="if (matches($src, '^\.\./(\.\./)*demos/homepage-motion/'))
+                          then replace($src, '^\.\./(\.\./)*demos/homepage-motion/', '/assets/homepage/')
+                          else replace($src, '^.*?examples/', '/examples/')"/>
   </xsl:function>
 
   <xsl:function name="f:href" as="xs:string">

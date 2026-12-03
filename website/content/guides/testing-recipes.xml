@@ -8,6 +8,13 @@
     <lede>Test retries and timeouts with a clock you control and handlers that answer when the test needs them to.</lede>
   </hero>
 
+  <section id="websocket-test">
+    <heading>Test a WebSocket reconnect</heading>
+    <p>This case drops the connection, advances to the next timer, and reports a successful reply. It checks that the chart reconnects and clears its timers.</p>
+    <code src="../../examples/reconnect-lab/main.mjs" language="javascript" file="main.mjs" lines="9-17"/>
+    <p><link to="guide-testing" section="reconnect-lab">Try the WebSocket reconnect lab</link>.</p>
+  </section>
+
   <section id="three-tools" answers="workflow-tester.no-mocks workflow-tester.simulated-clock">
     <heading>Replace the chart's services and its clock</heading>
     <p>A chart reaches the world only through sends. The host passes each send to a handler you give it, an I/O processor.</p>

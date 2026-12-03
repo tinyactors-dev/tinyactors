@@ -14,8 +14,19 @@
     <playground src="../../examples/reconnect-lab/page.mjs">
       <description>The draft stays in the editor while the WebSocket reconnects. A simulated clock advances to each timer, and a stand-in socket waits for your reply.</description>
     </playground>
-    <p>In a test, <code>lab.advance()</code> jumps the simulated clock to the next timer and waits for the host to process it. <code>lab.reply(true)</code> has the test’s socket handler report that the connection opened. This test checks that the chart reconnects and clears its timers.</p>
-    <code src="../../examples/reconnect-lab/main.mjs" language="javascript" file="main.mjs" lines="9-17"/>
-    <p><link to="guide-testing-recipes">More testing recipes</link></p>
+  </section>
+
+  <section id="reconnect-chart">
+    <heading>The reconnect chart</heading>
+    <p>This is the chart you just ran. Follow <code>socket.closed</code> from <code>online</code> to <code>recovering</code>, where the retry timer and the deadline start.</p>
+    <code src="../../demos/homepage-motion/connection.scxml" language="scxml" file="connection.scxml"/>
+  </section>
+
+  <section id="the-model-is-the-system">
+    <heading>The model is the system</heading>
+    <p>Run the same <code>connection.scxml</code> in your browser client. The application uses the real clock and gives the host a socket handler that opens a real WebSocket when the chart asks.</p>
+    <code src="../../examples/reconnect-lab/client.mjs" language="javascript" file="client.mjs" lines="8-34"/>
+    <p>The chart decides when to try again. The handler reports what happened and hands an open socket back to the application. <link href="https://tinyactors.dev/examples/reconnect-lab/client.mjs">Read the full client</link>.</p>
+    <p><link to="guide-testing-recipes" section="websocket-test">See the test and more testing recipes</link>.</p>
   </section>
 </page>
