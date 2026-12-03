@@ -264,7 +264,7 @@ export function capacityScene(host, {
       : showMemory ? 'WebSocket benchmark' : t < .71 ? `One ${connection}` : 'New connections add more sessions';
     if (previousCaption !== currentCaption) {
       if (key) key.textContent = showMemory ? 'Small actors make room for more sessions' : 'Each layer is a statechart-backed actor';
-      if (showMemory) caption.replaceChildren(benchmark, ' in Node.js. Scaled from the four-million-actor benchmark.');
+      if (showMemory) caption.replaceChildren(benchmark, ' in Node.js.');
       else caption.textContent = currentCaption;
       if (showMemory) footer.insertBefore(population, caption);
       else population.remove();

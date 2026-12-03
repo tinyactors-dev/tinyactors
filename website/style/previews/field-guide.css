@@ -562,16 +562,13 @@ main #start {
   font: 600 clamp(.85rem, 1.65vw, 1.13rem)/1.35 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.capacity-terminal[data-icon-frame="plain"] > :is(rect, path) { display: none; }
+.capacity-terminal:is([data-icon-frame="plain"], [data-icon-frame="schematic"]) > :is(rect, path) { display: none; }
 .capacity-terminal[data-icon-frame="paper"] > path { display: none; }
-.capacity-choice-glyph {
+.capacity-schematic-hatch {
   fill: none;
-  stroke: var(--graphite-900);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke: var(--graphite-600);
+  stroke-width: .8;
 }
-.capacity-choice-glyph--red { stroke: #b4241a; }
 .capacity-choice-ink { filter: grayscale(1); }
 .capacity-icon-picker {
   container-type: inline-size;
@@ -612,7 +609,7 @@ main #start {
   text-align: center;
   font: 500 .72rem/1.2 var(--font-sans);
 }
-.capacity-icon-picker__tile svg { width: min(100%, 3.35rem); }
+.capacity-icon-picker__tile svg { width: min(100%, 3.75rem); }
 .capacity-icon-picker label:hover .capacity-icon-picker__tile,
 .capacity-icon-picker input:checked + .capacity-icon-picker__tile { background: var(--pine-100); border-color: var(--pine-600); }
 .capacity-icon-picker input:focus-visible + .capacity-icon-picker__tile { outline: 2px solid currentColor; outline-offset: 2px; }
