@@ -156,6 +156,11 @@ rules.
 
 ## The pitch
 
+Use the [landing-page exhibits skill](.agents/skills/landing-page-exhibits/SKILL.md)
+when planning, building, or reviewing an example, simulation, diagram, or
+animation on a pitch page. It covers scenario selection, what the exhibit
+shows, and review in the order a new visitor encounters it.
+
 The position (the maintainer, 2026-11-27, replacing the three points of
 2026-11-21): **the enemy is complexity**, logic spread across services,
 queues, workers and `async`/`await` chains with no clear owner of any
