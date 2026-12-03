@@ -2,9 +2,10 @@
 set -eu
 binary=$1
 output=$2
+shift 2
 tool=${VALGRIND:-valgrind}
 mkdir -p "$output"
-for sample in bench/scalar.js bench/calls.js; do
+for sample in "$@"; do
     name=${sample##*/}
     name=${name%.js}
     for engine in tinyscript quickjs; do

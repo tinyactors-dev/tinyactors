@@ -31,7 +31,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     const tinyparse_tree *tree = tinyparse_parser_tree(operation.parser);
     tinyparse_tree_cursor *cursor = NULL;
     if (tinyparse_tree_cursor_new(tree, &cursor) != TINYPARSE_OK) return false;
-    const ta_bytes text = compilation->request->sources[operation.index].text;
+    const ta_bytes text = compilation->sources[operation.index].text;
     output->tokens = ta_allocate(&compilation->arena, 0, _Alignof(ta_token));
     if (output->tokens == NULL) return false;
     uint32_t depth = 0;
@@ -60,7 +60,7 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
 {
     ta_compilation *compilation = request.compilation;
     uint32_t index = request.source;
-    const ta_bytes text = compilation->request->sources[index].text;
+    const ta_bytes text = compilation->sources[index].text;
     tinyparse_parser *parser = NULL;
     if ((text.length != 0 && text.data == NULL) || text.length > UINT32_MAX ||
         tinyparse_parser_new(scanner->engine, scanner->grammar, (tinyparse_string){0}, &parser) != TINYPARSE_OK) {

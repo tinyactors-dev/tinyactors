@@ -13,7 +13,7 @@ OBJ := $(patsubst src/%.c,build/%.o,$(wildcard src/*.c))
 all: build/tinyscript build/libtinyscript.a
 spec: build/reference.md build/instructions.inc
 
-build/instructions.inc: spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/instructions.xsl | build
+build/instructions.inc: spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/instructions.xsl include/tinyscript.h | build
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
 	$(SXML) xquery --context-item=$< spec/validate.xq
 	$(SXML) transform --force --output=$@ spec/instructions.xsl $<
@@ -60,11 +60,11 @@ clean:
 
 QUICKJS := ../tinyactors-core/third_party/quickjs-ng
 QUICKJS_OBJ := $(addprefix build/benchmark/,$(addsuffix .o,quickjs dtoa libregexp libunicode))
+BENCHMARKS := bench/scalar.js bench/calls.js bench/reconnect.js
 
 .PHONY: bench
 bench: build/benchmark/engines
-	./build/benchmark/engines bench/scalar.js
-	./build/benchmark/engines bench/calls.js
+	@set -e; for sample in $(BENCHMARKS); do ./build/benchmark/engines "$$sample"; done
 
 build/benchmark:
 	mkdir -p $@
@@ -77,4 +77,4 @@ build/benchmark/engines: bench/engines.c build/libtinyscript.a $(QUICKJS_OBJ)
 
 .PHONY: callgrind
 callgrind: build/benchmark/engines
-	sh bench/callgrind.sh ./build/benchmark/engines build/benchmark/callgrind
+	sh bench/callgrind.sh ./build/benchmark/engines build/benchmark/callgrind $(BENCHMARKS)

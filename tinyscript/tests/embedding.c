@@ -28,7 +28,7 @@ static int generator(regions memory)
     static const uint8_t name[] = "batches";
     const ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
     const ta_tinyscript_compile_request request = {
-        &input, 1, 0, 0, {memory.compilation, COMPILE_BYTES, 0},
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile generator")) return 0;
@@ -84,7 +84,7 @@ static int fuel(regions memory)
     static const uint8_t name[] = "main";
     const ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
     const ta_tinyscript_compile_request request = {
-        &input, 1, 0, 0, {memory.compilation, COMPILE_BYTES, 0},
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     ta_tinyscript_compiler *compiler;
@@ -135,7 +135,7 @@ int main(void)
     if (!compilation || !image || !module || !frames || !other_frames) return 1;
     const ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
     const ta_tinyscript_compile_request request = {
-        &input, 1, 0, 0, {compilation, COMPILE_BYTES, 0},
+        .sources = &input, .source_count = 1, .workspace = {compilation, COMPILE_BYTES, 0},
     };
     ta_tinyscript_compile_result compiled = {.image = {image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile")) return 1;

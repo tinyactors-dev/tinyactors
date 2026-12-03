@@ -32,6 +32,8 @@ enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_PUNCTUATION };
 
 typedef struct {
     const ta_tinyscript_compile_request *request;
+    ta_tinyscript_source *sources;
+    uint32_t source_count;
     ta_tinyscript_diagnostic *diagnostic;
     ta_arena arena;
     ta_tinyscript_status status;

@@ -18,8 +18,10 @@ tinyscript/build/tinyscript disassemble /tmp/echo/index.wasm
 tinyscript/build/tinyscript help
 ```
 
-A directory defaults to `index.ts` then `index.js`. Directory compilation
-resolves explicit relative named imports among its supplied sources. Export a
+A directory defaults to `index.ts` then `index.js`. Both file and directory
+entry points load explicit relative named imports on demand. A specifier
+must start with `./`, include its `.js` or `.ts` extension, and use ordinary
+path segments. Export a
 `main()` function for a numerical program or a `main(args: string[])` function
 for command-line arguments. The equivalent JavaScript convention is
 `main(args)`. In this profile the arguments can be joined using a literal
@@ -71,6 +73,9 @@ named source bytes and a scratch region and writes a caller-owned WASM
 image. Hosts that compile repeatedly can retain the parsed grammar with
 `ta_tinyscript_compiler_init` and `ta_tinyscript_compile_with`. Prepare borrows
 the image and retains its separate workspace.
+The host can supply all source bytes in the request or provide a resolver
+for missing imports. A resolver returns immutable bytes that remain valid
+until compilation returns. The compiler asks once per reachable module.
 Each invocation has its own execution workspace and can share a prepared
 module. Fuel counts decoded WASM operations. An invocation that publishes
 an effect remains parked until acknowledged. Effect text borrows the
@@ -88,9 +93,10 @@ make -C tinyscript callgrind
 QuickJS-ng is linked only to the benchmark executable. Both engines compile
 the same JavaScript, check the same numerical answer, and time the median of
 11 warm executions. The harness reports cold compilation and preparation
-separately. The two samples exercise a numeric loop with and without a
-helper call. The Callgrind target checks the same answer and collects retired
-instructions only inside each warm invocation. It writes the raw profiles
+separately. The samples exercise a numeric loop with and without a helper
+call and a branching reconnect policy. The Callgrind target checks the same
+answer and collects retired instructions inside each prepared invocation.
+It writes the raw profiles
 under `build/benchmark/callgrind/`. Set `VALGRIND` to use a specific executable.
 
 The compiler inlines eligible straight-line scalar helpers, removing the

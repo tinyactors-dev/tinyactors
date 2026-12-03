@@ -28,12 +28,19 @@ typedef struct {
 
 typedef struct { ta_tinyscript_bytes name; ta_tinyscript_bytes text; } ta_tinyscript_source;
 
+/* Name is a canonical relative path, borrowed for this call. On success,
+ * the returned source bytes must stay valid until compilation returns. */
+typedef ta_tinyscript_status (*ta_tinyscript_resolve_source)(void *context,
+    ta_tinyscript_bytes name, ta_tinyscript_bytes *source);
+
 typedef struct {
     const ta_tinyscript_source *sources;
     uint32_t source_count;
     uint32_t entry_source;
     uint32_t debug;
     ta_tinyscript_buffer workspace; /* Scratch. Contents discarded on return. */
+    ta_tinyscript_resolve_source resolve; /* Optional. Called for missing named imports. */
+    void *resolve_context;
 } ta_tinyscript_compile_request;
 
 typedef struct {
