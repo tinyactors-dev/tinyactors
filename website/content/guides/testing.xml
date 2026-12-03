@@ -8,6 +8,20 @@
     <lede>A payment that retries every 30 seconds runs all three attempts in a test that takes milliseconds. The test answers the chart's sends and moves its clock.</lede>
   </hero>
 
+  <section id="reconnect-lab" answers="workflow-tester.no-mocks workflow-tester.simulated-clock">
+    <heading>Control a WebSocket reconnect</heading>
+    <p>Drop the editor’s connection and advance to its first retry at 2 seconds. Answer the open request from the socket panel. Reset and give the other reply to see how the timers differ.</p>
+    <playground src="../../examples/reconnect-lab/page.mjs">
+      <description>The draft stays in the editor while the WebSocket reconnects. A simulated clock advances to each timer, and a stand-in socket waits for your reply.</description>
+    </playground>
+    <p>The host supplies the chart’s active state and pending timers. The socket stand-in holds each open request and sends your reply back as an event. The draft stays in the editor throughout.</p>
+    <p>This test drives the same chart. <code>lab.advance()</code> moves the simulated clock to the selected timer’s due time, then waits for the host to finish processing it.</p>
+    <example>
+      <code src="../../examples/reconnect-lab/main.mjs" language="javascript" file="main.mjs"/>
+      <code src="../../examples/reconnect-lab/output.txt" language="text" role="output"/>
+    </example>
+  </section>
+
   <section id="three-tools" answers="workflow-tester.no-mocks workflow-tester.simulated-clock">
     <heading>Replace the chart's services and its clock</heading>
     <p>A chart reaches the world only through sends. The host passes each send to a handler you give it, an I/O processor.</p>

@@ -1,0 +1,3 @@
+Opening the socket cancels the 30-second timer.
+A failed attempt schedules a retry at 4 seconds.
+At 30 seconds the chart stops retrying.

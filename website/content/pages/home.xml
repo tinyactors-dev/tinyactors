@@ -48,7 +48,7 @@
     <heading>Simulate your system deterministically</heading>
     <p>Start from the same state and repeat the same events, clock advances and service replies to reproduce a run. The rules are stored in a statechart, which describes how events move an actor from one state to another.</p>
     <features>
-      <feature to="guide-testing"><name>Control time and service replies</name><text>Step through timeouts and retries with a simulated clock and handlers your tests supply.</text></feature>
+      <feature to="guide-testing" section="reconnect-lab"><name>Control time and service replies</name><text>Step through timeouts and retries with a simulated clock and handlers your tests supply.</text></feature>
       <feature to="property-testing"><name>Check a rule across many runs</name><text>Generate sequences in your tests and assert what must hold after each run.</text></feature>
     </features>
   </section>

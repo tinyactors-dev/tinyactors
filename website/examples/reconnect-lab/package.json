@@ -1,0 +1,8 @@
+{
+  "name": "tinyactors-website-example-reconnect-lab",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tinyactors/wasm": "0.4.0"
+  }
+}

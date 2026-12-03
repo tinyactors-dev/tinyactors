@@ -1,5 +1,6 @@
 import { liveChart } from '/assets/components/live-chart.mjs';
 import { clamp, controller, ease, node, stage, svg } from './motion.mjs';
+import { promptEditor } from './editor.mjs';
 
 function socketDiagram() {
   const view = svg('svg', {
@@ -44,15 +45,7 @@ export function reconnectScene(host, {
   const root = stage(host, 'reconnect', 'A WebSocket drops and retries while the editor keeps its draft. The chart follows the active state.');
   const pairing = node('div', 'motion__pairing');
   const workspace = node('div', 'motion__editor-workspace');
-  const editorCard = node('div', 'motion__editor');
-  const editorBar = node('div', 'motion__editor-head', editor);
-  const editorDraft = node('div', 'motion__draft');
-  editorDraft.append(node('span', 'motion__prompt-mark', '›'), node('span', '', draft));
-  const status = node('div', 'motion__status');
-  const indicator = node('i');
-  const label = node('strong');
-  status.append(indicator, label);
-  editorCard.append(editorBar, editorDraft, status);
+  const { element: editorCard, label } = promptEditor(editor, draft);
   const socket = node('div', 'motion__socket');
   socket.append(node('span', 'motion__panel-label', 'WebSocket'));
   const { view, signal, packets } = socketDiagram();
