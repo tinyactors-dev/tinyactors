@@ -1,8 +1,9 @@
 # "ecmascript" is QuickJS; each runtime has a datamodel of its own
 
 **Status:** Accepted (2026-12-03). The maintainer decided the principle and
-decisions 1 to 7 below. Four smaller questions are still open, each with a
-recommendation ("Open questions"). The work has not started. The options
+decisions 1 to 7 below. Decision 4's mechanism was revised after a fresh
+agent's refutation ("Refutation of decision 4"). Six smaller questions are
+still open, each with a recommendation ("Open questions"). The work has not started. The options
 considered before the principle are kept in "Discarded alternatives".
 
 **Touches:**
@@ -94,22 +95,55 @@ chart.
    function by its name, `cond="pricing.total(order) > 100"`, and the
    function runs with the evaluating session as `this`. In Python the
    session is its first parameter (open question b).
-   - The session is the scope that expressions already see: its `<data>`,
-     `_event`, `_sessionid`, `_name`, `_ioprocessors` and `In`. The
-     function reads and writes `<data>` through it (`this.count += 1`), as
-     the chart does.
-   - The scope is sealed, so a write to a name the chart does not declare
-     is a `TypeError`. The evaluation turns it into `error.execution`.
-   - How it works: for each host, each module is a frozen object of
-     wrappers on the prototype of the charts' scopes. A wrapper calls the
-     module's function with the session that the datamodel is evaluating
-     as `this`. A call made when no evaluation is running throws a
-     `ReferenceError`. There is nothing per session, and nothing per
-     chart beyond one prototype slot. The spike for this is listed under
-     "Evidence".
-   - A module is the application's code: it runs in the application's
-     realm, takes values as the datamodel copies them, and is trusted, as
-     the native datamodel's charts are today.
+   - **A module is a namespace of free functions:** its own enumerable
+     properties whose values are functions. A class instance whose
+     methods use `this` for their own state is not a module, because
+     `this` is the session. Such an object goes in a closure the module's
+     functions share.
+   - **`this` is a view of the session, open only while the call runs.**
+     For each call, the wrapper makes a revocable view over the session's
+     scope and revokes it when the call returns or throws. Through the
+     view a function:
+     - reads the scope's names: `<data>`, a `<foreach>`'s item and
+       index, `_event`, `_sessionid`, `_name`, `_ioprocessors` and `In`;
+     - writes the chart's declared names only. Any other write, including
+       one to a system variable or to `_event`, throws a `TypeError`, in
+       strict and sloppy code alike. The evaluation turns it into
+       `error.execution`.
+
+     A continuation that runs after the call (a promise's `then`, a
+     timer) finds the view revoked and throws, so no session is written
+     between macrosteps or after it hibernates. The scope itself is not
+     sealed, because `bind_event`, `deserialize` and a restore define
+     `_event` again on it (`tinyactors-napi/src/datamodel/datamodel.c:515-518`).
+   - **Values cross by copy, as everywhere else in the datamodel.** A
+     module runs in the application's realm, and charts run in the host's
+     context. Arguments and results are copied into the receiving realm
+     with its constructors, and so are values written or read through
+     the view. Otherwise `items instanceof Array` would be false on one
+     side. The cost of this is open question e.
+   - **How it is placed:** for each host, each module is a frozen object
+     of wrappers, made in the host's context. It sits on a frozen
+     prototype between the chart's scope constructor and the system
+     variables (`realm.js:214`), so that `pricing.constructor` does not
+     reach the application's `Function`. There is nothing per session,
+     and hibernation never writes a module, because it writes the scope's
+     own names only (`realm.js:368-377`).
+   - **A module runs inside a run.** A call it makes to its own host is
+     refused (`TA_ERROR_STATE`, `tinyactors-core/src/host/host.c:661`).
+     The README says so, and the binding's rule "Refusals no input
+     reaches" gets a test, since a module now reaches `ta_napi_typed`.
+   - **Refused names:** at `chart_attach`, a module whose name is one of
+     the chart's declared names (`<data>` ids, `<foreach>` items and
+     indexes), a system variable, `In`, or a global of the host's context
+     (`Math`, `JSON`) is refused, with both names in the message, rather
+     than letting one shadow the other.
+   - **A restored or woken host given fewer modules** finds out only when
+     the call is evaluated, as `error.execution` naming the module. The
+     host cannot know which modules a chart calls without analysing its
+     expressions, which decision 5 removes.
+   - A module is the application's code. It is trusted, as the native
+     datamodel's charts are today.
 5. **In a runtime's datamodel, a `<script>` is a function body.** Its
    declarations are its own for the run, and a session's state is its
    `<data>`. Nothing analyses a script.
@@ -123,13 +157,26 @@ chart.
      call's declaration warnings. The compile call keeps its syntax check.
 6. **Python follows the same principle.** `"python"` keeps its rewrite,
    which enforces SCXML's scope rules. A script's top-level `def`s are no
-   longer the chart's methods, and a `.py` file is no longer read
-   through `src` (the rewrite stops running in the resolver). The logic
-   moves into modules given with `modules=`. A script's statements run
-   as a function body: a name the chart declares is the session's, and
-   any other name is local to the run. Python's ECMAScript charts already
-   run on QuickJS, and they gain from decision 3 with no change of their
-   own.
+   longer the chart's methods: `def` is refused in a script, and a `.py`
+   file is no longer read through `src` (the rewrite stops running in the
+   resolver). The logic moves into modules given with `modules=`. A
+   script's statements run as a function body: a name the chart declares
+   is the session's, and any other name is local to the run.
+   - The rewrite learns the module names when the chart is attached.
+     Today it refuses an undeclared name
+     (`tinyactors-cpython/src/datamodel/support.py:552`).
+   - A call `pricing.total(order)` is rewritten to pass a view of the
+     session as the first argument. A module function used as a value
+     (`map(pricing.price, items)`) gets no session, so the rewrite
+     refuses it.
+   - The view is Python's counterpart of Node's: it is invalidated when
+     the call returns, it refuses writes to undeclared names, to system
+     variables and to `_event`, and it offers `In`. The session instance
+     itself has no `In` and keeps writable slots for `_event`
+     (`support.py:550`, `:808-812`).
+
+   Python's ECMAScript charts already run on QuickJS, and they gain from
+   decision 3 with no change of their own.
 7. **`"cloudflare"` is named so that the mechanism must extend to it, and
    it is built later.** Its constraint is recorded now, so that nothing
    built here depends on what Workers refuse. Workers allow `eval` and
@@ -145,27 +192,38 @@ chart.
 
 ## Open questions, each with a recommendation
 
-a. **Async module functions.** An async function keeps `this` after its
-   evaluation ends. It would write to a session between macrosteps, or to
-   a session that has since hibernated (spike: after the evaluation, the
-   promise read the session's count). **Recommended:** the host refuses
-   an async function or a generator at registration
-   (`Symbol.toStringTag`; Python `inspect.iscoroutinefunction`), and a
-   thenable result is the evaluation's `error.execution`. Asynchronous
-   work belongs to services and I/O processors, as it does now.
+a. **Async module functions.** The revoked view already keeps a
+   continuation from writing a session. What is left is the result.
+   **Recommended:** a result that is a thenable is the evaluation's
+   `error.execution`, and the README says that asynchronous work belongs
+   to services and I/O processors. Python refuses an awaitable result
+   (`inspect.isawaitable`). Registration does not check: a check by type
+   misses a transpiled function that returns a promise (refutation).
 b. **The session in Python.** Python has no `this`. **Recommended:** the
-   session is the first parameter, `def total(session, order)`, as
-   `self` is for a method. The alternative is a context variable, which
-   hides the dependency.
+   session view is the first parameter, `def total(session, order)`, as
+   `self` is for a method, passed by the rewrite (decision 6). The
+   alternative is a context variable, which hides the dependency.
 c. **The browser package under Node.js and Bun.** `@tinyactors/wasm` also
    runs outside a page. **Recommended:** it registers `"browser"`
    wherever it runs. The name says which package's modules the chart
-   calls, not where it runs.
+   calls, not where it runs. The cost is that a chart does not move
+   between `@tinyactors/node` and `@tinyactors/wasm` under Node.js
+   without changing its `datamodel`.
 d. **Which modules a chart sees.** **Recommended:** every chart of the
    host sees every module the host was given, since a host's charts are
-   one application's. A chart whose `<data>` id is a module's name is
-   refused at `chart_attach` with both names, rather than letting the
-   one shadow the other.
+   one application's, with the names in decision 4 refused.
+e. **The cost of copying.** Copying arguments, results and the values
+   that cross the view costs time in proportion to their size on every
+   call. The 160 ns of the spike did not include it. **Recommended:**
+   copy, as the datamodel's rule says, and measure it in step 3 with
+   `policy.js`-sized arguments. The alternative is to share values
+   between the realms and document that `instanceof` is unreliable.
+f. **Blobs and snapshots from before the change** carry the script
+   `var`s of the old meaning. A restore keeps only the names the scope
+   has (`realm.js:382-384`), so those variables would be lost without a
+   word. **Recommended:** a wake or restore refuses a blob that holds a
+   name the chart does not declare (`TA_ERROR_INVALID`, naming the
+   variable), and the release's Upgrading text says so.
 
 ## How it will be built
 
@@ -212,16 +270,23 @@ Adopted.
      - `measure`, `stress`, `migration`, `snapshot` and `scale`;
      - compiling and attaching `policy.js` in milliseconds.
 3. **Host modules** (napi, then cpython; decisions 4 and 6, and open
-   questions a, b and d).
+   questions a, b, d, e and f).
    - The work: `modules` on the Host in both bindings, typed in
-     `index.d.ts` and listed in each `docs/api-map.md`. In Python, the
-     `def`s and the `.py` resolver go.
+     `index.d.ts` and listed in each `docs/api-map.md`. In Python, `def`
+     in a script and the `.py` resolver go.
    - Verified by:
-     - a test for each rule of decision 4: `this` is the session, an
-       undeclared write is refused, a call outside an evaluation throws,
-       an async function is refused, a module name clashes with a
-       `<data>` id;
-     - hibernation of a session whose chart calls modules;
+     - a test for each rule of decision 4:
+       - `this` is the session;
+       - an undeclared write is refused in strict and in sloppy code;
+       - `_event` is still defined again at each event;
+       - a continuation after the call finds the view revoked;
+       - a thenable result is refused;
+       - each refused name;
+       - values arrive in the receiving realm;
+       - a call to the host from a module is refused;
+     - hibernation, migration and a snapshot of a session whose chart
+       calls modules;
+     - the cost per call with copying, measured;
      - the same cases in both bindings.
 4. **The suite** (tinyactors-test).
    - The work:
@@ -245,6 +310,45 @@ Adopted.
        both datamodels' cost per session changes.
    - Verified by: `mise run test --force --full`, then `mise run
      test:full`.
+
+## Refutation of decision 4
+
+A fresh agent checked decisions 4 to 6 and the open questions against the
+code on 2026-12-03, with spikes on node and bun (`refute5/`, in this
+session's scratch directory). The text above has its fixes.
+
+- **Confirmed break: a sealed scope.** `_event` is defined again at every
+  `bind_event` (`datamodel.c:515-518`), and so it is at `deserialize`
+  (`:964`), at the snapshot restore (`:1440`) and in wasm
+  (`datamodel.mjs:452`, `:829`). After `Object.seal` the property is not
+  configurable, and the second definition throws on both runtimes.
+- **Confirmed break: a sloppy module.** `this.nope = 1` on a
+  non-extensible object does nothing in sloppy code. A module in a
+  CommonJS file without `'use strict'` would write past the refusal
+  silently. Both breaks are fixed by the revocable view.
+- **Plausible, addressed:**
+  - class instances as modules;
+  - names that shadow (`Math`, `In`, the system variables, `<foreach>`
+    items);
+  - values that cross realms through `this`;
+  - a module that calls its host during a run;
+  - the module object's placement and its realm;
+  - a restored host given fewer modules;
+  - blobs carrying the old meaning's `var`s (open question f);
+  - in Python: the rewrite's refusal of undeclared names, the session
+    passed by value, `In`, and the writable slots.
+- **Refuted as a guarantee:** refusing async functions by type. A
+  transpiled function that returns a promise reads as a plain function.
+  The revoked view covers what the check missed.
+- **Holds:**
+  - "the session being evaluated", since evaluation frames nest and
+    restore (`datamodel.c:29-50`, `datamodel.mjs:187-201`). The addon
+    needs a session slot beside `evaluating`.
+  - hibernation, which writes the scope's own names only;
+  - the Worker realm;
+  - decision 5 against `expressions.c` and wasm's shared script;
+  - open questions b and c, with the caveats written there.
+- Nothing in decisions 4 to 6 contradicts decisions 1 to 3 or 7.
 
 ## Background
 
@@ -920,6 +1024,18 @@ lets a host hold millions of them.
   - a call took about 160 ns on node and 200 ns on bun, the function's
     own work included. The wrapper's share was not separated, so it is
     unverified.
+- The refutation's spikes (`refute5/s.mjs`, `refute5/sloppy.cjs`, node
+  and bun): the sealed scope's second `_event`, the silent sloppy write,
+  `Object.preventExtensions` against `Object.seal`, a module named `Math`
+  shadowing the global, an application-realm array written through
+  `this`, and a class instance's methods losing their `this`.
+- The revocable view (`modules/view.mjs`, node 22.23.5 and bun 1.4.4,
+  2026-12-03): a sloppy write of an undeclared name was refused; `_event`
+  was still defined again on the scope; an async function's write after
+  its call threw a `TypeError` and left the session unchanged. A call
+  through a new view cost 48 ns on node and 219 ns on bun, against 11 ns
+  and 5 ns for a direct call, with no copying (open question e). Reads
+  through the view were not timed separately.
 - Cloudflare Workers and code generation: the web standards page and the
   compatibility flags of Cloudflare's documentation (read 2026-12-03),
   not tried on a Worker.
