@@ -183,12 +183,12 @@
     </final>
     <state id="dpopThumbprint">
       <onentry>
-        <send type="urn:corpo:crypto" event="hash" id="dpopThumbprint">
-          <content expr="({value:jwkThumbprintInput(dpopProof.header.jwk)})" />
+        <send type="urn:corpo:crypto" event="jwk-thumbprint" id="dpopThumbprint">
+          <content expr="({jwk:dpopProof.header.jwk})" />
         </send>
       </onentry>
-      <transition event="hash.ok" target="dpopReplay">
-        <assign location="dpopJkt" expr="_event.data.digest" />
+      <transition event="jwk-thumbprint.ok" target="dpopReplay">
+        <assign location="dpopJkt" expr="_event.data.thumbprint" />
       </transition>
     </state>
     <!-- RFC 9449 11.1: a proof is used once; its jti is remembered past its time window. -->

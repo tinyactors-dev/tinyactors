@@ -315,8 +315,6 @@ function dpopProofShape(d,cfg) {
   return h.typ==='dpop+jwt' && h.alg==='RS256' && !!h.jwk && typeof h.jwk==='object' && !Array.isArray(h.jwk) && publicJWKS({keys:[h.jwk]}) &&
     c.htm==='POST' && dpopHtuMatches(c.htu,cfg.issuer+'/token') && dpopNonceShape(c.nonce) && typeof c.jti==='string' && /^[\x21-\x7e]{1,255}$/.test(c.jti) && typeof c.iat==='number' && isFinite(c.iat);
 }
-// RFC 7638 3.2: the thumbprint input of an RSA key: e, kty, n in that order, no whitespace.
-function jwkThumbprintInput(jwk) {return '{"e":'+JSON.stringify(jwk.e)+',"kty":"RSA","n":'+JSON.stringify(jwk.n)+'}';}
 // A self-contained refresh token (OAuth 2.1 4.3.2 implementation note): the
 // grant it belongs to, signed by this issuer, typed rt+jwt so no other token
 // of this issuer (access tokens at+jwt, ID tokens JWT) can stand in for it.
@@ -669,16 +667,6 @@ function idTokenProblem(claims,expect) {
   if(Array.isArray(expect.acceptableAcr) && expect.acceptableAcr.indexOf(claims.acr)<0)return 'an inappropriate acr';
   return '';
 }
-// RFC 7638 3: the JWK Thumbprint input, the required members in lexicographic order.
-function thumbprintInput(jwk) {
-  if(!jwk || typeof jwk!=='object')return null;
-  if(jwk.kty==='RSA' && typeof jwk.n==='string' && typeof jwk.e==='string')return JSON.stringify({e:jwk.e,kty:'RSA',n:jwk.n});
-  if(jwk.kty==='EC' && typeof jwk.crv==='string' && typeof jwk.x==='string' && typeof jwk.y==='string')return JSON.stringify({crv:jwk.crv,kty:'EC',x:jwk.x,y:jwk.y});
-  return null;
-}
-// OIDC Core 7.4: sub_jwk is a bare public key, never an X.509 certificate chain
-// and never a private key.
-function bareJWK(jwk) {return !!thumbprintInput(jwk) && ['d','p','q','dp','dq','qi','k','x5c','x5u','x5t'].every(function(name){return jwk[name]===undefined;});}
 // OIDC Core 4: target_link_uri is followed only to this relying party.
 function targetLinkAllowed(target,origin) {
   var u=uri(target),o=uri(origin);return !!u && !!o && u.scheme==='https' && u.scheme===o.scheme && u.authority.toLowerCase()===o.authority.toLowerCase() && u.fragment===undefined;
@@ -1047,12 +1035,6 @@ function attestationFresh(attestation,cfg,now) {return now-attestation.claims.ia
 // Section 7 (challenges): a deployment that wants server-provided challenges in
 // PoP JWTs (cfg.attestationChallenge) requires one in each.
 function attestationChallengeRequired(cfg) {return offers(cfg,'client-attestation') && cfg.attestationChallenge===true;}
-// RFC 7638 3.2: the members of a JWK's thumbprint input, in order, for an RSA or
-// an EC key.
-function jwkThumbprintMembers(jwk) {
-  if(jwk && jwk.kty==='EC')return '{"crv":'+JSON.stringify(jwk.crv)+',"kty":"EC","x":'+JSON.stringify(jwk.x)+',"y":'+JSON.stringify(jwk.y)+'}';
-  return jwkThumbprintInput(jwk);
-}
 // Client metadata of section 11: the algorithms a client signs its attestations
 // and their proofs with (none never, and no symmetric algorithm for a proof), and
 // the proof methods it supports, as registered in section 13.4.

@@ -237,12 +237,12 @@
          this request are bound to it (draft section 9.1). -->
     <state id="attestationKey">
       <onentry>
-        <send type="urn:corpo:crypto" event="hash" id="attestation-key">
-          <content expr="({value:jwkThumbprintMembers(attestation.claims.cnf.jwk)})" />
+        <send type="urn:corpo:crypto" event="jwk-thumbprint" id="attestation-key">
+          <content expr="({jwk:attestation.claims.cnf.jwk})" />
         </send>
       </onentry>
-      <transition event="hash.ok" target="attestationProof">
-        <assign location="instanceKey" expr="_event.data.digest" />
+      <transition event="jwk-thumbprint.ok" target="attestationProof">
+        <assign location="instanceKey" expr="_event.data.thumbprint" />
       </transition>
     </state>
     <!-- Draft section 6: the PoP header means a Client Attestation PoP JWT; a DPoP
@@ -269,12 +269,12 @@
     </state>
     <state id="combinedKey">
       <onentry>
-        <send type="urn:corpo:crypto" event="hash" id="combined-key">
-          <content expr="({value:jwkThumbprintMembers(combinedProof.header.jwk)})" />
+        <send type="urn:corpo:crypto" event="jwk-thumbprint" id="combined-key">
+          <content expr="({jwk:combinedProof.header.jwk})" />
         </send>
       </onentry>
-      <transition event="hash.ok" cond="_event.data.digest===instanceKey" target="accepted" />
-      <transition event="hash.ok" target="invalid" />
+      <transition event="jwk-thumbprint.ok" cond="_event.data.valid &amp;&amp; _event.data.thumbprint===instanceKey" target="accepted" />
+      <transition event="jwk-thumbprint.ok" target="invalid" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0082">client-attestation-12-b0082</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0134">client-attestation-12-b0134</h:a> <h:a rel="specification" href="../claims/registry.xml#client-attestation-12-b0138">client-attestation-12-b0138</h:a></h:p></h:aside>
     </state>
     <state id="attestationPopDecode">

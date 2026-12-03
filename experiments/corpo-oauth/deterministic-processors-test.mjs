@@ -20,6 +20,12 @@ try{
   const random=(await call('crypto','random',{count:2}))[1].values;assert.notEqual(random[0],random[1]);
   assert.equal((await call('crypto','hash',{value:'abc'}))[1].digest,hash('abc'));
   assert.equal((await call('crypto','oidc-hash',{value:'abc'}))[1].digest,'ungWv48Bz-pBQUDeXa4iIw');
+  // RFC 7638 3.1: the example RSA key's thumbprint; an EC key; a private member is not bare; no key, no thumbprint.
+  {const n=Buffer.from('d2fc7b6a0a1e6c67104aeb8f88b257669b4df679ddad099b5c4a6cd9a88015b5a133bf0b856c7871b6df000b554fceb3c2ed512bb68f145c6e8434752fab52a1cfc124408f79b58a4578c16428855789f7a249e384cb2d9fae2d67fd96fb926c198e077399fdc815c0af097dde5aadeff44de70e827f4878432439bfeeb96068d0474fc50d6d90bf3a98dfaf1040c89c02d692ab3b3c2896609d86fd73b774ce0740647ceeeaa310bd12f985a8eb9f59fdd426cea5b2120f4f2a34bcab764b7e6c54d6840238bcc40587a59e66ed1f33894577635c470af75cf92c20d1da43e1bfc419e222a6f0d0bb358c5e38f9cb050aeafe904814f1ac1aa49cca9ea0ca83','hex').toString('base64url'),e='AQAB';
+   const rsa=(await call('crypto','jwk-thumbprint',{jwk:{kty:'RSA',n,e,alg:'RS256',kid:'2011-04-29'}}))[1];assert.deepEqual(rsa,{valid:true,thumbprint:'NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs',bare:true});
+   const ec=(await call('crypto','jwk-thumbprint',{jwk:{kty:'EC',crv:'P-256',x:'x',y:'y'}}))[1];assert.equal(ec.thumbprint,hash('{"crv":"P-256","kty":"EC","x":"x","y":"y"}'));
+   assert.equal((await call('crypto','jwk-thumbprint',{jwk:{kty:'RSA',n,e,d:'secret'}}))[1].bare,false);
+   assert.deepEqual((await call('crypto','jwk-thumbprint',{jwk:{kty:'oct',k:'k'}}))[1],{valid:false,thumbprint:'',bare:false});}
   const signed=(await call('crypto','sign',{keyRef:'corpo',claims:{sub:'alice',iat:NOW},type:'JWT'}))[1].jwt;
   assert.equal((await call('crypto','verify',{keyRef:'corpo',jwt:signed}))[1].valid,true);
   assert.equal((await call('crypto','verify',{keyRef:'google',jwt:signed}))[1].valid,false);

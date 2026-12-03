@@ -8,6 +8,7 @@ import {clientMetadataFetchOptions,forgetClientMetadata} from './client-metadata
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, generateKeyPairSync, createPrivateKey, createPublicKey, sign, verify, constants, X509Certificate } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, closeSync, fstatSync, fchmodSync, lstatSync, constants as fsConstants } from 'node:fs';
+import {jwkThumbprint} from './protocol/jwk.mjs';
 
 export const b64 = value => Buffer.from(value).toString('base64url');
 export const hash = value => createHash('sha256').update(value).digest('base64url');
@@ -181,6 +182,7 @@ export class Adapters {
       if(event==='key-maintain')return ['key-maintain.ok',this.signingKeys.maintain(d)];
       if(event==='random') return ['random.ok',{values:Array.from({length:d.count},random)}];
       if(event==='hash') return ['hash.ok',{digest:hash(d.value)}];
+      if(event==='jwk-thumbprint') return ['jwk-thumbprint.ok',await jwkThumbprint(d.jwk,hash)];
       // es256-signing: only the issuer's own key signs ES256; an ES256 request for another key is refused, never signed RS256.
       if(event==='sign'&&d.algorithm==='ES256'){if(d.keyRef!=='corpo')throw Error('No ES256 key for '+d.keyRef);return ['sign.ok',{jwt:await es256JWT(this.signingKeys.ec.privateKey,{typ:d.type||'JWT',kid:this.signingKeys.ec.kid},d.claims)}]}
       if(event==='sign') return ['sign.ok',{jwt:this.jwt(d.keyRef,d.claims,d.type)}];

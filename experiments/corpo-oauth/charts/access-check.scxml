@@ -102,12 +102,12 @@
     <!-- RFC 9449 7.1: the proof's key is the key the token is bound to. -->
     <state id="dpopKey">
       <onentry>
-        <send type="urn:corpo:crypto" event="hash" id="dpopKey">
-          <content expr="({value:jwkThumbprintInput(proof.header.jwk)})" />
+        <send type="urn:corpo:crypto" event="jwk-thumbprint" id="dpopKey">
+          <content expr="({jwk:proof.header.jwk})" />
         </send>
       </onentry>
-      <transition event="hash.ok" cond="_event.data.digest===claims.cnf.jkt" target="dpopAccessHash" />
-      <transition event="hash.ok" target="invalid" />
+      <transition event="jwk-thumbprint.ok" cond="_event.data.valid &amp;&amp; _event.data.thumbprint===claims.cnf.jkt" target="dpopAccessHash" />
+      <transition event="jwk-thumbprint.ok" target="invalid" />
     </state>
     <!-- RFC 9449 4.2: ath is the hash of this very access token. -->
     <state id="dpopAccessHash">

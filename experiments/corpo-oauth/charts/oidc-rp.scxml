@@ -477,7 +477,7 @@
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0616">oidc-core-b0616</h:a></h:p></h:aside>
     </transition>
     <!-- "The alg value SHOULD be the default of RS256." -->
-    <transition cond="siop.header.alg!=='RS256' || !bareJWK(siop.claims.sub_jwk)" target="failed">
+    <transition cond="siop.header.alg!=='RS256'" target="failed">
       <assign location="failure" expr="'The Self-Issued ID token is not signed by a bare RS256 key'" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0618">oidc-core-b0618</h:a></h:p></h:aside>
     </transition>
@@ -487,12 +487,17 @@
        representation of the thumbprint of the key in the sub_jwk Claim". -->
   <state id="siopThumbprint">
     <onentry>
-      <send type="urn:corpo:crypto" event="hash" id="hash">
-        <content expr="({value:thumbprintInput(siop.claims.sub_jwk)})" />
+      <send type="urn:corpo:crypto" event="jwk-thumbprint" id="hash">
+        <content expr="({jwk:siop.claims.sub_jwk})" />
       </send>
     </onentry>
-    <transition event="hash.ok" cond="_event.data.digest===siop.claims.sub" target="siopSignature" />
-    <transition event="hash.ok" target="failed">
+    <!-- OIDC Core 7.4: sub_jwk is a bare public key (the processor reads it). -->
+    <transition event="jwk-thumbprint.ok" cond="!_event.data.bare" target="failed">
+      <assign location="failure" expr="'The Self-Issued ID token is not signed by a bare RS256 key'" />
+      <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0618">oidc-core-b0618</h:a></h:p></h:aside>
+    </transition>
+    <transition event="jwk-thumbprint.ok" cond="_event.data.thumbprint===siop.claims.sub" target="siopSignature" />
+    <transition event="jwk-thumbprint.ok" target="failed">
       <assign location="failure" expr="'The Self-Issued subject is not its key\'s thumbprint'" />
     </transition>
     <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0619">oidc-core-b0619</h:a></h:p></h:aside>

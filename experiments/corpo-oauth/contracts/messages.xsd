@@ -553,6 +553,64 @@
     </xs:complexContent>
   </xs:complexType>
 
+  <xs:complexType name="crypto-jwk-thumbprint" id="crypto-jwk-thumbprint">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="jwk-thumbprint"/></xs:appinfo>
+      <xs:documentation>RFC 7638: the SHA-256 thumbprint of a public JWK. The processor parses the key; the chart sends it as received.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'jwk'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'jwk'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'jwk-thumbprint'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-jwk-thumbprint-ok" id="crypto-jwk-thumbprint-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="jwk-thumbprint.ok"/></xs:appinfo>
+      <xs:documentation>valid: the key is an RSA or EC public key with its required members; thumbprint: base64url, '' when not valid; bare: valid and no private member or certificate chain (OIDC Core 7.4).</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = ('valid', 'bare')" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+                <xs:element name="string">
+                  <xs:alternative test="@key = 'thumbprint'" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="every $key in ('valid', 'thumbprint', 'bare') satisfies */@key = $key"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'jwk-thumbprint.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
   <xs:complexType name="crypto-sign" id="crypto-sign">
     <xs:annotation>
       <xs:appinfo><c:message processor="urn:corpo:crypto" event="sign"/></xs:appinfo>

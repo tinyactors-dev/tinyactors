@@ -112,15 +112,15 @@
   </state>
   <state id="thumbprint">
     <onentry>
-      <send type="urn:corpo:crypto" event="hash" id="hash">
-        <content expr="({value:thumbprintInput(jwk)})" />
+      <send type="urn:corpo:crypto" event="jwk-thumbprint" id="hash">
+        <content expr="({jwk:jwk})" />
       </send>
     </onentry>
-    <transition event="hash.ok" cond="decoded &amp;&amp; typeof req.id_token_hint==='string' &amp;&amp; decoded.claims.sub!==_event.data.digest" target="errorResponse">
+    <transition event="jwk-thumbprint.ok" cond="decoded &amp;&amp; typeof req.id_token_hint==='string' &amp;&amp; decoded.claims.sub!==_event.data.thumbprint" target="errorResponse">
       <assign location="error" expr="'login_required'" />
     </transition>
-    <transition event="hash.ok" target="consent">
-      <assign location="sub" expr="_event.data.digest" />
+    <transition event="jwk-thumbprint.ok" target="consent">
+      <assign location="sub" expr="_event.data.thumbprint" />
       <assign location="registration" expr="req.registration===undefined?null:registrationObject(req.registration)" />
     </transition>
     <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0604">oidc-core-b0604</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0610">oidc-core-b0610</h:a></h:p></h:aside>

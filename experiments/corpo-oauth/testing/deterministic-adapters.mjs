@@ -4,6 +4,7 @@ import {createHash,createPrivateKey,createPublicKey,sign,verify,constants} from 
 import {unsafeFixtureKeys} from './unsafe-fixture-keys.mjs';
 import {EncryptionKeyring,joseEffect,rsaPrivateJWK,macVerify} from '../protocol/jose-encryption.mjs';
 import {es256JWT,es256Valid,es256ValidJWK} from '../protocol/es256-node.mjs';
+import {jwkThumbprint} from '../protocol/jwk.mjs';
 
 export const NOW=1795680000;
 export const b64=value=>Buffer.from(value).toString('base64url');
@@ -41,7 +42,7 @@ class FixtureSigningKeys {
 export const deterministicEffects=Object.freeze({
  'urn:corpo:authentication':['authentication.start','authentication.complete'],
  'urn:corpo:http':['http.response','http.expired','http.request-object','http.document','http.document.forget','http.fetch'],
- 'urn:corpo:crypto':['oidc-hash','jwt-decode','request-signature','mac-signature','key-status','key-maintain','random','hash','sign','verify','encrypt','decrypt','public-key','mac-sign'],
+ 'urn:corpo:crypto':['oidc-hash','jwt-decode','request-signature','mac-signature','key-status','key-maintain','random','hash','jwk-thumbprint','sign','verify','encrypt','decrypt','public-key','mac-sign'],
  'urn:corpo:store':['collect-budget','list','get','insert','put','cas','revoke-client-families'],
  'urn:corpo:clock':['now'],
  'urn:corpo:audit':['compatibility.applied'],
@@ -127,6 +128,7 @@ export class DeterministicAdapters {
    if(event==='key-maintain')return['key-maintain.ok',this.signingKeys.maintain(d)];
    if(event==='random')return['random.ok',{values:Array.from({length:d.count},()=>this.random())}];
    if(event==='hash')return['hash.ok',{digest:hash(d.value)}];
+   if(event==='jwk-thumbprint')return['jwk-thumbprint.ok',await jwkThumbprint(d.jwk,hash)];
    if(event==='sign'&&d.algorithm==='ES256'&&d.keyRef==='corpo')return['sign.ok',{jwt:await this.es256JWT(d.claims,d.type)}];
    if(event==='sign')return['sign.ok',{jwt:this.jwt(d.keyRef,d.claims,d.type)}];
    if(event==='verify')return['verify.ok',await this.verifyJWT(d.keyRef,d.jwt,d.algorithm)];
