@@ -1,6 +1,6 @@
 # The native "ecmascript" datamodel: scripts as JavaScript runs them
 
-**Status:** Proposed (option H recommended; the page design and option G refuted)
+**Status:** Proposed (the principle below, the maintainer's, 2026-12-03, supersedes the options for "ecmascript"; option H, the page design and option G are kept as the record)
 
 **Touches:** tinyactors-napi (`src/datamodel/realm.js`, `src/datamodel/datamodel.c`,
 `src/datamodel/realms.c`, `src/compile.c`, `wasm/lib/datamodel.mjs`, `wasm/lib/compile.mjs`,
@@ -23,6 +23,39 @@ None of this is how JavaScript behaves anywhere else, and the analysis
 that supports it costs seconds for each chart (below). This proposal
 removes the analysis and the meanings built on it. JavaScript decides
 what a script declares, as it does on a page.
+
+## The principle (the maintainer, 2026-12-03)
+
+> If a chart declares the ECMAScript data model, then we have to have a
+> compliant ECMAScript implementation. If the chart declares a runtime
+> specific data model, like Python or Node, then most of the logic should
+> live in host code and not actually in the chart.
+
+This makes the options below unnecessary for `"ecmascript"`. Every
+binding works the same way:
+
+- **`datamodel="ecmascript"` always runs on QuickJS**, which is
+  compliant. The host option `{datamodel: "native" | "quickjs"}` goes
+  away.
+- **A runtime's datamodel is named for the runtime:** `"node"` (Node.js
+  and Bun, which share the API), `"browser"`, `"cloudflare"`, and
+  `"python"`. State lives in `<data>` as values. Logic lives in host
+  modules that the application registers with the binding. An
+  expression calls a module's function with the session as `this`
+  (calling through a `with` object gives that object as `this`). A
+  `<script>` is a function body. Nothing analyses scripts, so option H's
+  emulation is not needed.
+- **QuickJS must then cost little per session**, or `"ecmascript"`
+  breaks the promise of millions of actors in a process. Today a chart
+  whose scripts declare anything gets a QuickJS context per session:
+  264,641 B for this repository's `policy.js`. A spike
+  ([research note](../research/quickjs-session-globals.md)) keeps every
+  session in one context with a global object of its own, and makes a
+  chart's function declarations once per chart. That cost **240 B per
+  session** for `policy.js` with the same results, and three
+  differences, which the note lists. It needs a QuickJS-ng API that does
+  not exist yet (about 30 lines), upstream or under a changed vendoring
+  policy: the maintainer's decision.
 
 ## A design that was refuted: an image is a page
 

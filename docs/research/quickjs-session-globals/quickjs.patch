@@ -1,0 +1,39 @@
+--- third_party/quickjs-ng/quickjs.c	2026-12-01 07:54:03.836359717 +0000
++++ third_party/quickjs-ng/quickjs.c	2026-12-03 18:28:19.016062402 +0000
+@@ -7991,6 +7991,17 @@
+     }
+ }
+ 
++/* spike: swap the context's global object and its let/const record; returns nothing, the caller keeps the old ones */
++void JS_SwapGlobals(JSContext *ctx, JSValue *global, JSValue *global_var)
++{
++    JSValue g = ctx->global_obj, v = ctx->global_var_obj;
++    ctx->global_obj = *global; ctx->global_var_obj = *global_var;
++    *global = g; *global_var = v;
++}
++JSValue JS_NewGlobalVarRecord(JSContext *ctx)
++{
++    return JS_NewObjectProtoClassAlloc(ctx, JS_NULL, JS_CLASS_OBJECT, 1);
++}
+ JSValue JS_GetGlobalObject(JSContext *ctx)
+ {
+     return js_dup(ctx->global_obj);
+@@ -11769,6 +11780,18 @@
+ 
+     p = JS_VALUE_GET_OBJ(ctx->global_obj);
+     prs = find_own_property1(p, prop);
++    /* spike: a session's global inherits the chart's helper made from the same declaration */
++    if (!prs && p->shape->proto && JS_VALUE_GET_TAG(func) == JS_TAG_OBJECT) {
++        JSProperty *ppr;
++        JSShapeProperty *pprs = find_own_property(&ppr, p->shape->proto, prop);
++        JSObject *f = JS_VALUE_GET_OBJ(func);
++        if (pprs && (pprs->flags & JS_PROP_TMASK) == 0 && JS_VALUE_GET_TAG(ppr->u.value) == JS_TAG_OBJECT &&
++            f->class_id == JS_CLASS_BYTECODE_FUNCTION) {
++            JSObject *h = JS_VALUE_GET_OBJ(ppr->u.value);
++            if (h->class_id == JS_CLASS_BYTECODE_FUNCTION && h->u.func.function_bytecode == f->u.func.function_bytecode)
++                return 0;
++        }
++    }
+     flags = JS_PROP_HAS_VALUE | JS_PROP_THROW;
+     if (!prs || (prs->flags & JS_PROP_CONFIGURABLE)) {
+         flags |= JS_PROP_ENUMERABLE | JS_PROP_WRITABLE | def_flags |
