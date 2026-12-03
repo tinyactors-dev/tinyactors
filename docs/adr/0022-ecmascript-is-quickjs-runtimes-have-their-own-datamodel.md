@@ -6,7 +6,7 @@ decisions 1 to 19 in the proposal
 which this ADR adopts. The work has not started.
 **Date:** 2026-12-03
 **Work packets:** [`0022-packets.xml`](0022-packets.xml) (schema
-[`packets.rng`](packets.rng)): 39 packets in seven phases, each with the
+[`packets.rng`](packets.rng)): 40 packets in seven phases, each with the
 surfaces it changes, how they work today, how they work once it lands, its
 steps, and the checks that say it is done.
 
@@ -128,7 +128,8 @@ The numbers are the proposal's. Each is carried out by the packets named.
   `REALM_AUTO` and `--realm auto`; the driver's `"native"` and `"auto"`; a
   Node host with no `datamodels` now runs portable charts only; a Python host
   with no `datamodels` no longer registers `"python"`; `def` in Python
-  scripts. Each lands as a `!` commit whose body says what a caller does.
+  scripts; Node's compile calls no longer warn of a syntax error;
+  `ta_host_add_image` takes a struct. Each lands as a `!` commit whose body says what a caller does.
 - **Breaking, for stored data:** QuickJS's snapshot state changes format; a
   runtime blob holding a script's variable is refused. Images keep working.
 - **Behaviour an application notices:** an `"ecmascript"` chart under Node
@@ -138,7 +139,8 @@ The numbers are the proposal's. Each is carried out by the packets named.
 - **Deleted:** the native datamodel's declaration analysis
   (`declarations`, `refusal`, `advice`, `ta_napi_chart_scripts`,
   `ta_napi_script_function`, the helper prototype, the copied `var`s and
-  their warnings), QuickJS's `analyze_script`, Python's resolver rewrite of
+  their warnings), the Node and wasm compile calls' syntax check,
+  QuickJS's `analyze_script`, Python's resolver rewrite of
   `.py` files and `skip-python.txt`.
 - **Made possible, not decided:** sixteen opportunities (portable snapshots
   and blobs, CBOR blobs, an engine-backed `check`, deterministic charts,
@@ -151,7 +153,7 @@ The numbers are the proposal's. Each is carried out by the packets named.
 |---|---|---|---|
 | A. QuickJS sessions in one context | a1 to a6 | core | W3C in both realms; `test:full`; about 240 B a session |
 | B. Portable modules in the image | b1 to b6 | core, the command line | an image with modules runs the same on the CLI; version 1 still runs |
-| C. `@tinyactors/node` and `@tinyactors/wasm` | c1 to c8 | napi | node, bun, Chromium; conform; pack |
+| C. `@tinyactors/node` and `@tinyactors/wasm` | c1 to c9 | napi | node, bun, Chromium; conform; pack |
 | D. `tinyactors` | d1 to d6 | cpython | both interpreters; conform; wheel |
 | E. The suite | e1 to e3 | tinyactors-test | every implementation passes |
 | F. The charts | f1 to f5 | examples, website, corpo-oauth, support | their tests on released packages |
@@ -165,6 +167,9 @@ decided (the maintainer, 2026-12-03): `ta_host_add_image` changes in place
 to take a struct with an optional error buffer, so an attach refusal names
 the chart, the datamodel or the module file (`q-attach-message`, packet
 b5, breaking); and the realm constants become an enum with their rename,
-no `#define` (`q-realm-enum`, packet a4). Whether a compile call checks an
-`"ecmascript"` chart's syntax at all is open (`q-syntax-check`): whatever
-is done must work in every binding, the wasm package and the command line.
+no `#define` (`q-realm-enum`, packet a4). The third is decided too: no
+compile call checks an expression's syntax (`q-syntax-check`, packet c9,
+breaking). A compile call reports what core's compiler reports, the same in
+every binding, the wasm package and the command line; a bad expression is
+its evaluation's `error.execution`, as SCXML says. Opportunity 7 (a check
+in core with QuickJS, for portable charts) can add one later.

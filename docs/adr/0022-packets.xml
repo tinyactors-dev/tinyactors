@@ -127,9 +127,9 @@
         <item><code>host.quickjsHeapBytes</code>, <code>quickjsHeapBlocks</code></item>
         <change>Defined on every open host (0 until a portable chart attaches).</change>
       </surface>
-      <surface id="s-node-compile" breaking="behaviour">
+      <surface id="s-node-compile" breaking="yes">
         <item><code>compileCharts</code>, <code>compileDir</code>, <code>{warningsAsErrors}</code> (<path>src/compile.c:186-284</path>, <path>wasm/lib/compile.mjs:275</path>)</item>
-        <change>The declaration warnings go; the syntax check follows the chart's datamodel; a <code>.mjs</code> <code>src</code> is stored in the image.</change>
+        <change>The declaration warnings and the syntax check go (<ref to="q-syntax-check">q-syntax-check</ref>): a compile call reports what core's compiler reports, as in Python and on the command line; a <code>.mjs</code> <code>src</code> is stored in the image.</change>
       </surface>
       <surface id="s-node-maps" breaking="no">
         <item><path>docs/api-map.md</path>, <path>tools/parity.mjs</path>, <path>index.d.ts</path>, <path>test/types</path></item>
@@ -498,7 +498,7 @@
       <packet id="c3-scripts" status="todo" component="tinyactors-napi" decisions="5 13" after="c2-rename" surfaces="s-node-scripts s-node-blobs s-node-compile s-node-rules" commit="refactor(napi)!">
         <title>A script in a "node" chart is a function body; the analysis goes</title>
         <now>The kit's <code>declarations</code> parses each script up to three times per name (2.88 s for <code>policy.js</code> on node); a chart-level script's functions are the chart's helpers, a top-level <code>var</code> is a session variable copied in and out, <code>let</code>/<code>const</code>/<code>class</code> refuse the script; the compile call warns for each.</now>
-        <then>Every <code>&lt;script&gt;</code> of a <code>"node"</code> chart, chart-level or not, is a strict function inside <code>with (scope)</code>, as an expression is; its declarations are its own for the run, and a session's state is its <code>&lt;data&gt;</code>. Nothing analyses a script. A blob, migration or snapshot of a <code>"node"</code> session holds <code>&lt;data&gt;</code>, <code>&lt;foreach&gt;</code> names and <code>_event</code> only; one that holds another name (made before this packet) is refused with <code>TA_ERROR_INVALID</code> naming the variable. The compile call keeps its syntax check (the chart's datamodel decides how, <ref to="q-syntax-check">q-syntax-check</ref>) and reports no declaration.</then>
+        <then>Every <code>&lt;script&gt;</code> of a <code>"node"</code> chart, chart-level or not, is a strict function inside <code>with (scope)</code>, as an expression is; its declarations are its own for the run, and a session's state is its <code>&lt;data&gt;</code>. Nothing analyses a script. A blob, migration or snapshot of a <code>"node"</code> session holds <code>&lt;data&gt;</code>, <code>&lt;foreach&gt;</code> names and <code>_event</code> only; one that holds another name (made before this packet) is refused with <code>TA_ERROR_INVALID</code> naming the variable. The compile call reports no declaration; its syntax check goes in packet <ref to="c9-no-syntax-check">c9</ref>.</then>
         <work>
           <step>Delete <code>declarations</code>, <code>refusal</code>, <code>advice</code>, <code>script</code>'s head and tail (<path>src/datamodel/realm.js</path>), <code>ta_napi_chart_scripts</code>, <code>ta_napi_script_function</code>, the chart's helper prototype in <code>shape</code>, the copying of <code>var</code>s, the extra variables in blobs, snapshots and migrations, and the declaration warnings.</step>
           <step>Compile scripts as expressions are compiled; add the blob refusal.</step>
@@ -578,6 +578,24 @@
         <done-when>
           <check kind="test"><code>test/rules.test.mjs</code>'s README and rule-name tests pass, updated for the new rules.</check>
           <check kind="command"><code>mise run lint</code> (types of every README and guide example) and <code>test/links.test.mjs</code>.</check>
+        </done-when>
+        <reruns>tinyactors-napi</reruns>
+      </packet>
+
+      <packet id="c9-no-syntax-check" status="todo" component="tinyactors-napi" decisions="1" after="c2-rename" surfaces="s-node-compile s-wasm" commit="refactor(napi)!">
+        <title>The compile call's syntax check goes</title>
+        <now>Node's compile call parses every expression and script of an <code>"ecmascript"</code> chart with V8 in the native datamodel's shapes (<code>ta_napi_shape_of</code> and its check, <path>src/compile.c:175-200</path>), the wasm package with <code>vm.Script</code> or <code>new Function</code> (<path>wasm/lib/compile.mjs:182-223</path>, refused under a strict Content-Security-Policy); each syntax error is a warning, an error with <code>{warningsAsErrors}</code>. Python's compile call and <code>tinyactors compile</code> have no such check. Its one user is <path>examples/iot-rules/check.mjs</path>, which refuses an upload whose JavaScript does not parse.</now>
+        <then>A compile call reports what core's compiler reports, the same in Node, Bun, a page, Python and on the command line. A bad expression or script compiles and is its evaluation's <code>error.execution</code>, as SCXML says. A portable module's syntax error still refuses the attach in every binding (packet <ref to="b3-load">b3</ref>). <code>{warningsAsErrors}</code> stays, as core's <code>TA_COMPILE_WERROR</code> over core's own warnings. iot-rules checks a template rule's fields with <code>new Function</code> as it does now, and leaves a hand-written chart's expressions to the sandbox, which reports their <code>error.execution</code> to the customer.</then>
+        <work>
+          <step>Delete the check from <path>src/compile.c</path> (the shapes, the trimming, the parse) and from <path>wasm/lib/compile.mjs</path>, with whatever only they used.</step>
+          <step>Delete or rewrite the tests of <path>test/compile.test.mjs</path> that expect a syntax warning; add one that a chart with a bad expression compiles and its evaluation raises <code>error.execution</code>.</step>
+          <step>iot-rules: its check, README and test (the hostile-upload cases that relied on the warning now expect the sandbox's report).</step>
+          <step><path>AGENTS.md</path> ("Layers and the resolver": the compile call that parses every expression) and the README.</step>
+        </work>
+        <done-when>
+          <check kind="grep"><code>git grep -n "vm.Script\|new Function\|ta_napi_shape" tinyactors-napi/src/compile.c tinyactors-napi/wasm/lib/compile.mjs</code> finds nothing.</check>
+          <check kind="test">The same chart with a syntax error gives the same diagnostics from Node's, the wasm package's and Python's compile calls and <code>tinyactors compile</code>.</check>
+          <check kind="command"><code>mise run examples iot-rules</code> under node and bun.</check>
         </done-when>
         <reruns>tinyactors-napi</reruns>
       </packet>
@@ -827,9 +845,10 @@
       <option n="1" recommended="yes">Decided (the maintainer, 2026-12-03). Change <code>ta_host_add_image</code> in place to take a struct with an optional <code>ta_buffer *error</code>, as <code>ta_host_create</code>'s environment has (<code>environment-&gt;error</code>), and give <code>chart_attach</code> a way to write a message (the datamodel environment's error buffer). Costs: a breaking change of one host call and its callers, and the vtable entry's contract.</option>
       <option n="2">Keep the status; each binding and the command line build the message by reading the image's chart datamodels (<code>ta_image_chart_datamodel</code>) after a refusal. Costs: the same text written in three places; module refusals (a missing import) cannot be named this way.</option>
     </question>
-    <question id="q-syntax-check" blocks="c3-scripts c5-modules-quickjs" status="open">
-      <ask>The proposal's surface table has Node's compile call parse an <code>"ecmascript"</code> chart's expressions "with QuickJS". Today it parses them with V8 (<code>new vm.Script</code>); nothing in core offers a syntax check of a chart without running it. Opportunity 7 proposes one in core, undecided.</ask>
-      <option n="1" recommended="yes">Keep V8's check for <code>"ecmascript"</code> charts in this ADR's packets (they are ECMAScript either way), the engine's own for <code>"node"</code>; take opportunity 7 as its own packet later, which then removes V8's check.</option>
+    <question id="q-syntax-check" blocks="c9-no-syntax-check" status="decided">
+      <ask>Why check syntax at compile time at all, when whatever is done must work in every binding, the wasm package and the command line (the maintainer, 2026-12-03)? The proposal's surface table has Node's compile call parse an <code>"ecmascript"</code> chart's expressions "with QuickJS". Today it parses them with V8 (<code>new vm.Script</code>); nothing in core offers a syntax check of a chart without running it. Opportunity 7 proposes one in core, undecided.</ask>
+      <option n="0" recommended="yes">Decided (the maintainer, 2026-12-03: "Drop it"). Drop the check: a compile call reports what core's compiler reports, the same in every binding and on the command line; a bad expression is its evaluation's <code>error.execution</code>, as SCXML says; a portable module's syntax error still refuses the attach everywhere (packet b3). Opportunity 7 can add a check in core later without undoing this. Packet <ref to="c9-no-syntax-check">c9</ref>.</option>
+      <option n="1">Keep V8's check for <code>"ecmascript"</code> charts in this ADR's packets (they are ECMAScript either way), the engine's own for <code>"node"</code>; take opportunity 7 as its own packet later, which then removes V8's check.</option>
       <option n="2">Build opportunity 7 now (a core entry that compiles every expression, script and module of a portable chart with QuickJS, running nothing) and make both bindings' compile calls use it. Costs: a new core call and its row in <path>boundary.md</path>, before phase C.</option>
     </question>
     <question id="q-realm-enum" blocks="a4-shared" status="decided">
@@ -882,7 +901,7 @@
     <candidate id="o7-engine-check" opportunity="7" needs="b3-load">
       <title>check and lint use the engine's parser</title>
       <serves>The application developer and agents.</serves>
-      <what>A core call compiles every expression, script and module of a portable chart (running nothing); <code>lint</code> resolves <code>pricing.totl</code> against the module's exports; the bindings' compile calls use it and V8's check of <code>"ecmascript"</code> goes. See <ref to="q-syntax-check">q-syntax-check</ref>.</what>
+      <what>A core call compiles every expression, script and module of a portable chart (running nothing); <code>lint</code> resolves <code>pricing.totl</code> against the module's exports; every binding's compile call, the wasm package and <code>tinyactors check</code> use it, for portable charts only (a runtime chart's engine is the application's). The bindings' own checks were dropped by packet <ref to="c9-no-syntax-check">c9</ref>. See <ref to="q-syntax-check">q-syntax-check</ref>.</what>
       <costs>A core call and its contract row.</costs>
     </candidate>
     <candidate id="o8-deterministic" opportunity="8" needs="c1-datamodels d1-datamodels">
