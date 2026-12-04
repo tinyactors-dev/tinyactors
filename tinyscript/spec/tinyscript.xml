@@ -1607,7 +1607,7 @@
     <decision id="d-web-platform" date="2026-12-04">Web-platform APIs that are pure computation are runtime built-ins, tested with the Web Platform Tests' data files where they exist: URL and URLSearchParams, TextEncoder and TextDecoder, atob and btoa, structuredClone, AbortController and AbortSignal, Headers, and Request and Response as values. Effectful APIs are host capabilities over tinyscript:host: fetch, timers, entropy for crypto, the file system and processes.</decision>
     <decision id="d-node-shims" date="2026-12-04">node:path is a pure shim. node:fs, node:os and node:child_process exist only in the corpus, as shims whose requests the transcripts answer; they are never shipped.</decision>
     <decision id="d-ratchet" date="2026-12-04">The corpus gate ratchets. It starts with the programs that pass once the first three everyday packets land, and from then on a program that passed may not fail again; the set only grows.</decision>
-    <decision id="d-release-later" date="2026-12-04">Release artifacts (an amalgamation, CLI binaries per target, a package of the imports for WebAssembly engines, the engine itself (compiler and interpreter) built as WebAssembly for browsers, a release repository) are recorded in this plan and built after the gates hold. Replacing QuickJS behind the ecmascript datamodel is an ADR of tinyactors, written later.</decision>
+    <decision id="d-release-later" date="2026-12-04">Release artifacts (an amalgamation, CLI binaries per target, a package of the imports for WebAssembly engines, the engine itself (compiler and interpreter) built as WebAssembly for browsers, a release repository) are recorded in this plan and built after the gates hold. Replacing QuickJS behind the ecmascript datamodel is an ADR of tinyactors, written later.</decision><decision id="d-thrown-reply" date="2026-12-04">A host reply may throw. Beside the reply [1, id, value], whose value the request returns, Tinyscript's wire gains [2, id, error], which the request throws: the error is a map with name and message (and any other fields), made an instance of the named built-in error class when there is one, else an Error with that name. The transcripts replay a thrown reply with it, and their envelope ([0, value] or [1, error], unwrapped by tests/lib/host.js) goes once it lands. Chosen over keeping the envelope as protocol because a host request that fails (a file not found, a refused payment, a failed fetch) is the ordinary case, and an embedder should not have to wrap every reply to say so.</decision>
 
     <gate id="g-instructions" kind="measure">On every workload, the existing eighteen and one per selected corpus workload (a zod parse, an xstate transition, AI SDK stream processing among them), Tinyscript retires fewer Callgrind instructions than the vendored QuickJS-ng inside prepared invocations, with identical results. Compilation and preparation are measured and reported separately.</gate>
     <gate id="g-memory" kind="measure">Resident bytes per session, idle and after one event, at a population of 10,000 and of 100,000, are at most QuickJS's for the same charts in the same SCXML host and harness. A hibernated session holds nothing in the engine.</gate>
@@ -1864,7 +1864,7 @@
           <check kind="suite">g-w3c holds, and test262's strict results do not regress.</check>
         </done-when>
       </packet>
-      <packet id="p1-errors" status="todo" after="p0-land">
+      <packet id="p1-errors" status="todo" after="p0-land" decisions="d-thrown-reply">
         <title>An uncaught exception says what and where</title>
         <covers feature="language:exceptions"/>
         <now>The CLI reports an uncaught exception as "uncaught exception".</now>
@@ -1872,10 +1872,10 @@
         <work>
           <step>Carry the throw site's source position with the exception.</step>
           <step>Format it in the CLI and expose it in the C API.</step>
-        <step>Distinguish, in the compiler's diagnostic, a construct outside the supported profile from a syntax error, so test262's negative parse tests pass only for the right reason.</step></work>
+        <step>Distinguish, in the compiler's diagnostic, a construct outside the supported profile from a syntax error, so test262's negative parse tests pass only for the right reason.</step><step>Read the thrown reply [2, id, error] of d-thrown-reply in the wire and the realm, throw it from the request, and replay the transcripts' thrown replies with it, removing their envelope.</step></work>
         <done-when>
           <check kind="test">An uncaught TypeError from a missing method prints its name, message, file, line and column.</check>
-        </done-when>
+        <check kind="test">A transcript whose reply throws a TypeError is caught as a TypeError on both engines, with no envelope in tests/lib/host.js.</check></done-when>
       </packet>
       <packet id="p1-runtime-compiler" status="todo" after="p1-sessions" gates="g-memory" decisions="d-runtime-compiler">
         <title>The compiler callable inside an invocation</title>

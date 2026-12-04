@@ -18,9 +18,15 @@ rules and how its plan is executed.
   its checks pass; mark it `status="done" landed="<commit>"` in a commit
   after the one that landed it, and update the README's table in the same
   commit (`validate.xq` refuses a table that differs from the plan).
-- **Decisions are not reopened.** A packet that cannot meet its checks as
-  written, two rules that conflict, or a gate that looks wrong goes to the
-  maintainer as a short numbered question with a recommendation.
+- **The coordinator decides, and documents** (the maintainer,
+  2026-12-04: "You make the decisions, just document them"). A packet
+  that cannot meet its checks as written, two rules that conflict, or a
+  gate that looks wrong is decided by the coordinator, who records it as
+  a `<decision>` in the plan, with the alternatives and why this one won,
+  and cites it from the packets it changes. Agents report such a choice
+  to the coordinator; they do not decide it in passing. Recorded
+  decisions are not reopened without new evidence, which the new decision
+  names.
 
 ## Executing the plan in one checkout
 
