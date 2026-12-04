@@ -24,9 +24,9 @@ static void ta_type(ta_writer *writer, ta_bytes arguments, uint8_t result)
     ta_write_byte(writer, 0x60);
     ta_write_unsigned(writer, (uint32_t)arguments.length);
     for (size_t index = 0; index < arguments.length; ++index)
-        ta_write_byte(writer, arguments.data[index] == TA_BIGINT ? TA_BOOLEAN : arguments.data[index]);
+        ta_write_byte(writer, ta_wasm_type(arguments.data[index]));
     ta_write_byte(writer, result == TA_VOID ? 0 : 1);
-    if (result != TA_VOID) ta_write_byte(writer, result == TA_BIGINT ? TA_BOOLEAN : result);
+    if (result != TA_VOID) ta_write_byte(writer, ta_wasm_type(result));
 }
 
 typedef struct {
@@ -93,7 +93,7 @@ static void ta_locals(ta_writer *writer, const ta_function *function)
     ta_write_unsigned(writer, function->local_count);
     for (uint32_t index = 0; index < function->local_count; ++index) {
         ta_write_byte(writer, 1);
-        ta_write_byte(writer, function->local_types[index] == TA_BIGINT ? TA_BOOLEAN : function->local_types[index]);
+        ta_write_byte(writer, ta_wasm_type(function->local_types[index]));
     }
 }
 

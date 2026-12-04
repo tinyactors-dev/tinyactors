@@ -85,6 +85,19 @@ cat > "$scratch/expected-choices" <<'OUTPUT'
 6
 7
 13
+8
+8
+9
+10
+10
+0
+0
+nan
+0
+3
+0
+5
+-inf
 OUTPUT
 "$binary" compile --out "$scratch/build/" tests/conditionals.js
 "$binary" run "$scratch/build/conditionals.wasm" > "$scratch/actual-choices"
@@ -92,6 +105,25 @@ cmp "$scratch/expected-choices" "$scratch/actual-choices"
 printf '%s\n' 'export function main() { return true ? 1 : false; }' > "$scratch/mixed.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/mixed.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'conditional branches require the same value representation' "$scratch/error"
+# A known Number removes its fallback and all associated imports, data and relocations.
+cat > "$scratch/erased.js" <<'SOURCE'
+export function main() {
+    return (0 ?? Date.now()) + (2 ?? later()) + (6 ?? (0n || 42n)) + later();
+}
+function later() { return 4; }
+SOURCE
+cat > "$scratch/plain.js" <<'SOURCE'
+export function main() { return 0 + 2 + 6 + later(); }
+function later() { return 4; }
+SOURCE
+"$binary" compile --out "$scratch/build/" "$scratch/erased.js"
+"$binary" compile --out "$scratch/build/" "$scratch/plain.js"
+cmp "$scratch/build/plain.wasm" "$scratch/build/erased.wasm"
+test "$("$binary" run "$scratch/build/erased.wasm")" = 12
+for expression in '0 ?? 1 || 2' '0 && 1 ?? 2' '0 ?? unknownName'; do
+    echo "export function main() { return $expression; }" > "$scratch/invalid.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
+done
 # Standalone (module (func (export "main") (result i32)
 #   i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor)).
 printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\014\001\012\000\101\005\101\002\164\101\003\163\013' > "$scratch/integer.wasm"

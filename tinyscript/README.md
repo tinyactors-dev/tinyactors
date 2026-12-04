@@ -93,9 +93,10 @@ distinguishes partial implementation, planned work, and deliberate exclusions.
 `build/reference.md`.
 
 The executable profile includes scalar numbers and booleans, local bindings,
-numeric expressions, conditional expressions, direct function calls, named imports, if/else, while,
+numeric expressions, conditional expressions, statically typed nullish coalescing,
+direct function calls, named imports, if/else, while,
 classic for loops, break and continue, and host output. Conditions use JavaScript
-truth conversion for Number, boolean, BigInt and undefined. Conditional branches
+truth conversion for Number, boolean, BigInt, null and undefined. Conditional branches
 and logical operands currently need matching representations. Only the selected
 branch runs and logical expressions preserve the selected operand. The compiler deliberately restricts argument and return
 representations, assignment, lexical shadowing, and decimal literals. The
