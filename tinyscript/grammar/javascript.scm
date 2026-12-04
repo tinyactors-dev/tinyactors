@@ -370,7 +370,7 @@
     (choice identifier array_pattern object_pattern))
 
   (rule array_pattern
-    (seq "[" (optional (seq pattern_element (repeat (seq "," (optional pattern_element))))) "]"))
+    (seq "[" (optional pattern_element) (repeat (seq "," (optional pattern_element))) "]"))
 
   (rule object_pattern
     (seq "{" (optional (seq pattern_property (repeat (seq "," (optional pattern_property))))) "}"))

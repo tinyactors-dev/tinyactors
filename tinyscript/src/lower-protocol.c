@@ -464,7 +464,7 @@ bool ta_build_own_value_driver(ta_program *program)
 }
 
 /* Invoke the already-read protocol method with its original receiver. */
-static void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t method)
+void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t method)
 {
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, method);
@@ -473,11 +473,12 @@ static void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t 
     ta_call_definition(body, TA_CALL_DISPATCH);
 }
 
-static void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint8_t kind, int32_t name)
+/* key is a tagged constant: a fixed field's string or a well-known symbol. */
+void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint64_t key)
 {
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
     ta_write_byte(&body->writer, TA_OP_I64_CONST);
-    ta_write_signed64(&body->writer, ta_tag_prefix(kind) | (uint32_t)name);
+    ta_write_signed64(&body->writer, key);
     ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
 }
 
@@ -500,7 +501,7 @@ bool ta_build_iterable_driver(ta_program *program)
     ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
     ta_write_byte(w, TA_OP_I64_CONST);
     ta_write_signed64(w, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_CAUSE);
-    ta_read_protocol_property(&body, 2, TA_STRING, TA_FIELD_CAUSE);
+    ta_read_protocol_property(&body, 2, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_CAUSE);
     ta_call_intrinsic(&body, TA_INTRINSIC_PROPERTY_WRITE);
     ta_write_byte(w, TA_OP_DROP);
     ta_write_byte(w, TA_OP_END);
@@ -510,23 +511,23 @@ bool ta_build_iterable_driver(ta_program *program)
     ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
     ta_write_byte(w, TA_OP_RETURN);
     ta_write_byte(w, TA_OP_END);
-    ta_read_protocol_property(&body, 0, TA_SYMBOL, TA_WELL_KNOWN_ITERATOR);
+    ta_read_protocol_property(&body, 0, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ITERATOR);
     ta_index_instruction(w, TA_OP_LOCAL_SET, method);
     ta_dispatch_no_arguments(&body, 0, method);
     ta_call_intrinsic(&body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, iterator);
-    ta_read_protocol_property(&body, iterator, TA_STRING, TA_FIELD_NEXT);
+    ta_read_protocol_property(&body, iterator, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_NEXT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, method);
     ta_empty_block(w, TA_OP_BLOCK);
     ta_empty_block(w, TA_OP_LOOP);
     ta_dispatch_no_arguments(&body, iterator, method);
     ta_call_intrinsic(&body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, step);
-    ta_read_protocol_property(&body, step, TA_STRING, TA_FIELD_DONE);
+    ta_read_protocol_property(&body, step, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
     ta_call_intrinsic(&body, TA_INTRINSIC_VALUE_TRUTH);
     ta_index_instruction(w, TA_OP_BR_IF, 1);
     ta_index_instruction(w, TA_OP_LOCAL_GET, 3);
-    ta_read_protocol_property(&body, step, TA_STRING, TA_FIELD_VALUE);
+    ta_read_protocol_property(&body, step, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
     ta_call_intrinsic(&body, TA_INTRINSIC_ARRAY_APPEND);
     ta_write_byte(w, TA_OP_DROP);
     ta_index_instruction(w, TA_OP_BR, 0);

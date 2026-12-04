@@ -1,0 +1,435 @@
+/* Lowering of binding patterns (ECMA-262 8.6.2, 14.3.3): object patterns
+ * read properties, array patterns drive the iterator protocol in guest
+ * code. The walk keeps its nesting on an explicit stack. */
+#include "compiler-internal.h"
+
+enum { TA_PATTERN_DEPTH = 32 };
+
+typedef struct {
+    uint32_t source; /* Local holding the value the pattern destructures. */
+    uint32_t iterator, next, done, step; /* An array pattern's iterator record; done is i32. */
+    uint32_t first_key, key_count; /* An object pattern's keys, kept for its rest. */
+    uint32_t resume; /* Token after the pattern's default; zero when it has none. */
+    bool array, rest, started, ended; /* ended: a rest element was the last one. */
+} ta_pattern_frame;
+
+typedef struct {
+    ta_pattern_frame frames[TA_PATTERN_DEPTH];
+    uint32_t keys[TA_MAX_LOCALS];
+    uint32_t depth, key_count;
+} ta_pattern_walk;
+
+/* The index of the bracket that closes the one at open. */
+uint32_t ta_pattern_close(const ta_tokens *source, uint32_t open)
+{
+    uint32_t depth = 0;
+    for (uint32_t i = open; i < source->count; ++i) {
+        ta_token token = source->tokens[i];
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if ((ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) && --depth == 0) return i;
+    }
+    return source->count;
+}
+
+bool ta_pattern_head(ta_token token)
+{
+    return ta_is(token, "[") || ta_is(token, "{");
+}
+
+void ta_dynamic_constant(ta_writer *writer, uint8_t kind)
+{
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, ta_tag_prefix(kind));
+}
+
+static void ta_is_undefined(ta_body *body, uint32_t slot)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    ta_dynamic_constant(&body->writer, TA_VOID);
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+}
+
+static bool ta_pattern_local(ta_reader *reader, ta_body *body, uint32_t *slot)
+{
+    *slot = ta_frame_local(body->function, TA_DYNAMIC);
+    return *slot != UINT32_MAX || ta_error(reader, "pattern exceeds local limit");
+}
+
+/* Whether the pattern opening at open has a rest element of its own. */
+static bool ta_has_rest(const ta_tokens *source, uint32_t open)
+{
+    uint32_t close = ta_pattern_close(source, open);
+    for (uint32_t i = open + 1; i < close; ++i) {
+        if (ta_is(source->tokens[i], "...")) return true;
+        if (ta_is(source->tokens[i], "(") || ta_pattern_head(source->tokens[i])) i = ta_pattern_close(source, i);
+    }
+    return false;
+}
+
+/* One iterator step into value: undefined once the iterator is done. */
+static void ta_iterator_step(ta_body *body, const ta_pattern_frame *frame, uint32_t value)
+{
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->done);
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_I64);
+    ta_box_value(body, TA_VOID);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_dispatch_no_arguments(body, frame->iterator, frame->next);
+    ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, frame->step);
+    ta_read_protocol_property(body, frame->step, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, frame->done);
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_I64);
+    ta_box_value(body, TA_VOID);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_read_protocol_property(body, frame->step, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+}
+
+/* The rest of the iterator's values, in a new array. */
+static bool ta_iterator_rest(ta_reader *reader, ta_body *body, const ta_pattern_frame *frame, uint32_t value)
+{
+    ta_writer *w = &body->writer;
+    uint32_t list = ta_frame_local(body->function, TA_ARRAY);
+    if (list == UINT32_MAX) return ta_error(reader, "pattern exceeds local limit");
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, list);
+    ta_empty_block(w, TA_OP_BLOCK);
+    ta_empty_block(w, TA_OP_LOOP);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->done);
+    ta_index_instruction(w, TA_OP_BR_IF, 1);
+    ta_dispatch_no_arguments(body, frame->iterator, frame->next);
+    ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, frame->step);
+    ta_read_protocol_property(body, frame->step, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, frame->done);
+    ta_index_instruction(w, TA_OP_BR_IF, 1);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, list);
+    ta_read_protocol_property(body, frame->step, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+    ta_write_byte(w, TA_OP_DROP);
+    ta_index_instruction(w, TA_OP_BR, 0);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, list);
+    ta_box_value(body, TA_ARRAY);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    return true;
+}
+
+/* GetIterator(source, sync) and the record's next method. */
+static bool ta_open_array(ta_reader *reader, ta_body *body, ta_pattern_frame *frame)
+{
+    if (!ta_pattern_local(reader, body, &frame->iterator) || !ta_pattern_local(reader, body, &frame->next) ||
+        !ta_pattern_local(reader, body, &frame->step)) return false;
+    frame->done = ta_frame_local(body->function, TA_BOOLEAN);
+    if (frame->done == UINT32_MAX) return ta_error(reader, "pattern exceeds local limit");
+    ta_writer *w = &body->writer;
+    ta_read_protocol_property(body, frame->source, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ITERATOR);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, frame->next);
+    ta_dispatch_no_arguments(body, frame->source, frame->next);
+    ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, frame->iterator);
+    ta_read_protocol_property(body, frame->iterator, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_NEXT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, frame->next);
+    return true;
+}
+
+/* IteratorClose when the pattern ends before the iterator does. */
+static bool ta_close_array(ta_reader *reader, ta_body *body, const ta_pattern_frame *frame)
+{
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->done);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->iterator);
+    if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = ta_text("return")})) return false;
+    ta_box_value(body, TA_STRING);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, frame->next);
+    ta_dynamic_constant(w, TA_VOID);
+    ta_write_byte(w, TA_OP_I64_NE);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->next);
+    ta_dynamic_constant(w, TA_NULL);
+    ta_write_byte(w, TA_OP_I64_NE);
+    ta_write_byte(w, TA_OP_I32_AND);
+    ta_empty_block(w, TA_OP_IF);
+    ta_dispatch_no_arguments(body, frame->iterator, frame->next);
+    ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
+    ta_write_byte(w, TA_OP_DROP);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    return true;
+}
+
+/* RequireObjectCoercible(source). */
+static bool ta_open_object(ta_reader *reader, ta_body *body, const ta_pattern_frame *frame)
+{
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->source);
+    ta_dynamic_constant(w, TA_VOID);
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->source);
+    ta_dynamic_constant(w, TA_NULL);
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_write_byte(w, TA_OP_I32_OR);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Cannot destructure undefined or null"))) return false;
+    ta_write_byte(w, TA_OP_END);
+    return true;
+}
+
+/* The object rest: a copy of the source's own enumerable properties
+ * without the keys the pattern named. */
+static void ta_object_rest(ta_body *body, const ta_pattern_walk *walk, const ta_pattern_frame *frame, uint32_t value)
+{
+    ta_writer *w = &body->writer;
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->source);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_SPREAD);
+    ta_box_value(body, TA_RECORD);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    for (uint32_t i = 0; i < frame->key_count; ++i) {
+        ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, walk->keys[frame->first_key + i]);
+        ta_integer(w, 1);
+        ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_DELETE);
+        ta_write_byte(w, TA_OP_DROP);
+    }
+}
+
+/* A property key of an object pattern, tagged on the operand stack. */
+static bool ta_pattern_key(ta_reader *reader, ta_body *body)
+{
+    ta_token key = ta_peek(reader);
+    if (ta_take(reader, "[")) {
+        uint8_t type = ta_compile_expression(reader, body);
+        if (!type || !ta_expect(reader, "]")) return false;
+        ta_box_value(body, type);
+        if (ta_object_type(type) || type == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_NAME);
+        return true;
+    }
+    if (ta_bigint_token(key)) {
+        if (!ta_emit_bigint(reader, body, key.text)) return false;
+        ta_box_value(body, TA_BIGINT);
+    } else if (key.kind == TA_LITERAL_NUMBER) {
+        double n;
+        if (!ta_parse_number(key.text, TA_NUMBER_SOURCE, &n)) return ta_error(reader, "invalid numeric property name");
+        ta_number_constant(&body->writer, n);
+        ta_box_value(body, TA_NUMBER);
+    } else if (key.kind == TA_WORD || key.kind == TA_LITERAL_STRING) {
+        if (!ta_emit_string(reader, body, key)) return false;
+        ta_box_value(body, TA_STRING);
+    } else return ta_error(reader, "expected a property name in an object pattern");
+    ++reader->position;
+    return true;
+}
+
+/* The token after the target at position: a name, or a nested pattern. */
+static uint32_t ta_target_end(const ta_reader *reader, uint32_t position)
+{
+    const ta_tokens *source = reader->source;
+    if (position < source->count && ta_pattern_head(source->tokens[position]))
+        return ta_pattern_close(source, position) + 1;
+    return position + 1;
+}
+
+/* Bind a name of a declaration's pattern to the value in its local. */
+static bool ta_bind_name(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
+{
+    ta_bytes name;
+    if (!ta_identifier(reader, &name)) return false;
+    if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
+        return ta_error(reader, "eval and arguments cannot be bound in strict code");
+    ta_writer *w = &body->writer;
+    if (bind.kind == TA_PATTERN_MODULE) {
+        const ta_module_binding *b = ta_own_binding(body->program, reader->source_index, name);
+        if (!b) return ta_error(reader, "missing module binding");
+        ta_index_instruction(w, TA_OP_LOCAL_GET, bind.source);
+        ta_index_instruction(w, TA_OP_GLOBAL_SET, b->index);
+        if (b->flag) {
+            ta_integer(w, 1);
+            ta_index_instruction(w, TA_OP_GLOBAL_SET, b->flag - 1);
+        }
+        return true;
+    }
+    if (bind.kind == TA_PATTERN_VAR) {
+        ta_binding location = {.name = name};
+        ta_binding *b = ta_var_target(reader, body, &location);
+        if (!b) return ta_error(reader, "var conflicts with a lexical binding");
+        if (b->cell) ta_index_instruction(w, TA_OP_LOCAL_GET, b->slot);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, bind.source);
+        ta_set_binding(body, b);
+        return true;
+    }
+    ta_binding *pending = ta_local(body, name);
+    bool predeclared = pending && pending->declaration == reader->position;
+    if ((pending && !predeclared) || ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
+        ta_equal(name, ta_text("console")) ||
+        (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
+        return ta_error(reader, "shadowing is outside the initial profile");
+    if (predeclared) {
+        if (pending->global) {
+            ta_index_instruction(w, TA_OP_LOCAL_GET, bind.source);
+            ta_integer(w, pending->slot);
+            ta_call_intrinsic(body, TA_INTRINSIC_INITIALIZE_LEXICAL);
+        } else {
+            ta_index_instruction(w, TA_OP_LOCAL_GET, pending->slot);
+            ta_index_instruction(w, TA_OP_LOCAL_GET, bind.source);
+            ta_call_intrinsic(body, TA_INTRINSIC_CELL_INIT);
+        }
+        return true;
+    }
+    if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
+    ta_binding *b = &body->bindings[body->binding_count++];
+    *b = (ta_binding){.name = name, .slot = bind.source, .type = TA_DYNAMIC, .writable = bind.kind != TA_PATTERN_CONST};
+    if (!ta_captured(body, name)) return true;
+    ta_index_instruction(w, TA_OP_LOCAL_GET, bind.source);
+    ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
+    return ta_store_cell_local(reader, body, b);
+}
+
+static bool ta_push_pattern(ta_reader *reader, ta_body *body, ta_pattern_walk *walk, ta_pattern_frame frame)
+{
+    if (walk->depth == TA_PATTERN_DEPTH) return ta_error(reader, "pattern nesting exceeds compiler workspace");
+    frame.array = ta_is(ta_peek(reader), "[");
+    frame.rest = !frame.array && ta_has_rest(reader->source, reader->position);
+    frame.first_key = walk->key_count;
+    ++reader->position;
+    walk->frames[walk->depth++] = frame;
+    ta_pattern_frame *top = &walk->frames[walk->depth - 1];
+    return top->array ? ta_open_array(reader, body, top) : ta_open_object(reader, body, top);
+}
+
+/* The value of one element or property into value, then its default. */
+static bool ta_pattern_element(ta_reader *reader, ta_body *body, ta_pattern_walk *walk, uint32_t *value)
+{
+    ta_pattern_frame *frame = &walk->frames[walk->depth - 1];
+    if (!ta_pattern_local(reader, body, value)) return false;
+    bool rest = ta_take(reader, "...");
+    if (frame->array) {
+        if (rest && !ta_iterator_rest(reader, body, frame, *value)) return false;
+        if (!rest) ta_iterator_step(body, frame, *value);
+    } else if (rest) {
+        ta_object_rest(body, walk, frame, *value);
+    } else {
+        uint32_t key_at = reader->position;
+        bool shorthand = ta_peek(reader).kind == TA_WORD && key_at + 1 < reader->source->count &&
+            !ta_is(reader->source->tokens[key_at + 1], ":");
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, frame->source);
+        if (!ta_pattern_key(reader, body)) return false;
+        if (frame->rest) {
+            uint32_t key;
+            if (!ta_pattern_local(reader, body, &key)) return false;
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, key);
+            walk->keys[walk->key_count++] = key;
+            ++frame->key_count;
+        }
+        ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, *value);
+        if (shorthand) reader->position = key_at;
+        else if (!ta_expect(reader, ":")) return false;
+    }
+    return true;
+}
+
+/* Evaluate the default after the target when the value is undefined, and
+ * return the token after it. */
+static bool ta_pattern_default(ta_reader *reader, ta_body *body, uint32_t value, uint32_t *after)
+{
+    uint32_t target = reader->position, end = ta_target_end(reader, target);
+    *after = end;
+    if (end >= reader->source->count || !ta_is(reader->source->tokens[end], "=")) return true;
+    ta_writer *w = &body->writer;
+    ta_is_undefined(body, value);
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_I64);
+    ++body->labels;
+    reader->position = end + 1;
+    ta_bytes initializing = body->initializing;
+    if (end == target + 1) body->initializing = reader->source->tokens[target].text;
+    uint8_t type = ta_compile_expression(reader, body);
+    body->initializing = initializing;
+    if (!type) return false;
+    ta_box_value(body, type);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    ta_write_byte(w, TA_OP_END);
+    --body->labels;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    *after = reader->position;
+    reader->position = target;
+    return true;
+}
+
+bool ta_bind_pattern(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
+{
+    ta_pattern_walk *walk = ta_allocate(body->program->scratch, sizeof *walk, _Alignof(ta_pattern_walk));
+    if (!walk) return ta_error(reader, "pattern exceeds compiler workspace");
+    walk->depth = walk->key_count = 0;
+    if (!ta_push_pattern(reader, body, walk, (ta_pattern_frame){.source = bind.source})) return false;
+    while (walk->depth) {
+        ta_pattern_frame *frame = &walk->frames[walk->depth - 1];
+        const char *close = frame->array ? "]" : "}";
+        if (frame->ended && !ta_is(ta_peek(reader), close)) return ta_error(reader, "a rest element must be last");
+        if (frame->started && !ta_is(ta_peek(reader), close) && !ta_expect(reader, ",")) return false;
+        frame->started = true;
+        if (ta_take(reader, close)) {
+            if (frame->array && !ta_close_array(reader, body, frame)) return false;
+            if (frame->resume) reader->position = frame->resume;
+            walk->key_count = frame->first_key;
+            --walk->depth;
+            continue;
+        }
+        if (frame->array && ta_is(ta_peek(reader), ",")) {
+            uint32_t hole;
+            if (!ta_pattern_local(reader, body, &hole)) return false;
+            ta_iterator_step(body, frame, hole);
+            continue;
+        }
+        uint32_t value, after;
+        bool rest = ta_is(ta_peek(reader), "...");
+        if (!ta_pattern_element(reader, body, walk, &value)) return false;
+        if (rest) {
+            uint32_t end = ta_target_end(reader, reader->position);
+            if ((!frame->array && ta_pattern_head(ta_peek(reader))) || (end < reader->source->count && ta_is(reader->source->tokens[end], "=")))
+                return ta_error(reader, "a rest element binds one name and has no default");
+            frame->ended = true;
+        }
+        if (!ta_pattern_default(reader, body, value, &after)) return false;
+        if (ta_pattern_head(ta_peek(reader))) {
+            if (!ta_push_pattern(reader, body, walk, (ta_pattern_frame){.source = value, .resume = after})) return false;
+            continue;
+        }
+        if (!ta_bind_name(reader, body, (ta_pattern_bind){value, bind.kind})) return false;
+        reader->position = after;
+    }
+    return true;
+}
+
+/* A declarator whose target is a pattern: the initializer, then the names. */
+bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind)
+{
+    uint32_t pattern = reader->position;
+    reader->position = ta_pattern_close(reader->source, pattern) + 1;
+    if (reader->position > reader->source->count) return ta_error(reader, "unterminated pattern");
+    (void)ta_annotation(reader, 0, NULL);
+    if (!ta_expect(reader, "=")) return false;
+    uint8_t type = ta_compile_expression(reader, body);
+    if (!type) return false;
+    ta_box_value(body, type);
+    uint32_t source;
+    if (!ta_pattern_local(reader, body, &source)) return false;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, source);
+    uint32_t after = reader->position;
+    reader->position = pattern;
+    if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, kind})) return false;
+    reader->position = after;
+    return true;
+}

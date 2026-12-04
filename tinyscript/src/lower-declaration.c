@@ -92,11 +92,12 @@ bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *binding)
  * functions. Validate every name before the first declaration becomes visible. */
 bool ta_prepare_script(ta_reader *r, ta_body *body)
 {
-    uint32_t first = body->binding_count, depth = 0;
+    uint32_t first = body->binding_count, depth = 0, pattern_close = 0;
     uint8_t modes[TA_MAX_LOCALS];
     for (uint32_t i = r->position; i < body->function->end; ++i) {
         ta_token name = r->source->tokens[i];
         uint32_t mode = 0;
+        if (!depth && name.lexical && ta_pattern_head(name)) pattern_close = ta_pattern_close(r->source, i);
         if (name.closure) {
             ta_lexical *fn = body->program->closures[name.closure - 1];
             if (!depth && fn->declaration) {
@@ -104,8 +105,9 @@ bool ta_prepare_script(ta_reader *r, ta_body *body)
                 name = (ta_token){.kind = TA_WORD, .text = fn->source.name};
             }
             i = fn->after - 1;
-        } else if (name.function_var) mode = TA_ENV_CHECK_VAR;
-        else if (!depth && name.lexical) mode = name.lexical == TA_LEXICAL_LET ? TA_ENV_CHECK_LET : TA_ENV_CHECK_CONST;
+        } else if (name.function_var && !ta_pattern_head(name)) mode = TA_ENV_CHECK_VAR;
+        else if ((!depth || i < pattern_close) && name.lexical && !ta_pattern_head(name))
+            mode = name.lexical == TA_LEXICAL_LET ? TA_ENV_CHECK_LET : TA_ENV_CHECK_CONST;
         else if (ta_is(name, "(") || ta_is(name, "[") || ta_is(name, "{")) ++depth;
         else if (ta_is(name, ")") || ta_is(name, "]") || ta_is(name, "}")) --depth;
         if (!mode) continue;
@@ -162,7 +164,7 @@ bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_base)
     for (uint32_t i = source->body; i < source->end; ++i) {
         ta_token name = tokens[i];
         if (name.closure) { i = body->program->closures[name.closure - 1]->after - 1; continue; }
-        if (!name.function_var) continue;
+        if (!name.function_var || ta_pattern_head(name)) continue;
         if (name.kind != TA_WORD || ta_is(name, "console"))
             return ta_error(reader, "unsupported var binding");
         ta_binding *b = ta_local(body, name.text);
@@ -227,6 +229,10 @@ ta_binding *ta_var_target(ta_reader *reader, ta_body *body, ta_binding *location
 bool ta_var_statement(ta_reader *reader, ta_body *body)
 {
     do {
+        if (ta_pattern_head(ta_peek(reader))) {
+            if (!ta_declare_pattern(reader, body, TA_PATTERN_VAR)) return false;
+            continue;
+        }
         ta_bytes name;
         if (!ta_identifier(reader, &name)) return false;
         ta_binding location = {.name = name};
@@ -251,11 +257,12 @@ bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scope)
 {
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     bool function_scope = reader->position == source->body;
-    uint32_t first = body->binding_count, depth = 0;
+    uint32_t first = body->binding_count, depth = 0, pattern_close = 0;
     for (uint32_t i = reader->position; i < reader->source->count && i < body->function->end; ++i) {
         ta_token token = reader->source->tokens[i];
         bool declaration = token.form == TA_FORM_DECLARATION && token.closure;
-        if (!depth && (declaration || token.lexical)) {
+        if (!depth && token.lexical && ta_pattern_head(token)) pattern_close = ta_pattern_close(reader->source, i);
+        else if ((!depth || i < pattern_close) && (declaration || token.lexical)) {
             ta_bytes name = declaration ? body->program->closures[token.closure - 1]->source.name :
                 token.text;
             if (function_scope && body->function->script) {
@@ -328,6 +335,8 @@ bool ta_scope_cells(ta_reader *reader, ta_body *body)
 
 static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
 {
+    if (ta_pattern_head(ta_peek(reader)))
+        return ta_declare_pattern(reader, body, writable ? TA_PATTERN_LET : TA_PATTERN_CONST);
     ta_bytes name;
     if (!ta_identifier(reader, &name)) return false;
     ta_binding *pending = ta_local(body, name);

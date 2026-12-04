@@ -202,6 +202,44 @@ static bool ta_parent_is(tinyparse_tree_cursor *cursor, const tinyparse_tree *tr
     return ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text(name));
 }
 
+typedef struct { uint32_t end, skip_start, skip_end; uint8_t lexical; bool function_var; } ta_pattern_names;
+
+static bool ta_pattern_skips(const ta_pattern_names *pattern, uint32_t start)
+{
+    return start >= pattern->skip_start && start < pattern->skip_end;
+}
+
+/* A function or class in a pattern's default has names of its own. */
+static bool ta_nested_scope(ta_bytes name)
+{
+    return ta_equal(name, ta_text("arrow_function")) || ta_equal(name, ta_text("function_expression")) ||
+           ta_equal(name, ta_text("function_declaration")) || ta_equal(name, ta_text("class_expression")) ||
+           ta_equal(name, ta_text("method_definition"));
+}
+
+/* The declarator or for-in/of binding target under the cursor binds a
+ * pattern: record the bytes its names lie in. */
+static uint32_t ta_pattern_end(const tinyparse_tree *tree, tinyparse_tree_cursor_storage storage)
+{
+    tinyparse_tree_cursor *target = (tinyparse_tree_cursor *)&storage;
+    tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(target));
+    if (!ta_equal((ta_bytes){symbol.pointer, symbol.length}, ta_text("binding_target")) &&
+        !tinyparse_tree_cursor_goto_first_child_by_field(target, (tinyparse_string){(const uint8_t *)"name", 4})) return 0;
+    if (!tinyparse_tree_cursor_goto_first_child(target)) return 0;
+    symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(target));
+    ta_bytes shape = {symbol.pointer, symbol.length};
+    if (!ta_equal(shape, ta_text("array_pattern")) && !ta_equal(shape, ta_text("object_pattern"))) return 0;
+    return tinyparse_tree_cursor_end_byte(target);
+}
+
+/* An identifier a pattern binds: a binding target's, or a shorthand property's. */
+static bool ta_pattern_name(tinyparse_tree_cursor_storage storage, const tinyparse_tree *tree)
+{
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    tinyparse_string field = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_field(cursor));
+    return ta_equal((ta_bytes){field.pointer, field.length}, ta_text("shorthand")) || ta_parent_is(cursor, tree, "binding_target");
+}
+
 /* Generic declarations are indexed by the lexical extent of the function
  * or type that owns the parsed parameter list. A default is not a bound.
  * Only a standalone named or inline record bound supplies a layout. */
@@ -298,11 +336,16 @@ static uint32_t ta_inferred_name(tinyparse_tree_cursor_storage storage, const ti
         else if (ta_equal(owner, ta_text("pair")) && ta_equal(role, ta_text("value"))) key = "key";
         else if (ta_equal(owner, ta_text("field_definition")) && ta_equal(role, ta_text("value"))) key = "property";
         else if (ta_equal(owner, ta_text("assignment_expression")) && ta_equal(role, ta_text("right"))) key = "left";
+        else if (ta_equal(owner, ta_text("pattern_property")) && ta_equal(role, ta_text("value"))) key = "shorthand";
+        /* A pattern element's or parameter's default names it after its binding target. */
+        else if ((ta_equal(owner, ta_text("pattern_element")) || ta_equal(owner, ta_text("formal_parameter"))) &&
+                 ta_equal(role, ta_text("value"))) key = "";
         else return 0;
         break;
     }
     ta_bytes field = ta_text(key);
-    if (!tinyparse_tree_cursor_goto_first_child_by_field(cur, (tinyparse_string){field.data, (uint32_t)field.length})) return 0;
+    if (field.length ? !tinyparse_tree_cursor_goto_first_child_by_field(cur, (tinyparse_string){field.data, (uint32_t)field.length}) :
+        !tinyparse_tree_cursor_goto_first_child(cur)) return 0;
     uint32_t begin = tinyparse_tree_cursor_start_byte(cur), end = tinyparse_tree_cursor_end_byte(cur);
     uint32_t lo = 0, hi = tokens->count;
     while (lo < hi) {
@@ -338,6 +381,10 @@ static bool ta_scan_one(ta_scan_operation operation)
     bool function_var = false;
     uint8_t lexical = TA_LEXICAL_NONE;
     uint32_t declarator_end = 0, statement_end = 0, case_colon = 0;
+    /* A declarator's pattern: each name it binds carries the declarator's
+     * let, const or var flag, not only its first token. Names a function or
+     * class in a default binds are that function's. */
+    ta_pattern_names pattern = {0};
     uint8_t try_clauses = 0;
     uint32_t depth = 0, function_start = 0, function_end = 0, inferred_name = 0;
     uint32_t class_end = 0, class_body = 0, class_element_end = 0, strict_class_end = 0;
@@ -411,6 +458,11 @@ static bool ta_scan_one(ta_scan_operation operation)
                         field_value = tinyparse_tree_cursor_start_byte(field);
                 }
             }
+        }
+        uint32_t node_start = tinyparse_tree_cursor_start_byte(cursor);
+        if (node_start < pattern.end && !ta_pattern_skips(&pattern, node_start) && ta_nested_scope(name)) {
+            pattern.skip_start = node_start;
+            pattern.skip_end = tinyparse_tree_cursor_end_byte(cursor);
         }
         uint8_t node = TA_FORM_NONE;
         if (ta_equal(name, ta_text("arrow_function"))) node = TA_FORM_ARROW;
@@ -536,6 +588,8 @@ static bool ta_scan_one(ta_scan_operation operation)
                                   ta_equal(parent_name, ta_text("variable_declaration_noterm"))) :
                                  ta_equal(parent_name, ta_text("for_in_of"))) function_var = true;
             }
+            if (tinyparse_tree_cursor_start_byte(cursor) >= pattern.end && (lexical || function_var))
+                pattern = (ta_pattern_names){ta_pattern_end(tree, storage), 0, 0, lexical, function_var};
         }
         if (ta_equal(name, ta_text("try_statement"))) {
             tinyparse_tree_cursor_storage direct = storage;
@@ -584,6 +638,10 @@ static bool ta_scan_one(ta_scan_operation operation)
             }
             if (output->count && output->tokens[output->count - 1].class_declaration)
                 token->lexical = TA_LEXICAL_LET;
+            if (start < pattern.end && !ta_pattern_skips(&pattern, start) && token->identifier && ta_pattern_name(storage, tree)) {
+                token->lexical = pattern.lexical;
+                token->function_var = pattern.function_var;
+            }
             class_end = class_body = class_element_end = 0;
             class_declaration = false;
             class_element_kind = 0;

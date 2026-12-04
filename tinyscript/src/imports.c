@@ -505,9 +505,51 @@ bool ta_add_module_step(ta_reader *r, ta_program *p, const ta_module_binding *bi
 /* Keep the grammar's expression span. A graph of primitive constants can
  * live entirely in the image. An observable initializer switches the graph
  * to ordered evaluation, with lexical bindings uninitialized on entry. */
+/* A module declarator whose target is a pattern: a binding per name, and
+ * one step that evaluates the initializer and binds them. */
+static bool ta_module_pattern(ta_reader *r, ta_program *p, const ta_module_binding *kind)
+{
+    uint32_t begin = r->position, end_offset = ta_peek(r).declarator_end;
+    uint32_t close = ta_pattern_close(r->source, begin);
+    for (uint32_t i = begin + 1; i < close; ++i) {
+        ta_token name = r->source->tokens[i];
+        if (!name.identifier || (!name.lexical && !name.function_var)) continue;
+        r->position = i;
+        if (ta_equal(name.text, ta_text("eval")) || ta_equal(name.text, ta_text("arguments")))
+            return ta_error(r, "eval and arguments cannot be bound in strict code");
+        const ta_module_binding *previous = ta_own_binding(p, r->source_index, name.text);
+        if (previous && kind->hoisted && previous->hoisted) continue;
+        if (previous || ta_find_function(p, r->source_index, name.text) != UINT32_MAX)
+            return ta_error(r, "duplicate module binding");
+        ta_module_binding *b = ta_allocate(p->scratch, sizeof *b, _Alignof(ta_module_binding));
+        if (!b) return ta_error(r, "module bindings exceed workspace");
+        *b = *kind;
+        b->name = name.text;
+        b->index = p->binding_count++;
+        b->type = TA_DYNAMIC;
+        b->bits = ta_tag_prefix(TA_VOID);
+        if (p->last_binding) p->last_binding->next = b;
+        else p->bindings = b;
+        p->last_binding = b;
+    }
+    r->position = close + 1;
+    (void)ta_annotation(r, 0, NULL);
+    if (!ta_expect(r, "=")) return false;
+    while (r->position < r->source->count && ta_peek(r).offset < end_offset) ++r->position;
+    p->evaluate_modules = true;
+    if (!ta_add_module_step(r, p, NULL, begin, r->position)) return false;
+    p->plans[r->source_index].last->pattern = true;
+    return true;
+}
+
 bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool exported, bool hoisted)
 {
     do {
+        if (ta_pattern_head(ta_peek(r))) {
+            ta_module_binding kind = {.writable = writable, .exported = exported, .source = r->source_index, .hoisted = hoisted};
+            if (!ta_module_pattern(r, p, &kind)) return false;
+            continue;
+        }
         ta_module_binding *b = ta_allocate(p->scratch, sizeof *b, _Alignof(ta_module_binding));
         if (!b) return ta_error(r, "module bindings exceed workspace");
         *b = (ta_module_binding){.writable = writable, .exported = exported, .source = r->source_index,
@@ -595,7 +637,7 @@ bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first)
             i = ta_token_at_byte(&at, name.class_end) - 1;
             continue;
         }
-        if (!name.function_var) continue;
+        if (!name.function_var || ta_pattern_head(name)) continue;
         at.position = i;
         if (name.kind != TA_WORD || !name.identifier) return ta_error(&at, "unsupported var binding");
         if (ta_equal(name.text, ta_text("eval")) || ta_equal(name.text, ta_text("arguments")))
