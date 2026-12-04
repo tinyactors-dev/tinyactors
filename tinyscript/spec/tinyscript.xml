@@ -169,7 +169,7 @@
     <feature name="Proxy" area="built-in" global-type="function" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
     <feature name="RangeError" area="built-in" global-type="function" error-kind="3" status="partial">Call or construct with an optional message and cause. Instances inherit a realm-specific prototype and carry the Error internal brand. Constructor objects as first-class values and stack capture remain open.</feature>
     <feature name="ReferenceError" area="built-in" global-type="function" error-kind="4" status="partial">Call or construct with an optional message and cause. Instances inherit a realm-specific prototype and carry the Error internal brand. Constructor objects as first-class values and stack capture remain open.</feature>
-    <feature name="Reflect" area="built-in" global-type="object" status="partial">Reflect.apply forwards a receiver and array-like arguments to an ordinary function. Reflect.ownKeys enumerates supported objects in ECMAScript property order. Additional internal methods and Proxy remain in scope.</feature>
+    <feature name="Reflect" area="built-in" global-type="object" status="partial">Reflect.apply and Reflect.construct consume array-like argument lists and preserve the specified receiver or newTarget. First-class get, has, ownKeys, getPrototypeOf and setPrototypeOf share the runtime's ordinary and array property operations. Additional internal methods and Proxy remain in scope.</feature>
     <feature name="RegExp" area="built-in" global-type="function" status="partial">Literal test calls lower to compact WASM automata for UTF-16 input and JavaScript coercion, with search, anchors, ASCII atoms, alternation and ASCII case folding. General RegExp objects, captures, backreferences, Unicode and stateful flags remain to implement.</feature>
     <feature name="Set" area="built-in" global-type="function" status="partial">Construction accepts null, undefined, another built-in Set, or a string iterated by Unicode code point. Membership uses SameValueZero in add, has and delete. Size and clear track live entries. Set objects have invocation-local identity. Keys, values and entries are live through compaction. User-defined iterables, set algebra and subclasses remain open.</feature>
     <feature name="SharedArrayBuffer" area="built-in" global-type="function" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
@@ -424,7 +424,11 @@
     <member path="Object.getOwnPropertySymbols" static-length="1" static-intrinsic="object_symbols" status="partial" evidence="tests/own-keys.ts">Returns only own symbol keys in creation order.</member>
     <member path="Reflect.apply" status="partial" evidence="tests/reflect-apply.ts">Calls a guest or native function with an explicit receiver and arguments from a data-property array or array-like object.</member>
     <member path="Reflect.construct" status="partial" evidence="tests/reflect-construct.js">Constructs a guest or Array with array-like data arguments and an optional distinct newTarget. Selects newTarget.prototype, preserves the target identity through nested arrows, and retains the native Array brand. First-class Reflect access, accessors and argument lists beyond the frame limit remain open.</member>
-    <member path="Reflect.ownKeys" status="partial" evidence="tests/own-keys.ts">Returns indices, other string keys and symbols, including non-enumerable own properties. Primitive receivers trap.</member>
+    <member path="Reflect.ownKeys" static-length="1" status="partial" evidence="tests/reflect-properties.js">Enumerates own string and symbol keys, including non-enumerable properties. Rejects primitive targets. Callable through a detached reference. Exotic property enumeration follows the corresponding object implementation.</member>
+    <member path="Reflect.get" static-length="2" status="partial" evidence="tests/reflect-properties.js">Reads inherited and own data, numeric indices and symbols. Built-in prototype, RegExp and collection size accessors use the optional receiver. Guest-defined accessors and Proxy traps remain open.</member>
+    <member path="Reflect.has" static-length="2" status="partial" evidence="tests/reflect-properties.js">Tests indexed, named and symbol properties along the ordinary or array prototype chain. Rejects primitive targets. Proxy traps remain open.</member>
+    <member path="Reflect.getPrototypeOf" static-length="1" status="partial" evidence="tests/reflect-properties.js">Returns the current ordinary or array prototype, including null. Rejects primitive targets. Complete intrinsic prototype families and Proxy traps remain open.</member>
+    <member path="Reflect.setPrototypeOf" static-length="2" status="partial" evidence="tests/reflect-properties.js">Changes ordinary or array prototype links and returns false for a cycle or the immutable Object.prototype. Primitive targets and invalid parent types throw. Exotic prototype families and Proxy traps remain open.</member>
     <member path="Object.create" static-length="2" static-intrinsic="object_create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null, ordinary object or Array as its prototype. The descriptors argument currently accepts only undefined.</member>
     <member path="Object.setPrototypeOf" static-length="2" static-intrinsic="object_set_prototype" status="partial" evidence="tests/mixed-prototypes.js">Ordinary objects and Arrays support mutable, mixed prototype chains and reject cycles with TypeError.</member>
     <member path="Object.getPrototypeOf" static-length="1" static-intrinsic="object_prototype" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the exact ordinary, Array or null prototype by identity.</member>
@@ -910,6 +914,11 @@
     <entry id="122" name="STATIC_OBJECT_PREVENTEXTENSIONS"/>
     <entry id="123" name="STATIC_REFLECT_ISEXTENSIBLE"/>
     <entry id="124" name="STATIC_REFLECT_PREVENTEXTENSIONS"/>
+    <entry id="125" name="STATIC_REFLECT_GET"/>
+    <entry id="126" name="STATIC_REFLECT_HAS"/>
+    <entry id="127" name="STATIC_REFLECT_OWNKEYS"/>
+    <entry id="128" name="STATIC_REFLECT_GETPROTOTYPEOF"/>
+    <entry id="129" name="STATIC_REFLECT_SETPROTOTYPEOF"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
