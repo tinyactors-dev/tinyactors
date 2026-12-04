@@ -287,7 +287,6 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);
 /* realm.c */
 ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_invocation *state, uint8_t expected,
                                             const ta_tinyscript_value *value);
-ta_tinyscript_status ta_cbor_write_text(ta_writer *out, ta_bytes units);
 ta_tinyscript_status ta_export_cbor(ta_tinyscript_invocation *realm, ta_binary64 value,
                                            ta_buffer *output, ta_buffer scratch);
 bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch, ta_tinyscript_collection *result);
@@ -795,6 +794,21 @@ static inline bool ta_hidden_field(ta_tinyscript_invocation *state, ta_record *r
 static inline uint32_t ta_integer_bits(double value)
 {
     return (uint32_t)(int32_t)value;
+}
+
+static inline ta_tinyscript_status ta_cbor_write_text(ta_writer *out, ta_bytes units)
+{
+    size_t n = 0;
+    for (size_t i = 0; i < units.length;) {
+        uint32_t cp = ta_next_codepoint(units, &i);
+        if (cp >= 0xd800 && cp <= 0xdfff) return TA_TINYSCRIPT_UNSUPPORTED;
+        unsigned width = cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+        if (width > SIZE_MAX - n) return TA_TINYSCRIPT_LIMIT;
+        n += width;
+    }
+    ta_cbor_head(out, TA_CBOR_TEXT, n);
+    if (out->failed || !ta_string_utf8(units, out->output)) return TA_TINYSCRIPT_LIMIT;
+    return TA_TINYSCRIPT_OK;
 }
 
 /* ToUint32 truncates before reducing modulo 2^32. Extract the low bits

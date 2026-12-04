@@ -552,21 +552,6 @@ ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *rea
     return status;
 }
 
-ta_tinyscript_status ta_cbor_write_text(ta_writer *out, ta_bytes units)
-{
-    size_t n = 0;
-    for (size_t i = 0; i < units.length;) {
-        uint32_t cp = ta_next_codepoint(units, &i);
-        if (cp >= 0xd800 && cp <= 0xdfff) return TA_TINYSCRIPT_UNSUPPORTED;
-        unsigned width = cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
-        if (width > SIZE_MAX - n) return TA_TINYSCRIPT_LIMIT;
-        n += width;
-    }
-    ta_cbor_head(out, TA_CBOR_TEXT, n);
-    if (out->failed || !ta_string_utf8(units, out->output)) return TA_TINYSCRIPT_LIMIT;
-    return TA_TINYSCRIPT_OK;
-}
-
 static ta_tinyscript_status ta_cbor_write_scalar(ta_tinyscript_invocation *state, ta_writer *out, ta_binary64 value)
 {
     uint8_t kind = ta_tag_kind(value.bits);
