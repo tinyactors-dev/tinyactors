@@ -256,17 +256,19 @@ describe('the tools: typed results, short text', () => {
     assert.equal((await s.tool(ann, 'save_news', { slug, markdown: note })).answer, 'refused');
     const saved = await s.tool(bob, 'save_news', { slug, markdown: note });
     assert.equal(saved.answer, 'saved');
-    assert.equal(saved.problems.length, 2);
-    assert.match(checked('save_news', saved), /^Saved hibernating-carts \[draft\] at revision [0-9a-f]{16}\.\n2 problems: line 24: the image cart-states.png is not uploaded/);
+    assert.equal(saved.problems.length, 3);
+    assert.match(checked('save_news', saved), /^Saved hibernating-carts \[draft\] at revision [0-9a-f]{16}\.\n3 problems: line 5: the mood image carts-at-rest.jpg is not uploaded/);
     // a draft is a maintainer's: anyone else sees no post
     assert.deepEqual((await s.tool(null, 'list_news')).posts, []);
     assert.equal((await s.tool(null, 'get_news', { slug })).answer, 'refused');
     assert.equal((await s.tool(ann, 'preview_news', { slug })).answer, 'refused');
     assert.equal((await s.tool(bob, 'list_news')).posts[0].state, 'draft');
     const png = (text) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(text)]);
-    for (const name of ['cart-states.png', 'memory-by-population.png']) {
-      const bytes = png(name);
-      const slot = await s.tool(bob, 'upload_news_image', { slug, name, type: 'image/png', size: bytes.length, sha256: sha(bytes) });
+    const jpeg = (text) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(text)]);
+    for (const name of ['cart-states.png', 'carts-at-rest.jpg', 'memory-by-population.png']) {
+      const type = name.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+      const bytes = type === 'image/jpeg' ? jpeg(name) : png(name);
+      const slot = await s.tool(bob, 'upload_news_image', { slug, name, type, size: bytes.length, sha256: sha(bytes) });
       assert.equal(slot.answer, 'upload.opened');
       const link = new URL(slot.uploadURL);
       assert.equal(link.pathname, `/api/news/${slug}/images/${name}`);

@@ -19,7 +19,7 @@ const IMAGE_MAX = 5 * 1024 * 1024;
 // The front matter a post has; anything else a note carries (Obsidian's
 // aliases, tags, cssclasses, and the `kind` older notes have: every post
 // is of the site's kind news) stays in the vault.
-const FIELDS = ["title", "description", "share_image", "draft"];
+const FIELDS = ["title", "description", "share_image", "mood_image", "draft"];
 
 class NewsError extends Error {}
 class StaleCache extends NewsError {}
@@ -89,6 +89,7 @@ const bracketed = (text) => String(text).replace(/([\\\[\]])/g, "\\$1");
  *   [[Hello, Falcon]] (a news note)  -> [Hello, Falcon](/news/hello-falcon/)
  *   [[Some other note]]              -> Some other note   (the site has no such page)
  *   share_image: "[[cat.png]]"       -> share_image: cat.png
+ *   mood_image: "[[forest.jpg]]"     -> mood_image: forest.jpg   (sent with the images, shown behind the post)
  *
  * Every problem is found before anything is sent, and reported at once.
  *
@@ -178,13 +179,15 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
     edit(link, isNews(target) ? `[${bracketed(label)}](/news/${slugFor(target)}/)` : label);
   }
 
-  if (typeof front.share_image === "string" && front.share_image.trim()) {
-    const ref = front.share_image.trim().replace(/^\[\[|\]\]$/g, "").split("|")[0];
+  // The images the front matter names: the share card's, and the mood image drawn behind the post.
+  for (const [key, what] of [["share_image", "the share image"], ["mood_image", "the mood image"]]) {
+    if (typeof front[key] !== "string" || !front[key].trim()) continue;
+    const ref = front[key].trim().replace(/^\[\[|\]\]$/g, "").split("|")[0];
     const target = EXTERNAL.test(ref) ? null : resolve(ref, file.path);
-    if (!target) problems.push(`share_image: cannot find "${ref}" in the vault`);
+    if (!target) problems.push(`${key}: cannot find "${ref}" in the vault`);
     else {
-      const name = attach(target, "the share image", 1);
-      if (name) front.share_image = name;
+      const name = attach(target, what, 1);
+      if (name) front[key] = name;
     }
   }
 
@@ -276,8 +279,8 @@ function planImport(entries, { folder, existing, parse, dump }) {
       )
     );
     const frontmatter = { slug: post.slug, ...front };
-    if (typeof frontmatter.share_image === "string" && names.has(frontmatter.share_image))
-      frontmatter.share_image = `[[${dir}/${frontmatter.share_image}]]`;
+    for (const key of ["share_image", "mood_image"])
+      if (typeof frontmatter[key] === "string" && names.has(frontmatter[key])) frontmatter[key] = `[[${dir}/${frontmatter[key]}]]`;
     plan.create.push({
       slug: post.slug,
       path,

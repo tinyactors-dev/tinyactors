@@ -518,6 +518,7 @@
         </xs:element>
         <xs:element ref="purpose" minOccurs="0"/>
         <xs:element ref="share" minOccurs="0"/>
+        <xs:element ref="mood" minOccurs="0"/>
         <xs:choice>
           <xs:sequence>
             <xs:element ref="hero"/>
@@ -559,6 +560,7 @@
       <xs:assert test="(: a section's kind differs from its page's :) every $kind in section/@kind satisfies $kind != string(purpose/@kind)"/>
       <xs:assert test="(: an image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(.//image) or (hero/published and (every $i in .//image satisfies matches($i/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$')))"/>
       <xs:assert test="(: a post's share image is one of the images it shows :) not(share) or share/@src = .//image/@src"/>
+      <xs:assert test="(: a mood image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(mood) or (hero/published and matches(mood/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$'))"/>
     </xs:complexType>
   </xs:element>
 
@@ -569,6 +571,20 @@
       page's own `image` blocks, whose `alt` it takes. Only a post has
       images, so only a post has one; a page without it is shared with
       its title and description alone.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="src" type="path" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="mood">
+    <xs:annotation><xs:documentation>
+      A post's mood image: a picture its writer chose to set the post's
+      tone, drawn behind the page, around the paper the post is printed
+      on. It says nothing the post does not say, so it has no alt text and
+      no place in the page's Markdown; a reader who cannot see it misses
+      nothing. `src` is an image of the post's own directory, which the
+      post need not show. Only a post has one.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:attribute name="src" type="path" use="required"/>

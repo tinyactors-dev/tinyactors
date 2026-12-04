@@ -5,6 +5,7 @@
   <description>A shop keeps a cart actor per visitor and hibernates the idle ones into SQLite: what that costs, and what we would change.</description>
   <purpose kind="news" for="tech-lead agent-platform workflow-tester"/>
   <share src="../images/news/hibernating-carts/memory-by-population.png"/>
+  <mood src="../images/news/hibernating-carts/carts-at-rest.jpg"/>
   <hero>
     <headline>Shopping carts that sleep between clicks</headline>
     <lede>Most carts in a shop sit idle while their visitor reads a product page. We kept one actor per cart and let the idle ones <em>hibernate</em>, to see what it costs.</lede>

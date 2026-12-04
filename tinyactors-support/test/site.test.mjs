@@ -44,6 +44,7 @@ function world() {
   const blobs = new MemoryBlobs({ secret: 's', base: 'https://support.test' });
   blobs.put('news/cart', Buffer.from('cart png'));
   blobs.put('news/memory', Buffer.from('memory png'));
+  blobs.put('news/mood', Buffer.from('mood jpg'));
   const live = {};
   const site = new Site({
     checkout: join(root, 'checkout'), remote: origin, blobs, cloudflareToken: 'cf-token',
@@ -60,7 +61,7 @@ function world() {
 const job = (writer = { login: 'bob', githubID: 502 }, markdown = NOTE) => ({
   slug: SLUG, action: 'publish', revision: 'r1', markdown, sections: [], title: 'Shopping carts that sleep between clicks',
   url: `https://tinyactors.dev/news/${SLUG}/`, day: '2026-12-04', author: writer, writer,
-  images: [{ name: 'cart-states.png', key: 'news/cart' }, { name: 'memory-by-population.png', key: 'news/memory' }],
+  images: [{ name: 'cart-states.png', key: 'news/cart' }, { name: 'memory-by-population.png', key: 'news/memory' }, { name: 'carts-at-rest.jpg', key: 'news/mood' }],
 });
 
 test('prepare writes the post, its images and its URL, builds and commits as the writer; push and deploy', async () => {
@@ -73,6 +74,7 @@ test('prepare writes the post, its images and its URL, builds and commits as the
   assert.match(xml, /<link to="guide-hibernation" section="a-store-and-a-bound">hibernation guide<\/link>/);
   assert.match(xml, /<author src="..\/images\/bob.jpg" href="https:\/\/github.com\/bob">bob<\/author>/);
   assert.equal(readFileSync(join(website, 'content', 'images', 'news', SLUG, 'cart-states.png'), 'utf8'), 'cart png');
+  assert.equal(readFileSync(join(website, 'content', 'images', 'news', SLUG, 'carts-at-rest.jpg'), 'utf8'), 'mood jpg', 'the mood image is written with the others');
   assert.equal(readFileSync(join(website, 'published-urls.txt'), 'utf8'), `/\n/guides/hibernation/\n/news/${SLUG}/\n`);
   assert.equal(git(join(w.root, 'checkout'), 'log', '-1', '--format=%an <%ae>|%cn|%s'),
     'bob <502+bob@users.noreply.github.com>|tinyactors-support|feat(website): news: Shopping carts that sleep between clicks');

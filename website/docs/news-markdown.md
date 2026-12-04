@@ -43,6 +43,7 @@ other change.
   <description>…</description>
   <purpose kind="news" for="tech-lead agent-platform workflow-tester"/>
   <share src="../images/news/NAME/IMAGE.png"/>          <!-- optional -->
+  <mood src="../images/news/NAME/IMAGE.jpg"/>           <!-- optional -->
   <hero>
     <headline>…</headline>
     <lede>…</lede>
@@ -104,6 +105,20 @@ one of the post's `<image>` blocks (the schema refuses another), whose
 the post is shared with its title and description alone: the site has
 no default card image. A share image of 1200 × 630 pixels is what the
 cards show uncropped.
+
+### `<mood>` (optional)
+
+Front matter `mood_image`, an image name of the post (`IMAGE.jpg`):
+`<mood src="../images/news/NAME/IMAGE.jpg"/>`, an image the writer chose
+to set the post's tone. The page draws it behind everything, filling the
+window, and lays the post on it as a sheet of paper: the image shows in
+the margins around the post and above it. It is decoration, so it has no
+alt text (the page hides it from screen readers) and it is not in the
+page's Markdown. The post need not show it as an `<image>` block; it is
+uploaded with the post's other images all the same. A wide image of at
+least 2400 × 1500 pixels, calm where the post's column sits, fills a
+large screen; keep it under the upload limit of 5 MB (a JPEG or a WebP
+of about 300 KB loads without holding up the post).
 
 ### `<hero>`
 
@@ -257,6 +272,7 @@ Markdown.
 | portrait under `content/images/` | schema, `author` | `(: a portrait from content/images :)` |
 | images from `content/images/news/NAME/`, only in a post | schema, `page` | `(: an image is a post's` |
 | the share image is one of the post's images | schema, `page` | `(: a post's share image is one of the images it shows` |
+| the mood image is from `content/images/news/NAME/`, only on a post | schema, `page` | `(: a mood image is a post's` |
 | links are https or name a page of the site | schema, `link`; build | `cvc-pattern-valid`; `a link to the page "x", which the site does not list` |
 | a post is served under `/news/` | build | `a post served at /x/, outside the news's path /news/` |
 | every image and portrait exists | `mise run test` | `…: no such file in the build` |
@@ -281,6 +297,7 @@ allows:
 title: Shopping carts that sleep between clicks
 description: "A shop keeps a cart actor per visitor and hibernates the idle ones into SQLite: what that costs, and what we would change."
 share_image: memory-by-population.png
+mood_image: carts-at-rest.jpg
 ---
 
 Most carts in a shop sit idle while their visitor reads a product page. We kept one actor per cart and let the idle ones *hibernate*, to see what it costs.

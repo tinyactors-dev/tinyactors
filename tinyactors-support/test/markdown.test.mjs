@@ -15,7 +15,7 @@ const fixture = (name) => readFileSync(new URL(`./fixtures/news/${name}`, import
 const EXAMPLE = {
   slug: 'hibernating-carts', date: '2026-12-04',
   author: { name: 'Dario Hamidi', src: '../images/dhamidi.jpg', href: 'https://github.com/dhamidi' },
-  images: { 'cart-states.png': {}, 'memory-by-population.png': {} },
+  images: { 'cart-states.png': {}, 'memory-by-population.png': {}, 'carts-at-rest.jpg': {} },
   sections: ['one-actor-per-cart', 'what-it-costs', 'what-we-would-change'],
   pages: { '/guides/hibernation/': 'guide-hibernation' },
 };
@@ -28,7 +28,18 @@ test('the example of news-markdown.md is the website\'s example post, byte for b
   // the fixture is the website's (test/news/), when the checkout has it
   const site = new URL('../../website/test/news/hibernating-carts.xml', import.meta.url);
   if (existsSync(site)) assert.equal(readFileSync(site, 'utf8'), first.xml);
-  assert.deepEqual(first.images, ['cart-states.png', 'memory-by-population.png']);
+  assert.deepEqual(first.images, ['cart-states.png', 'memory-by-population.png', 'carts-at-rest.jpg'], 'the mood image goes to the site too');
+});
+
+test('a mood image: an image of the post the post need not show, uploaded, drawn behind the page', () => {
+  const note = (mood) => `---\ntitle: Mood\ndescription: A post with a mood image.\nmood_image: ${mood}\n---\nLede.\n\n## Section\n\nText.\n`;
+  const ok = convert(note('Forest.JPEG'.toLowerCase()), { slug: 'mood', images: { 'forest.jpg': {} } });
+  assert.deepEqual(ok.problems, []);
+  assert.match(ok.xml, /^  <mood src="..\/images\/news\/mood\/forest.jpg"\/>$/m, 'a .jpeg is kept as .jpg');
+  assert.deepEqual(ok.images, ['forest.jpg']);
+  assert.deepEqual(convert(note('forest.jpg'), { slug: 'mood', images: {} }).problems.map((p) => [p.line, p.message]),
+    [[4, 'the mood image forest.jpg is not uploaded']]);
+  assert.match(convert(note('Big Forest.png'), { slug: 'mood', images: {} }).problems[0].message, /^mood_image Big Forest.png is not an image name/);
 });
 
 test('a first publish names its sections by their headings; a link to the site names its page only when the site has it', () => {
@@ -110,7 +121,7 @@ test('the share preview says what to fix', () => {
   const card = preview('x', { title: 'T'.repeat(61), description: 'Too short.', shareImage: 'a.png' }, {});
   assert.equal(card.ok, false);
   assert.deepEqual(card.fix.map((f) => f.split(' ')[0]), ['shorten', 'lengthen', 'upload']);
-  const checked = check('hibernating-carts', fixture('hibernating-carts.md'), { 'cart-states.png': { sha256: '1' }, 'memory-by-population.png': { sha256: '2' } });
+  const checked = check('hibernating-carts', fixture('hibernating-carts.md'), { 'cart-states.png': { sha256: '1' }, 'memory-by-population.png': { sha256: '2' }, 'carts-at-rest.jpg': { sha256: '3' } });
   assert.equal(checked.preview.ok, true);
   assert.equal(checked.preview.image.url, 'https://tinyactors.dev/assets/images/news/hibernating-carts/memory-by-population.png');
 });

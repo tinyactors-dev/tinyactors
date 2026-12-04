@@ -12,6 +12,7 @@
 //   description: A snapshot is now a file you can open without a host.
 //   slug: readable-snapshots          (else from the file name)
 //   share_image: inspector.png        (one of the post's images)
+//   mood_image: forest.jpg            (an image of the post, drawn behind the page)
 //   draft: false
 //   ---
 //   The first paragraph is the lede.
@@ -31,7 +32,7 @@
 //   - a list
 //   - of items
 
-export const FRONT_MATTER = ['title', 'description', 'slug', 'share_image', 'draft'];
+export const FRONT_MATTER = ['title', 'description', 'slug', 'share_image', 'mood_image', 'draft'];
 // Keys an older note may still have, which mean nothing now: skipped without a word.
 const IGNORED = ['kind'];
 // Every post is of the site's page kind news, and only a post is.
@@ -112,12 +113,12 @@ export function frontMatter(text) {
 }
 
 // The front matter's meaning: {title, description, slug, kind (always news), shareImage,
-// draft} and the problems with it. `fileSlug`: the slug from the note's name.
+// moodImage, draft} and the problems with it. `fileSlug`: the slug from the note's name.
 export function meta(fields, fileSlug, problems) {
   const get = (key) => (fields[key] ? fields[key].value : undefined);
   const line = (key) => (fields[key] ? fields[key].line : 1);
   const out = { title: get('title') || '', description: get('description') || '', slug: get('slug') || fileSlug || '',
-                kind: KIND, shareImage: get('share_image') || null, draft: false };
+                kind: KIND, shareImage: get('share_image') || null, moodImage: get('mood_image') || null, draft: false };
   if (!out.title) problems.push({ line: 1, message: 'the front matter needs a title' });
   else {
     inline(out.title, line('title'), problems, { em: true, code: true }, 'the title (the headline)');
@@ -140,6 +141,9 @@ export function meta(fields, fileSlug, problems) {
   if (out.shareImage !== null) out.shareImage = imageName(out.shareImage);
   if (out.shareImage !== null && !IMAGE_NAME.test(out.shareImage))
     problems.push({ line: line('share_image'), message: `share_image ${out.shareImage} is not an image name (lowercase words joined by "-", .png, .jpg or .webp)` });
+  if (out.moodImage !== null) out.moodImage = imageName(out.moodImage);
+  if (out.moodImage !== null && !IMAGE_NAME.test(out.moodImage))
+    problems.push({ line: line('mood_image'), message: `mood_image ${out.moodImage} is not an image name (lowercase words joined by "-", .png, .jpg or .webp)` });
   return out;
 }
 
@@ -334,7 +338,7 @@ function blocks(lines, start, problems) {
 // sections, kept by position, pages: {path: page id} of the site (a link
 // to one of them names the page)}.
 // Answers {meta, problems, xml (null with problems), images (the names it
-// shows, in order), sections (their ids)}.
+// shows, in order, then its mood image: what the site gets), sections (their ids)}.
 export function convert(text, options) {
   const opts = options || {};
   const problems = [];
@@ -415,6 +419,12 @@ export function convert(text, options) {
   sections.forEach((x) => { if (!x.blocks.length) problems.push({ line: x.line, message: 'a section with nothing under its heading' }); });
   if (m.shareImage !== null && IMAGE_NAME.test(m.shareImage) && shown.indexOf(m.shareImage) < 0)
     problems.push({ line: fm.fields.share_image ? fm.fields.share_image.line : 1, message: `share_image ${m.shareImage} is not one of the images the post shows` });
+  // The mood image is drawn behind the page, not shown in it: uploaded, and written with the post's images.
+  if (m.moodImage !== null && IMAGE_NAME.test(m.moodImage)) {
+    if (!Object.prototype.hasOwnProperty.call(uploaded, m.moodImage))
+      problems.push({ line: fm.fields.mood_image ? fm.fields.mood_image.line : 1, message: `the mood image ${m.moodImage} is not uploaded` });
+    if (shown.indexOf(m.moodImage) < 0) shown.push(m.moodImage);
+  }
   // each problem once (a paragraph's two HTML tags are one problem), in line order
   const unique = problems.filter((p, k) => problems.findIndex((q) => q.line === p.line && q.message === p.message) === k);
   problems.length = 0;
@@ -430,6 +440,7 @@ export function convert(text, options) {
     `  <description>${escapeXML(m.description)}</description>`,
     `  <purpose kind="${m.kind}" for="${AUDIENCES}"/>`,
     ...(m.shareImage ? [`  <share src="../images/news/${m.slug}/${m.shareImage}"/>`] : []),
+    ...(m.moodImage ? [`  <mood src="../images/news/${m.slug}/${m.moodImage}"/>`] : []),
     '  <hero>',
     `    <headline>${inline(m.title, 1, [], { em: true, code: true })}</headline>`,
     `    <lede>${lede}</lede>`,

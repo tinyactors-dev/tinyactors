@@ -2,6 +2,7 @@
 title: Shopping carts that sleep between clicks
 description: "A shop keeps a cart actor per visitor and hibernates the idle ones into SQLite: what that costs, and what we would change."
 share_image: memory-by-population.png
+mood_image: carts-at-rest.jpg
 ---
 
 Most carts in a shop sit idle while their visitor reads a product page. We kept one actor per cart and let the idle ones *hibernate*, to see what it costs.

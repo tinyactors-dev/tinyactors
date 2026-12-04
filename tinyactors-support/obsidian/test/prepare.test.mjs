@@ -59,6 +59,13 @@ test("the same image twice is sent once; the share image is one of the images", 
   assert.match(out.markdown, /^share_image: "a\.png"$/m);
 });
 
+test("the mood image is sent with the images though the post does not show it, by the name the site keeps", () => {
+  const out = run("News/x.md", front({ ...base, mood_image: '"[[art/Forest Floor.JPG]]"' }) + "\nText.\n", ["art/Forest Floor.JPG"]);
+  assert.deepEqual(out.images.map((image) => image.name), ["forest-floor.jpg"]);
+  assert.match(out.markdown, /^mood_image: "?forest-floor\.jpg"?$/m);
+  assert.throws(() => run("News/x.md", front({ ...base, mood_image: '"[[nowhere.jpg]]"' }) + "\nText.\n", []), /^Error: mood_image: cannot find "nowhere\.jpg" in the vault$/);
+});
+
 test("links to news notes become links to their posts; to other notes, their words", () => {
   const text = front(base) + "\nSee [[Hello, Falcon]], [[Diary|my diary]] and [the docs](https://tinyactors.dev/docs/).\n";
   const out = run("News/x.md", text, ["News/Hello, Falcon.md", "Diary.md"]);
@@ -101,8 +108,8 @@ test("a stale metadata cache is noticed, not trusted", () => {
 
 test("import: the site's posts as notes, images by vault path, slug written down, existing notes left alone", () => {
   const posts = [
-    { slug: "core-0-6", markdown: '---\ntitle: "Core 0.6.0"\ndescription: "d"\nshare_image: "chart.png"\n---\n\nText ![A \\[chart\\]](chart.png) and `![x](chart.png)`.\n',
-      images: [{ name: "chart.png", url: "https://tinyactors.dev/images/news/core-0-6/chart.png" }] },
+    { slug: "core-0-6", markdown: '---\ntitle: "Core 0.6.0"\ndescription: "d"\nshare_image: "chart.png"\nmood_image: "dusk.jpg"\n---\n\nText ![A \\[chart\\]](chart.png) and `![x](chart.png)`.\n',
+      images: [{ name: "chart.png", url: "https://tinyactors.dev/images/news/core-0-6/chart.png" }, { name: "dusk.jpg", url: "https://tinyactors.dev/images/news/core-0-6/dusk.jpg" }] },
     { slug: "old", markdown: '---\ntitle: "Old"\n---\n\nOld.\n', images: [] }
   ];
   const plan = planImport(posts, { folder: "News/", existing: (slug) => slug === "old", parse, dump });
@@ -112,8 +119,10 @@ test("import: the site's posts as notes, images by vault path, slug written down
   assert.equal(note.path, "News/Core 0.6.0.md");
   assert.match(note.content, /^slug: "core-0-6"$/m);
   assert.match(note.content, /^share_image: "\[\[News\/attachments\/core-0-6\/chart\.png\]\]"$/m);
+  assert.match(note.content, /^mood_image: "\[\[News\/attachments\/core-0-6\/dusk\.jpg\]\]"$/m);
   assert.match(note.content, /Text !\[\[News\/attachments\/core-0-6\/chart\.png\|A \[chart\]\]\] and `!\[x\]\(chart\.png\)`\./);
-  assert.deepEqual(note.images, [{ url: "https://tinyactors.dev/images/news/core-0-6/chart.png", path: "News/attachments/core-0-6/chart.png" }]);
+  assert.deepEqual(note.images, [{ url: "https://tinyactors.dev/images/news/core-0-6/chart.png", path: "News/attachments/core-0-6/chart.png" },
+    { url: "https://tinyactors.dev/images/news/core-0-6/dusk.jpg", path: "News/attachments/core-0-6/dusk.jpg" }]);
 });
 
 test("an imported note prepared again is the post it came from", () => {

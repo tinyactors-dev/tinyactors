@@ -66,6 +66,7 @@ tokens.
 | Import posts from the site | Makes a note, and downloads the images, for every post on the server that the vault does not have. It never overwrites a note. |
 | Insert image | Inserts an image from the device or the vault, with the alt text it asks for, as `![[image|alt]]` on a line of its own. |
 | Set share image | Sets `share_image` in the front matter: the picture a shared link shows. |
+| Set mood image | Sets `mood_image` in the front matter: a picture drawn behind the post on the site, the post on paper above it. The post need not show it; it is sent with the post's images. |
 | Sign in, Sign out | Above. |
 | Check for a new version of this plugin, Go back to the previous version | The updater, below. |
 
@@ -105,7 +106,7 @@ model from the server's post and the publication actor's progress, and
 `src/core.js` turns the note into the Markdown the server takes
 (`prepare`). It changes nothing in the vault.
 
-- **Front matter.** `title`, `description` (required), `share_image`,
+- **Front matter.** `title`, `description` (required), `share_image`, `mood_image`,
   `draft`. Every post is of the site's page kind news, which people write:
   no limits on the words of a heading or the sentences of a paragraph. A
   `kind` an older note has stays in the vault and is not sent. The slug is `slug` if it is set,

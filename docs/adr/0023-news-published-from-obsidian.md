@@ -78,7 +78,13 @@ Following [docs/roles.md](../roles.md):
    becomes News.
 2. **A post's images** are `website/content/images/news/<slug>/<name>`
    (png, jpg or webp), each with its alt text; a post's share image is
-   one of them, or the site's default card.
+   one of them, or the site's default card. (Amended 2026-12-04: a post
+   may also name a mood image, front matter `mood_image`, `<mood>` in
+   the site's XML: an image of its directory, without alt text, that the
+   post need not show, drawn behind the page with the post on paper above
+   it. The maintainer: "I would like the option to specify a
+   background/mood image per news post", made by hand for now. It is the
+   one exception to the design system's flat-paper backgrounds.)
 3. **Markdown becomes the site's XML at publish, in tinyactors-support**
    (`lib/news/`), one total, deterministic conversion over the subset the
    site's schema can say. Front matter: `title`, `description`, `slug`

@@ -102,6 +102,7 @@ class NewsPlugin extends obsidian.Plugin {
       ["import-posts", "Import posts from the site", { callback: () => this.importPosts() }],
       ["insert-image", "Insert image", { editorCallback: (editor, view) => this.insertImage(editor, view.file) }],
       ["set-share-image", "Set share image", { checkCallback: (checking) => this.withNote(checking, (file) => this.setShareImage(file)) }],
+      ["set-mood-image", "Set mood image", { checkCallback: (checking) => this.withNote(checking, (file) => this.setMoodImage(file)) }],
       ["sign-in", "Sign in", { callback: () => this.signIn() }],
       ["sign-out", "Sign out", { callback: () => this.logins().then((login) => login.signOut()) }],
       ["check-for-updates", "Check for a new version of this plugin", { callback: () => (this.updater ? this.updater.check() : new obsidian.Notice("The updater is not running.")) }],
@@ -570,6 +571,16 @@ class NewsPlugin extends obsidian.Plugin {
       front.share_image = `[[${file.path}]]`;
     });
     new obsidian.Notice(`Share image set to ${file.name}.`);
+  }
+
+  // The mood image: drawn behind the post on the site, the post on paper above it.
+  async setMoodImage(note) {
+    const file = await this.pickImage(note);
+    if (!file) return;
+    await this.app.fileManager.processFrontMatter(note, (front) => {
+      front.mood_image = `[[${file.path}]]`;
+    });
+    new obsidian.Notice(`Mood image set to ${file.name}.`);
   }
 
   // -- the plugin's own files ----------------------------------------------------------

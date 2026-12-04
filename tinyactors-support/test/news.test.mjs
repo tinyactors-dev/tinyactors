@@ -16,7 +16,7 @@ function ask(s, event, data, caller = bob) {
 async function image(s, name, bytes = Buffer.from(`png bytes of ${name}`)) {
   const key = `news/${SLUG}/${sha(bytes)}`;
   s.blobs.put(key, bytes);
-  return ask(s, 'news.image', { slug: SLUG, name, sha256: sha(bytes), size: bytes.length, type: 'image/png', key });
+  return ask(s, 'news.image', { slug: SLUG, name, sha256: sha(bytes), size: bytes.length, type: name.endsWith('.jpg') ? 'image/jpeg' : 'image/png', key });
 }
 
 test('a post: saved with its problems, its images, published through the press, then taken off', async () => {
@@ -24,10 +24,11 @@ test('a post: saved with its problems, its images, published through the press, 
   let r = await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
   assert.equal(r.event, 'news.saved');
   assert.equal(r.data.state, 'draft');
-  assert.deepEqual(r.data.problems.map((p) => p.message), ['the image cart-states.png is not uploaded', 'the image memory-by-population.png is not uploaded']);
+  assert.deepEqual(r.data.problems.map((p) => p.message), ['the mood image carts-at-rest.jpg is not uploaded', 'the image cart-states.png is not uploaded', 'the image memory-by-population.png is not uploaded']);
   const first = r.data.revision;
   r = await image(s, 'cart-states.png');
   assert.equal(r.event, 'news.image.saved');
+  r = await image(s, 'carts-at-rest.jpg');
   r = await image(s, 'memory-by-population.png');
   assert.deepEqual(r.data.problems, []);
   assert.notEqual(r.data.revision, first);
@@ -86,7 +87,7 @@ test('only maintainers of tinyactors-dev/tinyactors write news; a publish names 
 
 test('the press: one build at a time, what comes meanwhile folded into the next', async () => {
   const s = await stack();
-  const post = (slug) => NOTE.replace(/!\[[^\n]*\n/g, '').replace('share_image: memory-by-population.png\n', '').replace(/^title: .*$/m, `title: Post ${slug}`);
+  const post = (slug) => NOTE.replace(/!\[[^\n]*\n/g, '').replace('share_image: memory-by-population.png\n', '').replace('mood_image: carts-at-rest.jpg\n', '').replace(/^title: .*$/m, `title: Post ${slug}`);
   const revisions = {};
   for (const slug of ['a-post', 'b-post', 'c-post']) {
     const r = await ask(s, 'news.save', { slug, markdown: post(slug) });
@@ -114,6 +115,7 @@ test('a failed build: the post is failed with the build\'s problems; a deploy is
   const s = await stack();
   const r = await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
   await image(s, 'cart-states.png');
+  await image(s, 'carts-at-rest.jpg');
   const last = await image(s, 'memory-by-population.png');
   s.site.faults.build = [{ slug: SLUG, line: 0, message: 'cvc-assertion: at most five sentences' }];
   await ask(s, 'news.publish', { slug: SLUG, revision: last.data.revision });
@@ -140,6 +142,7 @@ test('a rebuild spawns every post again from the catalog', async () => {
   const s = await stack();
   await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
   await image(s, 'cart-states.png');
+  await image(s, 'carts-at-rest.jpg');
   const last = await image(s, 'memory-by-population.png');
   await ask(s, 'news.publish', { slug: SLUG, revision: last.data.revision });
   await s.idle();

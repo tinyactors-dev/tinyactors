@@ -15,6 +15,7 @@ import { stack, sha } from './stack.mjs';
 
 const NOTE = readFileSync(new URL('./fixtures/news/hibernating-carts.md', import.meta.url), 'utf8');
 const SLUG = 'hibernating-carts';
+const jpeg = (text) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(text)]);
 const png = (text) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(text)]);
 
 describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
@@ -57,10 +58,12 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
       r = await api('PUT', `/api/news/${SLUG}/images/${name}`, { token: bob, body: png(name), type: 'image/png' });
       assert.equal(r.status, 200, JSON.stringify(r.value));
     }
+    r = await api('PUT', `/api/news/${SLUG}/images/carts-at-rest.jpg`, { token: bob, body: jpeg('carts-at-rest.jpg'), type: 'image/jpeg' });
+    assert.equal(r.status, 200, JSON.stringify(r.value));
     // the same bytes again: the same revision
     const again = await api('PUT', `/api/news/${SLUG}/images/cart-states.png`, { token: bob, body: png('cart-states.png'), type: 'image/png' });
     assert.equal(again.value.revision, r.value.revision);
-    assert.equal(again.value.images.length, 2);
+    assert.equal(again.value.images.length, 3);
     assert.equal(again.value.images[0].key, undefined, 'no blob key leaves the server');
     const preview = await api('GET', `/api/news/${SLUG}/preview`, { token: bob });
     assert.equal(preview.value.ok, true);

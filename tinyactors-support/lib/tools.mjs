@@ -260,7 +260,7 @@ export const TOOLS = {
     description: 'A post\'s share card by the site\'s rules (title, a description a search result does not cut, an image), and what to fix',
     input: object({ slug: text('the post') }, ['slug']) },
   save_news: { access: 'maintainer',
-    description: 'Save a news post\'s draft: Markdown with front matter (title, description, kind, share_image, draft). ' +
+    description: 'Save a news post\'s draft: Markdown with front matter (title, description, kind, share_image, mood_image, draft). ' +
       'Answers its problems, each with its line, its share preview and its revision; the same Markdown again changes nothing',
     input: object({ slug: text('the post: lowercase words joined by "-"'), markdown: text('the whole note, front matter first') }, ['slug', 'markdown']) },
   upload_news_image: { access: 'maintainer',

@@ -362,7 +362,7 @@ example_posts.each do |file|
   failures << "#{where}: not valid:\n#{out}" unless ok
   failures << "#{where}: its id is not news-#{name}" unless text[/<page\b[^>]*\bid="([^"]+)"/, 1] == "news-#{name}"
   failures << "#{where}: its path is not /news/#{name}/" unless text[/<page\b[^>]*\bpath="([^"]+)"/, 1] == "/news/#{name}/"
-  text.scan(/<(?:author|image|share)\b[^>]*\ssrc="([^"]+)"/).flatten.uniq.each do |src|
+  text.scan(/<(?:author|image|share|mood)\b[^>]*\ssrc="([^"]+)"/).flatten.uniq.each do |src|
     failures << "#{where}: #{src}: no such file" unless file.dirname.join(src).file?
   end
 end
@@ -378,6 +378,7 @@ unless example_posts.empty?
       else
         failures << "test/news/#{name}.xml: no og:image" unless html.read.include?(%(<meta property="og:image" content="#{origin}/assets/images/news/#{name}/))
         failures << "test/news/#{name}.xml: no image in its page" unless html.read.include?(%(<img src="/assets/images/news/#{name}/))
+        failures << "test/news/#{name}.xml: no mood image behind its page" unless html.read.include?(%(<div class="mood" aria-hidden="true"><img src="/assets/images/news/#{name}/))
       end
       failures << "test/news/#{name}.xml: not on the news page" unless list.include?(%(href="/news/#{name}/"))
       failures << "test/news/#{name}.xml: not in the news's feed" unless feed.include?(%(#{origin}/news/#{name}/))

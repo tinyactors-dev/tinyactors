@@ -55,7 +55,7 @@ test("the bundle loads in Obsidian's place and registers every command", async (
   assert.equal(typeof handlers["tinyactors-news"], "function");
   assert.deepEqual(commands.sort(), [
     "cancel-publishing", "check-for-updates", "go-back", "import-posts", "insert-image", "new-post", "open-news-panel", "open-on-site",
-    "publish-note", "set-share-image", "sign-in", "sign-out", "unpublish-note"
+    "publish-note", "set-mood-image", "set-share-image", "sign-in", "sign-out", "unpublish-note"
   ]);
   assert.equal(plugin.settings.newsFolder, "News");
   assert.equal(plugin.settings.server, "https://mcp.tinyactors.dev");

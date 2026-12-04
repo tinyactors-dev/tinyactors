@@ -277,7 +277,12 @@
       <!-- A page that is one application fills the window: its body has the class style/site.css lays out as an app page. -->
       <body>
         <xsl:if test="s:app"><xsl:attribute name="class">page--app</xsl:attribute></xsl:if>
+        <!-- A post's mood image (<mood>): drawn behind the page, the post printed on paper above it. -->
+        <xsl:if test="s:mood"><xsl:attribute name="class">page--mood</xsl:attribute></xsl:if>
         <a class="skip" href="#main">Skip to content</a>
+        <xsl:for-each select="s:mood">
+          <div class="mood" aria-hidden="true"><img src="{f:image-path(@src)}" alt="" decoding="async" fetchpriority="low"/></div>
+        </xsl:for-each>
         <xsl:call-template name="header">
           <xsl:with-param name="current" select="."/>
         </xsl:call-template>
