@@ -16,9 +16,10 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 | Numeric loop with a helper | 62,700,827 | 156,179,616 | 236,884,502 | 59.9% |
 | Branching reconnect policy | 194,701,085 | 328,454,104 | 576,553,938 | 40.7% |
 | Clamp a retry deadline with Math.min/max | 27,598,912 | 95,503,891 | 155,639,725 | 71.1% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,181,174 | 20,179,998 | 24,810,940 | 69.4% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,181,174 | 20,180,006 | 24,810,932 | 69.4% |
 | Append status lines and branch from a saved header | 1,881,969 | 2,601,207 | 3,445,453 | 27.7% |
-| Deduplicate message IDs within each batch | 31,679,637 | 35,740,056 | 93,969,300 | 11.4% |
+| Deduplicate message IDs within each batch | 31,795,431 | 35,740,056 | 93,969,284 | 11.0% |
+| Track the last offset for each of 64 partitions | 12,568,132 | 13,125,413 | 39,035,131 | 4.2% |
 
 ## Reproduce
 
@@ -52,7 +53,13 @@ is 50,035,066. Its driver includes the final yield and terminal return, caches
 QuickJS iterator methods and property atoms, and uses each engine’s public C
 API. The fragments workload appends 2,048 status lines and retains the header
 after line 32. Appending to the saved header preserves the full report. Its
-length checksum is 12,675.
+length checksum is 12,675. The offsets workload sees the same offset twice
+for each partition and accepts 6,400 deliveries. On its initial hash-table
+implementation, Tinyscript executed 15,968,248 instructions. Consecutive
+numeric keys now index the value array directly. When a key breaks that
+ordering, the runtime builds the ordered hash table from the existing entries.
+For strict equality with a known Number, the compiler uses the fact that all
+non-number tags have NaN bit patterns and emits a WASM floating comparison.
 
 These counts describe warm invocation on these workloads. Startup, general
 JavaScript objects, collection pauses and SCXML workloads remain unmeasured.

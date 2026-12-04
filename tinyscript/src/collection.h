@@ -20,16 +20,25 @@ typedef struct {
 
 typedef struct {
     uint32_t *buckets;
+    uint64_t *values; /* Allocated only for Map. Indexed alongside entries. */
+    bool mapped;
+    bool dense; /* Entries 0..size-1, in insertion order. Only values exist. */
     ta_key_entry *entries;
     uint32_t capacity;
     uint32_t used;
     uint32_t size;
-} ta_ordered_set;
+} ta_ordered_table;
 
-bool ta_set_copy(ta_ordered_set *empty, const ta_ordered_set *source, ta_arena *arena);
-bool ta_set_add(ta_ordered_set *set, const ta_key *key, ta_arena *arena);
-bool ta_set_has(const ta_ordered_set *set, const ta_key *key);
-bool ta_set_delete(ta_ordered_set *set, const ta_key *key);
-void ta_set_clear(ta_ordered_set *set);
+typedef struct { ta_key key; uint64_t value; } ta_map_pair;
+
+bool ta_map_put(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena);
+/* -1 on allocation failure, otherwise the JavaScript deletion result. */
+int ta_map_delete(ta_ordered_table *map, const ta_key *key, ta_arena *arena);
+bool ta_map_get(const ta_ordered_table *map, const ta_key *key, uint64_t *value);
+bool ta_set_copy(ta_ordered_table *empty, const ta_ordered_table *source, ta_arena *arena);
+bool ta_set_add(ta_ordered_table *set, const ta_key *key, ta_arena *arena);
+bool ta_set_has(const ta_ordered_table *set, const ta_key *key);
+bool ta_set_delete(ta_ordered_table *set, const ta_key *key);
+void ta_set_clear(ta_ordered_table *set);
 
 #endif

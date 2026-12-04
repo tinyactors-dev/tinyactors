@@ -66,6 +66,8 @@ test "$("$binary" run "$scratch/build/constant-number.wasm")" = 125
 test "$("$binary" run tests/numbers.js)" = 0
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/sets.js)" = 0
+"$binary" compile --out "$scratch/build/" tests/maps.ts
+test "$("$binary" run "$scratch/build/maps.wasm")" = 0
 "$binary" compile --out "$scratch/build/" tests/sets.js
 test "$("$binary" run "$scratch/build/sets.wasm")" = 0
 test "$("$binary" run examples/retry)" = 16
