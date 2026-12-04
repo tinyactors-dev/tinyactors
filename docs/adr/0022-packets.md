@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 2 done, 0 doing, 38 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 13 done, 0 doing, 27 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -23,19 +23,19 @@ Seven phases: core's QuickJS sessions (A), modules in the image (B), the Node an
 flowchart LR
   subgraph pa["A. QuickJS sessions in one context (core)"]
     a1_vendor["a1-vendor"]:::done
-    a2_globals["a2-globals"]:::todo
-    a3_state["a3-state"]:::todo
-    a4_shared["a4-shared"]:::todo
-    a5_lazy["a5-lazy"]:::todo
-    a6_prose["a6-prose"]:::todo
+    a2_globals["a2-globals"]:::done
+    a3_state["a3-state"]:::done
+    a4_shared["a4-shared"]:::done
+    a5_lazy["a5-lazy"]:::done
+    a6_prose["a6-prose"]:::done
   end
   subgraph pb["B. Portable modules in the image (core and the command line)"]
-    b1_image["b1-image"]:::todo
-    b2_compiler["b2-compiler"]:::todo
-    b3_load["b3-load"]:::todo
-    b4_module_state["b4-module-state"]:::todo
-    b5_attach_message["b5-attach-message"]:::todo
-    b6_cli["b6-cli"]:::todo
+    b1_image["b1-image"]:::done
+    b2_compiler["b2-compiler"]:::done
+    b3_load["b3-load"]:::done
+    b4_module_state["b4-module-state"]:::done
+    b5_attach_message["b5-attach-message"]:::done
+    b6_cli["b6-cli"]:::done
   end
   subgraph pc["C. @tinyactors/node and @tinyactors/wasm"]
     c1_datamodels["c1-datamodels"]:::todo
@@ -139,11 +139,11 @@ A portable chart's session costs about 240 B of QuickJS instead of a context, so
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
 | a1-vendor | ☑ done (9c13c47a) | The vendoring task applies quickjs.patch | `build(core)` |  |
-| a2-globals | ☐ todo | A session is a global object of the shared context | `perf(core)` | a1-vendor |
-| a3-state | ☐ todo | Blobs, migrations and snapshots write a session global | `refactor(core)!` | a2-globals |
-| a4-shared | ☐ todo | REALM_AUTO becomes REALM_SHARED, and --realm shared | `refactor(core)!` | a2-globals |
-| a5-lazy | ☐ todo | QuickJS's runtime is made at the first chart attached | `perf(core)` | a2-globals |
-| a6-prose | ☐ todo | The datamodel's documentation describes session globals | `docs(core)` | a3-state a4-shared a5-lazy |
+| a2-globals | ☑ done (59630239) | A session is a global object of the shared context | `perf(core)` | a1-vendor |
+| a3-state | ☑ done (59630239) | Blobs, migrations and snapshots write a session global | `refactor(core)!` | a2-globals |
+| a4-shared | ☑ done (94d29f0f) | REALM_AUTO becomes REALM_SHARED, and --realm shared | `refactor(core)!` | a2-globals |
+| a5-lazy | ☑ done (1763f956) | QuickJS's runtime is made at the first chart attached | `perf(core)` | a2-globals |
+| a6-prose | ☑ done (42544734) | The datamodel's documentation describes session globals | `docs(core)` | a3-state a4-shared a5-lazy |
 
 **Gate:** The W3C suite on QuickJS in both realms; `mise run test:full`; the tests of core, napi and cpython; about 240 B a session for `policy.js`.
 
@@ -153,12 +153,12 @@ A portable chart declares `.mjs` modules that travel in its image, so a Python h
 
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
-| b1-image | ☐ todo | Image version 2: the module table and TA_EXPRESSION_MODULE | `feat(core)` | a6-prose |
-| b2-compiler | ☐ todo | The compiler stores a chart-level .mjs src in the module table | `feat(core)` | b1-image |
-| b3-load | ☐ todo | QuickJS compiles a chart's modules from the image at chart_attach | `feat(core)` | b2-compiler |
-| b4-module-state | ☐ todo | Module state is never stored; a restore evaluates modules again | `test(core)` | b3-load |
-| b5-attach-message | ☐ todo | A chart whose datamodel the host lacks is refused by name | `refactor(core)!` | b1-image |
-| b6-cli | ☐ todo | The command line: check attaches, inspect shows modules, run refuses runtime charts by name | `feat(core)` | b3-load b5-attach-message |
+| b1-image | ☑ done (7145f7a8) | Image version 2: the module table and TA_EXPRESSION_MODULE | `feat(core)` | a6-prose |
+| b2-compiler | ☑ done (7145f7a8) | The compiler stores a chart-level .mjs src in the module table | `feat(core)` | b1-image |
+| b3-load | ☑ done (7eff6cf0) | QuickJS compiles a chart's modules from the image at chart_attach | `feat(core)` | b2-compiler |
+| b4-module-state | ☑ done (6c9ebad4) | Module state is never stored; a restore evaluates modules again | `test(core)` | b3-load |
+| b5-attach-message | ☑ done (317a5b99) | A chart whose datamodel the host lacks is refused by name | `refactor(core)!` | b1-image |
+| b6-cli | ☑ done (203b7cb9) | The command line: check attaches, inspect shows modules, run refuses runtime charts by name | `feat(core)` | b3-load b5-attach-message |
 
 **Gate:** An image with modules compiled by `tinyactors compile` runs the same on the command line and in core's tests; the version-1 fixture still runs; core's, napi's and cpython's tests pass.
 

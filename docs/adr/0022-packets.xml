@@ -256,7 +256,7 @@
         <reruns>tinyactors-core, tinyactors-napi, tinyactors-cpython; root check-portability, toolchain-test</reruns>
       </packet>
 
-      <packet id="a2-globals" status="todo" component="tinyactors-core" decisions="3" after="a1-vendor" surfaces="s-session-globals" commit="perf(core)">
+      <packet id="a2-globals" status="done" component="tinyactors-core" decisions="3" after="a1-vendor" surfaces="s-session-globals" commit="perf(core)" landed="59630239">
         <title>A session is a global object of the shared context</title>
         <now>A chart whose scripts declare top-level names gets a context per session (264,641 B for <code>policy.js</code>); <code>analyze_script</code> (<path>datamodel_ecmascript.c:1129-1165</path>) decides between the shared realm and a context per session for each chart; <code>instance_realm</code> (<path>:1480</path>) makes the session's realm.</now>
         <then>A host's QuickJS datamodel has one context. Each session is a global object of its own in it, swapped in (with the patch's entry point) around every vtable entry that evaluates for the session. A chart's script runs once, on the chart's object, which is the prototype of every session global of the chart: its function declarations are made once per chart and every session sees them, and a session's own <code>var</code>, <code>let</code> and <code>const</code> are the session's. <code>globalThis</code> in a chart is the session's global. Nothing analyses a script: <code>analyze_script</code> and the choice it made are gone. <code>ISOLATED</code> still gives each session a context of its own, for charts that must not share builtins.</then>
@@ -277,7 +277,7 @@
         <reruns>tinyactors-core, tinyactors-napi, tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="a3-state" status="todo" component="tinyactors-core" decisions="3" after="a2-globals" surfaces="s-ecma-state" commit="refactor(core)!">
+      <packet id="a3-state" status="done" component="tinyactors-core" decisions="3" after="a2-globals" surfaces="s-ecma-state" commit="refactor(core)!" landed="59630239">
         <title>Blobs, migrations and snapshots write a session global</title>
         <now>An isolated session's blob holds its context's state through <code>JS_WriteObject</code>; a shared-realm session's holds its scope object.</now>
         <then><code>serialize</code>, a migration's export and <code>ta_datamodel_ecmascript_snapshot</code> write a session as its global's own properties and its global lexical record (<code>let</code>, <code>const</code>), never the chart's object or a module; <code>deserialize</code> and <code>_restore</code> make a session global of the chart again and fill it. A session holding a value QuickJS cannot write (a function) stays resident, as today. The snapshot's datamodel state is a new format: a snapshot taken before this packet is refused by <code>_restore</code> with <code>TA_ERROR_INVALID</code>, and the Upgrading text says so.</then>
@@ -295,7 +295,7 @@
         <unverified>Whether the patched QuickJS can read back a lexical record it did not create; the research note ran hibernation of <code>var</code>s only.</unverified>
       </packet>
 
-      <packet id="a4-shared" status="todo" component="tinyactors-core" decisions="17" after="a2-globals" surfaces="s-realm s-cli-realm s-ta-conform" commit="refactor(core)!">
+      <packet id="a4-shared" status="done" component="tinyactors-core" decisions="17" after="a2-globals" surfaces="s-realm s-cli-realm s-ta-conform" commit="refactor(core)!" landed="94d29f0f">
         <title>REALM_AUTO becomes REALM_SHARED, and --realm shared</title>
         <now><code>TA_DATAMODEL_ECMASCRIPT_REALM_AUTO</code> (a <code>#define</code>, the default) chooses per chart; <code>--realm auto|isolated</code> on the command line; <code>ta-conform</code>'s <code>realm</code> takes <code>"auto"</code>.</now>
         <then><code>TA_DATAMODEL_ECMASCRIPT_REALM_SHARED</code> (0, the default) and <code>_ISOLATED</code> (1) are an enum, as <code>writing-c</code> asks of constants; the API description (<path>include/tinyactors_datamodel_ecmascript.api.json</path>) names them. <code>tinyactors run --realm shared|isolated</code>, its help and <path>docs/cli.md</path> say what each means. <code>ta-conform</code> takes <code>"shared"</code>. Every caller in the repository uses the new name.</then>
@@ -312,7 +312,7 @@
         <reruns>tinyactors-core, tinyactors-napi, tinyactors-cpython, tinyactors-test</reruns>
       </packet>
 
-      <packet id="a5-lazy" status="todo" component="tinyactors-core" decisions="19" after="a2-globals" surfaces="s-lazy-runtime" commit="perf(core)">
+      <packet id="a5-lazy" status="done" component="tinyactors-core" decisions="19" after="a2-globals" surfaces="s-lazy-runtime" commit="perf(core)" landed="1763f956">
         <title>QuickJS's runtime is made at the first chart attached</title>
         <now><code>ta_datamodel_ecmascript_new</code> makes the runtime and its auxiliary context at once, so every host that registers QuickJS pays for it.</now>
         <then><code>ta_datamodel_ecmascript_new</code> records the config and allocates nothing in QuickJS; the first <code>chart_attach</code> makes the runtime and context. A host that registers <code>"ecmascript"</code> and attaches no portable chart has a QuickJS heap of 0 bytes. A runtime that cannot be made refuses that attach (<code>TA_ERROR_NO_MEMORY</code>). The snapshot and restore of a host that never attached a portable chart write and read an empty state.</then>
@@ -327,7 +327,7 @@
         <reruns>tinyactors-core, tinyactors-napi, tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="a6-prose" status="todo" component="tinyactors-core" decisions="3 17 19" after="a3-state a4-shared a5-lazy" surfaces="s-ecma-prose" commit="docs(core)">
+      <packet id="a6-prose" status="done" component="tinyactors-core" decisions="3 17 19" after="a3-state a4-shared a5-lazy" surfaces="s-ecma-prose" commit="docs(core)" landed="42544734">
         <title>The datamodel's documentation describes session globals</title>
         <now>The header's prose (<path>datamodel_ecmascript.h:1-60</path>) and <path>docs/durability.md</path>, <path>docs/architecture.md</path>, <path>docs/layout.md</path> describe realms chosen per chart and the hibernation of "isolated sessions".</now>
         <then>They say what a session is (a global in the host's one context, its chart's object as prototype), what a blob and a snapshot hold, what <code>ISOLATED</code> is for, and that the runtime is made at the first attach.</then>
@@ -346,7 +346,7 @@
     <phase id="pb" title="B. Portable modules in the image (core and the command line)">
       <goal>A portable chart declares <code>.mjs</code> modules that travel in its image, so a Python host, a page and the command line run the same chart with the same code.</goal>
 
-      <packet id="b1-image" status="todo" component="tinyactors-core" decisions="14 16" after="a6-prose" surfaces="s-image" commit="feat(core)">
+      <packet id="b1-image" status="done" component="tinyactors-core" decisions="14 16" after="a6-prose" surfaces="s-image" commit="feat(core)" landed="7145f7a8">
         <title>Image version 2: the module table and TA_EXPRESSION_MODULE</title>
         <now>An image (version 1) holds each chart's expressions, scripts as text, and no file names; <code>ta_image_expression</code> reads a chart's expressions by kind.</now>
         <then>An image of version 2 holds a module table: each entry a text and the key the resolver returned for it (<code>lib/tax.mjs</code>), stored once for the image. A chart's declaration of a module is an expression of kind <code>TA_EXPRESSION_MODULE</code> naming its entry and its base name. A reader, <code>ta_image_module</code> (the name decided with the code, at most three parameters, the text a <code>ta_bytes</code>), gives an entry's key and text by index, and the image's count of entries. The content hash covers the table. An image of version 1 is read as a version-2 image with an empty table, so stored images and the snapshots that hold them keep working. <path>docs/boundary.md</path> has the reader's row.</then>
@@ -364,7 +364,7 @@
         <reruns>tinyactors-core, tinyactors-napi, tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="b2-compiler" status="todo" component="tinyactors-core" decisions="14" after="b1-image" surfaces="s-compiler" commit="feat(core)">
+      <packet id="b2-compiler" status="done" component="tinyactors-core" decisions="14" after="b1-image" surfaces="s-compiler" commit="feat(core)" landed="7145f7a8">
         <title>The compiler stores a chart-level .mjs src in the module table</title>
         <now>The compiler calls the resolver for every <code>src</code> and stores the text as the script (<path>src/compile/scxml.c:804-816</path>); a file with <code>import</code> or <code>export</code> is a <code>SyntaxError</code> at run time.</now>
         <then>For a chart-level <code>&lt;script src&gt;</code> whose <code>src</code> ends in <code>.mjs</code>, the compiler calls the resolver as for any <code>src</code>, stores the text once in the module table under the name the resolver returned, and gives the chart a declaration with the file's base name. It reads no JavaScript and does not look at the chart's datamodel. It refuses, each with a diagnostic at the element's line: a <code>.mjs</code> <code>src</code> in executable content ("a module is declared at the chart's top level only"); a base name that is not an identifier; two declarations of one chart with the same base name. Two charts that name the same file share one entry. Every other <code>src</code> keeps today's meaning. <code>ta_compile_charts</code> and <code>ta_compile_system</code> take no new parameter.</then>
@@ -379,7 +379,7 @@
         <reruns>tinyactors-core, tinyactors-napi, tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="b3-load" status="todo" component="tinyactors-core" decisions="14" after="b2-compiler" surfaces="s-ecma-modules" commit="feat(core)">
+      <packet id="b3-load" status="done" component="tinyactors-core" decisions="14" after="b2-compiler" surfaces="s-ecma-modules" commit="feat(core)" landed="7eff6cf0">
         <title>QuickJS compiles a chart's modules from the image at chart_attach</title>
         <now>QuickJS runs every <code>src</code>'s text as global code; it has no module loader.</now>
         <then>At <code>chart_attach</code>, QuickJS compiles each module the chart declares (<code>JS_EVAL_TYPE_MODULE</code>) under a name unique to the image (its content hash and the entry's key), so two versions of one file in two images live side by side in the one context. Each <code>import</code> goes through the loader hook (<code>JS_SetModuleLoaderFunc2</code>), its specifier resolved against the importing entry's key by the engine's normalizer, and the hook finds the entry in the image's table; there is no resolver and no I/O at run time. A module is evaluated once per image in a host. Its namespace sits read-only on the chart's object under the base name, so <code>pricing.total(order)</code> works in every expression and script of the chart; a module's function reads and writes the calling session's names, and a write to a name no session declares throws a <code>ReferenceError</code>. An import the image lacks refuses the attach with "<code>./missing.mjs</code>, imported by <code>lib/pricing.mjs</code>, is not in the image: declare it with <code>&lt;script src&gt;</code>"; a syntax error refuses it with the engine's message naming the file.</then>
@@ -399,7 +399,7 @@
         <reruns>tinyactors-core, tinyactors-napi, tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="b4-module-state" status="todo" component="tinyactors-core" decisions="14" after="b3-load" surfaces="s-ecma-state" commit="test(core)">
+      <packet id="b4-module-state" status="done" component="tinyactors-core" decisions="14" after="b3-load" surfaces="s-ecma-state" commit="test(core)" landed="6c9ebad4">
         <title>Module state is never stored; a restore evaluates modules again</title>
         <now>No modules exist.</now>
         <then>A blob and a snapshot hold sessions only; a module's top-level bindings are not in them. A restore attaches the charts again, which evaluates each image's modules again: their state starts over with the same code. A session variable that holds a module's function cannot be written, so the session stays resident and <code>hibernate</code> names the variable.</then>
@@ -411,7 +411,7 @@
         <reruns>tinyactors-core</reruns>
       </packet>
 
-      <packet id="b5-attach-message" status="todo" component="tinyactors-core" decisions="15" after="b1-image" surfaces="s-attach-refusal" commit="refactor(core)!">
+      <packet id="b5-attach-message" status="done" component="tinyactors-core" decisions="15" after="b1-image" surfaces="s-attach-refusal" commit="refactor(core)!" landed="317a5b99">
         <title>A chart whose datamodel the host lacks is refused by name</title>
         <now><code>bind_datamodels</code> (<path>src/system/system.c:244-247</path>) returns <code>TA_ERROR_UNSUPPORTED</code> with no message, from <code>ta_host_add_image</code>, <code>ta_host_create</code>'s images and <code>ta_host_restore</code>; <code>ta_host_add_image</code> has no error output (<path>include/tinyactors/host.h:151</path>).</now>
         <then><code>ta_host_add_image</code> takes one struct with an optional error buffer the caller lends; <code>ta_host_create</code> and <code>ta_host_restore</code> write into the environment's. The refusal names the chart and the datamodel: "chart <code>order</code> declares datamodel <code>node</code>, which this host does not register (it registers <code>ecmascript</code>)". The same channel carries a datamodel's own refusal at <code>chart_attach</code> (a <code>.mjs</code> declaration in a runtime's chart, a module's syntax error, a missing import), so every binding and the command line report them with one text.</then>
@@ -426,7 +426,7 @@
         <reruns>tinyactors-core, tinyactors-napi, tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="b6-cli" status="todo" component="tinyactors-core" decisions="14" after="b3-load b5-attach-message" surfaces="s-cli-check s-cli-inspect s-cli-run" commit="feat(core)">
+      <packet id="b6-cli" status="done" component="tinyactors-core" decisions="14" after="b3-load b5-attach-message" surfaces="s-cli-check s-cli-inspect s-cli-run" commit="feat(core)" landed="203b7cb9">
         <title>The command line: check attaches, inspect shows modules, run refuses runtime charts by name</title>
         <now><code>check</code> compiles; <code>inspect</code> and <code>disassemble</code> know no module table; <code>run</code>, <code>serve</code> and <code>snapshot</code> register QuickJS only and refuse a <code>"python"</code> chart with a bare status.</now>
         <then><code>tinyactors check</code> compiles and attaches the image to a QuickJS datamodel, so a module's syntax error or missing import is reported with the file's name, and exits non-zero. <code>inspect</code> lists the module table (key, size, the charts that declare each) and each chart's declarations; <code>disassemble</code> shows <code>TA_EXPRESSION_MODULE</code> declarations. <code>run</code>, <code>serve</code>, <code>snapshot</code> and the inspector run portable charts with modules, and refuse a <code>"node"</code> or <code>"python"</code> chart with packet <ref to="b5-attach-message">b5</ref>'s message. A chart moved to <code>"node"</code> keeps the static tools (<code>compile</code>, <code>check</code>'s compile, <code>lint</code>, <code>graph</code>, <code>diff</code>, <code>inspect</code>).</then>
