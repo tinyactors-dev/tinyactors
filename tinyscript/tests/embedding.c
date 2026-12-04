@@ -623,10 +623,10 @@ static int native_extensible(regions memory)
 static int unsupported_reason(regions memory)
 {
     static const char source[] =
-        "export function planned() { return Promise.resolve(1); } "
+        "export function planned() { return Uint8Array.of(1); } "
         "export function bare() { return Function('return 1')(); }";
     static const char *const names[] = {"planned", "bare"};
-    static const char *const reasons[] = {"Promise", ""};
+    static const char *const reasons[] = {"Uint8Array", ""};
     const ta_tinyscript_module *module = prepare_source(memory,
         (ta_tinyscript_source){ta_text("unsupported.js"), {(const uint8_t *)source, sizeof source - 1}});
     if (!module) return 0;

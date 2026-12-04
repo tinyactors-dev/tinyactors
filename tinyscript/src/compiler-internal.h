@@ -170,7 +170,9 @@ typedef struct {
     ta_import *imports;
     ta_tokens **sources; /* Each source's tokens stay where they are as the table grows. */
     uint32_t function_count, function_capacity, import_capacity, closure_capacity, source_capacity;
-    uint32_t definitions, closure_count, array_visitor, species_result;
+    uint32_t definitions, closure_count, array_visitor, species_result, promise_driver;
+    bool uses_promise; /* The program names Promise: it links the promise driver. */
+    uint32_t promise_source; /* One-based: the promise driver's module, a source of the compilation's own. */
     bool dynamic_visitors;
     bool extended_visitors; /* The program names a member of the wider visitor (array-visitors.xsl). */
     ta_lexical **closures;

@@ -3,7 +3,7 @@
 function check(condition) { if (!condition) throw new Error("planned globals"); }
 
 export function main() {
-    check(typeof Promise === "undefined");
+    check(typeof Atomics === "undefined");
     check(typeof Uint8Array === "undefined");
     check(typeof globalThis.Temporal === "undefined");
     check(!("Proxy" in globalThis));

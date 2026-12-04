@@ -43,6 +43,7 @@ enum {
     TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_REGEXP = 250, /* Method owner. RegExp instances carry the ordinary object value tag. */
     TA_GENERATOR = 251, /* Method owner. Generator objects carry the ordinary object value tag. */
+    TA_PROMISE = 252, /* Method owner. Promises carry the ordinary object value tag. */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
@@ -268,6 +269,7 @@ typedef struct {
     uint32_t count;
     uint32_t entry_source;
     uint32_t array_visitor; /* One-based definition index for dynamic Array method calls. */
+    uint32_t promise_driver; /* One-based definition index of the promise driver, or zero. */
     bool wide_visitor; /* The visitor takes the wide form: its section is version 2. */
     const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
     uint32_t table_count;

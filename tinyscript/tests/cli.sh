@@ -55,9 +55,29 @@ test "$("$binary" run tests/generators.js)" = 0
 test "$("$binary" run tests/global-values.js)" = 0
 # A planned global is absent to feature detection and refused, by name, where it is used.
 test "$("$binary" run tests/planned-globals.js)" = 0
-echo 'export function main() { try { Promise.resolve(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
+echo 'export function main() { try { Uint8Array.of(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
 if "$binary" run "$scratch/planned.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
-grep -qx 'tinyscript: unsupported runtime operation: Promise' "$scratch/error"
+grep -qx 'tinyscript: unsupported runtime operation: Uint8Array' "$scratch/error"
+# Promise jobs run after main returns, in the order a V8 run of the same program gives.
+test "$("$binary" run tests/promises.js)" = 'start
+identity true [object Promise]
+subclass true true
+call true
+end
+charged a-1 40
+declined RangeError: limit exceeded for a-2
+finally runs
+withResolvers later
+try 5
+chained 2
+allSettled rejected:x,fulfilled:2
+any true a,b
+race first
+self true
+all 1,2,3
+thenable 20
+still rejected: refund failed
+0'
 # A built-in's refusal carries its reason too.
 echo 'export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }' > "$scratch/collection.js"
 if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

@@ -295,6 +295,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         else if (kind == TA_ARRAY) {
             if (!ta_array_prototype(state)) return false;
             prototype = ta_pack_value(TA_ARRAY, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_PROMISE) { /* An ordinary prototype of its own (ta_promise_prototype). */
+            if (!ta_promise_prototype(state)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
             prototype = ta_record_ref(ta_object_prototype(state));
@@ -330,8 +333,11 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
             uint32_t id = ta_static_functions[i].id;
             if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
         }
-        if (kind == TA_ARRAY || kind == TA_REGEXP) {
-            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES : TA_NATIVE_GET_REGEXP_SPECIES),
+        bool promise = native == TA_NATIVE_GLOBAL_PROMISE;
+        if (promise && !ta_promise_statics(state, record)) return false;
+        if (kind == TA_ARRAY || kind == TA_REGEXP || promise) {
+            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES :
+                                             kind == TA_REGEXP ? TA_NATIVE_GET_REGEXP_SPECIES : TA_NATIVE_GET_PROMISE_SPECIES),
                                              ta_pack_value(TA_VOID, 0)};
             key = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
             key.read_only = true;

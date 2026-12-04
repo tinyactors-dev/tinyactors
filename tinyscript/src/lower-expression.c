@@ -445,7 +445,9 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .value_type = TA_NUMBER, .code_start = body->writer.output->length};
         return true;
     }
-    if (body->library && (ta_is(token, "invokeCallback") || ta_is(token, "requireCallable"))) {
+    /* The promise driver's module is a library body that is compiled as a module (ta_link_promise). */
+    bool library = body->library || reader->source_index + 1 == body->program->promise_source;
+    if (library && (ta_is(token, "invokeCallback") || ta_is(token, "requireCallable"))) {
         bool invoke = ta_is(token, "invokeCallback");
         ++reader->position;
         if (!ta_expect(reader, "(")) return false;
@@ -455,7 +457,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .function = TA_INTRINSIC_DISPATCH_SLOT, .value_type = invoke ? TA_DYNAMIC : TA_BOOLEAN};
         return true;
     }
-    if (body->library && ta_is(token, "speciesKey")) {
+    if (library && ta_is(token, "speciesKey")) {
         ++reader->position;
         ta_integer(&body->writer, (uint32_t)TA_WELL_KNOWN_SPECIES);
         expression->types[expression->depth++] = TA_SYMBOL;
@@ -474,6 +476,13 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         if (!ta_expect(reader, "(")) return false;
         expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
             .opcode = 1, .function = TA_INTRINSIC_ARRAY_DEFAULT_SPECIES, .value_type = TA_BOOLEAN};
+        return true;
+    }
+    if (library && ta_is(token, "promiseOperation")) {
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
+            .opcode = 3, .function = TA_INTRINSIC_PROMISE_OPERATION, .value_type = TA_DYNAMIC};
         return true;
     }
     if (body->library && ta_is(token, "defineResult")) {

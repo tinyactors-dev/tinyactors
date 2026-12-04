@@ -1,0 +1,188 @@
+/* Promises (ECMA-262 27.2). A promise is an ordinary record of brand TA_BRAND_PROMISE whose
+ * internal slots are a guest array: [state, result, handled, reaction...], state 0 pending,
+ * 1 fulfilled, 2 rejected. The constructor, the prototype methods, the statics and the jobs run as
+ * one guest library body, the promise driver (the tinyscript.promise section names it), which a
+ * native starts as a frame and returns to the run loop (d-native-reentry); the body reaches the
+ * engine through promise_operation. The job queue is a guest array the executor holds while a job
+ * is queued; when the export an invocation called ends with jobs queued, its outcome waits on the
+ * value stack while the driver runs them (ta_promise_drain). */
+#include "runtime.h"
+
+enum ta_promise_operation {
+    TA_PROMISE_TAKE = 1, TA_PROMISE_QUEUE, TA_PROMISE_SLOTS, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR
+};
+
+enum ta_promise_mode {
+    TA_PROMISE_RUN = 0, TA_PROMISE_CONSTRUCT, TA_PROMISE_THEN_MODE, TA_PROMISE_CATCH_MODE, TA_PROMISE_FINALLY_MODE,
+    TA_PROMISE_RESOLVE_MODE, TA_PROMISE_REJECT_MODE, TA_PROMISE_WITH_RESOLVERS_MODE, TA_PROMISE_TRY_MODE,
+    TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE
+};
+
+/* The driver's mode for each native from PROMISE_THEN on, in native-abi order. */
+static const uint8_t ta_promise_modes[] = {
+    TA_PROMISE_THEN_MODE, TA_PROMISE_CATCH_MODE, TA_PROMISE_FINALLY_MODE, TA_PROMISE_RESOLVE_MODE, TA_PROMISE_REJECT_MODE,
+    TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE,
+    TA_PROMISE_WITH_RESOLVERS_MODE, TA_PROMISE_TRY_MODE
+};
+_Static_assert(sizeof ta_promise_modes == TA_NATIVE_PROMISE_TRY - TA_NATIVE_PROMISE_THEN + 1, "a mode per promise native");
+
+/* What the export's frame left when the driver started below it: its value, and how it ended. */
+enum { TA_PROMISE_KEPT_RESULT = 1, TA_PROMISE_KEPT_THROWN = 2, TA_PROMISE_KEPT_LANE = 8 };
+
+static const ta_promise_record *ta_promise_at(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    return object && object->value.ordinary.brand == TA_BRAND_PROMISE ?
+        (const ta_promise_record *)object->value.ordinary.record : NULL;
+}
+
+/* Starts the driver in mode over (list, callback); its result is the call's (d-native-reentry). */
+typedef struct { ta_binary64 list, callback; unsigned mode; } ta_promise_call;
+
+static bool ta_promise_start(ta_tinyscript_executor *state, const ta_promise_call *call)
+{
+    if (!state->module->promise_driver) return ta_unsupported(state, "Promise");
+    const ta_prepared_function *driver = &state->module->functions[state->module->promise_driver - 1];
+    if (!ta_push_slot(state, call->list) || !ta_push_slot(state, call->callback) ||
+        !ta_push_slot(state, (ta_binary64){.number = call->mode}) || !ta_start_frame(state, driver))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return true;
+}
+
+/* new Promise(executor) and the promise natives: the call's arguments become one array, the
+ * driver's callback. The operand window from base is the caller's and is given back here. */
+bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_call *call)
+{
+    if (!ta_array_from_arguments(state, call->arguments, false)) return false;
+    ta_binary64 arguments = ta_pop_slot(state);
+    state->hot.value_count = call->base;
+    unsigned mode = call->id == TA_NATIVE_GLOBAL_PROMISE ? TA_PROMISE_CONSTRUCT : ta_promise_modes[call->id - TA_NATIVE_PROMISE_THEN];
+    if (!ta_promise_start(state, &(ta_promise_call){call->receiver, arguments, mode})) return false;
+    state->frames[state->frame_count - 1].truth_result = call->truth_result;
+    return true;
+}
+
+static bool ta_promise_new(ta_tinyscript_executor *state, ta_binary64 new_target)
+{
+    ta_binary64 prototype;
+    if (!ta_constructor_prototype(state, new_target, &prototype)) return false;
+    if (!ta_object_type(ta_tag_kind(prototype.bits)) &&
+        !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE), &prototype)) return false;
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) || !ta_push(state, 0) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND) ||
+        !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND) ||
+        !ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0)) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
+    double slots = ta_pop(state);
+    ta_promise_record *promise = ta_allocate(&state->hot.managed, sizeof *promise, _Alignof(ta_promise_record));
+    if (!promise) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *promise = (ta_promise_record){.ordinary.prototype = prototype, .slots = (uint32_t)(int32_t)slots};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
+            .value.ordinary = {.record = &promise->ordinary, .brand = TA_BRAND_PROMISE}})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
+static bool ta_promise_constructor(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_bound_function *bound;
+    while ((bound = ta_bound_at(state, value)) != NULL) value = bound->target;
+    if (ta_tag_kind(value.bits) == TA_NATIVE)
+        return (uint32_t)value.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)value.bits]].constructible;
+    if (ta_tag_kind(value.bits) != TA_FUNCTION) return false;
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(value));
+    return slot && ta_module_function(state, slot).callable_kind >= TA_JS_CONSTRUCTOR;
+}
+
+/* The next queued job, or undefined once the queue is empty, which then lets the queue go. */
+static bool ta_promise_take(ta_tinyscript_executor *state)
+{
+    const ta_array *queue = state->promise_jobs ? ta_array_at(state, (int32_t)state->promise_jobs) : NULL;
+    if (!queue || state->promise_head >= queue->length) {
+        state->promise_jobs = state->promise_head = 0;
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
+    ta_binary64 job = {.bits = ta_array_element(state, queue, state->promise_head)};
+    double at = state->promise_head++;
+    return ta_push(state, (int32_t)state->promise_jobs) && ta_push(state, at) && ta_push_slot(state, ta_pack_value(TA_VOID, 0)) &&
+        ta_array_instruction(state, TA_INTRINSIC_ARRAY_WRITE) && (ta_drop(state, 1), ta_push_slot(state, job));
+}
+
+static bool ta_promise_queue(ta_tinyscript_executor *state, ta_binary64 job)
+{
+    if (!state->promise_jobs) {
+        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+        state->promise_jobs = (uint32_t)(int32_t)ta_pop(state);
+        state->promise_head = 0;
+    }
+    if (!ta_push(state, (int32_t)state->promise_jobs) || !ta_push_slot(state, job) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND))
+        return false;
+    ta_drop(state, 1);
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
+/* promise_operation(operation, a, b): the driver's view of the engine. */
+bool ta_promise_operation(ta_tinyscript_executor *state)
+{
+    ta_binary64 second = ta_pop_slot(state), first = ta_pop_slot(state), operation = ta_pop_slot(state);
+    (void)second;
+    switch ((unsigned)operation.number) {
+        case TA_PROMISE_TAKE: return ta_promise_take(state);
+        case TA_PROMISE_QUEUE: return ta_promise_queue(state, first);
+        case TA_PROMISE_SLOTS: {
+            const ta_promise_record *promise = ta_promise_at(state, first);
+            return ta_push_slot(state, promise ? ta_pack_value(TA_ARRAY, (int32_t)promise->slots) : ta_pack_value(TA_VOID, 0));
+        }
+        case TA_PROMISE_NEW: return ta_promise_new(state, first);
+        case TA_PROMISE_INTRINSIC: return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE));
+        case TA_PROMISE_IS_CONSTRUCTOR: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_promise_constructor(state, first)));
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
+/* Promise.prototype: then, catch and finally, its constructor and its tag. */
+bool ta_promise_prototype(ta_tinyscript_executor *state)
+{
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    double handle = ta_pop(state);
+    ta_record *record = ta_new_record_at(state, handle);
+    if (!ta_hidden_field(state, record, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE)))
+        return false;
+    for (unsigned id = TA_NATIVE_PROMISE_THEN; id <= TA_NATIVE_PROMISE_FINALLY; ++id)
+        if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    return ta_hidden_field(state, record, tag, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_GLOBAL_PROMISE)) &&
+        ta_push(state, handle);
+}
+
+/* The Promise constructor's own methods and its @@species accessor. */
+bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor)
+{
+    for (unsigned id = TA_NATIVE_PROMISE_RESOLVE; id <= TA_NATIVE_PROMISE_TRY; ++id)
+        if (!ta_hidden_field(state, constructor, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+    return true;
+}
+
+/* The export's frame has ended with jobs queued: keep its outcome below and run the driver. The
+ * driver's own end restores the outcome (ta_promise_drained). */
+bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *outcome)
+{
+    unsigned kept = (outcome->has_result ? TA_PROMISE_KEPT_RESULT : 0) | (outcome->thrown ? TA_PROMISE_KEPT_THROWN : 0) |
+        outcome->lane * TA_PROMISE_KEPT_LANE;
+    state->frame_count = 0;
+    state->hot.value_count = 0;
+    if (!ta_push_slot(state, outcome->value) || !ta_push(state, kept)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    state->promise_draining = true;
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    return ta_promise_start(state, &(ta_promise_call){undefined, undefined, TA_PROMISE_RUN});
+}
+
+/* The driver has run every job: the outcome it kept is the invocation's. */
+void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outcome)
+{
+    unsigned kept = (unsigned)ta_pop(state);
+    outcome->value = ta_pop_slot(state);
+    outcome->has_result = kept & TA_PROMISE_KEPT_RESULT;
+    outcome->thrown = (kept & TA_PROMISE_KEPT_THROWN) != 0;
+    outcome->lane = (uint8_t)(kept / TA_PROMISE_KEPT_LANE);
+    state->promise_draining = false;
+}

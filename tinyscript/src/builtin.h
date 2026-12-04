@@ -159,7 +159,14 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
 /* An ordinary object's brand (its builtinTag or its internal slots). */
 /* TA_BRAND_REGEXP marks a RegExp made at run time, whose regexp field names its entry. The brands
  * from TA_BRAND_GENERATOR on hold references the collector traces. */
-enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP };
+enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE };
+
+/* A promise: an ordinary record and the handle of the guest array holding its internal slots
+ * (state, result, whether a handler was attached, then its pending reactions). */
+typedef struct {
+    ta_record ordinary;
+    uint32_t slots;
+} ta_promise_record;
 
 /* Index properties are views into the original UTF-16 backing. Image and
  * managed strings borrow it. Immediate characters retain up to two units. */
@@ -335,6 +342,29 @@ typedef struct { bool read_only, permanent; } ta_property_flags;
 typedef struct { ta_binary64 receiver, name; } ta_property_query;
 
 typedef struct { const ta_binary64 *values; uint32_t count; } ta_native_arguments;
+
+/* A promise native's call: its id, receiver and arguments, and the base of its operand window. */
+typedef struct {
+    unsigned id;
+    ta_binary64 receiver;
+    ta_native_arguments arguments;
+    uint32_t base;
+    bool truth_result;
+} ta_promise_native_call;
+
+/* An export's outcome kept below the promise driver while it runs the queued jobs. */
+typedef struct {
+    ta_binary64 value;
+    bool has_result, thrown;
+    uint8_t lane;
+} ta_promise_outcome;
+
+bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_call *call);
+bool ta_promise_operation(ta_tinyscript_executor *state);
+bool ta_promise_prototype(ta_tinyscript_executor *state);
+bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor);
+bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *outcome);
+void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outcome);
 
 typedef struct { unsigned fields; ta_binary64 values[TA_DESC_COUNT]; } ta_descriptor_input;
 
