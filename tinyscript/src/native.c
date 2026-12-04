@@ -326,10 +326,12 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
             list = state->hot.values[--state->hot.value_count];
         }
         ta_binary64 callback = count ? frame[2] : undef, option = count > 1 ? frame[3] : undef;
+        const ta_prepared_function *visitor = &state->module->functions[state->module->array_visitor - 1];
         state->hot.value_count = base;
+        /* The wide form takes its trailing flag for every mode. */
         if (!ta_push_slot(state, list) || !ta_push_slot(state, callback) || !ta_push_slot(state, option) ||
             !ta_push(state, count > 1) || !ta_push(state, ta_visitor_modes[id]) ||
-            !ta_start_frame(state, &state->module->functions[state->module->array_visitor - 1]))
+            (visitor->type->count == TA_WIDE_VISITOR_PARAMETERS && !ta_push(state, 1)) || !ta_start_frame(state, visitor))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         state->frames[state->frame_count - 1].truth_result = truth_result;
         return true;

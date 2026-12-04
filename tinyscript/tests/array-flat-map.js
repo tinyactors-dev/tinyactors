@@ -12,5 +12,7 @@ export function main() {
     const thrown = [1, 2, 3];
     try { thrown.flatMap(v => { order.push(v); if (v === 2) throw new RangeError("stop"); return v; }); return 7; }
     catch (e) { if (e.name !== "RangeError" || order.join() !== "1,2") return 8; }
+    /* A borrowed member of the five-parameter set runs on the wide visitor too. */
+    if (Array.prototype.every.call({length: 2, 0: 1, 1: 2}, v => v > 0) !== true) return 9;
     return 0;
 }
