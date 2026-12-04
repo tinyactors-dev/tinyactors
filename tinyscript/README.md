@@ -307,14 +307,20 @@ realm supplied on that call.
 
 The reference catalog records MDN JavaScript feature paths, including constructor
 cases, prototype methods, well-known symbols and individual language features.
-The coverage query joins a built-in or member to the Tinyscript specification
+The coverage query joins catalog entries to the Tinyscript specification
 and points to evidence where available. From `tinyscript/`:
 
 ```sh
 sxml xquery --context-item=spec/tinyscript.xml --param=prefix=Set spec/coverage.xq
 sxml xquery --context-item=spec/tinyscript.xml --param=prefix=Number.isSafeInteger spec/coverage.xq
+sxml xquery --context-item=spec/tinyscript.xml --param=area=statements --param=prefix=try_catch spec/coverage.xq
+sxml xquery --context-item=spec/tinyscript.xml --param=area=operators --param=status=planned spec/coverage.xq
 ```
 
+The default area is `builtins`. Other catalog areas are `classes`, `functions`,
+`grammar`, `operators`, `regular_expressions` and `statements`. Each status
+applies to its exact catalog path. For example, optional catch bindings
+work even though the broader try/catch entry has outstanding work.
 A reviewed built-in lists its outstanding direct standard members as planned.
 Unassessed identifies a compatibility case or extension awaiting a specific
 review. The catalog also records deprecated and nonstandard entries. The

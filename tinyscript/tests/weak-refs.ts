@@ -22,5 +22,6 @@ export function main() {
     const sym = Symbol("id");
     if (new WeakRef(sym).deref() !== sym || new WeakRef(Symbol.iterator).deref() !== Symbol.iterator) return 3;
     if (new WeakRef(ref).deref() !== ref || Reflect.ownKeys(ref).length !== 0) return 4;
+    try { new WeakRef(Symbol.for("registered")); return 5; } catch (e) { if (e.name !== "TypeError") return 6; }
     return 0;
 }

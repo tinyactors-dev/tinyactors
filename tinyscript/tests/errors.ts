@@ -23,5 +23,9 @@ export function main() {
     try { throw ReferenceError(132); } catch (e) {
         if (!Error.isError(e) || e.message !== "132" || e.name !== "ReferenceError") return 12;
     }
+    const input = Error("retry", {cause});
+    if (input.cause !== cause || Object.getPrototypeOf(input) !== Error.prototype ||
+        !Error.isError(new Error())) return 13;
+    if (new URIError().name !== "URIError" || EvalError("policy").message !== "policy") return 14;
     return 0;
 }

@@ -12,6 +12,8 @@ let $methods := $root/host-protocol/method/@name
 let $catalog := doc(string($root/member-coverage/@catalog))/inventory
 let $paths := $catalog/area[@name = 'builtins']/item/@path
 let $claims := $root/member-coverage/member
+let $claim-keys := $claims ! concat((@area, "builtins")[1], "/", @path)
+let $catalog-keys := $catalog/area/item ! concat(../@name,"/",@path)
 let $features := $root/features/feature
 let $keys := $features ! concat(@area, ':', @name)
 let $api := $root/api/function/@name ! string(.)
@@ -26,8 +28,15 @@ return
   else if (exists($root/member-coverage/review[not(@owner = $paths)]) or
            count($root/member-coverage/review) != count(distinct-values($root/member-coverage/review/@owner)))
     then error((), 'Invalid built-in coverage review')
-  else if (count($claims) != count(distinct-values($claims/@path)) or
-           exists($claims[not(@path = $paths) or not(unparsed-text-available(string(@evidence)))]) or
+  else if (count($features/@catalog) != count(distinct-values($features/@catalog)) or
+           (some $feature in $features satisfies
+             ($feature/@catalog and not($feature/@catalog = $catalog-keys)) or
+             ($feature/@evidence and not(unparsed-text-available(string($feature/@evidence))))))
+    then error((), 'A language feature references a missing catalog entry or witness')
+  else if (count($claims) != count(distinct-values($claim-keys)) or
+           exists($claim-keys[not(. = $catalog-keys)]) or
+           exists($claims[@status=('partial','implemented') and not(@evidence)]) or
+           exists($claims[@evidence and not(unparsed-text-available(string(@evidence)))]) or
            (some $m in $root/(math-members | number-members)/* satisfies
               not((if ($m/parent::math-members) then 'Math.' else 'Number.') || $m/@name = $paths)))
     then error((), 'A built-in coverage claim lacks a reference entry or evidence')

@@ -39,6 +39,13 @@ export function main() {
     }
     if (map.get(sym) !== 19 || map.get(Symbol.iterator) !== 7 || map.get(fixed) !== 22) return 7;
     if (map.get(keep) !== set || map.get(map) !== map || !set.has(head)) return 8;
+    const emptyMap = new WeakMap(null);
+    const emptySet = new WeakSet(null);
+    if (emptyMap.has(head) || emptySet.has(head)) return 9;
+    emptySet.add(Symbol.iterator);
+    if (!emptySet.has(Symbol.iterator)) return 10;
+    try { emptyMap.set(global, 1); return 11; } catch (e) { if (e.name !== "TypeError") return 12; }
+    try { emptySet.add(global); return 13; } catch (e) { if (e.name !== "TypeError") return 14; }
     return 0;
 }
 
