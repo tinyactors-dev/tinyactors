@@ -121,17 +121,23 @@ static int fuel(regions memory)
     ta_tinyscript_invocation *second;
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &first) == TA_TINYSCRIPT_OK, "start whole loop")) return 0;
     invoke.workspace.data = memory.other_frames;
-    if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start stepped loop")) return 0;
     ta_tinyscript_outcome whole;
     if (!check(ta_tinyscript_run(first, 2000, &whole) == TA_TINYSCRIPT_DONE && whole.number == 2760,
                "whole loop result")) return 0;
-    ta_tinyscript_outcome step;
-    for (uint64_t instruction = 1; instruction <= whole.instructions; ++instruction) {
-        ta_tinyscript_status expected = instruction == whole.instructions ? TA_TINYSCRIPT_DONE : TA_TINYSCRIPT_YIELD;
-        if (!check(ta_tinyscript_run(second, 1, &step) == expected && step.instructions == 1,
-                   "stepping preserves decoded operation count")) return 0;
+    for (uint64_t budget = 1; budget <= 80; ++budget) {
+        if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start stepped loop")) return 0;
+        uint64_t remaining = whole.instructions;
+        ta_tinyscript_outcome step;
+        do {
+            uint64_t expected = remaining < budget ? remaining : budget;
+            remaining -= expected;
+            ta_tinyscript_status status = ta_tinyscript_run(second, budget, &step);
+            if (!check(status == (remaining == 0 ? TA_TINYSCRIPT_DONE : TA_TINYSCRIPT_YIELD) &&
+                       step.instructions == expected, "register blocks preserve decoded fuel")) return 0;
+        } while (remaining != 0);
+        if (!check(step.has_result && step.number == whole.number, "stepped loop result")) return 0;
     }
-    return check(step.has_result && step.number == whole.number, "stepped loop result");
+    return 1;
 }
 
 static ta_tinyscript_status reply(ta_tinyscript_invocation *invocation, ta_wire_reply response)

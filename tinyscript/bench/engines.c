@@ -7,6 +7,10 @@
 #include <string.h>
 #include <time.h>
 
+#ifndef TA_BENCH_PEER
+#define TA_BENCH_PEER "QuickJS-ng"
+#endif
+
 enum { COMPILE_BYTES = 16 * 1024 * 1024, RUN_BYTES = 512 * 1024, MEASUREMENTS = 11 };
 
 typedef struct {
@@ -228,9 +232,9 @@ int main(int count, char **arguments)
     printf("%s (result %.17g)\n", arguments[1], expected);
     printf("Tinyscript compile %.3f ms, prepare %.3f ms, run %.3f ms\n",
            tinyscript_compile, tinyscript_prepare, tinyscript_run);
-    printf("QuickJS-ng compile %.3f ms, prepare %.3f ms, run %.3f ms\n",
+    printf(TA_BENCH_PEER " compile %.3f ms, prepare %.3f ms, run %.3f ms\n",
            quickjs_compile, quickjs_prepare, quickjs_run);
-    printf("QuickJS-ng / Tinyscript warm speed ratio %.2fx\n", quickjs_run / tinyscript_run);
+    printf(TA_BENCH_PEER " / Tinyscript warm speed ratio %.2fx\n", quickjs_run / tinyscript_run);
     JS_FreeValue(context, main_function);
     JS_FreeValue(context, namespace);
     JS_FreeValue(context, loaded);

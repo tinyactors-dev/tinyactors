@@ -89,3 +89,23 @@ build/benchmark/engines: bench/engines.c build/libtinyscript.a $(QUICKJS_OBJ)
 .PHONY: callgrind
 callgrind: build/benchmark/engines
 	sh bench/callgrind.sh ./build/benchmark/engines build/benchmark/callgrind $(BENCHMARKS)
+
+# Upstream QuickJS is a benchmark peer only. Use its required signed-overflow
+# semantics and build in a separate directory from the vendored QuickJS-ng.
+UPSTREAM_QUICKJS ?= ../quickjs
+UPSTREAM_OBJ := $(addprefix build/benchmark/upstream/,$(addsuffix .o,quickjs dtoa libregexp libunicode cutils))
+
+build/benchmark/upstream:
+	mkdir -p $@
+
+build/benchmark/upstream/%.o: $(UPSTREAM_QUICKJS)/%.c $(UPSTREAM_QUICKJS)/VERSION | build/benchmark/upstream
+	$(CC) $(CFLAGS) -std=gnu11 -fwrapv -D_GNU_SOURCE -DCONFIG_VERSION='"$(file <$(UPSTREAM_QUICKJS)/VERSION)"' -I$(UPSTREAM_QUICKJS) -MMD -MP -c $< -o $@
+
+build/benchmark/upstream/engines: bench/engines.c build/libtinyscript.a $(UPSTREAM_OBJ)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -DTA_BENCH_PEER='"QuickJS"' -I$(UPSTREAM_QUICKJS) $^ -lm -pthread -o $@
+
+.PHONY: callgrind-upstream
+callgrind-upstream: build/benchmark/upstream/engines
+	TA_BENCH_PEER=QuickJS sh bench/callgrind.sh $< build/benchmark/upstream/callgrind $(BENCHMARKS)
+
+-include $(wildcard build/benchmark/upstream/*.d)

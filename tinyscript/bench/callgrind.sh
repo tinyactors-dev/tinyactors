@@ -21,6 +21,6 @@ for sample in "$@"; do
     quickjs=$(awk '/^summary:/ {print $2}' "$output/$name-quickjs.callgrind")
     test "$tinyscript" -gt 0
     test "$quickjs" -gt 0
-    awk -v name="$name" -v tinyscript="$tinyscript" -v quickjs="$quickjs" \
-        'BEGIN { printf "%s: Tinyscript %.0f, QuickJS-ng %.0f instructions (%.2fx QuickJS-ng/Tinyscript)\n", name, tinyscript, quickjs, quickjs/tinyscript }'
+    awk -v peer="${TA_BENCH_PEER:-QuickJS-ng}" -v name="$name" -v tinyscript="$tinyscript" -v quickjs="$quickjs" \
+        'BEGIN { printf "%s: Tinyscript %.0f, %s %.0f instructions (%.2fx %s/Tinyscript)\n", name, tinyscript, peer, quickjs, quickjs/tinyscript, peer }'
 done
