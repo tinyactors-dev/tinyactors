@@ -153,7 +153,9 @@ typedef struct {
 typedef struct {
     uint32_t has_result;
     double number; /* Scalar result or yield. Use read_result for a managed result. */
-    ta_tinyscript_bytes message; /* CBOR effect message, borrowed while parked. */
+    /* The CBOR effect message: borrowed until the session's reply or the next call into its
+     * executor, ta_tinyscript_collect included. */
+    ta_tinyscript_bytes message;
     uint64_t instructions;
     uint64_t request;
 } ta_tinyscript_outcome;
