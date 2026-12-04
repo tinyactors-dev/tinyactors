@@ -520,6 +520,8 @@ bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind);
 bool ta_assignment_pattern_at(const ta_reader *reader);
 /* An assignment whose target is a pattern (ECMA-262 13.15.5): the value is left on the stack. */
 uint8_t ta_assign_pattern(ta_reader *reader, ta_body *body);
+/* A for-in or for-of head that is not a declaration: the value in source to its target. */
+bool ta_assign_head(ta_reader *reader, ta_body *body, uint32_t source);
 /* A spread element: [array, value] on the stack to [array], through the value's iterator. */
 bool ta_spread_elements(ta_reader *reader, ta_body *body);
 /* An array literal marker whose function is one of these collects the arguments of a

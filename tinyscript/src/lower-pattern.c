@@ -624,6 +624,27 @@ uint8_t ta_assign_pattern(ta_reader *reader, ta_body *body)
     return TA_DYNAMIC;
 }
 
+/* A for-in or for-of head's left-hand side that is not a declaration
+ * (ECMA-262 14.7.5.7, lhsKind assignment): the value in the local source
+ * to a name, a member or a pattern. The reader's tokens end before in or of;
+ * a member's base and key are evaluated after the value was read. */
+bool ta_assign_head(ta_reader *reader, ta_body *body, uint32_t source)
+{
+    ta_pattern_walk *walk = ta_allocate(body->program->scratch, sizeof *walk, _Alignof(ta_pattern_walk));
+    if (!walk) return ta_error(reader, "pattern exceeds compiler workspace");
+    bool assigning = body->pattern_assigning;
+    body->pattern_assigning = true;
+    uint32_t start = reader->position;
+    bool stored = ta_prepare_target(reader, body, walk, start);
+    if (stored && !walk->target.member && ta_pattern_head(reader->source->tokens[walk->target.name]))
+        stored = ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_ASSIGN});
+    else if (stored)
+        stored = ta_store_target(reader, body, (ta_target_store){source, &walk->target});
+    body->pattern_assigning = assigning;
+    reader->position = reader->source->count;
+    return stored;
+}
+
 /* A declarator whose target is a pattern: the initializer, then the names. */
 bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind)
 {
