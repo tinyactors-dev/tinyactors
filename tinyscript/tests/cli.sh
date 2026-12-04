@@ -127,7 +127,7 @@ for expr in '1n | later()' 'Symbol() & later()' '2n >>> BigInt(later())' '~Symbo
     printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/bit-error.js"
     if "$binary" run "$scratch/bit-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
     test "$(cat "$scratch/output")" = 17
-    grep -q trap "$scratch/error"
+    grep -q "uncaught exception" "$scratch/error"
 done
 cp tests/var.js "$scratch/vars.ts"
 test "$("$binary" run "$scratch/vars.ts")" = 0
@@ -139,7 +139,7 @@ for expr in 'Math.max(1n, later())' 'Math.floor(Symbol(), later())' 'Math.min(0,
     printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/math-error.js"
     if "$binary" run "$scratch/math-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
     test "$(cat "$scratch/output")" = 17
-    grep -q trap "$scratch/error"
+    grep -q "uncaught exception" "$scratch/error"
 done
 for body in 'const o = {}; o.self = o; return JSON.stringify(o);' 'return JSON.stringify([1n]);'; do
     printf 'export function main(){ %s }\n' "$body" > "$scratch/json-cycle.js"
@@ -200,12 +200,13 @@ done
 echo 'export function main(){ return Reflect.apply(()=>1,null,Array(17)); }' > "$scratch/oversized-list.js"
 if "$binary" run "$scratch/oversized-list.js" > "$scratch/limit" 2>&1; then exit 1; fi
 grep -q 'limit' "$scratch/limit"
-for js in 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,{length:1n})' 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' 'Number(Symbol())' 'BigInt(Symbol())' '+Symbol()' 'Symbol() + ""' '"" + Symbol()' '/x/.test(Symbol())' 'BigInt.asUintN(8,1)' 'BigInt.asIntN(-1,1n)' 'BigInt.asUintN(2n,0n)' 'BigInt.asIntN(Infinity,1n)' 'BigInt.asUintN(0,undefined)' '1n + 0'; do
+for js in 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,{length:1n})' 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' '/x/.test(Symbol())'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
     grep -q trap "$scratch/primitive-error"
 done
+test "$("$binary" run tests/numeric-coercions.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
 for invalid in '-1' '0.5' 'NaN' 'Infinity' '4294967296'; do

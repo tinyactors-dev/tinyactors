@@ -1298,10 +1298,9 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             if (*top != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
             *top = TA_VOID;
         } else {
-            if (*top == TA_ARRAY || *top == TA_RECORD || *top == TA_SYMBOL) { ta_box_value(body, *top); *top = TA_DYNAMIC; }
+            if (*top == TA_ARRAY || *top == TA_RECORD || *top == TA_SYMBOL || *top == TA_BIGINT) { ta_box_value(body, *top); *top = TA_DYNAMIC; }
             if (*top == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
             if (*top == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
-            if (*top == TA_BIGINT) return ta_error(reader, "unary plus cannot convert a BigInt");
             if (*top == TA_BOOLEAN || *top == TA_NULL) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
             if (*top == TA_VOID || ta_object_type(*top)) {
                 if (ta_object_type(*top)) ta_write_byte(&body->writer, TA_OP_DROP);
@@ -1423,13 +1422,31 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
     if (operator.kind == TA_BINARY && (operator.opcode == TA_NUMERIC_REMAINDER ||
         (operator.opcode >= TA_OP_F64_SUB && operator.opcode <= TA_OP_F64_DIV))) {
         uint8_t left = expression->types[expression->depth - 2], right = expression->types[expression->depth - 1];
-        if (left == TA_DYNAMIC || right == TA_DYNAMIC) {
+        if (left != right || (left != TA_NUMBER && left != TA_BIGINT)) {
             if (!ta_box_prior_arm(body, operator.code_start, left)) return ta_error(reader, "arithmetic exceeds workspace");
             ta_box_value(body, right);
             ta_integer(&body->writer, operator.opcode);
             ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ARITHMETIC);
-            expression->types[expression->depth - 2] = TA_DYNAMIC;
+            uint8_t result = TA_DYNAMIC;
+            if (left != TA_DYNAMIC && right != TA_DYNAMIC && left != TA_RECORD && right != TA_RECORD) {
+                ta_write_byte(&body->writer, TA_OP_F64_REINTERPRET_I64);
+                result = TA_NUMBER;
+            }
+            expression->types[expression->depth - 2] = result;
             --expression->depth;
+            return true;
+        }
+    }
+    if (operator.kind == TA_UNARY && operator.opcode == TA_OP_F64_NEG) {
+        uint8_t *top = &expression->types[expression->depth - 1];
+        if (*top != TA_NUMBER && *top != TA_BIGINT) {
+            ta_box_value(body, *top);
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NEGATE);
+            if (*top == TA_DYNAMIC || *top == TA_RECORD) *top = TA_DYNAMIC;
+            else {
+                ta_write_byte(&body->writer, TA_OP_F64_REINTERPRET_I64);
+                *top = TA_NUMBER;
+            }
             return true;
         }
     }
@@ -2789,16 +2806,13 @@ static bool ta_convert_value(ta_reader *reader, ta_body *body, const ta_operator
         else if (input == 0 || input == TA_VOID) ta_number_constant(writer, input == 0 ? 0 : ta_binary64_nan());
         else if (input != TA_NUMBER) return ta_error(reader, "unsupported Number conversion");
     } else if (input != TA_BIGINT) {
-        if (ta_object_type(input) || input == TA_SYMBOL) ta_box_value(body, input);
-        if (input == TA_DYNAMIC || input == TA_SYMBOL || ta_object_type(input)) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_BIGINT);
-        else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_FROM_STRING);
-        else {
+        if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_FROM_STRING);
+        else if (input == TA_NUMBER || input == TA_BOOLEAN) {
             if (input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
-            else if (input != TA_NUMBER) {
-                if (input != TA_VOID && input != 0) ta_write_byte(writer, TA_OP_DROP);
-                ta_number_constant(writer, ta_binary64_nan());
-            }
             ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_FROM_NUMBER);
+        } else {
+            ta_box_value(body, input == 0 ? TA_VOID : input);
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_BIGINT);
         }
     }
     return true;
