@@ -2,7 +2,7 @@
  * prototypes. */
 #include "builtin.h"
 
-bool ta_string_iter_element(ta_tinyscript_invocation *state)
+bool ta_string_iter_element(ta_tinyscript_executor *state)
 {
     double index = ta_pop(state);
     ta_string_view text;
@@ -12,7 +12,7 @@ bool ta_string_iter_element(ta_tinyscript_invocation *state)
     return ta_push(state, (double)INT32_MIN + 1 + ta_next_codepoint(text.units, &cursor));
 }
 
-bool ta_iterator_make(ta_tinyscript_invocation *state)
+bool ta_iterator_make(ta_tinyscript_executor *state)
 {
     unsigned mode = (uint32_t)(int32_t)ta_pop(state);
     ta_binary64 source = ta_pop_slot(state);
@@ -40,7 +40,7 @@ bool ta_iterator_make(ta_tinyscript_invocation *state)
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator});
 }
 
-bool ta_iterator_pair(ta_tinyscript_invocation *state, uint64_t key, uint64_t value)
+bool ta_iterator_pair(ta_tinyscript_executor *state, uint64_t key, uint64_t value)
 {
     ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
     uint64_t *elements = ta_allocate(ta_heap_arena(state), 2 * sizeof *elements, _Alignof(uint64_t));
@@ -58,7 +58,7 @@ unsigned ta_iterator_next_id(const ta_iterator *it)
     return it->source < sizeof ta_iterator_next_ids ? ta_iterator_next_ids[it->source] : 0;
 }
 
-bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it)
+bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
 {
     if (it->done) return true;
     uint64_t key = 0, value = 0;
@@ -110,7 +110,7 @@ bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it)
     return true;
 }
 
-static bool ta_iteration_record(ta_tinyscript_invocation *state, const ta_iterator *it)
+static bool ta_iteration_record(ta_tinyscript_executor *state, const ta_iterator *it)
 {
     const ta_record_shape *shape = ta_iterator_result_layout(state);
     if (!shape) return false;
@@ -124,7 +124,7 @@ static bool ta_iteration_record(ta_tinyscript_invocation *state, const ta_iterat
     return true;
 }
 
-bool ta_iter_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_ITER_MAKE) return ta_iterator_make(state);
     double ref = ta_pop(state);
@@ -157,7 +157,7 @@ unsigned ta_iterator_family(const ta_iterator *it)
     return 3;
 }
 
-bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiver)
+bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver)
 {
     const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(*receiver));
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

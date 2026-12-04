@@ -4,7 +4,7 @@
 /* Conversions have finished before copying. The native operand stack holds
  * one UTF-16 string reference per piece. A single piece can be returned
  * directly, including an immediate surrogate pair produced by fromCodePoint. */
-bool ta_join_text_parts(ta_tinyscript_invocation *state, uint32_t first)
+bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first)
 {
     uint32_t count = ta_stack_depth(state) - first;
     if (count < 2) {
@@ -28,7 +28,7 @@ bool ta_join_text_parts(ta_tinyscript_invocation *state, uint32_t first)
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 
-bool ta_string_codes(ta_tinyscript_invocation *state, ta_native_arguments args, bool points)
+bool ta_string_codes(ta_tinyscript_executor *state, ta_native_arguments args, bool points)
 {
     uint32_t first = ta_stack_depth(state);
     for (uint32_t i = 0; i < args.count; ++i) {
@@ -45,7 +45,7 @@ bool ta_string_codes(ta_tinyscript_invocation *state, ta_native_arguments args, 
     return ta_join_text_parts(state, first);
 }
 
-bool ta_string_concat_arguments(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_native_arguments args)
+bool ta_string_concat_arguments(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args)
 {
     uint32_t first = ta_stack_depth(state);
     if (ta_tag_kind(receiver.bits) == TA_VOID || ta_tag_kind(receiver.bits) == TA_NULL)
@@ -59,7 +59,7 @@ bool ta_string_concat_arguments(ta_tinyscript_invocation *state, ta_binary64 rec
     return ta_join_text_parts(state, first);
 }
 
-static bool ta_string_concat(ta_tinyscript_invocation *invocation, ta_string_view left, ta_bytes right)
+static bool ta_string_concat(ta_tinyscript_executor *invocation, ta_string_view left, ta_bytes right)
 {
     if (right.length > SIZE_MAX - left.units.length) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
     size_t length = left.units.length + right.length;
@@ -88,7 +88,7 @@ static uint32_t ta_text_unit(ta_bytes text, size_t index)
     return text.data[index * 2] | ((uint32_t)text.data[index * 2 + 1] << 8);
 }
 
-bool ta_require_number(ta_tinyscript_invocation *state, ta_binary64 value, double *out)
+bool ta_require_number(ta_tinyscript_executor *state, ta_binary64 value, double *out)
 {
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_NUMBER) { *out = value.number; return true; }
@@ -107,7 +107,7 @@ static size_t ta_text_position(double number, size_t length, bool relative)
     return 0;
 }
 
-static bool ta_text_range(ta_tinyscript_invocation *state, double ref, const ta_string_view *view,
+static bool ta_text_range(ta_tinyscript_executor *state, double ref, const ta_string_view *view,
                           size_t first, size_t last)
 {
     if (last <= first) return ta_push(state, INT32_MIN);
@@ -120,7 +120,7 @@ static bool ta_text_range(ta_tinyscript_invocation *state, double ref, const ta_
     return status == TA_TINYSCRIPT_OK || ta_runtime_error(state, status);
 }
 
-static bool ta_string_position_method(ta_tinyscript_invocation *state, uint32_t method)
+static bool ta_string_position_method(ta_tinyscript_executor *state, uint32_t method)
 {
     bool at = method == TA_INTRINSIC_STRING_AT;
     bool single = at || method == TA_INTRINSIC_STRING_CODE_POINT_AT;
@@ -156,7 +156,7 @@ static bool ta_text_matches(ta_bytes haystack, size_t position, ta_bytes needle)
     return ta_equal((ta_bytes){haystack.data + position * 2, needle.length}, needle);
 }
 
-static bool ta_string_search(ta_tinyscript_invocation *state, uint32_t method)
+static bool ta_string_search(ta_tinyscript_executor *state, uint32_t method)
 {
     ta_binary64 offset = ta_pop_slot(state);
     ta_binary64 needle = ta_pop_slot(state);
@@ -200,7 +200,7 @@ static bool ta_string_search(ta_tinyscript_invocation *state, uint32_t method)
     return ta_push(state, numeric ? -1 : 0);
 }
 
-static bool ta_string_trim(ta_tinyscript_invocation *state, uint32_t method)
+static bool ta_string_trim(ta_tinyscript_executor *state, uint32_t method)
 {
     double ref = ta_pop(state);
     ta_string_view view;
@@ -213,7 +213,7 @@ static bool ta_string_trim(ta_tinyscript_invocation *state, uint32_t method)
     return ta_text_range(state, ref, &view, first, last);
 }
 
-static bool ta_string_well_formed(ta_tinyscript_invocation *state, bool repair)
+static bool ta_string_well_formed(ta_tinyscript_executor *state, bool repair)
 {
     double ref = ta_pop(state);
     ta_string_view view;
@@ -248,7 +248,7 @@ typedef struct {
 
 /* The final length is known. Write the fixed part once and grow the filled
  * region from its own prefix, including a truncated final pattern. */
-static bool ta_filled_string(ta_tinyscript_invocation *state, ta_bytes fixed, ta_text_fill fill)
+static bool ta_filled_string(ta_tinyscript_executor *state, ta_bytes fixed, ta_text_fill fill)
 {
     size_t length = fixed.length + fill.bytes;
     ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
@@ -268,7 +268,7 @@ static bool ta_filled_string(ta_tinyscript_invocation *state, ta_bytes fixed, ta
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, length}});
 }
 
-static bool ta_string_repeat(ta_tinyscript_invocation *state)
+static bool ta_string_repeat(ta_tinyscript_executor *state)
 {
     ta_binary64 argument = ta_pop_slot(state);
     double ref = ta_pop(state), count;
@@ -284,7 +284,7 @@ static bool ta_string_repeat(ta_tinyscript_invocation *state)
     return ta_filled_string(state, (ta_bytes){0}, (ta_text_fill){text.units, (size_t)count * text.units.length, false});
 }
 
-static bool ta_string_pad(ta_tinyscript_invocation *state, bool before)
+static bool ta_string_pad(ta_tinyscript_executor *state, bool before)
 {
     ta_binary64 filler = ta_pop_slot(state), width = ta_pop_slot(state);
     double ref = ta_pop(state), target;
@@ -308,7 +308,7 @@ static bool ta_string_pad(ta_tinyscript_invocation *state, bool before)
     return ta_filled_string(state, text.units, (ta_text_fill){pattern.units, fill, before});
 }
 
-static bool ta_string_character(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
+static bool ta_string_character(ta_tinyscript_executor *invocation, uint32_t intrinsic)
 {
     double index = ta_pop(invocation);
     ta_string_view text;
@@ -323,7 +323,7 @@ static bool ta_string_character(ta_tinyscript_invocation *invocation, uint32_t i
     return ta_push(invocation, code ? (double)unit : (double)INT32_MIN + 1 + unit);
 }
 
-bool ta_apply_text_method(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
+bool ta_apply_text_method(ta_tinyscript_executor *invocation, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_STRING_REPEAT) return ta_string_repeat(invocation);
     if (intrinsic == TA_INTRINSIC_STRING_PAD_START || intrinsic == TA_INTRINSIC_STRING_PAD_END)
@@ -341,7 +341,7 @@ bool ta_apply_text_method(ta_tinyscript_invocation *invocation, uint32_t intrins
     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
 }
 
-bool ta_invoke_text_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
+bool ta_invoke_text_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
                                   ta_binary64 first, ta_binary64 second)
 {
     uint8_t kind = ta_tag_kind(receiver.bits);
@@ -368,7 +368,7 @@ bool ta_invoke_text_method(ta_tinyscript_invocation *state, uint32_t id, ta_bina
     return ta_push_slot(state, ta_pack_value(result, ta_pop(state)));
 }
 
-bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
+bool ta_string_operation(ta_tinyscript_executor *invocation, uint32_t intrinsic)
 {
     double right_ref = ta_pop(invocation);
     ta_string_view right;

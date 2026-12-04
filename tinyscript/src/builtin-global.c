@@ -4,7 +4,7 @@
 
 /* Use the free end of the managed arena while transforming. A malformed
  * escape can throw without committing the partially produced output. */
-bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument)
+bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operation, ta_binary64 argument)
 {
     if (ta_tag_kind(argument.bits) == TA_SYMBOL)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
@@ -31,7 +31,7 @@ bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation opera
     return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
 }
 
-bool ta_global_object(ta_tinyscript_invocation *state)
+bool ta_global_object(ta_tinyscript_executor *state)
 {
     if (ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT));
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
@@ -59,7 +59,7 @@ bool ta_global_object(ta_tinyscript_invocation *state)
  * var. Object properties with the same spelling retain independent values. */
 uint64_t ta_var_marker(void) { return ta_tag_prefix(0) | 1; }
 
-static bool ta_environment_request(ta_tinyscript_invocation *state, uint32_t mode, ta_binary64 name)
+static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode, ta_binary64 name)
 {
     ta_map_pair entry = {0};
     if (!ta_property_key(state, name, &entry.key) || !ta_global_object(state)) return false;
@@ -113,7 +113,7 @@ static bool ta_environment_request(ta_tinyscript_invocation *state, uint32_t mod
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
-bool ta_script_environment(ta_tinyscript_invocation *state)
+bool ta_script_environment(ta_tinyscript_executor *state)
 {
     uint32_t mode = (uint32_t)ta_pop(state);
     return ta_environment_request(state, mode, ta_pack_value(TA_STRING, ta_pop(state)));
@@ -121,7 +121,7 @@ bool ta_script_environment(ta_tinyscript_invocation *state)
 
 /* Bare builtin names are ordinary realm bindings. A pristine realm already
  * knows their values, so reading one need not allocate the global object. */
-bool ta_read_intrinsic_binding(ta_tinyscript_invocation *state)
+bool ta_read_intrinsic_binding(ta_tinyscript_executor *state)
 {
     unsigned id = (uint32_t)(int32_t)ta_pop(state);
     if (id == 0 || id >= TA_NATIVE_COUNT || !ta_initial_binding[id])
@@ -133,7 +133,7 @@ bool ta_read_intrinsic_binding(ta_tinyscript_invocation *state)
 
 /* The guard performs no user calls. A false result leaves all observable
  * property lookup and argument evaluation to the ordinary call arm. */
-bool ta_constructor_original(ta_tinyscript_invocation *state)
+bool ta_constructor_original(ta_tinyscript_executor *state)
 {
     ta_key name = {.type = TA_STRING, .value = ta_pop(state)};
     /* Even a read from a fresh array can invoke an inherited getter which
@@ -154,7 +154,7 @@ bool ta_constructor_original(ta_tinyscript_invocation *state)
     return ta_push(state, 0);
 }
 
-bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     ta_binary64 name = ta_pack_value(TA_STRING, ta_pop(state));
     if (!ta_global_object(state)) return false;

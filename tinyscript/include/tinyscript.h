@@ -78,6 +78,14 @@ ta_tinyscript_status ta_tinyscript_encode_utf8(ta_tinyscript_bytes units, ta_tin
 
 typedef struct ta_tinyscript_module ta_tinyscript_module;
 typedef struct ta_tinyscript_invocation ta_tinyscript_invocation;
+typedef struct ta_tinyscript_executor ta_tinyscript_executor;
+
+/* The stacks and caches sessions run on: the value stack, the frames and the run loop's caches,
+ * about 170 KB. Open one per host thread and give it to every realm that thread runs; a realm
+ * borrows it while a call on it runs, and parks its live frames in its own workspace when another
+ * realm takes it. The executor retains its workspace, which must outlive every realm on it. */
+ta_tinyscript_status ta_tinyscript_open_executor(ta_tinyscript_buffer workspace,
+                                                 ta_tinyscript_executor **executor);
 
 typedef struct {
     ta_tinyscript_bytes image;     /* Borrowed by the prepared module. */
@@ -169,9 +177,13 @@ typedef struct {
     const ta_tinyscript_module *module;
     ta_tinyscript_buffer workspace; /* Exclusive to the realm. */
     uint32_t slot_count;
+    ta_tinyscript_executor *executor; /* Borrowed; outlives the realm. */
 } ta_tinyscript_realm_request;
 ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
                                               ta_tinyscript_invocation **realm);
+/* Release a realm from its executor before its workspace is freed or reused. The realm is no
+ * longer usable; its executor's other realms are unaffected. */
+ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm);
 /* Between calls, copy a primitive into a slot. NULL releases the previous
  * value and sets the slot to undefined. */
 ta_tinyscript_status ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,

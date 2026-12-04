@@ -6,7 +6,7 @@ uint32_t ta_regex_word(const uint8_t *p)
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-bool ta_regexp_prototype(ta_tinyscript_invocation *state)
+bool ta_regexp_prototype(ta_tinyscript_executor *state)
 {
     if (ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE));
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
@@ -22,7 +22,7 @@ bool ta_regexp_prototype(ta_tinyscript_invocation *state)
     return ta_push(state, proto->identity);
 }
 
-bool ta_regexp_object(ta_tinyscript_invocation *state)
+bool ta_regexp_object(ta_tinyscript_executor *state)
 {
     uint32_t offset = (uint32_t)(int32_t)ta_pop(state);
     ta_bytes image = ta_module_data(state);

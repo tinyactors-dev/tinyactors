@@ -1,7 +1,7 @@
 /* Built-in BigInt: constants and limb instructions, conversions, methods and width operations. */
 #include "builtin.h"
 
-static bool ta_bigint_constant(ta_tinyscript_invocation *invocation)
+static bool ta_bigint_constant(ta_tinyscript_executor *invocation)
 {
     double count = ta_pop(invocation);
     double offset = ta_pop(invocation);
@@ -12,7 +12,7 @@ static bool ta_bigint_constant(ta_tinyscript_invocation *invocation)
     return ta_managed_store(invocation, ta_bigint_decode(ta_heap_arena(invocation), literal, TA_BIGINT_MAGNITUDE));
 }
 
-bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
+bool ta_bigint_instruction(ta_tinyscript_executor *invocation, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_BIGINT_LITERAL) return ta_bigint_constant(invocation);
     const ta_bigint *right = ta_bigint_at(invocation, ta_pop(invocation));
@@ -44,7 +44,7 @@ bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t intrin
         (ta_bigint_operation){left, right, operator}));
 }
 
-bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_convert_bigint(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     double input = ta_pop(state);
     if (intrinsic == TA_INTRINSIC_BIGINT_TO_NUMBER) {
@@ -67,7 +67,7 @@ bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic)
     return ta_managed_store(state, integer);
 }
 
-bool ta_bigint_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg)
+bool ta_bigint_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg)
 {
     if (!ta_primitive_receiver(state, receiver, TA_BIGINT, &receiver)) return false;
     if (id == TA_NATIVE_PROTO_BIGINT_VALUEOF) return ta_push_slot(state, receiver);
@@ -82,7 +82,7 @@ bool ta_bigint_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 
     return ta_finish_string(state, storage, before) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 
-bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result)
+bool ta_bigint_width(ta_tinyscript_executor *state, bool signed_result)
 {
     ta_binary64 value = ta_pop_slot(state);
     ta_binary64 index = ta_pop_slot(state);

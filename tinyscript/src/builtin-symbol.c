@@ -3,7 +3,7 @@
 
 /* Well-known symbols have image-independent identities. Fresh symbols and
  * the global symbol registry belong to this isolated execution agent. */
-bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out)
+bool ta_read_symbol(const ta_tinyscript_executor *state, double ref, ta_symbol *out)
 {
     if (ref <= -1 && ref > -TA_SYMBOL_COUNT && ref == (int32_t)ref) {
         *out = (ta_symbol){.description = ta_pack_value(TA_STRING, (double)TA_SYMBOL_NAME_REFERENCE - ref).bits};
@@ -15,7 +15,7 @@ bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol
     return true;
 }
 
-bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_symbol_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     ta_binary64 arg = ta_pop_slot(state);
     uint8_t kind = ta_tag_kind(arg.bits);

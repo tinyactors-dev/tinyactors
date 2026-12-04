@@ -3,7 +3,7 @@
 
 /* New call frames report a limit for an oversized list. Older images
  * used a truncating import and keep that behavior. */
-bool ta_argument_length(ta_tinyscript_invocation *state, bool checked)
+bool ta_argument_length(ta_tinyscript_executor *state, bool checked)
 {
     uint32_t width = checked ? (uint32_t)(int32_t)ta_pop(state) : TA_SOURCE_PARAMETERS;
     if (width > TA_SOURCE_PARAMETERS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -28,7 +28,7 @@ bool ta_argument_length(ta_tinyscript_invocation *state, bool checked)
     return ta_push(state, retained);
 }
 
-static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 method,
+static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 method,
                              ta_native_arguments args)
 {
     ta_binary64 arg = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
@@ -211,7 +211,7 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
  * use the stack above it; every supplied value stays rooted. Legacy native
  * imports carry one or two arguments and have no explicit count lane. */
 
-bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counted, bool construct, bool has_receiver)
+bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted, bool construct, bool has_receiver)
 {
     uint32_t count = counted ? (uint32_t)(int32_t)ta_pop(state) : width;
     if (count > width) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

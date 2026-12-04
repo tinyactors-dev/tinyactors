@@ -3,7 +3,7 @@
  * resumption. */
 #include "runtime.h"
 
-bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function)
+bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function)
 {
     if (invocation->frame_count == TA_FRAME_DEPTH || invocation->hot.value_count < function->type->count)
         return false;
@@ -26,7 +26,7 @@ bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_func
 /* Prepare the requested export underneath the start frame. Fuel and effect
  * handling work normally during initialization. Its first instruction can
  * run only after the start function has returned successfully. */
-bool ta_enter_export(ta_tinyscript_invocation *state, const ta_prepared_function *fn)
+bool ta_enter_export(ta_tinyscript_executor *state, const ta_prepared_function *fn)
 {
     if (fn && !ta_start_frame(state, fn)) return false;
     if (state->module->start_function && !state->started) {
@@ -49,13 +49,13 @@ const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, t
 /* Logical page zero occupies the last page of the caller's workspace.
  * Growing toward the heap leaves existing guest bytes in place. Only the
  * table of stable handle IDs, if present, moves below the new pages. */
-static uint8_t *ta_linear_address(const ta_tinyscript_invocation *state, uint64_t address)
+static uint8_t *ta_linear_address(const ta_tinyscript_executor *state, uint64_t address)
 {
     size_t page = (size_t)(address / TA_PAGE_BYTES);
     return state->workspace_end - (page + 1) * TA_PAGE_BYTES + address % TA_PAGE_BYTES;
 }
 
-bool ta_grow_memory(ta_tinyscript_invocation *state, uint32_t delta)
+bool ta_grow_memory(ta_tinyscript_executor *state, uint32_t delta)
 {
     if (delta > state->module->maximum_pages - state->pages) return false;
     if (delta && state->module->memory_writable) {
@@ -73,7 +73,7 @@ bool ta_grow_memory(ta_tinyscript_invocation *state, uint32_t delta)
     return true;
 }
 
-void ta_linear_copy(ta_tinyscript_invocation *state, uint64_t address, ta_bytes data)
+void ta_linear_copy(ta_tinyscript_executor *state, uint64_t address, ta_bytes data)
 {
     while (data.length) {
         size_t n = TA_PAGE_BYTES - (size_t)(address % TA_PAGE_BYTES);
@@ -93,7 +93,7 @@ static double ta_number_case_index(double value, double lower)
     return (int32_t)((uint32_t)(int32_t)value - ta_integer_bits(lower));
 }
 
-static bool ta_managed_log(ta_tinyscript_invocation *invocation, ta_wire_request *request, ta_buffer *bytes)
+static bool ta_managed_log(ta_tinyscript_executor *invocation, ta_wire_request *request, ta_buffer *bytes)
 {
     const ta_bigint *value = ta_bigint_at(invocation, ta_pop(invocation));
     if (value == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
@@ -107,7 +107,7 @@ static bool ta_managed_log(ta_tinyscript_invocation *invocation, ta_wire_request
     return true;
 }
 
-static bool ta_generator_complete(ta_tinyscript_invocation *invocation)
+static bool ta_generator_complete(ta_tinyscript_executor *invocation)
 {
     double kind = ta_pop(invocation);
     double value = ta_pop(invocation);
@@ -121,7 +121,7 @@ static bool ta_generator_complete(ta_tinyscript_invocation *invocation)
     return false;
 }
 
-static bool ta_host_request(ta_tinyscript_invocation *state)
+static bool ta_host_request(ta_tinyscript_executor *state)
 {
     ta_binary64 args = state->hot.values[--state->hot.value_count];
     ta_binary64 method = state->hot.values[--state->hot.value_count];
@@ -144,7 +144,7 @@ static bool ta_host_request(ta_tinyscript_invocation *state)
     return ta_runtime_error(state, TA_TINYSCRIPT_EFFECT);
 }
 
-bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
+bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_LOG_VALUE) {
         ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
@@ -220,7 +220,7 @@ bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
     return false;
 }
 
-static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
+static bool ta_leave_frame(ta_tinyscript_executor *invocation)
 {
     const ta_frame *frame = &invocation->frames[--invocation->frame_count];
     bool has_result = frame->function->type->result != TA_VOID;
@@ -278,7 +278,7 @@ double ta_integer_value(uint32_t bits)
     return (double)number;
 }
 
-static bool ta_truncate_integer(ta_tinyscript_invocation *state, uint8_t opcode)
+static bool ta_truncate_integer(ta_tinyscript_executor *state, uint8_t opcode)
 {
     ta_binary64 *top = &state->hot.values[state->hot.value_count - 1];
     double value = ta_round_integral(TA_OP_F64_TRUNC, top->number);
@@ -293,7 +293,7 @@ static bool ta_truncate_integer(ta_tinyscript_invocation *state, uint8_t opcode)
     return true;
 }
 
-static uint8_t ta_image_byte(const ta_tinyscript_invocation *state, uint64_t address)
+static uint8_t ta_image_byte(const ta_tinyscript_executor *state, uint64_t address)
 {
     const ta_tinyscript_module *module = state->module;
     if (address < module->data.length) return module->data.data[address];
@@ -313,7 +313,7 @@ static uint8_t ta_image_byte(const ta_tinyscript_invocation *state, uint64_t add
 
 static uint64_t ta_extend_sign(uint64_t value, unsigned width);
 
-static bool ta_access_memory(ta_tinyscript_invocation *state, const ta_instruction *operation)
+static bool ta_access_memory(ta_tinyscript_executor *state, const ta_instruction *operation)
 {
     unsigned index = operation->opcode - TA_OP_I32_LOAD;
     unsigned width = 1u << ta_memory_ops[index].align;
@@ -352,7 +352,7 @@ static bool ta_integer_comparison(uint8_t opcode, int32_t left, int32_t right)
     }
 }
 
-static bool ta_integer_division(ta_tinyscript_invocation *invocation, uint8_t opcode)
+static bool ta_integer_division(ta_tinyscript_executor *invocation, uint8_t opcode)
 {
     double right_value = ta_pop(invocation);
     double *slot = &invocation->hot.values[invocation->hot.value_count - 1].number;
@@ -460,7 +460,7 @@ static uint64_t ta_wide_count(uint8_t opcode, uint64_t value)
     return high ? ta_integer_count(TA_OP_I32_CLZ, high) : 32 + ta_integer_count(TA_OP_I32_CLZ, low);
 }
 
-static bool ta_wide_binary(ta_tinyscript_invocation *state, uint8_t opcode)
+static bool ta_wide_binary(ta_tinyscript_executor *state, uint8_t opcode)
 {
     uint64_t right = state->hot.values[--state->hot.value_count].bits;
     ta_binary64 *slot = &state->hot.values[state->hot.value_count - 1];
@@ -497,7 +497,7 @@ static bool ta_wide_binary(ta_tinyscript_invocation *state, uint8_t opcode)
     return true;
 }
 
-static void ta_branch(ta_tinyscript_invocation *invocation, ta_frame *frame,
+static void ta_branch(ta_tinyscript_executor *invocation, ta_frame *frame,
                       const ta_instruction *operation)
 {
     if (operation->trims_stack) {
@@ -512,7 +512,7 @@ static void ta_branch(ta_tinyscript_invocation *invocation, ta_frame *frame,
  * stack. The free gap between payloads and handles provides planner space.
  * A large live set can exhaust this scratch. Defer the next attempt so a
  * nearly full heap can continue executing allocation-free guest code. */
-static void ta_collect_under_pressure(ta_tinyscript_invocation *state)
+static void ta_collect_under_pressure(ta_tinyscript_executor *state)
 {
     size_t gap = state->hot.managed.capacity - state->hot.managed.used;
     ta_buffer scratch = {state->hot.managed.data + state->hot.managed.used, gap, 0};
@@ -524,7 +524,7 @@ static void ta_collect_under_pressure(ta_tinyscript_invocation *state)
 
 /* Slower-path binary32 operations use raw lanes. Handle whole instruction
  * families here so the JS binary64 register executor stays independent. */
-static bool ta_step_f32(ta_tinyscript_invocation *state, const ta_instruction *op)
+static bool ta_step_f32(ta_tinyscript_executor *state, const ta_instruction *op)
 {
     uint8_t code = op->opcode;
     if (code == TA_OP_F32_CONST) return ta_push_slot(state, (ta_binary64){.bits = op->bits});
@@ -567,7 +567,7 @@ static bool ta_step_f32(ta_tinyscript_invocation *state, const ta_instruction *o
     return true;
 }
 
-static bool ta_unwind(ta_tinyscript_invocation *state, uint32_t tag, uint8_t lane, bool carries, ta_binary64 payload)
+static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane, bool carries, ta_binary64 payload)
 {
     for (uint32_t depth = state->frame_count; depth; --depth) {
         ta_frame *frame = &state->frames[depth - 1];
@@ -597,7 +597,7 @@ static bool ta_unwind(ta_tinyscript_invocation *state, uint32_t tag, uint8_t lan
     return ta_runtime_error(state, TA_TINYSCRIPT_THROWN);
 }
 
-static bool ta_throw_tag(ta_tinyscript_invocation *state, uint32_t tag)
+static bool ta_throw_tag(ta_tinyscript_executor *state, uint32_t tag)
 {
     const ta_type *type = state->module->tags[tag];
     bool carries = type->count == 1;
@@ -606,7 +606,7 @@ static bool ta_throw_tag(ta_tinyscript_invocation *state, uint32_t tag)
     return ta_unwind(state, tag, lane, carries, value);
 }
 
-static bool ta_dispatch_error(ta_tinyscript_invocation *state)
+static bool ta_dispatch_error(ta_tinyscript_executor *state)
 {
     unsigned kind = state->hot.pending_error;
     state->hot.pending_error = 0;
@@ -622,7 +622,7 @@ static bool ta_dispatch_error(ta_tinyscript_invocation *state)
 
 /* Operators enter a guest frame only when an ordinary object needs
  * conversion. Primitive operations keep their original native kernel. */
-static bool ta_coercion_required(const ta_tinyscript_invocation *state, const ta_prepared_function *import, unsigned intrinsic)
+static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_prepared_function *import, unsigned intrinsic)
 {
     const ta_binary64 *args = state->hot.values + state->hot.value_count - import->type->count;
     unsigned mask = ta_intrinsics[intrinsic].coerce_mask;
@@ -640,7 +640,7 @@ static bool ta_coercion_required(const ta_tinyscript_invocation *state, const ta
            ((mask & 2u) && ta_tag_kind(args[1].bits) == TA_RECORD);
 }
 
-static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const ta_instruction *operation)
+static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const ta_instruction *operation)
 {
     switch (operation->opcode) {
         case TA_OP_I64_CONST: return ta_push_slot(invocation, (ta_binary64){.bits = operation->bits});
@@ -1148,7 +1148,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
     return true;
 }
 
-static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *registers, const ta_numeric_block *block)
+static bool ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *registers, const ta_numeric_block *block)
 {
     for (uint32_t i = 0; i < block->count; ++i) {
         ta_register_op op = block->operations[i];
@@ -1268,7 +1268,7 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
     return true;
 }
 
-static uint64_t ta_run_blocks(ta_tinyscript_invocation *state, ta_frame *frame, uint64_t budget)
+static uint64_t ta_run_blocks(ta_tinyscript_executor *state, ta_frame *frame, uint64_t budget)
 {
     const ta_numeric_block *const *blocks = frame->function->blocks;
     ta_binary64 *registers = frame->locals;
@@ -1312,7 +1312,7 @@ static uint64_t ta_run_blocks(ta_tinyscript_invocation *state, ta_frame *frame, 
     return budget - remaining;
 }
 
-ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
+ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome)
 {
     if (invocation == NULL || outcome == NULL) return TA_TINYSCRIPT_INVALID;
