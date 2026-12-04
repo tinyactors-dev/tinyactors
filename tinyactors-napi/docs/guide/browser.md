@@ -88,8 +88,9 @@ Chrome and Edge 114, Firefox 119 and Safari 16.4. Only Chromium (141) is
 tested.
 
 **The Content Security Policy.** The module needs `'wasm-unsafe-eval'` in
-`script-src`. The native datamodel evaluates your charts' expressions and
-scripts as JavaScript, so it needs `'unsafe-eval'` as well:
+`script-src`. A runtime chart (`datamodel="browser"` or `"node"`)
+evaluates its expressions and scripts as JavaScript in your engine, so it
+needs `'unsafe-eval'` as well:
 
 ```text
 Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'
@@ -98,10 +99,12 @@ Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'
 Without `'unsafe-eval'`, under a `sandbox` policy without
 `allow-same-origin`, or with Trusted Types enforced
 (`require-trusted-types-for 'script'`, which guards string evaluation even
-with `'unsafe-eval'`), `new Host(...)` throws `TinyactorsError` with
-`TA_ERROR_UNSUPPORTED`, its message naming the directive, when it
-registers `node`. The quickjs sandbox is the datamodel
-for such a page ([The quickjs sandbox](#the-quickjs-sandbox)).
+with `'unsafe-eval'`), `addImage` (and `new Host` with charts) throws
+`TinyactorsError` with `TA_ERROR_UNSUPPORTED` for each runtime chart, its
+message naming the chart and the directive, and a host given `modules`
+is refused at its creation. Portable charts (`datamodel="ecmascript"`)
+run on such a page, their `.mjs` modules from the image, nothing fetched
+([The quickjs sandbox](#the-quickjs-sandbox)).
 
 ## Bytes are Uint8Arrays
 
@@ -137,6 +140,12 @@ realms, hibernation, migration and snapshots
 your engine, so it needs only `'wasm-unsafe-eval'`: it is the datamodel
 for a page whose policy forbids `'unsafe-eval'`, and for charts you do
 not trust.
+
+**The runtime datamodel is `"browser"` and `"node"`.** `datamodels:
+{browser: {}}` registers your engine's datamodel under both names, so a
+chart written for `@tinyactors/node` (`datamodel="node"`) runs here
+unchanged, beside charts that declare `datamodel="browser"`; give
+`browser` or `node`, not both. The host's `modules` serve both.
 
 ```js
 import { Host } from '@tinyactors/wasm';
@@ -182,7 +191,7 @@ import { compileCharts, Host } from '@tinyactors/wasm';
 
 const chart = (name, data) => `
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="node" name="${name}" initial="s">
+       datamodel="browser" name="${name}" initial="s">
   <datamodel>${data}</datamodel>
   <state id="s">
     <onentry><script>visits = 0;</script></onentry>
@@ -194,7 +203,7 @@ const compiled = compileCharts([
   { name: 'declared.scxml', text: chart('declared', '<data id="visits"/>') },
   { name: 'undeclared.scxml', text: chart('undeclared', '') },
 ]);
-const host = new Host(compiled, { system: 'web', datamodels: { node: {} }, log: (entry) => console.log(entry.text) });
+const host = new Host(compiled, { system: 'web', datamodels: { browser: {} }, log: (entry) => console.log(entry.text) });
 compiled.close();
 
 const declared = host.spawn('declared');

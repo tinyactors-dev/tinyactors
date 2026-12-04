@@ -47,10 +47,16 @@ const NEXT = { YIELD: 0, IDLE: 1, EXHAUSTED: 2, FAULT: 3, REFUSED: 4 };
 const OUTPUT = { METRICS: 1, BLOB: 2, SNAPSHOT: 3, CONFIG: 4, TRACES: 5, LOGS: 6 };
 const TAKE_REFUSED = 0xFFFFFFFF;
 // a datamodel's kind (wasm/src/web.h, TA_WEB_DATAMODEL_*), and the names
-// options.datamodels and a snapshot's state give them
-const DATAMODEL_NONE = 0, DATAMODEL_NODE = 1, DATAMODEL_QUICKJS = 2;
-const DATAMODEL_KINDS = { ecmascript: DATAMODEL_QUICKJS, node: DATAMODEL_NODE };
-const STATE_KEYS = { [DATAMODEL_QUICKJS]: 'quickjs', [DATAMODEL_NODE]: 'node' };
+// options.datamodels and a snapshot's state give them: the runtime
+// datamodel is "node", and "browser" registers it under both names (one
+// datamodel: its kind BROWSER is followed by NODE in a host's kinds)
+const DATAMODEL_NONE = 0, DATAMODEL_NODE = 1, DATAMODEL_QUICKJS = 2, DATAMODEL_BROWSER = 3;
+const DATAMODEL_KINDS = { ecmascript: DATAMODEL_QUICKJS, node: DATAMODEL_NODE, browser: DATAMODEL_BROWSER };
+const STATE_KEYS = { [DATAMODEL_QUICKJS]: 'quickjs', [DATAMODEL_NODE]: 'node', [DATAMODEL_BROWSER]: 'browser' };
+const RUNTIME = (kind) => kind === DATAMODEL_NODE || kind === DATAMODEL_BROWSER;
+// A host's kinds as its options named them: "browser" without the "node"
+// it registers too (what a snapshot's state is keyed by).
+const named = (kinds) => kinds.filter((kind, i) => !(kind === DATAMODEL_NODE && kinds[i - 1] === DATAMODEL_BROWSER));
 const EVENT_WORDS = 21;
 const SLICE = 256;
 const CONFIG_ERROR = 8192;
@@ -310,7 +316,7 @@ class HostState {
 
   exported(payload, kind) {
     if (kind === DATAMODEL_QUICKJS) return this.quickjs.exported(payload);
-    return kind === DATAMODEL_NODE ? this.native.exported(payload) : undefined;
+    return RUNTIME(kind) ? this.native.exported(payload) : undefined;
   }
 
   // The datamodel kind of a session's or a chart's datamodel
@@ -1449,11 +1455,14 @@ function checkQuickjs(given) {
 function datamodelsOf(given) {
   if (given === undefined) return [[DATAMODEL_QUICKJS, undefined]];
   if (given === null || typeof given !== 'object' || Array.isArray(given)) {
-    throw new TypeError('datamodels is an object naming the datamodels a host registers: {ecmascript: {...}, node: {}}');
+    throw new TypeError('datamodels is an object naming the datamodels a host registers: {ecmascript: {...}, browser: {}}');
   }
   const names = Object.keys(given);
   if (names.length === 0) throw new TypeError('datamodels names at least one datamodel');
   onlyKnown(given, Object.keys(DATAMODEL_KINDS), 'datamodel');
+  if (Object.hasOwn(given, 'browser') && Object.hasOwn(given, 'node')) {
+    throw new TypeError('datamodels.browser registers the runtime datamodel as "browser" and "node": name it alone');
+  }
   return names.map((name) => {
     const options = given[name];
     if (name === 'ecmascript') checkQuickjs(options);
@@ -1548,7 +1557,7 @@ function makeHost(state, config, pack, limits) {
     if (pack !== null) packed = module.copyIn(scratch, pack); // 8-aligned, as a pack's parts need
     const kinds = state.kinds;
     module.words().set([at, length, state.id, kinds.length, room, CONFIG_ERROR, packed[0], packed[1], kinds[0] ?? 0, kinds[1] ?? 0,
-      ...quickjsWords(limits)], module.record);
+      ...quickjsWords(limits), kinds[2] ?? 0], module.record);
     const pointer = module.call(pack === null ? 'ta_web_host_new' : 'ta_web_host_restore', module.env) >>> 0;
     const w = module.words().slice(module.record, module.record + 9);
     const status = w[0] | 0;
@@ -1610,7 +1619,8 @@ function restoreDatamodels(state, datamodels, restore) {
       throw refusal('TA_ERROR_INVALID', `the snapshot's charts need the datamodel ${names[key]}: restore it with options.datamodels naming it`);
     }
   }
-  if (keys.length !== state.kinds.length || keys.some((key, i) => STATE_KEYS[state.kinds[i]] !== key)) {
+  const kinds = named(state.kinds);
+  if (keys.length !== kinds.length || keys.some((key, i) => STATE_KEYS[kinds[i]] !== key)) {
     throw refusal('TA_ERROR_INVALID', `the snapshot's datamodels are ${keys.map((key) => names[key]).join(', ')}: restore it with options.datamodels naming them in the order of the host it was taken from`);
   }
   if (!restore) return;
@@ -1646,10 +1656,6 @@ export class Host {
     }
     const handlers = readHandlers(options);
     const datamodels = datamodelsOf(options?.datamodels);
-    if (datamodels.some(([kind]) => kind === DATAMODEL_NODE)) {
-      const policy = policyRefusal(); // the node datamodel evaluates chart text; quickjs evaluates none
-      if (policy !== null) throw refusal('TA_ERROR_UNSUPPORTED', policy);
-    }
     const clock = options?.clock;
     let clockState = null;
     if (clock !== undefined) {
@@ -1668,13 +1674,20 @@ export class Host {
       if (kind === DATAMODEL_QUICKJS) {
         state.quickjs = new QuickJSDatamodel(state);
         limits = options;
-      } else state.native = new NativeDatamodel(state);
+      } else {
+        state.native = new NativeDatamodel(state);
+        if (kind === DATAMODEL_BROWSER) state.kinds.push(DATAMODEL_NODE);
+      }
     }
     if (options?.modules !== undefined) {
       // the application's modules, checked in its realm, installed in the
       // "node" datamodel's realm before its first chart (as the addon's
       // ta_napi_host_modules)
-      if (state.native === null) throw new TypeError('modules are the "node" datamodel\'s: register it with datamodels: {node: {}}');
+      if (state.native === null) throw new TypeError('modules are the runtime datamodel\'s: register it with datamodels: {browser: {}}');
+      // a module is checked by the application's kit, which a policy
+      // without string evaluation refuses
+      const policy = policyRefusal();
+      if (policy !== null) throw refusal('TA_ERROR_UNSUPPORTED', `modules: ${policy}`);
       handlers.modules = state.native.modules = application().checked(options.modules);
     }
     state.id = module.register(state);
@@ -2158,7 +2171,7 @@ export class Host {
       }
       state.advance(); // the snapshot's time is now, not the last turn's
       const datamodels = {};
-      for (const kind of state.kinds) datamodels[STATE_KEYS[kind]] = (kind === DATAMODEL_QUICKJS ? state.quickjs : state.native).snapshot();
+      for (const kind of named(state.kinds)) datamodels[STATE_KEYS[kind]] = (kind === DATAMODEL_QUICKJS ? state.quickjs : state.native).snapshot();
       const [stateAt, stateLength] = cbor.write(module, state.scratch, datamodels);
       const [labelAt, labelLength] = module.text(state.scratch, LABEL);
       module.words().set([labelAt, labelLength, stateAt, stateLength], module.record);

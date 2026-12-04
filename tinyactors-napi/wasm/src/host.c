@@ -109,7 +109,7 @@ typedef struct ta_web_making {
 } ta_web_making;
 
 /* How many datamodels the record's word 3 asks for, at most the kinds
- * of words 8-9. */
+ * of words 8, 9 and 16. */
 static uint32_t ta_web_datamodel_count(const uint32_t *word) {
     return word[3] < TA_WEB_DATAMODELS ? word[3] : TA_WEB_DATAMODELS;
 }
@@ -229,6 +229,10 @@ static ta_web_host *ta_web_host_make(ta_web_env *env, const ta_web_making *makin
             host->bindings[host->datamodel_count] = ta_datamodel_ecmascript_binding(host->quickjs);
         } else if (kind == TA_WEB_DATAMODEL_NODE) {
             host->bindings[host->datamodel_count] = (ta_datamodel_binding){ta_web_native_vtable(), host};
+        } else if (kind == TA_WEB_DATAMODEL_BROWSER) {
+            host->browser = *ta_web_native_vtable();
+            host->browser.name = "browser";
+            host->bindings[host->datamodel_count] = (ta_datamodel_binding){&host->browser, host};
         } else {
             continue; /* JavaScript checked the names: nothing else, nothing twice */
         }
@@ -265,7 +269,7 @@ static ta_web_host *ta_web_host_make(ta_web_env *env, const ta_web_making *makin
 }
 
 /* A new host. Record: words 0-1 the config's CBOR, 2 JavaScript's id for
- * it, 3 how many datamodels it registers, 8-9 their kinds in order
+ * it, 3 how many datamodels it registers, 8, 9 and 16 their kinds in order
  * (TA_WEB_DATAMODEL_*), 4-5 room for the refused config's error (a
  * pointer and a capacity; 0 for none), 6-7 random bits for the host's
  * identity (ta_host_environment.nonce), 10-15 quickjs's limits when it is
@@ -274,14 +278,14 @@ static ta_web_host *ta_web_host_make(ta_web_env *env, const ta_web_making *makin
  * written into the room (or the room it needs, beyond its capacity). */
 TA_WEB_EXPORT ta_web_host *ta_web_host_new(ta_web_env *env) {
     const uint32_t *word = env->record.word;
-    ta_web_making making = {ta_web_bytes_at(word, 0), word[2], {word[8], word[9]}, ta_web_datamodel_count(word),
+    ta_web_making making = {ta_web_bytes_at(word, 0), word[2], {word[8], word[9], word[16]}, ta_web_datamodel_count(word),
                             {(unsigned char *)(uintptr_t)word[4], word[5], 0}, {NULL, 0}, ta_web_word64(word, 6),
                             ta_web_quickjs_config(word)};
     return ta_web_host_make(env, &making);
 }
 
 /* Host.restore: a new host running a pack of ta_host_snapshot_pack.
- * Record: as ta_web_host_new's (3 and 8-9 the datamodels, 10-15 quickjs's
+ * Record: as ta_web_host_new's (3, 8, 9 and 16 the datamodels, 10-15 quickjs's
  * limits), and 6-7 the pack (8-aligned: JavaScript
  * copies it into the call's arena). Answers the host, or 0; the record:
  * 0 the status, 1 the error's length, 2 whether the pack is another
@@ -289,7 +293,7 @@ TA_WEB_EXPORT ta_web_host *ta_web_host_new(ta_web_env *env) {
  * 7-8 its datamodels' state (views of the pack). */
 TA_WEB_EXPORT ta_web_host *ta_web_host_restore(ta_web_env *env) {
     const uint32_t *word = env->record.word;
-    ta_web_making making = {ta_web_bytes_at(word, 0), word[2], {word[8], word[9]}, ta_web_datamodel_count(word),
+    ta_web_making making = {ta_web_bytes_at(word, 0), word[2], {word[8], word[9], word[16]}, ta_web_datamodel_count(word),
                             {(unsigned char *)(uintptr_t)word[4], word[5], 0}, ta_web_bytes_at(word, 6), 0,
                             ta_web_quickjs_config(word)};
     if (making.pack.pointer == NULL) making.pack.pointer = (const unsigned char *)""; /* an empty pack: core refuses it */
@@ -713,7 +717,8 @@ TA_WEB_EXPORT int32_t ta_web_host_locate(ta_web_host *host, uint32_t low, uint32
 /* The chart a value would be a payload for, and which datamodel makes
  * it: record 0-1 a session (0: the chart of words 2-3 instead), 2 a
  * segment, 3 a chart. Answers TA_WEB_DATAMODEL_QUICKJS for an
- * "ecmascript" chart, _NODE for a "node" one, NONE for a chart whose
+ * "ecmascript" chart, _NODE for a "node" or "browser" one (one table of
+ * payloads), NONE for a chart whose
  * datamodel takes no data, TA_ERROR_STALE for a session that does not
  * live. */
 TA_WEB_EXPORT int32_t ta_web_host_takes_data(ta_web_host *host) {
@@ -736,7 +741,9 @@ TA_WEB_EXPORT int32_t ta_web_host_takes_data(ta_web_host *host) {
     if (ta_host_segment_info_get(host->host, chart.segment, &segment) != TA_OK || segment.image == NULL) return TA_WEB_DATAMODEL_NONE;
     ta_string_view datamodel = ta_image_chart_datamodel(segment.image, chart.chart);
     if (datamodel.length == 10 && memcmp(datamodel.pointer, "ecmascript", 10) == 0) return TA_WEB_DATAMODEL_QUICKJS;
-    if (datamodel.length == 4 && memcmp(datamodel.pointer, "node", 4) == 0) return TA_WEB_DATAMODEL_NODE;
+    if ((datamodel.length == 4 && memcmp(datamodel.pointer, "node", 4) == 0) ||
+        (datamodel.length == 7 && memcmp(datamodel.pointer, "browser", 7) == 0))
+        return TA_WEB_DATAMODEL_NODE;
     return TA_WEB_DATAMODEL_NONE;
 }
 

@@ -71,19 +71,36 @@ export async function droppedHost(gc) {
 // evaluated by quickjs.
 export async function underPolicy() {
   const out = {};
+  // a runtime chart ("browser"; "node" the same datamodel) compiles its
+  // text with the page's engine: refused at its attach, naming why
+  const runtime = compileCharts([{ name: 'b', text: '<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="browser" name="b" initial="s"><state id="s"/></scxml>' }]);
   try {
-    new Host([], { system: 'web', datamodels: { node: {} } }); // eslint-disable-line no-new
-    out.host = 'made';
-  } catch (error) {
-    out.host = [error.status, error.message];
+    const host = new Host([], { system: 'web', datamodels: { browser: {} } });
+    try {
+      host.addImage(runtime.image);
+      out.host = 'attached';
+    } catch (error) {
+      out.host = [error.status, error.message];
+    } finally {
+      host.close();
+    }
+  } finally {
+    runtime.close();
   }
-  // quickjs evaluates no chart text with the page's engine: it runs here
+  // a portable chart ("ecmascript") runs on QuickJS, inside the module,
+  // its modules from the image: nothing evaluated by the page, nothing
+  // fetched
+  const modules = {
+    'lib/pricing.mjs': "import { rate } from './tax.mjs';\nexport function due(net) { return net * (1 + rate); }\n",
+    'lib/tax.mjs': 'export const rate = 0.25;\n',
+  };
   const lines = [];
   try {
-    const host = new Host([], { system: 'web', log: (entry) => lines.push(entry.text) });
-    const sandboxed = compileCharts([{ name: 'q', text: '<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="q" initial="s"><datamodel><data id="n" expr="[1, 2, 3].map((x) => x * 2)"/></datamodel><state id="s"><onentry><log expr="JSON.stringify(n)"/></onentry></state></scxml>' }]);
-    host.addImage(sandboxed.image);
-    sandboxed.close();
+    const host = new Host([], { system: 'web', datamodels: { browser: {}, ecmascript: {} }, log: (entry) => lines.push(entry.text) });
+    const portable = compileCharts([{ name: 'q.scxml', text: '<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="q" initial="s"><script src="lib/pricing.mjs"/><script src="lib/tax.mjs"/><datamodel><data id="n" expr="[1, 2, 3].map((x) => x * 2)"/></datamodel><state id="s"><onentry><log expr="JSON.stringify(n)"/><log expr="pricing.due(100)"/></onentry></state></scxml>' }],
+      { resolver: (base, source) => modules[new URL(source, `https://charts.invalid/${base}`).pathname.slice(1)] });
+    host.addImage(portable.image);
+    portable.close();
     host.spawn(host.chart('q'));
     await host.idle();
     host.close();

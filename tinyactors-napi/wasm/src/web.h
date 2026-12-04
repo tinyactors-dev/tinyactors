@@ -127,11 +127,13 @@ uint32_t ta_web_address(const void *pointer);
 /* ---- the host ---------------------------------------------------------------- */
 
 /* The datamodels a host can register, in the order its options name
- * them: the runtime's "node" one, whose entries call the import
- * ta_web.datamodel (datamodel.c), and core's quickjs one, "ecmascript", in
- * the same module (quickjs.c). NONE is no datamodel: a payload of none. */
-enum { TA_WEB_DATAMODEL_NONE = 0, TA_WEB_DATAMODEL_NODE = 1, TA_WEB_DATAMODEL_QUICKJS = 2 };
-enum { TA_WEB_DATAMODELS = 2 };
+ * them: the runtime's one, whose entries call the import ta_web.datamodel
+ * (datamodel.c), under the name "node" (NODE) or "browser" (BROWSER: the
+ * same entries and tables, so a host may register it under both names),
+ * and core's quickjs one, "ecmascript", in the same module (quickjs.c).
+ * NONE is no datamodel: a payload of none. */
+enum { TA_WEB_DATAMODEL_NONE = 0, TA_WEB_DATAMODEL_NODE = 1, TA_WEB_DATAMODEL_QUICKJS = 2, TA_WEB_DATAMODEL_BROWSER = 3 };
+enum { TA_WEB_DATAMODELS = 3 };
 
 /* The rows of a host's tables (ta_table): handles are kept, never row
  * pointers across an add. JavaScript keeps the value of a row at its slot
@@ -162,6 +164,9 @@ typedef struct ta_web_count_row {
  *   bindings    the registered datamodels' bindings, in order, and
  *   kinds       each one's TA_WEB_DATAMODEL_* (an effect's DATAMODEL
  *               field is an index into both), datamodel_count of them;
+ *   browser     the runtime datamodel's vtable named "browser", when
+ *               registered: core matches a chart's datamodel by the
+ *               vtable's name;
  *   quickjs     quickjs's datamodel (TA_WEB_DATAMODEL_QUICKJS), when
  *               registered, freed after the host that used it;
  *   quickjs_room the last quickjs state's length: the next snapshot's
@@ -194,6 +199,7 @@ typedef struct ta_web_host {
     ta_table payloads, sessions, charts, loops, pending;
     ta_datamodel_binding bindings[TA_WEB_DATAMODELS];
     uint32_t kinds[TA_WEB_DATAMODELS], datamodel_count;
+    ta_datamodel_vtable browser;
     ta_datamodel_ecmascript *quickjs;
     size_t quickjs_room;
     ta_buffer output;
@@ -241,7 +247,8 @@ void ta_web_quickjs_time(ta_web_host *host);
  * the host's one buffer kept between calls; 0 when the allocator refuses. */
 uint32_t ta_web_dm_output(ta_web_host *host, uint32_t size);
 
-/* The native datamodel's vtable (datamodel.c). */
+/* The runtime datamodel's vtable (datamodel.c), named "node"; "browser"
+ * is the host's copy of it under that name (ta_web_host.browser). */
 const ta_datamodel_vtable *ta_web_native_vtable(void);
 
 /* ---- imports: every one catches what JavaScript throws and answers a status ---- */

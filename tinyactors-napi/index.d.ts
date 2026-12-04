@@ -521,6 +521,13 @@ export interface Datamodels {
   /** Your own engine (a `node:vm` context per host): charts that declare
    * `datamodel="node"`, trusted code, whose values are your application's. */
   node?: Record<string, never>;
+  /** @tinyactors/wasm only (@tinyactors/node refuses it): the runtime's
+   * engine (an iframe per host on a page, the Worker's own global, a
+   * `node:vm` context in node and bun), registered as `"browser"` and
+   * `"node"`, so a chart that declares either runs; not with `node`. A
+   * page whose policy forbids `'unsafe-eval'` refuses each such chart at
+   * `addImage`; `"ecmascript"` charts run there. */
+  browser?: Record<string, never>;
 }
 
 /** What `new Host` and `Host.restore` take as charts: a compile result

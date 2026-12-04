@@ -16,7 +16,7 @@
 // it declares is its run's own, and a session's state is its <data>.
 import * as cbor from './cbor.mjs';
 import { TinyactorsError } from './errors.mjs';
-import { application, makeRealm } from './realms.mjs';
+import { application, makeRealm, policyRefusal } from './realms.mjs';
 
 // The entries (wasm/src/datamodel.c).
 const DM = {
@@ -310,6 +310,8 @@ export class NativeDatamodel {
 
   attach(slot) {
     const [index, segment, binding] = this.words(3);
+    const policy = policyRefusal(); // under a policy that refuses it, no chart text is compiled
+    if (policy !== null) this.refuseChart(policy);
     const realm = this.ensureRealm();
     const chart = {
       slot, index, segment, binding, expressions: [], getters: [], setters: [], names: [], invokeids: [], origins: [],

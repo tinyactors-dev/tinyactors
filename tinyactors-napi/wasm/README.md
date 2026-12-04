@@ -42,8 +42,11 @@ path.
   Node.js 22.3 and Bun 1.4.
 - **A Content Security Policy** that allows the module and the charts'
   expressions: `script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'`
-  for a host that registers `node` (`'wasm-unsafe-eval'` is enough for
-  `"ecmascript"` charts, which run on QuickJS).
+  for runtime charts (`datamodel="browser"` or `"node"`, registered with
+  `datamodels: {browser: {}}`); `'wasm-unsafe-eval'` is enough for
+  portable charts (`"ecmascript"`), which run on QuickJS with their
+  modules from the image. Without `'unsafe-eval'`, `addImage` refuses each
+  runtime chart, naming the directive.
 - **TypeScript:** the `es2022` and `dom` libs; the types declare
   `Symbol.dispose` and `Disposable` themselves, so no `esnext` lib is
   needed.
@@ -54,7 +57,8 @@ path.
   137 KiB with brotli.
 - **QuickJS:** the `"ecmascript"` datamodel, the sandbox for charts you
   do not trust and what a host registers when it names none, is in the
-  same module: a page whose policy forbids `'unsafe-eval'` uses it.
+  same module: a page whose policy forbids `'unsafe-eval'` runs its
+  charts there.
 
 ## Documentation
 

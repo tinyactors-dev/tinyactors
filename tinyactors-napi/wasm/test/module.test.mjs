@@ -149,6 +149,38 @@ test('a closed host answers the destroy of every session: no datamodel call fail
   assert.deepEqual([...new Set(datamodelAnswers)], [0], 'every call answers TA_OK');
 });
 
+test('datamodels.browser registers the runtime datamodel as "browser" and "node": both charts run, share values and snapshot under "browser"', async () => {
+  const { compileCharts, Host, SimulatedClock } = await import('../index.mjs');
+  const chart = (datamodel, name, body) => `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="${datamodel}" name="${name}" initial="s">${body}</scxml>`;
+  const compiled = compileCharts([
+    { name: 'page.scxml', text: chart('browser', 'page', '<datamodel><data id="seen" expr="[]"/></datamodel><state id="s"><transition event="item"><script>seen.push(_event.data.item.sku)</script><log label="page" expr="JSON.stringify(seen)"/></transition></state>') },
+    { name: 'cart.scxml', text: chart('node', 'cart', '<datamodel><data id="item" expr="({sku: \'a1\', price: 3})"/></datamodel><state id="s"><transition event="go"><send targetexpr="_event.data" event="item" namelist="item"/></transition></state>') },
+  ]);
+  const lines = [];
+  const options = { system: 'both', datamodels: { browser: {} }, clock: new SimulatedClock(), log: (entry) => lines.push(entry.text) };
+  const host = new Host(compiled, options);
+  compiled.close();
+  try {
+    const page = host.spawn('page');
+    host.spawn('cart').send('go', page.address.text);
+    await host.idle();
+    assert.deepEqual(lines, ['["a1"]'], 'a "node" chart\'s value read by a "browser" chart');
+    const restored = Host.restore(host.snapshot(), [], { ...options, clock: new SimulatedClock() });
+    try {
+      restored.actor(page.id).send('item', { item: { sku: 'b2' } });
+      await restored.idle();
+      assert.deepEqual(lines, ['["a1"]', '["a1","b2"]'], 'restored with datamodels.browser');
+    } finally {
+      restored.close();
+    }
+    assert.throws(() => Host.restore(host.snapshot(), [], { ...options, datamodels: { node: {} } }),
+      (error) => error.status === 'TA_ERROR_INVALID', 'a snapshot of "browser" needs datamodels.browser');
+  } finally {
+    host.close();
+  }
+  assert.throws(() => new Host([], { system: 'x', datamodels: { browser: {}, node: {} } }), TypeError, 'browser names node too');
+});
+
 test('a bundle that leaves import.meta.url undefined imports the module and inits it with a given module', async () => {
   // As wrangler's bundle for a Cloudflare Worker: copies of state.mjs and
   // module.mjs with import.meta.url undefined and errors.mjs by its path.

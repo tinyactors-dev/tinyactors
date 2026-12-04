@@ -137,11 +137,15 @@ it differs today, it says so at the call, never silently:
   its engine's stack at most 256 KiB whatever `datamodels.ecmascript.stackLimit` asks
   (the module's shadow stack is 384 KiB), its `Date` given the real wall
   clock before each run (`ta_datamodel_ecmascript_wasm_set_time`);
-- the `"node"` datamodel runs charts in one realm per host
+- the runtime datamodel runs charts in one realm per host
   (a hidden iframe on a page, the worker's global in a Worker, a
   `node:vm` context in node and bun), a scope per session as the addon's;
-  under a policy that refuses
-  string evaluation a host registering `node` is refused at `new Host`
+  `datamodels: {browser: {}}` registers it as `"browser"` and `"node"`
+  (one datamodel, two names; `node` alone as the addon's; both a
+  `TypeError`), which the addon refuses as an unknown name; under a
+  policy that refuses string evaluation each runtime chart is refused at
+  `ta_host_add_image` (`TA_ERROR_UNSUPPORTED`, naming the chart and the
+  directive) and `modules` at `new Host`
   (docs/guide/browser.md, "Where charts run" and "What a page needs");
 - a snapshot is labelled `tinyactors-wasm` (the addon's
   `tinyactors-napi`), and each package refuses the other's, naming it: a

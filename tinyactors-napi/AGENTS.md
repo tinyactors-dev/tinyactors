@@ -1277,8 +1277,10 @@ manages its development dependencies; the C toolchain is the root's.
   smoke-tested from fresh projects: `tools/smoke-wasm.mjs` (with
   `tools/smoke-wasm-check.mjs`) under node and bun through both entries,
   and `tools/smoke-wasm-browser.mjs`, the npm project served to Chromium
-  under the guide's policy, a page importing by the package's name
-  through an import map and a module Worker by path.
+  under the guide's policy and under one without `'unsafe-eval'` (a
+  runtime chart refused at `addImage`, a portable chart with modules
+  run), a page importing by the package's name through an import map and
+  a module Worker by path.
 - `mise run status`: where the work stands after a cloud container was
   rebuilt (the agents running in it stop; git, `docs/plan.xml` and
   `docs/log.xml` survive): the checkout against `main`, the uncommitted
