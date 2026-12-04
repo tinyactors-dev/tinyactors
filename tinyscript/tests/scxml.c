@@ -192,6 +192,18 @@ static int write_module(FILE *source, FILE *declarations, chart_code *code, char
             ta_tinyscript_status result = ta_tinyscript_check_syntax(compiler, &input,
                 script ? TA_TINYSCRIPT_PROGRAM_SYNTAX : TA_TINYSCRIPT_EXPRESSION_SYNTAX,
                 &diagnostic);
+            /* An ECMAScript expression statement can end in a semicolon.
+             * Strip its terminator only if the remaining source is one
+             * complete expression. Locations still require an assignment target. */
+            if (result == TA_TINYSCRIPT_INVALID && !script && expr.kind != TA_EXPRESSION_LOCATION) {
+                size_t end = input.text.length;
+                while (end && strchr(" \t\n\r\v\f", s[end - 1])) --end;
+                if (end && s[end - 1] == ';') {
+                    input.text.length = end - 1;
+                    result = ta_tinyscript_check_syntax(compiler, &input, TA_TINYSCRIPT_EXPRESSION_SYNTAX, &diagnostic);
+                    if (result == TA_TINYSCRIPT_OK) nbytes = (int)input.text.length;
+                }
+            }
             if (result == TA_TINYSCRIPT_INVALID) {
                 fprintf(source, "()=>{throw new SyntaxError('Invalid SCXML expression at byte %u');},\n", diagnostic.offset);
                 continue;
