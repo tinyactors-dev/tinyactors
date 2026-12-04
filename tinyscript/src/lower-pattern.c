@@ -528,7 +528,41 @@ bool ta_parameter_initializer(ta_reader *reader, ta_function *function, uint32_t
 /* Whether every parameter is a plain name, so a call may pass them directly. */
 bool ta_plain_parameters(const ta_function *function)
 {
-    return !function->parameter_forms && !function->rest_parameter;
+    return !function->parameter_forms && !function->rest_parameter && !function->names_arguments;
+}
+
+/* Whether the code of a non-arrow function names arguments: its parameter list and body,
+ * its arrows included, other functions not. */
+static bool ta_names_arguments(const ta_program *program, const ta_function *function)
+{
+    const ta_tokens *source = program->sources[function->source];
+    uint32_t first = function->parameter_forms ? function->parameter_head : function->body;
+    for (uint32_t i = first; i < function->end && i < source->count; ++i) {
+        ta_token token = source->tokens[i];
+        if (token.closure && !program->closures[token.closure - 1]->arrow) {
+            i = program->closures[token.closure - 1]->after - 1;
+            continue;
+        }
+        if (token.identifier && ta_is(token, "arguments") && (i == first || !ta_is(source->tokens[i - 1], ".")))
+            return true;
+    }
+    return false;
+}
+
+/* Marks the functions that make an arguments object, once the closures are known. */
+bool ta_mark_arguments(ta_program *program)
+{
+    for (uint32_t i = 0; i < program->definitions; ++i) {
+        ta_function *function = &program->functions[i];
+        if (i + 1 != program->start_function && !function->script)
+            function->names_arguments = ta_names_arguments(program, function);
+    }
+    for (uint32_t i = 0; i < program->closure_count; ++i) {
+        ta_lexical *closure = program->closures[i];
+        if (!closure->arrow && !closure->initializer && !closure->static_block)
+            closure->source.names_arguments = ta_names_arguments(program, &closure->source);
+    }
+    return true;
 }
 
 /* The function's length: the parameters before the first initializer or rest. */
@@ -537,6 +571,24 @@ uint32_t ta_parameter_length(const ta_function *function)
     for (uint32_t i = 0; i < function->parameter_count; ++i)
         if (function->rest_parameter == i + 1 || (function->parameter_forms && function->parameter_forms[i].initializer)) return i;
     return function->parameter_count;
+}
+
+/* The supplied lanes of a generic frame, from first, appended to the array in list. */
+static void ta_append_lanes(ta_body *body, uint32_t list, uint32_t first)
+{
+    ta_writer *w = &body->writer;
+    uint32_t arity = body->program->arity;
+    for (uint32_t lane = first; lane < arity; ++lane) {
+        ta_index_instruction(w, TA_OP_LOCAL_GET, arity + 3);
+        ta_integer(w, lane);
+        ta_write_byte(w, TA_OP_I32_GT_S);
+        ta_empty_block(w, TA_OP_IF);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, list);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, lane + 1);
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        ta_write_byte(w, TA_OP_DROP);
+        ta_write_byte(w, TA_OP_END);
+    }
 }
 
 /* A rest parameter's array, from the call's lanes past the declared ones and
@@ -548,21 +600,37 @@ static bool ta_rest_array(ta_reader *reader, ta_body *body, uint32_t index)
     if (list == UINT32_MAX) return ta_error(reader, "rest parameter exceeds local limit");
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
     ta_index_instruction(w, TA_OP_LOCAL_SET, list);
-    uint32_t arity = body->program->arity;
-    for (uint32_t lane = index; body->generic_source && lane < arity; ++lane) {
-        ta_index_instruction(w, TA_OP_LOCAL_GET, arity + 3);
-        ta_integer(w, lane);
-        ta_write_byte(w, TA_OP_I32_GT_S);
-        ta_empty_block(w, TA_OP_IF);
-        ta_index_instruction(w, TA_OP_LOCAL_GET, list);
-        ta_index_instruction(w, TA_OP_LOCAL_GET, lane + 1);
-        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
-        ta_write_byte(w, TA_OP_DROP);
-        ta_write_byte(w, TA_OP_END);
-    }
+    if (body->generic_source) ta_append_lanes(body, list, index);
     ta_index_instruction(w, TA_OP_LOCAL_GET, list);
     ta_box_value(body, TA_ARRAY);
     ta_index_instruction(w, TA_OP_LOCAL_SET, index + (body->generic_source != NULL));
+    return true;
+}
+
+/* The unmapped arguments object (d-rest-arguments): the supplied lanes of a generic
+ * frame, or a direct entry's parameters, in an array the runtime makes the object,
+ * bound as the function's arguments before its parameters are initialized. */
+static bool ta_arguments_object(ta_reader *reader, ta_body *body, const ta_function *source)
+{
+    ta_writer *w = &body->writer;
+    uint32_t list = ta_frame_local(body->function, TA_ARRAY), slot = ta_frame_local(body->function, TA_DYNAMIC);
+    if (list == UINT32_MAX || slot == UINT32_MAX) return ta_error(reader, "arguments exceeds local limit");
+    if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, list);
+    if (body->generic_source) ta_append_lanes(body, list, 0);
+    for (uint32_t i = 0; !body->generic_source && i < source->parameter_count; ++i) {
+        uint8_t type = body->function->parameter_types[i];
+        ta_index_instruction(w, TA_OP_LOCAL_GET, list);
+        if (type != TA_VOID) ta_index_instruction(w, TA_OP_LOCAL_GET, i);
+        ta_box_value(body, type);
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        ta_write_byte(w, TA_OP_DROP);
+    }
+    ta_index_instruction(w, TA_OP_LOCAL_GET, list);
+    ta_call_intrinsic(body, TA_INTRINSIC_ARGUMENTS_FROM_ARRAY);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, slot);
+    body->bindings[body->binding_count++] = (ta_binding){.name = ta_text("arguments"), .slot = slot, .type = TA_DYNAMIC};
     return true;
 }
 
@@ -588,7 +656,9 @@ static bool ta_strict_directive(const ta_reader *reader, const ta_function *sour
 bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *source)
 {
     if (ta_plain_parameters(source)) return true;
-    if ((!body->lexical || !body->lexical->expression) && ta_strict_directive(reader, source))
+    if (source->names_arguments && !ta_arguments_object(reader, body, source)) return false;
+    if ((source->parameter_forms || source->rest_parameter) && (!body->lexical || !body->lexical->expression) &&
+        ta_strict_directive(reader, source))
         return ta_error(reader, "a function with non-simple parameters cannot say \"use strict\"");
     uint32_t position = reader->position;
     for (uint32_t i = 0; i < source->parameter_count; ++i) {

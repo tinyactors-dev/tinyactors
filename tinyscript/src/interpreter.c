@@ -932,6 +932,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
                 if (intrinsic == TA_INTRINSIC_ARRAY_DEFINE_ELEMENT) return ta_define_array_result(invocation);
+                if (intrinsic == TA_INTRINSIC_ARGUMENTS_FROM_ARRAY) return ta_arguments_from_array(invocation);
                 if (intrinsic == TA_INTRINSIC_ARRAY_DEFAULT_SPECIES)
                     return ta_push(invocation, ta_default_array_species(invocation, invocation->hot.values[--invocation->hot.value_count]));
                 if (intrinsic == TA_INTRINSIC_EMPTY_REDUCE) return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Reduce of empty array with no initial value");

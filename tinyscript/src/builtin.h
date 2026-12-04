@@ -171,8 +171,9 @@ typedef struct {
         ta_array *array;
         ta_iterator *iterator;
         ta_symbol symbol;
-        /* raw_json is the [[IsRawJSON]] internal slot: hibernation and snapshots must carry it. */
-        struct { ta_record *record; uint32_t regexp; bool error, boxed, raw_json; } ordinary;
+        /* raw_json is the [[IsRawJSON]] internal slot and arguments marks an arguments object
+         * (its builtinTag): hibernation and snapshots must carry both. */
+        struct { ta_record *record; uint32_t regexp; bool error, boxed, raw_json, arguments; } ordinary;
         ta_closure *closure;
         ta_bound_function *bound;
         uint64_t cell;
@@ -180,6 +181,9 @@ typedef struct {
         uint32_t next_free;
     } value;
 } ta_object;
+
+/* The arguments mark fits the ordinary struct's padding: no object grows for it. */
+_Static_assert(sizeof ((ta_object *)0)->value.ordinary <= sizeof(ta_accessor_descriptor), "ordinary objects outgrow the union");
 
 /* The intrinsics a built-in creates once and finds again by id. */
 enum {
@@ -513,6 +517,8 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, unsigned method, ta_bina
                                 ta_key key, ta_descriptor_input input);
 bool ta_default_array_species(const ta_tinyscript_executor *state, ta_binary64 list);
 bool ta_define_array_result(ta_tinyscript_executor *state);
+/* CreateUnmappedArgumentsObject from the array of a call's supplied arguments (builtin-arguments.c). */
+bool ta_arguments_from_array(ta_tinyscript_executor *state);
 bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_native_arguments args);
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);
 bool ta_apply_staged_properties(ta_tinyscript_executor *state);
