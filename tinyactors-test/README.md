@@ -38,7 +38,7 @@ length-prefixed CBOR calls and replies in JSON-RPC 2.0's shape. Options:
 | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--milestone M1\|…\|M5`               | every case           | the set of one milestone of the bindings' plan ([`suites/milestones.txt`](suites/milestones.txt)): its vector files, scenarios and suites and those of the milestones before it; `--suite` narrows it |
 | `--suite protocol\|scenarios\|w3c`    | all three            | repeat it for several                                                                                                                                               |
-| `--datamodel quickjs\|node\|browser\|python\|<name>` | `quickjs` | the datamodel scenarios, W3C tests and `values.txt` run on: quickjs, or the implementation's runtime datamodel; an implementation may offer others by name (`ta-conform`: `test`, core's tests' datamodel) |
+| `--datamodel quickjs\|node\|browser\|python\|<name>` | `quickjs` | the datamodel scenarios, W3C tests and `values.txt` run on: quickjs, or the implementation's runtime datamodel, which runs no W3C test; an implementation may offer others by name (`ta-conform`: `test`, core's tests' datamodel) |
 | `--realm shared\|isolated`            | the implementation's | quickjs only                                                                                                                                                        |
 | `--skip <file>`                       | none                 | W3C test ids with reasons (the format of `suites/w3c/skip.txt`) skipped besides that list: what a datamodel that implements less cannot pass; repeat it for several |
 | `--kind binding\|reference`          | `binding`            | the methods the command must offer ([docs/driver.md](docs/driver.md), "Kinds"): `ta-conform` is the reference, a binding's adapter a binding                                     |
@@ -70,8 +70,9 @@ file and scenario is in some milestone (`test/milestones_test.rb`).
 
 The W3C suite is in git (`suites/w3c/irp`, from w3.org under W3C's
 3-clause BSD license: `SOURCE`, `LICENSE`). It is converted into
-`build/w3c/<language>/` (`mise run w3c`) when `convert.py`, the stylesheet
-or the suite changed, and the scenarios into `build/scenarios/<language>/`
+`build/w3c/ecmascript/` (`mise run w3c`) when `convert.py`, the stylesheet
+or the suite changed: it runs on quickjs only, and a runtime datamodel
+(`node`, `browser`, `python`) runs the protocol vectors and the scenarios, and the scenarios into `build/scenarios/<language>/`
 when a template or the stylesheet changed. The echo setup's chart (`suites/protocol/setups/echo.txml`) is converted
 the same way, into `build/setups/<language>/`. The conversions need the
 pinned `uv` (`mise.toml`) for SaxonC: the W3C stylesheets are XSLT 2.0.
@@ -87,11 +88,12 @@ that language: W3C's `confEcma.xsl` (ecmascript) and `confXPath.xsl`
 (xpath) in `suites/w3c/irp`, ours in `suites/w3c` (`confPython.xsl`,
 python). The language's name is the datamodel its `conf:datamodel`
 template writes, and the runner picks it by the name `host.create`
-reports for the datamodel under test. The W3C tests and the
-scenarios are written in that notation, so each language runs all of
-them, but for the tests its skip list names.
+reports for the datamodel under test. The scenarios are written in that
+notation, so each language runs all of them. The W3C tests are written in
+it too, but are converted for ECMAScript only: they run on quickjs, never
+on a runtime datamodel, whose language runs the scenarios.
 
-Adding a language takes three things:
+Adding a language takes two things:
 
 1. **A stylesheet**, `suites/w3c/conf<Language>.xsl`, with a template for
    every template of `confEcma.xsl` (the vocabulary the tests and the
@@ -99,19 +101,15 @@ Adding a language takes three things:
    header lists what it assumes the datamodel exposes where that is not
    decided yet (`confPython.xsl`: `_event` by attribute, `_event.data` a
    dict, a value never given `None`).
-2. **A skip list**, `suites/w3c/skip-<language>.txt` (the format of
-   `skip.txt`): the W3C tests the stylesheet cannot translate, each with
-   its reason. The tests of the ECMAScript data model (B.2) name
-   `datamodel="ecmascript"` and are written in ECMAScript, so a language
-   other than ECMAScript skips them (`skip-python.txt`).
-3. **A compile check** in `suites/w3c/check.py` (`CHECKS`): the call that
+2. **A compile check** in `suites/w3c/check.py` (`CHECKS`): the call that
    compiles an expression, a location and a script in the language
    without running it (Python's `compile()`).
 
-`mise run check-languages` (part of `mise run test`) converts the suite,
-the scenarios and the setups' templates with every stylesheet and checks the result: each
+`mise run check-languages` (part of `mise run test`) converts the
+scenarios and the setups' templates with every stylesheet, and the W3C
+suite with `confEcma.xsl`, and checks the result: each
 document is well-formed XML with no `conf:` element or attribute left, and
-for a language with a compile check, every test it does not skip is in
+for a language with a compile check, every document is in
 that language and every expression, location and script in it compiles,
 but for the values meant to be invalid (`conf:illegalItem`,
 `conf:invalidNamelist`; `check.py` finds them by translating a probe).
@@ -124,8 +122,8 @@ but for the values meant to be invalid (`conf:illegalItem`,
   the adapters' lint rules against their tests (`lint`), and the
   runner's own tests against a fake implementation (`test/`).
 - `mise run encode`: write the vectors' hex from their diag lines.
-- `mise run w3c [language]`: convert the W3C suite for a language
-  (ecmascript by default); prints its directory.
+- `mise run w3c`: convert the W3C suite for ECMAScript; prints its
+  directory.
 - `mise run lint [path…]`: the adapters' lint (`lint/`, ast-grep): its
   rules' tests, then the adapter files given, which must import only the
   binding's public module (`@tinyactors/node`, `tinyactors`) and the
@@ -145,8 +143,7 @@ suites/protocol/        vectors, and setups/ (the charts of their setups; echo.t
                         conf: notation, converted per language)
 suites/scenarios/       <name>/<document>.txml and steps.txt
 suites/w3c/             convert.py (both conversions), check.py (check-languages),
-                        conf<Language>.xsl (ours: confPython.xsl), skip.txt,
-                        skip-<language>.txt
+                        conf<Language>.xsl (ours: confPython.xsl), skip.txt
 suites/w3c/irp/         the W3C IRP suite (vendored): manifest.xml, <id>/*.txml,
                         confEcma.xsl, confXPath.xsl, SOURCE, LICENSE
 lib/                    the runner: driver.rb (process, frames), runner.rb (suites, report),

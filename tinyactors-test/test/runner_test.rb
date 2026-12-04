@@ -297,14 +297,34 @@ class RunnerTest < Minitest::Test
     assert_equal W3C.skipped.size + 1, skipped.size
   end
 
-  def test_a_language_is_a_stylesheet_with_its_own_skip_list
+  def test_a_language_is_a_stylesheet
     assert_equal W3C::IRP.join('confEcma.xsl'), W3C.stylesheet('ecmascript')
     assert_equal W3C::DIRECTORY.join('confPython.xsl'), W3C.stylesheet('python')
     assert_raises(RuntimeError) { W3C.stylesheet('cobol') }
-    python = W3C.skipped(language: 'python')
-    assert_includes python.keys, '567'
-    refute_includes W3C.skipped(language: 'ecmascript').keys, '567'
-    assert_equal W3C.skipped.size, W3C.skipped(language: 'cobol').size
+  end
+
+  # ---- the W3C suite runs on quickjs (docs/driver.md, "Datamodels") ------------
+
+  def test_a_runtime_datamodel_runs_no_w3c_test
+    w3c = File.join(@directory, 'w3c')
+    FileUtils.mkdir_p(w3c)
+    File.write(File.join(w3c, 'index.txt'), "144 mandatory test144.scxml -\n")
+    File.write(File.join(w3c, 'test144.scxml'), '<scxml/>')
+    scenario('a', 'pass')
+    runner = Runner.new(FAKE, out: @out, datamodel: 'python', w3c: w3c, scenarios: File.join(@directory, 'scenarios'),
+                              documents: File.join(@directory, 'converted'))
+    assert runner.run(%w[scenarios w3c]), @out.string
+    assert_includes @out.string, 'w3c: not run on python'
+    assert_empty(runner.results.select { |result| result.suite == 'w3c' })
+  end
+
+  def test_the_w3c_suite_refuses_another_language
+    w3c = File.join(@directory, 'w3c')
+    FileUtils.mkdir_p(w3c)
+    File.write(File.join(w3c, 'index.txt'), "144 mandatory test144.scxml -\n")
+    runner = Runner.new(FAKE, out: @out, datamodel: 'xpath', w3c: w3c)
+    refute runner.run(['w3c'])
+    assert_includes @out.string, 'the W3C suite runs on ECMAScript datamodels; xpath is xpath'
   end
 
   private

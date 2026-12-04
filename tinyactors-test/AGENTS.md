@@ -50,13 +50,13 @@ Commits on `main`. Commits here use the scope `test`.
   binding runs its milestone's set (`--milestone`), so a case added to an
   earlier milestone than the bindings have reached holds them to it at
   once: say so to the binding sessions.
-- **A W3C test** is skipped only with a reason in `suites/w3c/skip.txt`,
-  or, when one language's stylesheet cannot translate it, in that
-  language's `suites/w3c/skip-<language>.txt`.
+- **A W3C test** is skipped only with a reason in `suites/w3c/skip.txt`.
+  The suite runs on quickjs only (in ECMAScript); a runtime datamodel runs
+  the scenarios.
 - **The W3C suite is vendored** in `suites/w3c/irp`, unmodified (`SOURCE`,
   `LICENSE`): do not edit its files. A fix to a test belongs in the
   stylesheets or a skip list, with the reason.
-- **A language** is a stylesheet, a skip list and a compile check
+- **A language** is a stylesheet and a compile check
   (README.md, "Languages"); `mise run check-languages` must pass for it.
 
 ## Adding a driver method

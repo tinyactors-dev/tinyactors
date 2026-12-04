@@ -875,7 +875,7 @@ tinyactors-test/
 │       ├── irp/             the W3C IRP suite, vendored: manifest.xml, <id>/*.txml,
 │       │                    confEcma.xsl, confXPath.xsl, SOURCE, LICENSE
 │       ├── confPython.xsl   ours: the conf: notation in Python
-│       ├── skip.txt, skip-python.txt
+│       ├── skip.txt         W3C tests no implementation runs (the suite runs on quickjs)
 │       ├── check.py         check-languages: well-formed, no conf: left, compiles
 │       └── convert.py       the XSLT 2.0 step (SaxonC), for W3C and --scenarios
 ├── lint/                    the adapters' lint (ast-grep): an adapter imports only

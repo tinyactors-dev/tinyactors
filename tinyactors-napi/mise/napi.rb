@@ -43,9 +43,9 @@ module NodeAPI
   # the datamodels (the differential run), by the driver's names
   # (tinyactors-test/docs/driver.md, "Datamodels"): "node", the runtime
   # datamodel, and "quickjs". M5 is the whole suite (it adds no case to
-  # M4): every protocol vector, every scenario and the W3C suite, on both
-  # datamodels, and all of it passes under node and bun (docs/plan.xml,
-  # p2-w3c).
+  # M4): every protocol vector and every scenario on both datamodels, and
+  # the W3C suite on quickjs (the runner leaves it out on "node"), and all
+  # of it passes under node and bun (docs/plan.xml, p2-w3c).
   GATE = { suites: %w[protocol scenarios w3c], datamodels: %w[node quickjs] }.freeze
   # The datamodels `mise run conform` runs the suite on: both, unless
   # TA_NAPI_DATAMODELS names some (the test task's gate does).

@@ -14,8 +14,11 @@ files name (tests that cannot be translated, with their reasons):
   conf: attributes that are meant to be invalid (a probe document,
   translated by <stylesheet>, finds them).
 
+The W3C suite is converted for ECMAScript only (it runs on quickjs, never
+on a runtime datamodel): for another language <w3c-dir> is "-", none.
+
 Usage: uv run --with saxonche suites/w3c/check.py <language> <stylesheet>
-           <w3c-dir> <scenarios-dir> <setups-dir> [--skip <file>]...
+           <w3c-dir>|- <scenarios-dir> <setups-dir> [--skip <file>]...
 """
 import pathlib
 import sys
@@ -124,14 +127,16 @@ def main(argv):
     if len(args) != 5:
         print(__doc__)
         return 2
-    language, stylesheet, w3c, scenarios, setups = args[0], *map(pathlib.Path, args[1:])
+    language, stylesheet, scenarios, setups = args[0], *map(pathlib.Path, (args[1], args[3], args[4]))
+    w3c = None if args[2] == "-" else pathlib.Path(args[2])
     skipped = {line.split(" ", 1)[0] for path in skips
                for line in path.read_text().splitlines() if line.strip() and not line.startswith("#")}
     check = CHECKS.get(language)
     invalid = probe(stylesheet)
 
-    tests = {test for test, _rel in w3c_documents(w3c)}
-    documents = [(f"w3c {test} {rel}", w3c / rel, test not in skipped) for test, rel in w3c_documents(w3c)]
+    w3c_charts = list(w3c_documents(w3c)) if w3c else []
+    tests = {test for test, _rel in w3c_charts}
+    documents = [(f"w3c {test} {rel}", w3c / rel, test not in skipped) for test, rel in w3c_charts]
     documents += [(f"scenario {path.relative_to(scenarios)}", path, True) for path in sorted(scenarios.rglob("*.scxml"))]
     documents += [(f"setup {path.relative_to(setups)}", path, True) for path in sorted(setups.rglob("*.scxml"))]
 

@@ -12,12 +12,13 @@
 # of the milestones before it); --suite then narrows it, and naming a suite
 # the milestone does not run is an error. Without --milestone, every case
 # runs.
-# The scenarios and the W3C suite are converted for the language of the
-# datamodel host.create reports (docs/driver.md, "Datamodels"). --kind says
+# The scenarios are converted for the language of the datamodel
+# host.create reports (docs/driver.md, "Datamodels"); the W3C suite is in
+# ECMAScript, and a runtime datamodel (node, browser, python) runs none of it. --kind says
 # which methods the command must offer (docs/driver.md, "Kinds"): binding
 # (the default) or reference (ta-conform). --skip names a file of W3C test
 # ids with reasons, in the format of suites/w3c/skip.txt, skipped besides
-# that list and the language's (suites/w3c/skip-<language>.txt). Exit
+# that list. Exit
 # status 1 when a case fails, when a suite passes no case, or when a method
 # the kind must offer is not offered.
 

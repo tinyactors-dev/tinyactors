@@ -5,15 +5,15 @@ require 'pathname'
 require 'tmpdir'
 
 # The W3C SCXML IRP suite, vendored in suites/w3c/irp (its SOURCE and
-# LICENSE), and its templates instantiated per language into
-# build/w3c/<language>, with an index.txt the runners read. The scenarios
-# (suites/scenarios) are written in the same notation and instantiated by
-# the same stylesheets into build/scenarios/<language>.
+# LICENSE), and its templates instantiated for ECMAScript into
+# build/w3c/ecmascript, with an index.txt the runners read: the suite runs
+# on quickjs only, never on a runtime datamodel. The scenarios
+# (suites/scenarios) are written in the same notation and instantiated per
+# language by the stylesheets into build/scenarios/<language>.
 #
 # A language is a stylesheet: every conf*.xsl in suites/w3c (ours) and in
 # suites/w3c/irp (W3C's), named by the datamodel it writes for
-# conf:datamodel (confEcma.xsl: ecmascript, confPython.xsl: python). Its
-# W3C tests that cannot be translated are in suites/w3c/skip-<language>.txt.
+# conf:datamodel (confEcma.xsl: ecmascript, confPython.xsl: python).
 # The W3C stylesheets are XSLT 2.0, which only SaxonC implements among
 # what we can pin, so that one step is suites/w3c/convert.py, run with the
 # pinned uv (mise.toml).
@@ -50,11 +50,11 @@ module W3C
     stylesheets.fetch(language) { raise "w3c: no stylesheet for #{language} (#{stylesheets.keys.join(', ')})" }
   end
 
-  # The suite converted for `language`, again when the converter, the
+  # The suite converted for ECMAScript, again when the converter, the
   # stylesheet or a file of the suite is newer than its index.
-  def suite(language = 'ecmascript')
-    stylesheet = stylesheet(language)
-    out = BUILD.join('w3c', language)
+  def suite
+    stylesheet = stylesheet('ecmascript')
+    out = BUILD.join('w3c', 'ecmascript')
     index = out.join('index.txt')
     sources = [CONVERT, stylesheet, *Dir[IRP.join('**/*').to_s]]
     stale = -> { !index.file? || sources.any? { |source| File.mtime(source) > index.mtime } }
@@ -123,14 +123,15 @@ module W3C
     raise 'w3c: convert.py failed' unless saxon(CONVERT, *arguments)
   end
 
-  # Converts the suite, the scenarios and the setups' templates for
-  # `language` and checks the result with suites/w3c/check.py: well-formed, nothing of the conf:
-  # notation left, and for a language it has a compile check (python),
-  # every expression compiles. True when it passes.
+  # Converts the scenarios and the setups' templates for `language`, and
+  # the suite for ecmascript, and checks the result with
+  # suites/w3c/check.py: well-formed, nothing of the conf: notation left,
+  # and for a language it has a compile check (python), every expression
+  # compiles. True when it passes.
   def check(language)
-    skips = [SKIP, skip_file(language)].select(&:file?).flat_map { |path| ['--skip', path.to_s] }
-    saxon(DIRECTORY.join('check.py'), language, stylesheet(language).to_s, suite(language).to_s,
-          scenarios(language).to_s, setups(language).to_s, *skips)
+    w3c = language == 'ecmascript' ? suite.to_s : '-'
+    saxon(DIRECTORY.join('check.py'), language, stylesheet(language).to_s, w3c,
+          scenarios(language).to_s, setups(language).to_s, '--skip', SKIP.to_s)
   end
 
   # Runs a script of suites/w3c with SaxonC, under the pinned uv and the
@@ -161,19 +162,11 @@ module W3C
     end
   end
 
-  # The skip list of `language`'s translation.
-  def skip_file(language)
-    DIRECTORY.join("skip-#{language}.txt")
-  end
-
-  # The ids skip.txt lists, with their reasons, those of `language`'s
-  # skip list (tests its stylesheet cannot translate), and those of the
-  # files given (the run task's --skip: an implementation's own list, in
-  # the same format, such as a datamodel that implements less).
-  def skipped(*files, language: 'ecmascript')
-    [SKIP, skip_file(language), *files].each_with_object({}) do |path, ids|
-      next if path == skip_file(language) && !path.file?
-
+  # The ids skip.txt lists, with their reasons, and those of the files
+  # given (the run task's --skip: an implementation's own list, in the same
+  # format, such as a datamodel that implements less).
+  def skipped(*files)
+    [SKIP, *files].each_with_object({}) do |path, ids|
       Pathname.new(path).readlines(chomp: true).reject { |line| line.start_with?('#') || line.strip.empty? }
               .each { |line| ids.store(*line.split(' ', 2)) }
     end

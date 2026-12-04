@@ -24,10 +24,11 @@ module CPython
   # Which set the binding is held to now is in ROADMAP.md.
   MILESTONE = 'M4'
   # What of that set `mise run test` runs now: the suites (`--suite`) and
-  # the datamodels the adapter passes. M4's protocol vectors and every
+  # the datamodels the adapter passes so far. It grows with the plan
+  # (ROADMAP.md, "Plan and progress"): M4's protocol vectors and every
   # scenario (invoke, hibernate, migrate, snapshot) pass on both
-  # datamodels, the W3C suite on quickjs (the conform task leaves it out
-  # for "python").
+  # datamodels, and the W3C suite (M2) on quickjs (the runner leaves it out
+  # on "python").
   GATE = { suites: %w[protocol w3c scenarios], datamodels: %w[python quickjs] }.freeze
 
   # The extension's C (AGENTS.md, "Layout"), and the flags every file of it

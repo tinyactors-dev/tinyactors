@@ -14,6 +14,9 @@ require_relative 'w3c'
 # the protocol vectors' bytes.
 class Runner
   SUITES = %w[protocol scenarios w3c].freeze
+  # The runtime datamodels (docs/driver.md, "Datamodels"): they run the
+  # protocol vectors and the scenarios; the W3C suite runs on quickjs.
+  RUNTIME_DATAMODELS = %w[node browser python].freeze
   PROTOCOL = Pathname.new(__dir__).join('../suites/protocol').expand_path
 
   # Statuses of tinyactors-core/include/tinyactors/types.h.
@@ -54,7 +57,7 @@ class Runner
   # conversion (default: converted now for the datamodel's language);
   # `w3c`: the converted W3C suite and `setups` the setups' templates
   # (default: likewise); `skip`: files of W3C test ids and reasons skipped
-  # besides suites/w3c/skip.txt and the language's skip list; `only`: a
+  # besides suites/w3c/skip.txt; `only`: a
   # Milestones::Selection, the vector files and scenarios a milestone runs
   # (default: all of them).
   def initialize(command, datamodel: 'quickjs', realm: nil, kind: 'binding', timeout: 60, out: $stdout, chdir: Dir.pwd,
@@ -80,7 +83,12 @@ class Runner
 
   # True when no case failed, every suite run passed a case, and the
   # command offered every method its kind must offer that the run called.
+  # On a runtime datamodel the W3C suite is left out, with a line.
   def run(suites = SUITES)
+    if RUNTIME_DATAMODELS.include?(@datamodel) && suites.include?('w3c')
+      @out.puts "w3c: not run on #{@datamodel}: the W3C suite runs on quickjs, a runtime datamodel runs the scenarios"
+      suites -= ['w3c']
+    end
     suites.each { |suite| send(suite) }
     summary(suites)
   ensure
@@ -269,10 +277,17 @@ class Runner
     end
   end
 
+  # The W3C suite is written for ECMAScript (W3C.suite): it runs on a
+  # datamodel whose language is "ecmascript", quickjs (and ta-conform's
+  # test datamodel), never on a runtime datamodel (Runner#run).
   def w3c
     language = language('w3c') or return
-    directory = Pathname.new(@w3c || W3C.suite(language))
-    skip = W3C.skipped(*@skip, language: language)
+    unless language == 'ecmascript'
+      return record('w3c', 'language', :fail, "the W3C suite runs on ECMAScript datamodels; #{@datamodel} is #{language}")
+    end
+
+    directory = Pathname.new(@w3c || W3C.suite)
+    skip = W3C.skipped(*@skip)
     W3C.tests(directory).each do |test|
       next record('w3c', test.id, :skip, skip[test.id]) if skip.key?(test.id)
 
