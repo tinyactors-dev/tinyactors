@@ -980,6 +980,15 @@ file.
   call into its own host is refused with TA_ERROR_STATE; another host is
   called'` and `'modules: a session that calls them hibernates, migrates
   and is snapshotted as any other'`.
+- **A `.mjs` module belongs to an `"ecmascript"` chart:** core's portable
+  modules (`TA_EXPRESSION_MODULE`) run on QuickJS from the image; a
+  `"node"` chart that declares one is refused at `chart_attach`
+  (`TA_ERROR_UNSUPPORTED`, `addImage`'s message `chart `NAME`: `FILE`
+  (line N): ...`), since its modules are the host's. Tests:
+  `test/modules.test.mjs: 'portable modules: core's fixture runs an
+  ecmascript cart's .mjs modules from the image'` and `'portable modules:
+  a "node" chart that declares a .mjs is refused at addImage, naming the
+  file'`.
 - **The binding's own blocks are counted, and close frees every one:**
   after `close()` the count of a host's tables, arenas and writers is 0
   bytes, and `close()` allocates nothing. Test: `test/memory.test.mjs:

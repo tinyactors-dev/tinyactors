@@ -56,6 +56,8 @@ export const EXCLUDED = {
   'migration.test.mjs': {
   },
   'modules.test.mjs': {
+    "portable modules: core's fixture runs an ecmascript cart's .mjs modules from the image": ['fs', 'browser'],
+    'portable modules: a "node" chart that declares a .mjs is refused at addImage, naming the file': ['fs', 'browser'],
   },
   'rules.test.mjs': {
     "a Host posted to a worker arrives as a plain object, which every method refuses": ['workerThreads', 'browser'],

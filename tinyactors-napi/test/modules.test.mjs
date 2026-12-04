@@ -3,7 +3,7 @@
 // revocable view of the session, values copied both ways. On the
 // "ecmascript" datamodel the option is refused: QuickJS charts get their
 // modules from the image (portable .mjs files).
-import { Host, SimulatedClock } from '@tinyactors/node';
+import { compileCharts, Host, SimulatedClock } from '@tinyactors/node';
 import { CONFIG, DATAMODEL, ENGINE, equal, hostWith, image, scxml, status, throws, typeError } from './charts.mjs';
 import { run, test } from './harness.mjs';
 
@@ -215,6 +215,49 @@ test('modules: a session that calls them hibernates, migrates and is snapshotted
   } finally {
     host.close();
   }
+});
+
+// core's fixture of a portable chart with modules (tinyactors-core/tests/run/portable-modules)
+const FIXTURE = new URL('../../tinyactors-core/tests/run/portable-modules/', import.meta.url);
+
+/** The fixture's cart compiled with its modules, declaring `datamodel`
+ * (its own, "ecmascript", or another). */
+function fixture(datamodel) {
+  const { readFileSync } = process.getBuiltinModule('node:fs');
+  const read = (path) => readFileSync(new URL(path, FIXTURE), 'utf8');
+  const text = read('cart.scxml').replace('datamodel="ecmascript"', `datamodel="${datamodel}"`);
+  // a src relative to the document that names it
+  const resolver = (base, source) => read(new URL(source, new URL(base, FIXTURE)).pathname.slice(FIXTURE.pathname.length));
+  const compiled = compileCharts([{ name: 'cart.scxml', text }], { resolver });
+  try {
+    return compiled.image;
+  } finally {
+    compiled.close();
+  }
+}
+
+test('portable modules: core\'s fixture runs an ecmascript cart\'s .mjs modules from the image', async () => {
+  const done = [];
+  const host = new Host(fixture('ecmascript'), { ...CONFIG, datamodels: { ecmascript: {} }, onDone: (actor, data) => done.push(data) });
+  try {
+    const first = host.spawn('cart', { name: 'cart-1' });
+    for (const price of [40, 'free', 60]) first.send('item.added', { price });
+    first.send('checkout');
+    await host.idle();
+    const second = host.spawn('cart', { name: 'cart-2' });
+    second.send('item.added', { price: 10 });
+    second.send('checkout');
+    await host.idle();
+    equal(JSON.stringify(done), '[{"due":125,"receipt":1},{"due":12.5,"receipt":2}]', 'the done data');
+  } finally {
+    host.close();
+  }
+});
+
+test('portable modules: a "node" chart that declares a .mjs is refused at addImage, naming the file', () => {
+  throws(() => new Host(fixture('node'), { ...CONFIG, datamodels: { node: {} } }), (error) => status('TA_ERROR_UNSUPPORTED')(error) &&
+    error.message.includes('chart `cart`: `lib/pricing.mjs` (line 3): a `.mjs` file is a portable module of an `"ecmascript"` chart; ' +
+      'a `"node"` chart gets its modules from the host\'s `modules`'), 'the refusal');
 });
 
 await run();

@@ -30,7 +30,10 @@ const TA_ERROR_STATE = -6, TA_ERROR_UNSUPPORTED = -7;
 const NIL = 0xFFFFFFFF;
 const FAILURE_NONE = 0, FAILURE_EXCEPTION = 1;
 // TA_EXPRESSION_* (tinyactors/image.h)
-const KIND = { CONDITION: 1, VALUE: 2, LOCATION: 3, SCRIPT: 4, STRING: 5, CONTENT: 6, ITEM: 7, GLOBAL_SCRIPT: 8 };
+const KIND = { CONDITION: 1, VALUE: 2, LOCATION: 3, SCRIPT: 4, STRING: 5, CONTENT: 6, ITEM: 7, GLOBAL_SCRIPT: 8, MODULE: 9 };
+
+// Why a "node" chart that declares a portable module is refused (the addon's ta_napi_module_refusal).
+const MODULE_REFUSAL = 'a `.mjs` file is a portable module of an `"ecmascript"` chart; a `"node"` chart gets its modules from the host\'s `modules`';
 const TYPES = ['platform', 'internal', 'external'];
 const EVENT_FIELDS = ['name', 'type', 'sendid', 'origin', 'origintype', 'invokeid', 'data', 'raw'];
 const SPACE = /[ \t\n\r]/;
@@ -323,6 +326,7 @@ export class NativeDatamodel {
     const names = chart.data.map((d) => d.id);
     for (let e = 0; e < count; e++) {
       const info = this.expressionOf(chart, e);
+      if (info !== null && info.kind === KIND.MODULE) this.refuseChart(`\`${info.source}\` (line ${info.line}): ${MODULE_REFUSAL}`);
       if (info === null || info.kind !== KIND.ITEM) continue;
       const item = trim(info.source);
       if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(item) && !names.includes(item)) names.push(item);

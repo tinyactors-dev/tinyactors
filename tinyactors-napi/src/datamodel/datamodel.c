@@ -214,12 +214,33 @@ static void ta_napi_refusal_append(ta_buffer *error, ta_string_view text) {
     error->length += text.length;
 }
 
-/* chart_attach's refusal of `chart`: "chart `NAME`: " and why, written
- * into its error buffer; TA_ERROR_UNSUPPORTED (datamodel.h). */
+/* A declaration of the chart a refusal names: its text and its line (a
+ * text of length 0: none). */
+typedef struct ta_napi_declaration {
+    ta_string_view file;
+    uint32_t line;
+} ta_napi_declaration;
+
+/* chart_attach's refusal of `chart`: "chart `NAME`: ", "`FILE` (line
+ * N): " when it names a declaration, and why, written into its error
+ * buffer; TA_ERROR_UNSUPPORTED (datamodel.h). */
 typedef struct ta_napi_chart_refusal {
     const ta_datamodel_chart *chart;
+    ta_napi_declaration declaration;
     ta_string_view reason;
 } ta_napi_chart_refusal;
+
+/* `number` in decimal appended to a chart's refusal. */
+static void ta_napi_refusal_number(ta_buffer *error, uint32_t number) {
+    enum { TA_NAPI_DIGITS = 10 }; /* 4294967295 */
+    char digits[TA_NAPI_DIGITS];
+    uint32_t at = TA_NAPI_DIGITS;
+    do {
+        digits[--at] = (char)('0' + number % 10);
+        number /= 10;
+    } while (number > 0);
+    ta_napi_refusal_append(error, (ta_string_view){digits + at, TA_NAPI_DIGITS - at});
+}
 
 static ta_status ta_napi_chart_refuse(const ta_napi_chart_refusal *refusal) {
     ta_buffer *error = refusal->chart->error;
@@ -228,9 +249,33 @@ static ta_status ta_napi_chart_refuse(const ta_napi_chart_refusal *refusal) {
     ta_napi_refusal_append(error, (ta_string_view){"chart `", 7});
     ta_napi_refusal_append(error, ta_image_chart_name(refusal->chart->image, refusal->chart->chart));
     ta_napi_refusal_append(error, (ta_string_view){"`: ", 3});
+    if (refusal->declaration.file.length > 0) {
+        ta_napi_refusal_append(error, (ta_string_view){"`", 1});
+        ta_napi_refusal_append(error, refusal->declaration.file);
+        ta_napi_refusal_append(error, (ta_string_view){"` (line ", 8});
+        ta_napi_refusal_number(error, refusal->declaration.line);
+        ta_napi_refusal_append(error, (ta_string_view){"): ", 3});
+    }
     ta_napi_refusal_append(error, refusal->reason);
     return TA_ERROR_UNSUPPORTED;
 }
+
+/* The first portable module `chart` declares (<script src="....mjs">,
+ * TA_EXPRESSION_MODULE): its key and line, or a key of length 0. A
+ * "node" chart gets its modules from the host's `modules`, never from
+ * the image. */
+static ta_napi_declaration ta_napi_chart_module(const ta_datamodel_chart *chart) {
+    uint32_t expressions = ta_image_expression_count(chart->image, chart->chart);
+    for (uint32_t e = 0; e < expressions; e++) {
+        ta_expression_info info;
+        if (ta_image_expression(chart->image, (ta_chart_item){chart->chart, e}, &info) == TA_OK && info.kind == TA_EXPRESSION_MODULE)
+            return (ta_napi_declaration){info.source, info.line};
+    }
+    return (ta_napi_declaration){{NULL, 0}, 0};
+}
+
+static const char ta_napi_module_refusal[] =
+    "a `.mjs` file is a portable module of an `\"ecmascript\"` chart; a `\"node\"` chart gets its modules from the host's `modules`";
 
 /* The pending exception's message (an Error's `message`, else its text),
  * cleared: why the kit refused a chart, in the instance's failure. */
@@ -260,8 +305,12 @@ static ta_status ta_napi_chart_attach(void *datamodel, const ta_datamodel_chart 
     ta_status status = TA_OK;
     napi_value record = NULL;
     napi_ref reference = NULL;
-    if ((record = ta_napi_chart_record(native, chart)) == NULL) /* a chart this datamodel cannot run: the kit says why */
-        status = ta_napi_chart_refuse(&(ta_napi_chart_refusal){chart, ta_napi_refusal_reason(env)});
+    ta_napi_declaration module = ta_napi_chart_module(chart);
+    if (module.file.length > 0)
+        status = ta_napi_chart_refuse(&(ta_napi_chart_refusal){chart, module,
+                                                                {ta_napi_module_refusal, sizeof ta_napi_module_refusal - 1}});
+    else if ((record = ta_napi_chart_record(native, chart)) == NULL) /* a chart this datamodel cannot run: the kit says why */
+        status = ta_napi_chart_refuse(&(ta_napi_chart_refusal){chart, {{NULL, 0}, 0}, ta_napi_refusal_reason(env)});
     else if (napi_create_reference(env, record, 1, &reference) != napi_ok)
         status = (ta_napi_failed(env), TA_ERROR_NO_MEMORY);
     uint64_t handle = 0;
