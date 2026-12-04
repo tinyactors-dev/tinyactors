@@ -219,7 +219,6 @@ unsigned ta_member_function(const ta_tinyscript_invocation *state, uint8_t kind,
 bool ta_inherited_method(const ta_tinyscript_invocation *state, ta_property_reference field, ta_binary64 *value);
 bool ta_builtin_override(ta_tinyscript_invocation *state);
 bool ta_vm_property_on(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual);
-bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrinsic);
 
 /* own-property.c */
 bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary64 source);
