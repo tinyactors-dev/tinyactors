@@ -332,13 +332,13 @@ The compiler reads strings, templates and regular expressions from that source.
 Identifier comparison decodes Unicode escapes and preserves the exact spelling,
 including any combining marks.
 
-To regenerate the data, download `DerivedCoreProperties.txt` and
-`UnicodeData.txt` from the [Unicode 17.0 character database](https://www.unicode.org/Public/17.0.0/ucd/).
-From `tinyscript/`, verify both files against the SHA-256 digests in
+To regenerate the data, download `DerivedCoreProperties.txt`,
+`UnicodeData.txt`, `SpecialCasing.txt` and `DerivedNormalizationProps.txt` from the [Unicode 17.0 character database](https://www.unicode.org/Public/17.0.0/ucd/).
+From `tinyscript/`, verify each file against the SHA-256 digests in
 [grammar/unicode.xml](grammar/unicode.xml), then run:
 
 ```sh
-sxml xquery --param=derived=/path/to/DerivedCoreProperties.txt --param=characters=/path/to/UnicodeData.txt --output=grammar/unicode.xml --force spec/import-unicode.xq
+sxml xquery --param=derived=/path/to/DerivedCoreProperties.txt --param=characters=/path/to/UnicodeData.txt --param=special=/path/to/SpecialCasing.txt --param=normalization=/path/to/DerivedNormalizationProps.txt --output=grammar/unicode.xml --force spec/import-unicode.xq
 ```
 
 The regular build reads the checked-in XML and generates its C tables locally.
@@ -465,10 +465,11 @@ the plan, so update both in one commit):
 | p1-runtime-compiler | todo | The compiler callable inside an invocation |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |
 | p2-globals | todo | Every built-in global is a first-class value |
+| p2-native-coercion | todo | Library calls coerce through guest code |
 | p2-type-imports | todo | Type-only imports and declarations erased |
 | p2-bindings | todo | Destructuring, spread, rest and default values |
 | p2-async | todo | Promises, async functions and the job queue |
-| p2-strings | todo | Strings and templates complete |
+| p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | todo | Array, Object and JSON complete |
 | p2-classes | todo | Classes and errors complete |
 | p2-control | todo | Iteration and exceptions complete |
