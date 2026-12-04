@@ -3291,6 +3291,38 @@ static bool ta_compare_integer(ta_tinyscript_invocation *state, const ta_bigint 
     return true;
 }
 
+static bool ta_loose_equal(ta_tinyscript_invocation *state)
+{
+    ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
+    for (;;) {
+        uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits);
+        if (left == right)
+            return ta_push_slot(state, a) && ta_push_slot(state, b) && ta_value_test(state, TA_INTRINSIC_VALUE_EQUAL);
+        bool a_nullish = left == TA_NULL || left == TA_VOID;
+        bool b_nullish = right == TA_NULL || right == TA_VOID;
+        if (a_nullish || b_nullish) return ta_push(state, a_nullish && b_nullish);
+        if (left == TA_BOOLEAN || right == TA_BOOLEAN) {
+            ta_binary64 *boolean = left == TA_BOOLEAN ? &a : &b;
+            *boolean = (ta_binary64){.number = ta_unpack_scalar(*boolean)};
+            continue;
+        }
+        if (ta_object_type(left) || ta_object_type(right)) {
+            if (ta_object_type(left) && ta_object_type(right)) return ta_push(state, 0);
+            if (!ta_binary_primitive(state, ta_object_type(left) ? &a : &b, TA_HINT_DEFAULT)) return false;
+            continue;
+        }
+        if (left == TA_SYMBOL || right == TA_SYMBOL) return ta_push(state, 0);
+        if (left == TA_BIGINT || right == TA_BIGINT) {
+            const ta_bigint *integer = ta_bigint_at(state, ta_unpack_scalar(left == TA_BIGINT ? a : b));
+            if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            int order;
+            return ta_compare_integer(state, integer, left == TA_BIGINT ? b : a, &order) && ta_push(state, order == 0);
+        }
+        if (!ta_to_numeric(state, &a) || !ta_to_numeric(state, &b)) return false;
+        return ta_push(state, a.number == b.number);
+    }
+}
+
 static bool ta_value_relational(ta_tinyscript_invocation *state)
 {
     int32_t op = (int32_t)ta_pop(state);
@@ -3971,6 +4003,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     *slot = ta_pack_value(TA_NUMBER, slot->number);
                     return true;
                 }
+                if (intrinsic == TA_INTRINSIC_VALUE_LOOSE_EQUAL) return ta_loose_equal(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TRUTH || intrinsic == TA_INTRINSIC_VALUE_EQUAL)
                     return ta_value_test(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_NUMBER_REMAINDER) {

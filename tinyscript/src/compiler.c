@@ -670,7 +670,7 @@ static void ta_call_definition(ta_body *body, uint32_t function)
 }
 
 /* Internal operator marker. WASM has no floating-point remainder instruction. */
-enum { TA_IN_ARRAY = 0xfe };
+enum { TA_ABSTRACT_EQ = 0xfc, TA_ABSTRACT_NE = 0xfd, TA_IN_ARRAY = 0xfe };
 
 static bool ta_binary(ta_token token, ta_operator *operator)
 {
@@ -679,7 +679,7 @@ static bool ta_binary(ta_token token, ta_operator *operator)
         {"+", TA_OP_F64_ADD, 5}, {"-", TA_OP_F64_SUB, 5},
         {"<", TA_OP_F64_LT, 4}, {"<=", TA_OP_F64_LE, 4},
         {">", TA_OP_F64_GT, 4}, {">=", TA_OP_F64_GE, 4},
-        {"in", TA_IN_ARRAY, 4}, {"===", TA_OP_F64_EQ, 3}, {"!==", TA_OP_F64_NE, 3},
+        {"in", TA_IN_ARRAY, 4}, {"==", TA_ABSTRACT_EQ, 3}, {"!=", TA_ABSTRACT_NE, 3}, {"===", TA_OP_F64_EQ, 3}, {"!==", TA_OP_F64_NE, 3},
     };
     if (ta_is(token, "??")) {
         *operator = (ta_operator){.kind = TA_NULLISH, .precedence = 1};
@@ -944,7 +944,8 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             ta_box_value(body, receiver);
             ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_HAS);
         }
-        expression->types[--expression->depth - 1] = TA_BOOLEAN;
+        --expression->depth;
+            expression->types[expression->depth - 1] = TA_BOOLEAN;
         return true;
     }
     if (operator.kind == TA_NULLISH) {
@@ -1077,6 +1078,20 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             expression->types[expression->depth - 1] = result;
             return true;
         }
+    }
+    if (operator.kind == TA_BINARY && (operator.opcode == TA_ABSTRACT_EQ || operator.opcode == TA_ABSTRACT_NE)) {
+        uint8_t left = expression->types[expression->depth - 2], right = expression->types[expression->depth - 1];
+        if (left != right || left == TA_DYNAMIC) {
+            if (!ta_box_prior_arm(body, operator.code_start, left)) return ta_error(reader, "comparison exceeds workspace");
+            ta_box_value(body, right);
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_LOOSE_EQUAL);
+            if (operator.opcode == TA_ABSTRACT_NE) ta_write_byte(&body->writer, TA_OP_I32_EQZ);
+            --expression->depth;
+            expression->types[expression->depth - 1] = TA_BOOLEAN;
+            return true;
+        }
+        /* Equal known types use the same operation as strict equality. */
+        operator.opcode = operator.opcode == TA_ABSTRACT_EQ ? TA_OP_F64_EQ : TA_OP_F64_NE;
     }
     if (operator.kind == TA_BINARY && (operator.opcode == TA_OP_F64_EQ || operator.opcode == TA_OP_F64_NE)) {
         uint8_t left = expression->types[expression->depth - 2];
