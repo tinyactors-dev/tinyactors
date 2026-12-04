@@ -439,6 +439,10 @@
     <member path="Object.setPrototypeOf" static-length="2" static-intrinsic="object_set_prototype" status="partial" evidence="tests/mixed-prototypes.js">Ordinary objects and Arrays support mutable, mixed prototype chains and reject cycles with TypeError.</member>
     <member path="Object.getPrototypeOf" static-length="1" static-intrinsic="object_prototype" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the exact ordinary, Array or null prototype by identity.</member>
     <member path="Object.isExtensible" static-length="1" status="implemented" evidence="tests/extensibility.js">Reads whether the object accepts a new own property.</member>
+    <member path="Object.freeze" static-length="1" status="partial" evidence="tests/integrity.js">Uses own property descriptors and extensibility on ordinary objects, callable objects, boxed primitives, arrays and collections. Proxy internal methods and typed array integrity remain pending.</member>
+    <member path="Object.seal" static-length="1" status="partial" evidence="tests/integrity.js">Uses own property descriptors and extensibility on ordinary objects, callable objects, boxed primitives, arrays and collections. Proxy internal methods and typed array integrity remain pending.</member>
+    <member path="Object.isFrozen" static-length="1" status="partial" evidence="tests/integrity.js">Uses own property descriptors and extensibility on ordinary objects, callable objects, boxed primitives, arrays and collections. Proxy internal methods and typed array integrity remain pending.</member>
+    <member path="Object.isSealed" static-length="1" status="partial" evidence="tests/integrity.js">Uses own property descriptors and extensibility on ordinary objects, callable objects, boxed primitives, arrays and collections. Proxy internal methods and typed array integrity remain pending.</member>
     <member path="Object.preventExtensions" static-length="1" status="implemented" evidence="tests/extensibility.js">Closes the object to new own properties and prototype changes while retaining writable fields and internal slots.</member>
     <member path="Reflect.isExtensible" static-length="1" status="implemented" evidence="tests/extensibility.js">Reads whether the object accepts a new own property.</member>
     <member path="Reflect.preventExtensions" static-length="1" status="implemented" evidence="tests/extensibility.js">Closes the object to new own properties and prototype changes while retaining writable fields and internal slots.</member>
@@ -948,6 +952,10 @@
     <entry id="144" name="STATIC_REFLECT_DEFINEPROPERTY"/>
     <entry id="145" name="PROTO_FUNCTION_BIND"/>
     <entry id="146" name="STATIC_REFLECT_SET"/>
+    <entry id="147" name="STATIC_OBJECT_FREEZE"/>
+    <entry id="148" name="STATIC_OBJECT_SEAL"/>
+    <entry id="149" name="STATIC_OBJECT_ISFROZEN"/>
+    <entry id="150" name="STATIC_OBJECT_ISSEALED"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
