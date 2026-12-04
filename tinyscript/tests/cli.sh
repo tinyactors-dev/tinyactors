@@ -78,9 +78,15 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
+done
+for invalid_json in '01' '+1' '1.' '1e+' 'TRUE' 'null false' '[1,]' '{"x":1,}' '{"x" 2}' '[}' '"\\x41"' '"\\u123"' '/*comment*/ 0'; do
+    printf "export function main(){ return JSON.parse('%s'); }\n" "$invalid_json" > "$scratch/json-error.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/json-error.js"
+    if "$binary" run "$scratch/build/json-error.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/error"
 done
 for operation in 'new WeakMap().set(1,2)' 'new WeakSet().add(Symbol.for("registered"))' 'new WeakMap([[null, 1]])' 'new WeakSet([undefined])' 'new WeakRef()' 'new WeakRef(Symbol.for("registered"))'; do
     echo "export function main(){ $operation; return 0; }" > "$scratch/invalid-weak.js"

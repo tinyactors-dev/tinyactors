@@ -1,0 +1,26 @@
+#ifndef TA_TINYSCRIPT_JSON_H
+#define TA_TINYSCRIPT_JSON_H
+
+#include "internal.h"
+
+typedef enum {
+    TA_JSON_INVALID, TA_JSON_END, TA_JSON_OBJECT, TA_JSON_ARRAY, TA_JSON_CLOSE_OBJECT, TA_JSON_CLOSE_ARRAY,
+    TA_JSON_COLON, TA_JSON_COMMA, TA_JSON_TEXT, TA_JSON_NUMBER, TA_JSON_TRUE, TA_JSON_FALSE, TA_JSON_NULL
+} ta_json_kind;
+
+typedef struct {
+    ta_json_kind kind;
+    ta_bytes text; /* UTF-16LE contents, without quotes for a string. */
+    size_t decoded_bytes;
+} ta_json_token;
+
+typedef struct {
+    ta_bytes source; /* UTF-16LE */
+    size_t position;
+} ta_json_reader;
+
+ta_json_token ta_json_next(ta_json_reader *reader);
+/* Decode an already validated text token into exactly decoded_bytes. */
+void ta_json_unescape(const ta_json_token *token, uint8_t *output);
+
+#endif

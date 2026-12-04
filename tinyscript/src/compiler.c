@@ -1249,6 +1249,13 @@ static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *ex
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
+    if (ta_take(reader, "JSON")) {
+        if (!ta_expect(reader, ".") || !ta_expect(reader, "parse") || !ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){
+            .kind = TA_OBJECT_CALL, .base = expression->depth, .function = TA_INTRINSIC_JSON_PARSE, .opcode = 2,
+            .value_type = TA_DYNAMIC};
+        return true;
+    }
     bool reflect = ta_take(reader, "Reflect");
     if (reflect || ta_take(reader, "Object")) {
         if (!ta_expect(reader, ".")) return false;
@@ -1584,7 +1591,7 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
         ta_is(name, "WeakRef") || ta_is(name, "WeakMap") || ta_is(name, "WeakSet") || ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
         ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "Object") || ta_is(name, "Symbol") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
-    else if (ta_is(name, "Reflect") || ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
+    else if (ta_is(name, "JSON") || ta_is(name, "Reflect") || ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
     /* A later lexical declaration in this block or an enclosing block is
      * already bound but uninitialized. Only trap if the path is executed. */
     unsigned inner = 0;
@@ -1817,7 +1824,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         };
     } else if (token.kind == TA_LITERAL_REGEX) {
         return ta_match_argument(reader, body, expression);
-    } else if ((ta_is(token, "Date") || ta_is(token, "Math") || ta_is(token, "Number") ||
+    } else if ((ta_is(token, "Date") || ta_is(token, "JSON") || ta_is(token, "Math") || ta_is(token, "Number") ||
                 ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "Reflect") || ta_is(token, "Object") || ta_is(token, "Symbol") || ta_is(token, "String")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
