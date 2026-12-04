@@ -17,6 +17,25 @@ function hoisted(n) {
     function odd(x) { return x !== 0 && even(x - 1); }
 }
 
+function track(base) {
+    let high = base;
+    let low = base;
+    return (a, b) => { if (a > high) high = a; if (b < low) low = b; return high - low; };
+}
+
+function genericUse(start) {
+    const f = track(start);
+    const first = f(12, 3);
+    return first + Number(f("20", -1));
+}
+
+function numericUse(start) {
+    const f = track(start);
+    const g = track(5);
+    const first = f(8, 2);
+    return first + f(9, 6) + g(6, 4);
+}
+
 export function main() {
     const a = counter(10);
     const b = counter(20);
@@ -47,5 +66,6 @@ export function main() {
     if (self(3) !== self) return 8;
     const inner = x => { const outer = () => x; { let x = 14; if (outer() === x) return 0; } return outer(); };
     if (inner(42) !== 42) return 9;
+    if (numericUse(4) !== 15 || genericUse(3) !== 30) return 10;
     return 0;
 }

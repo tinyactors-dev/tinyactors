@@ -89,6 +89,9 @@ for operation in '() => x' '() => { x = 1; }' '() => typeof x'; do
     if "$binary" run "$scratch/build/tdz.wasm" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q trap "$scratch/error"
 done
+echo 'function f(x) { let x=0; return () => x; } export function main(){ return f(4)(); }' > "$scratch/duplicate-parameter.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'redeclares a parameter' "$scratch/error"
 # Invalid callees still evaluate their arguments before failing.
 echo 'function note(){ console.log(17); } export function main(){ const f = 2; f(note()); }' > "$scratch/invalid-call.js"
 if "$binary" run "$scratch/invalid-call.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

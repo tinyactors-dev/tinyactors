@@ -15,16 +15,16 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 | Numeric loop | 69,000,847 | 83,279,226 | 155,584,112 | 17.1% |
 | Numeric loop with a helper | 69,000,865 | 156,179,616 | 236,884,502 | 55.8% |
 | Branching reconnect policy | 215,301,125 | 328,454,104 | 576,553,938 | 34.5% |
-| Clamp a retry deadline with Math.min/max | 29,698,950 | 95,503,900 | 155,639,725 | 68.9% |
+| Clamp a retry deadline with Math.min/max | 29,698,950 | 95,503,909 | 155,639,725 | 68.9% |
 | Resume a generator 10,000 times and cancel through a yielding finalizer | 6,621,245 | 20,179,998 | 24,810,932 | 67.2% |
 | Append status lines and branch from a saved header | 2,048,099 | 2,601,207 | 3,445,453 | 21.3% |
-| Deduplicate message IDs within each batch | 33,031,760 | 35,740,056 | 93,969,284 | 7.6% |
-| Track the last offset for each of 64 partitions | 9,338,185 | 13,125,404 | 39,035,131 | 28.9% |
+| Deduplicate message IDs within each batch | 33,031,760 | 35,740,056 | 93,969,293 | 7.6% |
+| Track the last offset for each of 64 partitions | 9,338,185 | 13,125,413 | 39,035,131 | 28.9% |
 | Maintain a rolling total in a 16-sample latency buffer | 6,982,078 | 8,699,925 | 15,294,250 | 19.7% |
-| Sum pending counts across live partition records | 5,828,159 | 8,454,669 | 11,364,454 | 31.1% |
+| Sum pending counts across live partition records | 5,828,159 | 8,454,677 | 11,364,454 | 31.1% |
 | Read inherited and overridden session retry delays | 6,096,571 | 7,929,299 | 13,001,214 | 23.1% |
 | Select a delivery policy for each event | 5,308,099 | 9,702,991 | 14,758,176 | 45.3% |
-| Advance a captured high-water mark per delivered offset | 34,324,100 | 10,630,073 | 15,740,653 | -222.9% |
+| Advance a captured high-water mark per delivered offset | 6,615,520 | 10,630,073 | 15,740,653 | 37.8% |
 
 ## Reproduce
 
@@ -85,6 +85,14 @@ arms perform the same arithmetic on different inputs, the prepared operation
 selects the input and performs the arithmetic once. Calls with unknown targets
 still use a WASM function table. The callback benchmark measures the known
 two-target case.
+
+The closure workload acknowledges 10,000 offsets, including late arrivals,
+and returns 49,992,500. Calling the closure through its table entry and
+reading its captured cell for every delivery took 34,324,100 instructions.
+For a private numeric closure, the compiler now places its captured state in
+the calling frame and inlines the body. The factory arguments still evaluate
+once. A callback that escapes or receives an argument of unknown type uses
+the ordinary environment and function table.
 
 These counts describe warm invocation on these workloads. Startup, general
 JavaScript objects, collection pauses and SCXML workloads remain unmeasured.
