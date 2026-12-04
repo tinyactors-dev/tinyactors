@@ -3685,7 +3685,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool next_call = reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
             bool builtin_field = (receiver == TA_STRING && !ta_is(ta_peek(reader), "length")) ||
                                  (builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size")));
-            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || (builtin_field && !next_call)) {
+            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || (builtin_field && !next_call) ||
+                ta_is(ta_peek(reader), "propertyIsEnumerable")) {
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;

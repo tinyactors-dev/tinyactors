@@ -104,6 +104,7 @@ grep -q "uncaught exception" "$scratch/error"
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
 test "$("$binary" run tests/collection-dispatch.js)" = 0
 test "$("$binary" run tests/string-filling.js)" = 0
+test "$("$binary" run tests/enumerability.js)" = 0
 for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors language-errors reference-errors concat string-dispatch concise-methods object-spread; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
