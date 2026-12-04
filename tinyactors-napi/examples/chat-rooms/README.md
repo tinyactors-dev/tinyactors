@@ -72,7 +72,7 @@ name after `@` wherever a chart or the application writes it.
 | [`store.mjs`](store.mjs) | `FileStore`, the host's store: one file per hibernated actor, a session's operations one after another |
 | [`chat.mjs`](chat.mjs) | the application: the charts compiled once, the host with its processors and store, a restart from the database, sockets to connections |
 | [`main.mjs`](main.mjs) | an evening of traffic on the real clock, checked at the end |
-| [`test.mjs`](test.mjs) | each behaviour end to end on a `SimulatedClock`, on both datamodels, and a small evening |
+| [`test.mjs`](test.mjs) | each behaviour end to end on a `SimulatedClock`, and a small evening |
 
 ## The tinyactors features it uses, and why
 
@@ -113,8 +113,13 @@ name after `@` wherever a chart or the application writes it.
   stays in the host while the connection is hibernated.
 - **`<foreach>`**: a connection leaves each of its rooms when it ends.
 - **A `SimulatedClock`** in the test, so a minute of heartbeat takes no
-  time; **both datamodels**: the test runs every case on the native
-  datamodel and on quickjs.
+  time.
+- **Portable charts**: the workspace, the room and the connection are
+  `datamodel="ecmascript"`, which runs on QuickJS, the host's default.
+  Their helpers (`charts/*.js`, a chart-level `<script src>`) are the
+  charts' own logic, run inside the chart, and every value they keep is
+  plain data; the application's side is the I/O processors. Nothing ties
+  them to the host's runtime.
 
 ## Run it
 
