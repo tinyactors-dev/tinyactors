@@ -103,3 +103,4 @@
 /news/
 /news/feed.xml
 /blog/feed.xml
+/news/toward-a-standard-environment/

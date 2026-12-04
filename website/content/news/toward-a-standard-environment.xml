@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Generated from toward-a-standard-environment.md by tinyactors-support (lib/news/). Do not edit: publish the note again. -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="news-toward-a-standard-environment" path="/news/toward-a-standard-environment/">
+  <title>Toward a standard environment</title>
+  <description>Tinyactors 0.6.0 embraces a standard runtime environment for statecharts, like a web browser is for web pages.</description>
+  <purpose kind="news" for="tech-lead agent-platform workflow-tester"/>
+  <hero>
+    <headline>Toward a standard environment</headline>
+    <lede>The current version of Tinyactors is now 0.6.0 and it makes the <code>ecmascript</code> datamodel the default, regardless of the platform.</lede>
+    <author src="../images/dhamidi.jpg" href="https://github.com/dhamidi">dhamidi</author>
+    <published>2026-12-04</published>
+  </hero>
+  <section id="what-changes-for-you">
+    <heading>What Changes for You</heading>
+    <passage>This means that both on nodejs and Python, your charts will run in QuickJS by default, with a memory cost of roughly 1.5KiB per live actor.</passage>
+    <passage>The native datamodels are still available under the names <code>node</code>, and <code>python</code> respectively, with about 700B of memory overhead per actor instance.</passage>
+  </section>
+  <section id="fewer-contortions">
+    <heading>Fewer Contortions</heading>
+    <passage>After much deliberation, this decision is motivated by a generally good trade-off:  charts run unchanged on all platforms by default, while still keeping the optimized path open for environments where it matters.</passage>
+    <passage>If your backend is in Python and you only ever want to drive Python objects in process, you can still do and avoid introducing another language, while saving memory.</passage>
+    <passage>You can freely trade portability for performance/uniformity where it matters.</passage>
+    <passage>For Node and Bun the story is similar: the two JavaScript worlds are now fully separated so the <code>node</code> datamodel doesn't need to bend over backwards to accommodate the scoping rules of the standard ecmascript datamodel.</passage>
+    <passage>It also leans into the difficult specification work that was done to abstract over the data model in the first place, or in other words: this is using the SCXML standard as intended.</passage>
+  </section>
+  <section id="control-flow-is-data">
+    <heading>Control Flow is Data</heading>
+    <passage>The corollary to the above is that the tinyactors runtime can now behave like a web browser: make assumptions and optimize for those, load code securely at runtime, and provide standard APIs.</passage>
+    <passage>This part excites me the most, because it enables robust millisecond deploys, across devices and ecosystems.</passage>
+    <passage>Just imagine your mobile app being able to reconfigure its behavior at runtime, with robust rollback, error handling, gradual rollouts in milliseconds per device.</passage>
+    <passage>Agents allow us to develop software faster, but they are still hobbled by slow deployment and CI times.</passage>
+    <passage>I want Tinyactors to change that!</passage>
+  </section>
+</page>
