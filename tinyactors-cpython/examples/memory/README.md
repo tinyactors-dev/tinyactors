@@ -134,6 +134,7 @@ the program's chart.
 | `--chart file.scxml` | a counter | the chart of the actors it measures; its `datamodel` decides |
 | `--data JSON` | `{"text": "hello"}` | the data of each message and delayed send |
 | `--csv file.csv` | none | appends every row to the file, for a chart |
+| `--quickjs-memory-limit BYTES` | 1 GiB | quickjs's heap limit (`datamodels`' `ecmascript` `memory_limit`) |
 
 ## How it measures
 
