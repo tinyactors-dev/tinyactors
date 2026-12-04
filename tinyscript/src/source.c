@@ -76,6 +76,21 @@ static bool ta_scan_one(ta_scan_operation operation)
         /* A computed method name executes in the enclosing scope. Start its
          * closure at the parameter list, after any effects or nested arrows
          * in the property key. A method has no lexical self-name. */
+        if (ta_equal(name, ta_text("arguments"))) {
+            /* The grammar projects each argument as one direct child, even
+             * when nested calls contain commas or a template substitution. */
+            tinyparse_tree_cursor_storage direct = storage;
+            tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&direct;
+            uint32_t count = 0;
+            if (tinyparse_tree_cursor_goto_first_child(child)) do {
+                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(child));
+                ta_bytes symbol_name = {kind.pointer, kind.length};
+                if (ta_trivia(symbol_name) || ta_equal(symbol_name, ta_text("(")) ||
+                    ta_equal(symbol_name, ta_text(",")) || ta_equal(symbol_name, ta_text(")"))) continue;
+                ++count;
+            } while (tinyparse_tree_cursor_goto_next_sibling(child));
+            if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
+        }
         if (ta_equal(name, ta_text("formal_parameters"))) {
             tinyparse_tree_cursor_storage parent = storage;
             tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;

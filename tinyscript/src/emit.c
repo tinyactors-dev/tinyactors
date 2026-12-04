@@ -44,13 +44,16 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         types->slots[signature] = (uint8_t)types->count;
     }
     ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0) + image->exception_tag);
-    if (image->table_count) {
-        uint8_t arguments[TA_MAX_PARAMETERS];
-        for (uint32_t i = 0; i <= image->call_arity; ++i) arguments[i] = TA_DYNAMIC;
-        ta_type(writer, (ta_bytes){arguments, image->call_arity + 1}, TA_DYNAMIC);
-    }
+    uint8_t frame[TA_MAX_PARAMETERS];
+    for (uint32_t i = 0; i < image->call_arity - 1; ++i) frame[i] = TA_DYNAMIC;
+    frame[image->call_arity - 1] = TA_BOOLEAN; /* i32 count after all i64 lanes */
+    if (image->table_count) ta_type(writer, (ta_bytes){frame, image->call_arity}, TA_DYNAMIC);
     for (uint32_t index = 0; index < types->count; ++index) {
         uint8_t signature = types->signatures[index];
+        if (ta_signatures[signature].frame) {
+            ta_type(writer, (ta_bytes){frame, image->call_arity}, TA_DYNAMIC);
+            continue;
+        }
         ta_type(writer, (ta_bytes){ta_signatures[signature].arguments, ta_signatures[signature].count},
                 ta_signatures[signature].result);
     }

@@ -330,7 +330,12 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
         if (type_index >= module->type_count) return false;
         const ta_type *type = &module->types[type_index];
         uint8_t expected = ta_intrinsics[intrinsic].type;
-        if (type->result != ta_signatures[expected].result ||
+        if (ta_signatures[expected].frame) {
+            if (type->result != TA_I64 || type->count < 3 || type->arguments[type->count - 1] != TA_BOOLEAN)
+                return false;
+            for (unsigned i = 0; i + 1 < type->count; ++i)
+                if (type->arguments[i] != TA_I64) return false;
+        } else if (type->result != ta_signatures[expected].result ||
             type->count != ta_signatures[expected].count ||
             !ta_equal((ta_bytes){type->arguments, type->count},
                       (ta_bytes){ta_signatures[expected].arguments, ta_signatures[expected].count}))
@@ -3221,11 +3226,13 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
 
 /* CreateListFromArrayLike on the currently supported data objects. Clip
  * the number of observable positions only after length has been coerced. */
-static bool ta_argument_length(ta_tinyscript_invocation *state)
+static bool ta_argument_length(ta_tinyscript_invocation *state, bool checked)
 {
+    uint32_t width = checked ? (uint32_t)(int32_t)ta_pop(state) : TA_SOURCE_PARAMETERS;
+    if (width > TA_SOURCE_PARAMETERS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_binary64 list = state->values[--state->value_count];
     uint8_t kind = ta_tag_kind(list.bits);
-    if (!ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Argument list must be an object");
     double length = 0;
     if (kind == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
@@ -3238,7 +3245,8 @@ static bool ta_argument_length(ta_tinyscript_invocation *state)
         length = ta_pop(state);
     }
     /* Other supported built-ins have no indexed data properties. */
-    uint32_t retained = !(length > 0) ? 0 : length >= TA_SOURCE_PARAMETERS ? TA_SOURCE_PARAMETERS : (uint32_t)length;
+    if (checked && length >= (double)width + 1) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    uint32_t retained = !(length > 0) ? 0 : length >= width ? width : (uint32_t)length;
     return ta_push(state, retained);
 }
 
@@ -3520,12 +3528,13 @@ static bool ta_invoke_text_method(ta_tinyscript_invocation *, uint32_t, ta_binar
 
 static bool ta_invoke_collection_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
 
-static bool ta_call_native(ta_tinyscript_invocation *state, bool pair)
+typedef struct { const ta_binary64 *values; uint32_t count; } ta_native_arguments;
+
+static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 method,
+                             ta_native_arguments args)
 {
-    ta_binary64 second = pair ? state->values[--state->value_count] : ta_pack_value(TA_VOID, 0);
-    ta_binary64 arg = state->values[--state->value_count];
-    ta_binary64 method = state->values[--state->value_count];
-    ta_binary64 receiver = state->values[--state->value_count];
+    ta_binary64 arg = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+    ta_binary64 second = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
     const ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
     uint32_t id = (uint32_t)method.bits;
     if (ta_tag_kind(method.bits) != TA_NATIVE || !id || id >= TA_NATIVE_COUNT)
@@ -3551,6 +3560,21 @@ static bool ta_call_native(ta_tinyscript_invocation *state, bool pair)
         }
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
+}
+
+/* Borrow the validated import operand window through the call. Helpers can
+ * use the stack above it; every supplied value stays rooted. Legacy native
+ * imports carry one or two arguments and have no explicit count lane. */
+static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counted)
+{
+    uint32_t count = counted ? (uint32_t)(int32_t)ta_pop(state) : width;
+    if (count > width) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t base = state->value_count - width - 2;
+    const ta_binary64 *frame = state->values + base;
+    bool ok = ta_invoke_native(state, frame[0], frame[1], (ta_native_arguments){frame + 2, count});
+    ta_binary64 result = ok ? state->values[state->value_count - 1] : ta_pack_value(TA_VOID, 0);
+    state->value_count = base;
+    return ok && ta_push_slot(state, result);
 }
 
 static bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto, const ta_map_pair *first)
@@ -6015,7 +6039,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_weak_ref_instruction(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_WEAK_MAP_NEW && intrinsic <= TA_INTRINSIC_WEAK_SET_CONSUME)
                     return ta_weak_instruction(invocation, intrinsic);
-                if (intrinsic == TA_INTRINSIC_ARGUMENT_LENGTH) return ta_argument_length(invocation);
+                if (intrinsic == TA_INTRINSIC_ARGUMENT_LENGTH || intrinsic == TA_INTRINSIC_BOUNDED_ARGUMENT_LENGTH)
+                    return ta_argument_length(invocation, intrinsic == TA_INTRINSIC_BOUNDED_ARGUMENT_LENGTH);
                 if (intrinsic == TA_INTRINSIC_ARRAY_CONCAT_ITEM) return ta_concat_item(invocation);
                 if (intrinsic == TA_INTRINSIC_ARRAY_CONCAT_FINISH) {
                     const ta_array *out = ta_array_at(invocation, invocation->values[invocation->value_count - 1].number);
@@ -6037,8 +6062,10 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     }
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
+                if (intrinsic == TA_INTRINSIC_CALL_NATIVE_FRAME)
+                    return ta_call_native(invocation, invocation->module->functions[callee].type->count - 3u, true);
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE || intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR)
-                    return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR);
+                    return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false);
                 if (intrinsic >= TA_INTRINSIC_ERROR_NEW && intrinsic <= TA_INTRINSIC_ERROR_IS_ERROR)
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||

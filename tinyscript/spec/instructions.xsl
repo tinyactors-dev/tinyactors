@@ -103,11 +103,11 @@
     <xsl:for-each select="wasm-signatures/signature">
       <xsl:value-of select="'    TA_INTRINSIC_' || upper-case(translate(@name, '-', '_')) || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:text>};&#10;static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(wasm-signatures/signature/@arguments ! count(tokenize(., ' ')))"/><xsl:text>]; uint8_t count; uint8_t result; } ta_signatures[] = {&#10;</xsl:text>
+    <xsl:text>};&#10;static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(wasm-signatures/signature/@arguments ! count(tokenize(., ' ')))"/><xsl:text>]; uint8_t count, result; bool frame; } ta_signatures[] = {&#10;</xsl:text>
     <xsl:for-each select="wasm-signatures/signature">
       <xsl:variable name="arguments" select="tokenize(@arguments, ' ')"/>
       <xsl:value-of select="'    { { ' || (if (exists($arguments)) then string-join($arguments ! wasm:type(.), ', ') else '0') ||
-                            ' }, ' || count($arguments) || ', ' || wasm:type(@result) || ' },&#10;'"/>
+                            ' }, ' || count($arguments) || ', ' || wasm:type(@result) || ', ' || (if (@frame = 'true') then 'true' else 'false') || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:value-of select="'enum { TA_BASE_SIGNATURES = ' || count(wasm-signatures/signature[not(@extension)]) ||
