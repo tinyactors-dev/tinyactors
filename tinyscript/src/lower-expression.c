@@ -652,7 +652,8 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 return true;
             }
             if (local->targets.first && reader->position + 1 < reader->source->count &&
-                ta_is(reader->source->tokens[reader->position + 1], "(")) {
+                ta_is(reader->source->tokens[reader->position + 1], "(") && !ta_spread_arguments(&(ta_reader){
+                    reader->compilation, reader->source, reader->source_index, reader->position + 2})) {
                 expression->operators[expression->count++] = (ta_operator){.kind = TA_FUNCTION_CALL,
                     .base = expression->depth, .function = local->targets.first - 1u, .targets = local->targets,
                     .saved_slot = local->slot, .code_start = body->writer.output->length};
@@ -694,7 +695,8 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             if (body->program->functions[function].arguments_main ||
                 body->program->functions[function].generator)
                 return ta_error(reader, "this entry point is called only by the embedder");
-            if (ta_pending_construct(expression) || !ta_is(ta_peek(reader), "(") || body->generic_source) {
+            if (ta_pending_construct(expression) || !ta_is(ta_peek(reader), "(") || body->generic_source ||
+                ta_spread_arguments(&(ta_reader){reader->compilation, reader->source, reader->source_index, reader->position + 1})) {
                 if (!ta_address_definition(body->program, function)) body->writer.failed = true;
                 ta_integer(&body->writer, TA_FIRST_GUEST_SLOT + function);
                 expression->types[expression->depth++] = TA_FUNCTION;
@@ -799,6 +801,7 @@ static bool ta_begin_construct(ta_reader *reader, ta_body *body, ta_expression *
         *pending = (ta_operator){.kind = TA_CONSTRUCT_CALL, .base = expr->depth,
             .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
         expr->wants_operand = true;
+        if (ta_spread_arguments(reader)) return ta_spread_call(reader, body, expr);
     } else {
         for (unsigned i = 0; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
         ta_integer(&body->writer, 0);
@@ -869,7 +872,7 @@ static bool ta_open_call(ta_reader *reader, ta_body *body, ta_expression *expres
     expression->operators[expression->count++] = (ta_operator){.kind = TA_METHOD_CALL, .base = expression->depth,
         .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC, .bare_call = !method};
     expression->wants_operand = true;
-    return true;
+    return !ta_spread_arguments(reader) || ta_spread_call(reader, body, expression);
 }
 
 /* Tagged templates (ECMA-262, 13.3.11). Each site's template object lives in a hidden module
@@ -1284,6 +1287,13 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             }
             if (ta_is(token, "]")) { ta_error(reader, "unexpected closing bracket"); return 0; }
         }
+        if (expression.wants_operand && ta_is(token, "...") && expression.count &&
+            expression.operators[expression.count - 1].kind == TA_ARRAY_LITERAL &&
+            expression.depth == expression.operators[expression.count - 1].base && !expression.operators[expression.count - 1].opcode) {
+            expression.operators[expression.count - 1].opcode = 1; /* A spread element; ta_array_delimiter spreads it. */
+            ++reader->position;
+            continue;
+        }
         if (ta_is(token, ")") && has_group) {
             if (!ta_close_expression(reader, body, &expression)) return 0;
         } else if (expression.wants_operand) {
@@ -1442,6 +1452,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     expression.operators[expression.count++] = (ta_operator){.kind = TA_METHOD_CALL,
                         .base = --expression.depth, .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
                     expression.wants_operand = true;
+                    if (!tagged && ta_spread_arguments(reader) && !ta_spread_call(reader, body, &expression)) return 0;
                     if (tagged && !ta_begin_tagged(reader, body, &expression)) return 0;
                 } else {
                     ++reader->position;

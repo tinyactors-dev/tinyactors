@@ -491,8 +491,9 @@ static bool ta_scan_one(ta_scan_operation operation)
                 ta_bytes symbol_name = {kind.pointer, kind.length};
                 if (ta_trivia(symbol_name) || ta_equal(symbol_name, ta_text("(")) ||
                     ta_equal(symbol_name, ta_text(",")) || ta_equal(symbol_name, ta_text(")"))) continue;
-                ++count;
-            } while (tinyparse_tree_cursor_goto_next_sibling(child));
+                /* A spread argument supplies any number: the frame is the widest. */
+                count = ta_equal(symbol_name, ta_text("spread_element")) ? TA_SOURCE_PARAMETERS : count + 1;
+            } while (tinyparse_tree_cursor_goto_next_sibling(child) && count < TA_SOURCE_PARAMETERS);
             if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
         }
         bool type_parameters = typescript && ta_equal(name, ta_text("type_parameters"));

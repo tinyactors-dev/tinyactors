@@ -520,6 +520,13 @@ bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind);
 bool ta_assignment_pattern_at(const ta_reader *reader);
 /* An assignment whose target is a pattern (ECMA-262 13.15.5): the value is left on the stack. */
 uint8_t ta_assign_pattern(ta_reader *reader, ta_body *body);
+/* A spread element: [array, value] on the stack to [array], through the value's iterator. */
+bool ta_spread_elements(ta_reader *reader, ta_body *body);
+/* An array literal marker whose function is one of these collects the arguments of a
+ * spread call or new (lower-call.c). */
+enum { TA_SPREAD_ARGUMENT_LIST = 1, TA_SPREAD_CONSTRUCT_LIST };
+bool ta_spread_arguments(const ta_reader *reader);
+bool ta_spread_call(ta_reader *reader, ta_body *body, ta_expression *expression);
 bool ta_pattern_binds(const ta_tokens *source, uint32_t open, ta_bytes name);
 bool ta_parameter_target(ta_reader *reader, ta_function *function, uint32_t index);
 bool ta_parameter_initializer(ta_reader *reader, ta_function *function, uint32_t index);
