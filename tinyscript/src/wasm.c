@@ -181,6 +181,7 @@ struct ta_tinyscript_invocation {
     uint32_t resume_kind;
     unsigned pending_error;
     const char *error_message;
+    uint32_t layout_cache[32]; /* Weak, discarded after each successful collection. */
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_DEPTH];
     ta_binary64 values[TA_VALUE_DEPTH];
@@ -2034,8 +2035,44 @@ static bool ta_same_property(const ta_key *left, const ta_key *right)
         left->tail.length == right->tail.length && (left->tail.data == right->tail.data || ta_equal(left->tail, right->tail));
 }
 
+static uint32_t ta_shape_find(const ta_record_shape *shape, const ta_key *key)
+{
+    for (uint32_t i = 0; i < shape->count; ++i)
+        if (ta_same_property(&shape->keys[i], key)) return i;
+    return shape->count;
+}
+
+/* Transitions are memoized by the previous layout and the next image name.
+ * A collision only constructs another equivalent immutable descriptor. */
+static const ta_record_shape *ta_extend_shape(ta_tinyscript_invocation *state, const ta_record_shape *parent,
+                                              const ta_key *key)
+{
+    uint32_t prefix = parent ? parent->identity : 0;
+    uint32_t position = parent ? parent->count : 0;
+    uint32_t name = (uint32_t)key->value;
+    uint32_t bucket = (prefix * 13 + name / 2) % 32;
+    const ta_object *cached = ta_object_at(state, state->layout_cache[bucket], TA_OBJECT_LAYOUT);
+    if (cached && cached->value.shape->parent == prefix && cached->value.shape->keys[position].value == name)
+        return cached->value.shape;
+    size_t bytes = sizeof(ta_record_shape) + (position + 1) * sizeof(ta_key);
+    ta_record_shape *shape = ta_allocate(&state->managed, bytes, _Alignof(ta_record_shape));
+    if (!shape || !ta_store_object(state, (ta_object){.kind = TA_OBJECT_LAYOUT, .value.shape = shape})) return NULL;
+    shape->identity = (uint32_t)ta_pop(state);
+    shape->count = position + 1;
+    shape->parent = prefix;
+    if (parent) ta_copy(shape->keys, parent->keys, position * sizeof *shape->keys);
+    shape->keys[position] = *key;
+    state->layout_cache[bucket] = shape->identity;
+    return shape;
+}
+
 static const ta_key *ta_own_key(const ta_record *record, const ta_key *key)
 {
+    if (record->field_count == TA_RECORD_SHAPED) {
+        const ta_record_shape *shape = record->compact.shape;
+        uint32_t i = ta_shape_find(shape, key);
+        return i < shape->count ? shape->keys + i : NULL;
+    }
     if (record->field_count == TA_RECORD_TABLE) return ta_stored_key(&record->properties, key);
     for (uint32_t i = 0; i < record->field_count; ++i)
         if (ta_same_property(&record->fields[i].key, key)) return &record->fields[i].key;
@@ -2044,6 +2081,12 @@ static const ta_key *ta_own_key(const ta_record *record, const ta_key *key)
 
 static bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value)
 {
+    if (r->field_count == TA_RECORD_SHAPED) {
+        uint32_t i = ta_shape_find(r->compact.shape, key);
+        if (i == r->compact.shape->count) return false;
+        *value = r->compact.values[i];
+        return true;
+    }
     if (r->field_count == TA_RECORD_TABLE) return ta_map_get(&r->properties, key, value);
     for (uint32_t i = 0; i < r->field_count; ++i) {
         if (!ta_same_property(&r->fields[i].key, key)) continue;
@@ -2055,6 +2098,23 @@ static bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value
 
 static bool ta_record_put(ta_record *r, const ta_map_pair *pair, ta_arena *arena)
 {
+    if (r->field_count == TA_RECORD_SHAPED) {
+        const ta_record_shape *shape = r->compact.shape;
+        uint32_t i = ta_shape_find(shape, &pair->key);
+        if (i < shape->count) {
+            r->compact.values[i] = pair->value;
+            return true;
+        }
+        ta_ordered_table table = {.mapped = true};
+        for (i = 0; i < shape->count; ++i) {
+            ta_map_pair previous = {.key = shape->keys[i], .value = r->compact.values[i]};
+            if (!ta_map_put(&table, &previous, arena)) return false;
+        }
+        if (!ta_map_put(&table, pair, arena)) return false;
+        r->properties = table;
+        r->field_count = TA_RECORD_TABLE;
+        return true;
+    }
     if (r->field_count == TA_RECORD_TABLE) return ta_map_put(&r->properties, pair, arena);
     for (uint32_t i = 0; i < r->field_count; ++i) {
         if (!ta_same_property(&r->fields[i].key, &pair->key)) continue;
@@ -3228,9 +3288,9 @@ static ta_binary64 ta_record_parent(const ta_record *record)
 static bool ta_change_parent(ta_tinyscript_invocation *state, ta_record *record, ta_record *proto)
 {
     if (record->prototype == proto) return true;
-    if (record == state->root) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (record == state->root) return ta_language_error(state, TA_ERROR_TYPEERROR, "Object.prototype has an immutable prototype");
     for (ta_record *p = proto; p; p = p->prototype)
-        if (p == record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (p == record) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cyclic prototype");
     record->prototype = proto;
     ta_invalidate_fields(state);
     return true;
@@ -3242,7 +3302,11 @@ static bool ta_read_own_slot(const ta_record *record, uint32_t slot, ta_field_re
 {
     const ta_key *key;
     uint64_t value;
-    if (record->field_count == TA_RECORD_TABLE) {
+    if (record->field_count == TA_RECORD_SHAPED) {
+        if (slot >= record->compact.shape->count) return false;
+        key = &record->compact.shape->keys[slot];
+        value = record->compact.values[slot];
+    } else if (record->field_count == TA_RECORD_TABLE) {
         const ta_ordered_table *table = &record->properties;
         if (table->dense || slot >= table->used) return false;
         key = &table->entries[slot].key;
@@ -3562,6 +3626,7 @@ static bool ta_argument_length(ta_tinyscript_invocation *state, bool checked)
  * destination array itself, so there is no second key list to allocate. */
 typedef struct {
     const ta_ordered_table *table;
+    const ta_record *compact;
     ta_string_view string;
     uint32_t slots, named;
     ta_map_pair fixed[TA_INLINE_FIELDS];
@@ -3581,7 +3646,10 @@ static bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 recei
         case TA_RECORD: {
             const ta_record *record = ta_record_at(state, ref);
             if (!record) return false;
-            if (record->field_count == TA_RECORD_TABLE) source->table = &record->properties;
+            if (record->field_count == TA_RECORD_SHAPED) {
+                source->compact = record;
+                source->slots = record->compact.shape->count;
+            } else if (record->field_count == TA_RECORD_TABLE) source->table = &record->properties;
             else {
                 source->named = record->field_count;
                 ta_copy(source->fixed, record->fields, source->named * sizeof *source->fixed);
@@ -3627,6 +3695,7 @@ static bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 recei
 
 static ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
 {
+    if (s->compact) return (ta_map_pair){s->compact->compact.shape->keys[slot], s->compact->compact.values[slot]};
     if (slot < s->named) return s->fixed[slot];
     uint32_t i = slot - s->named;
     if (s->table) {
@@ -3760,7 +3829,7 @@ static bool ta_order_properties(ta_tinyscript_invocation *state, const ta_own_so
                                 ta_property_order *order)
 {
     uint32_t counts[4] = {0}, limit = source->named + source->slots;
-    bool sequential = source->table ? source->table->dense : source->slots != 0;
+    bool sequential = source->table ? source->table->dense : !source->compact && source->slots != 0;
     if (sequential) {
         counts[op == TA_INTRINSIC_OBJECT_SYMBOLS ? TA_SKIP_KEY : TA_INDEX_KEY] = source->slots;
         for (uint32_t i = 0; i < source->named; ++i)
@@ -4361,7 +4430,8 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
         ta_record_lookup(record, &key, &result.bits);
         if (record->field_count == TA_RECORD_TABLE) {
             if (ta_map_delete(&record->properties, &key, &state->managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        } else {
+        } else if (record->field_count != TA_RECORD_SHAPED) {
+            /* Compact layouts contain named fields exclusively. */
             for (uint32_t i = 0; i < record->field_count; ++i) {
                 if (!ta_same_property(&record->fields[i].key, &key)) continue;
                 for (uint32_t j = i + 1; j < record->field_count; ++j) record->fields[j - 1] = record->fields[j];
@@ -4753,7 +4823,15 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
             ta_map_pair pair = {.value = state->values[--state->value_count].bits};
             int32_t name = (int32_t)ta_pop(state);
             if (!ta_property_key(state, ta_pack_value(TA_STRING, name), &pair.key)) return false;
-            return ta_new_record(state, state->root, &pair);
+            if (pair.key.type != TA_STRING || name < 0) return ta_new_record(state, state->root, &pair);
+            const ta_record_shape *shape = ta_extend_shape(state, NULL, &pair.key);
+            if (!shape) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_new_record(state, state->root, NULL)) return false;
+            ta_record *obj = ta_record_at(state, state->values[state->value_count - 1].number);
+            obj->field_count = TA_RECORD_SHAPED;
+            obj->compact.shape = shape;
+            obj->compact.values[0] = pair.value;
+            return true;
         }
         return ta_new_record(state, state->root, NULL);
     }
@@ -4778,7 +4856,14 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
     } else {
         ta_map_pair pair = {.value = value.bits};
         if (!ta_property_key(state, name, &pair.key)) return false;
-        if (!ta_record_put(record, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        const ta_record_shape *shape = record->field_count == TA_RECORD_SHAPED ? record->compact.shape : NULL;
+        if (shape && shape->count < TA_SHAPE_FIELDS && pair.key.type == TA_STRING && pair.key.value >= 0 &&
+            ta_shape_find(shape, &pair.key) == shape->count) {
+            const ta_record_shape *next = ta_extend_shape(state, shape, &pair.key);
+            if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            record->compact.values[shape->count] = pair.value;
+            record->compact.shape = next;
+        } else if (!ta_record_put(record, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     ta_invalidate_fields(state);
     return ta_push(state, ref);
@@ -7425,6 +7510,7 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
         if (ta_tag_kind(terminal.bits) != TA_NUMBER) ta_heap_root(&trace, terminal);
     }
     if (!ta_heap_compact(&trace)) return false;
+    ta_zero(state->layout_cache, sizeof state->layout_cache);
     state->managed = trace.heap.payload;
     state->object_count = trace.heap.count;
     state->free_head = trace.heap.free_head;
