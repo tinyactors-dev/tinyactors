@@ -262,7 +262,7 @@
     <feature name="Bitwise_XOR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Comma_operator" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Conditional_operator" area="operators" status="partial">Conditional expressions evaluate the test once and execute the selected branch. Nested choices associate right. Matching branches retain their native representation. A mixed pair returns a tagged i64 word.</feature>
-    <feature name="Decrement" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Decrement" area="operators" status="partial">Local and captured bindings support prefix and postfix forms. Postfix returns the previous numeric value, including BigInt and signed zero. Property references remain planned.</feature>
     <feature name="Destructuring" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Division" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
     <feature name="Division_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
@@ -273,7 +273,7 @@
     <feature name="Greater_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Greater_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Grouping" area="operators" status="partial">Parenthesized expressions in the scalar profile.</feature>
-    <feature name="Increment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Increment" area="operators" status="partial">Local and captured bindings support prefix and postfix forms. Postfix returns the previous numeric value, including BigInt and signed zero. Property references remain planned.</feature>
     <feature name="Inequality" area="operators" status="partial">Abstract equality supports primitive coercion, exact mixed BigInt comparisons, object identity, and supported object-to-primitive conversions.</feature>
     <feature name="Left_shift" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Left_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
