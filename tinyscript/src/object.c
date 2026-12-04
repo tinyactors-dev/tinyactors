@@ -93,6 +93,23 @@ uint32_t ta_layout_bucket(uint32_t parent, uint32_t name)
     return (parent * 13 + name / 2) % TA_LAYOUT_BUCKETS;
 }
 
+/* Indexes the session's layouts in the executor's buckets, from its handles: once a session is
+ * swapped in, at its first new layout. */
+static void ta_index_layouts(ta_tinyscript_executor *state)
+{
+    ta_zero(state->layout_buckets, sizeof state->layout_buckets);
+    state->layouts_indexed = true;
+    if (!state->has_layouts) return;
+    for (uint32_t id = 1; id <= state->hot.object_count; ++id) {
+        ta_object *object = state->hot.objects - id;
+        if (object->kind != TA_OBJECT_LAYOUT) continue;
+        ta_record_shape *layout = object->value.shape;
+        uint32_t bucket = ta_layout_bucket(layout->parent, (uint32_t)(int32_t)layout->keys[layout->count - 1].value);
+        layout->bucket_next = state->layout_buckets[bucket];
+        state->layout_buckets[bucket] = layout->identity;
+    }
+}
+
 /* Index transitions weakly. A live child owns its parent layout; the index
  * itself never keeps a descriptor or any of its instances alive. */
 const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_record_shape *parent,
@@ -102,6 +119,7 @@ const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_r
     uint32_t position = parent ? parent->count : 0;
     uint32_t name = (uint32_t)(int32_t)key->value;
     uint32_t bucket = ta_layout_bucket(prefix, name);
+    if (!state->layouts_indexed) ta_index_layouts(state);
     for (uint32_t id = state->layout_buckets[bucket]; id;) {
         const ta_record_shape *existing = state->hot.objects[-(ptrdiff_t)id].value.shape;
         if (existing->parent == prefix && existing->keys[position].value == key->value) return existing;
