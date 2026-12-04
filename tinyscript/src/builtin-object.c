@@ -455,16 +455,19 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, unsigned method, ta_bina
     ta_binary64 undef = ta_pack_value(TA_VOID, 0), object = target;
     if (!ta_function_properties(state, &object)) return false;
     uint8_t kind = ta_tag_kind(object.bits);
-    const ta_record *record = kind == TA_RECORD ? ta_record_at(state, (uint32_t)object.bits) : NULL;
-    const ta_array *array = kind == TA_ARRAY ? ta_array_at(state, (uint32_t)object.bits) : NULL;
-    if (!record && !array) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    bool length = array && key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"));
+    if (kind != TA_RECORD && kind != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    bool length = kind == TA_ARRAY && key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"));
     if (length && ta_desc_has(&input, TA_DESC_VALUE)) {
         if (!ta_push_slot(state, input.values[TA_DESC_VALUE]) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
         double n = ta_pop(state);
         if (!ta_array_length_number(n)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
         input.values[TA_DESC_VALUE] = ta_pack_value(TA_NUMBER, (uint32_t)n);
     }
+    /* Taken after the conversion: its valueOf may call an import, whose
+     * boundary is a safe point where the heap moves. */
+    const ta_record *record = kind == TA_RECORD ? ta_record_at(state, (uint32_t)object.bits) : NULL;
+    const ta_array *array = kind == TA_ARRAY ? ta_array_at(state, (uint32_t)object.bits) : NULL;
+    if (!record && !array) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     ta_property_flags flags = {0};
     ta_own_attributes attributes = ta_own_attributes_of(state, object, &key, &flags);
     bool present = attributes != TA_PROPERTY_ABSENT;
