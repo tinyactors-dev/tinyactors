@@ -133,10 +133,10 @@ typedef struct {
  * Keep both hits and misses per invocation; clear them on either mutation. */
 static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
 enum { TA_PROTO_NAME_REFERENCE = TA_NATIVE_NAME_REFERENCE + 256,
-    TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_ERROR_NAME_REFERENCE };
-static const struct { uint8_t length; uint8_t units[14]; } ta_field_names[] = {
+    TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_ERROR_NAME_REFERENCE };
+static const struct { uint8_t length; uint8_t units[20]; } ta_field_names[] = {
     {12, "l\0e\0n\0g\0t\0h"}, {8, "n\0a\0m\0e"}, {10, "v\0a\0l\0u\0e"}, {8, "d\0o\0n\0e"},
-    {14, "m\0e\0s\0s\0a\0g\0e"}, {10, "c\0a\0u\0s\0e"},
+    {14, "m\0e\0s\0s\0a\0g\0e"}, {10, "c\0a\0u\0s\0e"}, {20, "g\0l\0o\0b\0a\0l\0T\0h\0i\0s"},
 };
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 8 };
@@ -167,6 +167,7 @@ struct ta_tinyscript_invocation {
     uint32_t initializing; /* Frame depth of the active or failed module start. */
     ta_ordered_table *symbols;
     ta_record *root;
+    uint32_t global_object;
     uint32_t error_prototypes[TA_ERROR_COUNT];
     uint32_t pending_intrinsic;
     uint32_t resume_kind;
@@ -1882,7 +1883,7 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         *view = (ta_string_view){.units = {ta_error_names[i].units, ta_error_names[i].length}};
         return true;
     }
-    if (reference >= TA_FIELD_LENGTH && reference <= TA_FIELD_CAUSE) {
+    if (reference >= TA_FIELD_LENGTH && reference <= TA_FIELD_GLOBAL_THIS) {
         unsigned i = (unsigned)(reference - TA_FIELD_LENGTH);
         *view = (ta_string_view){.units = {ta_field_names[i].units, ta_field_names[i].length}};
         return true;
@@ -3099,6 +3100,18 @@ static bool ta_string_property(ta_tinyscript_invocation *state, ta_binary64 rece
     return own ? ta_push(state, ta_tag_kind(value.bits) != TA_VOID) : ta_push_slot(state, value);
 }
 
+static bool ta_immutable_global(const ta_record *record, uint32_t global, const ta_key *key)
+{
+    if (key->type == TA_NUMBER) {
+        if (key->value == key->value && key->value != ta_binary64_infinity()) return false;
+    } else if (key->type != TA_STRING || !ta_equal(key->tail, ta_type_name_units(TA_NAME_UNDEFINED))) return false;
+    for (; record; record = record->prototype) {
+        if (record->identity == global) return true;
+        if (ta_record_own(record, key, &(uint64_t){0})) break;
+    }
+    return false;
+}
+
 static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     bool has = intrinsic == TA_INTRINSIC_PROPERTY_HAS;
@@ -3147,6 +3160,8 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     if (record) {
         if (own) return ta_push(state, ta_record_own(record, &pair.key, &(uint64_t){0}));
         if (write) {
+            if (state->global_object && ta_immutable_global(record, state->global_object, &pair.key))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only global");
             uint64_t inherited;
             if (pair.key.type == TA_STRING && ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) &&
                 ta_record_lookup(record, &pair.key, &inherited) && inherited == ta_tag_prefix(0)) {
@@ -3553,6 +3568,25 @@ static bool ta_hidden_field(ta_tinyscript_invocation *state, ta_record *record, 
     key.hidden = true;
     ta_map_pair pair = {.key = key, .value = value.bits};
     return ta_record_put(record, &pair, &state->managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+/* Identifiers and globalThis properties share the realm's ordinary object.
+ * Only materialize it when a program performs a global lookup. The private
+ * realm handle remains stable even if guest code replaces globalThis. */
+static bool ta_global_object(ta_tinyscript_invocation *state)
+{
+    if (state->global_object) return ta_push(state, state->global_object);
+    if (!ta_ensure_root(state) || !ta_new_record(state, state->root, NULL)) return false;
+    ta_record *global = ta_record_at(state, ta_pop(state));
+    ta_key undef = {.type = TA_STRING, .value = TA_NAME_REFERENCE + TA_NAME_UNDEFINED,
+        .tail = ta_type_name_units(TA_NAME_UNDEFINED)};
+    if (!ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_GLOBAL_THIS), ta_pack_value(TA_RECORD, global->identity)) ||
+        !ta_hidden_field(state, global, undef, ta_pack_value(TA_VOID, 0)) ||
+        !ta_hidden_field(state, global, ta_index_key(ta_binary64_nan()), ta_pack_value(TA_NUMBER, ta_binary64_nan())) ||
+        !ta_hidden_field(state, global, ta_index_key(ta_binary64_infinity()), ta_pack_value(TA_NUMBER, ta_binary64_infinity())))
+        return false;
+    state->global_object = global->identity;
+    return ta_push(state, global->identity);
 }
 
 static bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind)
@@ -5869,6 +5903,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
                     ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
+                if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
@@ -6102,6 +6137,7 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
         .free_head = state->free_head, .root = state->root, .symbols = state->symbols};
     ta_heap_trace trace;
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
+    if (state->global_object) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->global_object));
     for (unsigned i = 1; i < TA_ERROR_COUNT; ++i)
         if (state->error_prototypes[i]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->error_prototypes[i]));
     if (state->module->explicit_abi && state->module->mutable_globals) {
