@@ -131,7 +131,7 @@
     <feature name="Iterator" area="built-in" status="planned">Implement the iterator protocol, closing, and standard iterator helpers.</feature>
     <feature name="JSON" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
-    <feature name="Math" area="built-in" status="partial">Math.random requests a finite value in the interval [0, 1) from the embedder. Other functions are planned.</feature>
+    <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Number" area="built-in" status="partial">Finite decimal literals in the documented exact input range and IEEE-754 arithmetic. The Number constructor and static methods are pending.</feature>
     <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -312,6 +312,53 @@
     <feature name="TSX" area="TypeScript" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
     <feature name="tsconfig and project type checking" area="TypeScript" status="excluded">The standalone compiler consumes an explicit source graph and checks the facts it needs to emit executable code. Project-wide diagnostics belong to a separate TypeScript tool.</feature>
   </features>
+  <math-members>
+    <constant name="E" value="0x1.5bf0a8b145769p+1"/>
+    <constant name="LN10" value="0x1.26bb1bbb55516p+1"/>
+    <constant name="LN2" value="0x1.62e42fefa39efp-1"/>
+    <constant name="LOG10E" value="0x1.bcb7b1526e50ep-2"/>
+    <constant name="LOG2E" value="0x1.71547652b82fep+0"/>
+    <constant name="PI" value="0x1.921fb54442d18p+1"/>
+    <constant name="SQRT1_2" value="0x1.6a09e667f3bcdp-1"/>
+    <constant name="SQRT2" value="0x1.6a09e667f3bcdp+0"/>
+    <method name="abs" implementation="unary" opcode="f64.abs"/>
+    <method name="acos" implementation="planned"/>
+    <method name="acosh" implementation="planned"/>
+    <method name="asin" implementation="planned"/>
+    <method name="asinh" implementation="planned"/>
+    <method name="atan" implementation="planned"/>
+    <method name="atan2" implementation="planned"/>
+    <method name="atanh" implementation="planned"/>
+    <method name="cbrt" implementation="planned"/>
+    <method name="ceil" implementation="unary" opcode="f64.ceil"/>
+    <method name="clz32" implementation="planned"/>
+    <method name="cos" implementation="planned"/>
+    <method name="cosh" implementation="planned"/>
+    <method name="exp" implementation="planned"/>
+    <method name="expm1" implementation="planned"/>
+    <method name="f16round" implementation="planned"/>
+    <method name="floor" implementation="unary" opcode="f64.floor"/>
+    <method name="fround" implementation="planned"/>
+    <method name="hypot" implementation="planned"/>
+    <method name="imul" implementation="planned"/>
+    <method name="log" implementation="planned"/>
+    <method name="log10" implementation="planned"/>
+    <method name="log1p" implementation="planned"/>
+    <method name="log2" implementation="planned"/>
+    <method name="max" implementation="fold" opcode="f64.max"/>
+    <method name="min" implementation="fold" opcode="f64.min"/>
+    <method name="pow" implementation="planned"/>
+    <method name="random" implementation="host"/>
+    <method name="round" implementation="planned"/>
+    <method name="sign" implementation="planned"/>
+    <method name="sin" implementation="planned"/>
+    <method name="sinh" implementation="planned"/>
+    <method name="sqrt" implementation="planned"/>
+    <method name="sumPrecise" implementation="planned"/>
+    <method name="tan" implementation="planned"/>
+    <method name="tanh" implementation="planned"/>
+    <method name="trunc" implementation="unary" opcode="f64.trunc"/>
+  </math-members>
   <modules>
     <module path="../tinyparse/grammars/std/javascript/grammar.scm" layer="tool">Shared JavaScript lexical and syntactic grammar.</module>
     <module path="../tinyparse/grammars/std/typescript/grammar.scm" layer="tool">Shared TypeScript extension to the JavaScript grammar.</module>
@@ -437,10 +484,17 @@
     <instruction code="118" name="i32.shr_u" operand="none"/>
     <instruction code="119" name="i32.rotl" operand="none"/>
     <instruction code="120" name="i32.rotr" operand="none"/>
+    <instruction code="153" name="f64.abs" operand="none"/>
     <instruction code="154" name="f64.neg" operand="none" />
+    <instruction code="155" name="f64.ceil" operand="none"/>
+    <instruction code="156" name="f64.floor" operand="none"/>
+    <instruction code="157" name="f64.trunc" operand="none"/>
     <instruction code="160" name="f64.add" operand="none" />
     <instruction code="161" name="f64.sub" operand="none" />
     <instruction code="162" name="f64.mul" operand="none" />
     <instruction code="163" name="f64.div" operand="none" />
+    <instruction code="164" name="f64.min" operand="none"/>
+    <instruction code="165" name="f64.max" operand="none"/>
+    <instruction code="183" name="f64.convert_i32_s" operand="none"/>
   </instructions>
 </tinyscript>

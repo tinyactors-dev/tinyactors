@@ -24,6 +24,30 @@ cmp "$scratch/expected-bigint" "$scratch/actual-bigint"
 "$binary" compile --out "$scratch/build/" examples/bigint
 "$binary" run "$scratch/build/index.wasm" > "$scratch/actual-bigint"
 cmp "$scratch/expected-bigint" "$scratch/actual-bigint"
+# Covers signed zero, NaN, empty folds and source-order evaluation of extra arguments.
+cat > "$scratch/expected-math" <<'OUTPUT'
+0
+-inf
+-inf
+inf
+-inf
+inf
+-inf
+1
+-12
+4503599627370495
+-3
+8
+3
+4
+1
+7
+1
+7
+OUTPUT
+"$binary" compile --out "$scratch/build/" tests/math.js
+"$binary" run "$scratch/build/math.wasm" > "$scratch/actual-math"
+cmp "$scratch/expected-math" "$scratch/actual-math"
 # Standalone (module (func (export "main") (result i32)
 #   i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor)).
 printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\014\001\012\000\101\005\101\002\164\101\003\163\013' > "$scratch/integer.wasm"

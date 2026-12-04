@@ -80,6 +80,10 @@ void ta_write(ta_writer *writer, ta_bytes bytes);
 void ta_write_byte(ta_writer *writer, uint8_t value);
 void ta_write_unsigned(ta_writer *writer, uint32_t value);
 void ta_write_signed(ta_writer *writer, int32_t value);
+typedef union { double number; uint64_t bits; } ta_binary64;
+static inline double ta_binary64_nan(void) { return (ta_binary64){.bits = UINT64_C(0x7ff8000000000000)}.number; }
+static inline double ta_binary64_infinity(void) { return (ta_binary64){.bits = UINT64_C(0x7ff0000000000000)}.number; }
+
 void ta_write_double(ta_writer *writer, double value);
 void ta_write_text(ta_writer *writer, const char *text);
 void ta_write_decimal(ta_writer *writer, uint32_t value);

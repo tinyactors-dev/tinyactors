@@ -59,6 +59,11 @@ parameters and results still use the scalar interface. BigInt-enabled
 images add private imports and export their literal memory so another
 WASM host can supply equivalent operations.
 
+Pure numeric calls to `Math.abs`, `ceil`, `floor`, `trunc`, `min` and `max`
+compile directly to WASM. The eight standard Math constants become binary64
+literals. A variadic min/max call folds its arguments as they arrive. The
+specification tracks each Math member individually.
+
 The runner also accepts standalone WASM modules using a supported
 instruction family, including modules without Tinyscript imports. The
 spec records coverage by instruction family and lists scenarios that
