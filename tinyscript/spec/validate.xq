@@ -52,7 +52,7 @@ return
     then error((), 'Invalid scalar memory instruction descriptor')
   else if (exists($features[@native-length][@global-type != 'function' or xs:integer(@native-length) gt 255]))
     then error((), 'Invalid callable global descriptor')
-  else if (exists($claims[@static-length][not(matches(@path, '^[A-Za-z]+[.][A-Za-z]+$')) or xs:integer(@static-length) gt 255])
+  else if (exists($claims[@static-length][not(matches(@path, '^[A-Za-z][A-Za-z0-9]*[.][A-Za-z][A-Za-z0-9]*$')) or xs:integer(@static-length) gt 255])
            or exists($root/number-members/method[@implementation='global-alias'][not(@name = $features[@native-length]/@name)]))
     then error((), 'Invalid callable static member or alias')
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
@@ -71,6 +71,7 @@ return
     then error((), 'Invalid well-known symbol ID or MDN member')
   else if (count($root/math-members/*) != count(distinct-values($root/math-members/*/@name)) or
            exists($root/math-members/method[@implementation = ('fold','unary')][not(@opcode = $instructions/@name)]) or
+           (some $m in $root/math-members/method[@implementation='native'] satisfies not('Math.' || $m/@name = $claims[@static-length]/@path)) or
            exists($root/math-members/constant[not(matches(@value, '^0x1[.][0-9a-f]+p[+-][0-9]+$'))]))
     then error((), 'Invalid Math member lowering')
   else if (count($root/export-abi/type) != count(distinct-values($root/export-abi/type/@name)) or

@@ -4,6 +4,7 @@
 #include "internal.h"
 
 /* IEEE binary32 lanes retain their raw bits across stack and memory moves. */
+double ta_round_f16(double value);
 double ta_promote_f32(uint32_t bits);
 uint32_t ta_demote_f64(double value);
 uint32_t ta_integer_f32(uint64_t magnitude, bool negative);

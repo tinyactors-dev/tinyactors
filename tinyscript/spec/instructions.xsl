@@ -30,7 +30,7 @@
     <xsl:text>static const struct { const char *name; double value; } ta_math_constants[] = {&#10;</xsl:text>
     <xsl:for-each select="math-members/constant"><xsl:value-of select="'    { &quot;' || @name || '&quot;, ' || @value || ' },&#10;'"/></xsl:for-each>
     <xsl:text>};&#10;enum ta_math_kind { TA_MATH_UNARY, TA_MATH_FOLD, TA_MATH_HOST };&#10;static const struct { const char *name; uint8_t kind; uint8_t opcode; } ta_math_methods[] = {&#10;</xsl:text>
-    <xsl:for-each select="math-members/method[@implementation != 'planned']"><xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_MATH_' || upper-case(@implementation) || ', ' || (if (@opcode) then 'TA_OP_' || upper-case(translate(@opcode, '.', '_')) else '0') || ' },&#10;'"/></xsl:for-each>
+    <xsl:for-each select="math-members/method[@implementation=('unary','fold','host')]"><xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_MATH_' || upper-case(@implementation) || ', ' || (if (@opcode) then 'TA_OP_' || upper-case(translate(@opcode, '.', '_')) else '0') || ' },&#10;'"/></xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { uint8_t length; uint8_t units[18]; } ta_name_atoms[TA_NAME_COUNT] = {&#10;</xsl:text>
     <xsl:for-each select="type-names/atom">

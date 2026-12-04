@@ -25,6 +25,29 @@ uint32_t ta_demote_f64(double value)
     return (ta_binary32){.number = (float)value}.bits;
 }
 
+/* Normal binary16 values retain ten fraction bits. In the subnormal range,
+ * every representable value is a multiple of 2^-24. Round directly from
+ * binary64 so values immediately beside a half-way point keep their side. */
+double ta_round_f16(double value)
+{
+    ta_binary64 magnitude = {.number = value};
+    uint64_t sign = magnitude.bits & (UINT64_C(1) << 63);
+    magnitude.bits &= ~sign;
+    if (magnitude.number != magnitude.number) return value;
+    if (magnitude.number >= 65520) magnitude.bits = UINT64_C(0x7ff0000000000000);
+    else if (magnitude.number < 0x1p-14)
+        magnitude.number = ta_round_integral(TA_OP_F64_NEAREST, magnitude.number * 0x1p24) * 0x1p-24;
+    else {
+        const uint64_t halfway = UINT64_C(1) << 41;
+        uint64_t fraction = magnitude.bits & (2 * halfway - 1);
+        uint64_t retained = magnitude.bits >> 42;
+        if (fraction > halfway || (fraction == halfway && (retained & 1))) ++retained;
+        magnitude.bits = retained << 42;
+    }
+    magnitude.bits |= sign;
+    return magnitude.number;
+}
+
 uint32_t ta_integer_f32(uint64_t magnitude, bool negative)
 {
     /* Convert directly: an intermediate binary64 can double-round i64. */

@@ -263,6 +263,10 @@ OUTPUT
 "$binary" compile --out "$scratch/build/" tests/math.js
 "$binary" run "$scratch/build/math.wasm" > "$scratch/actual-math"
 cmp "$scratch/expected-math" "$scratch/actual-math"
+"$binary" compile --out "$scratch/build/" tests/math-exact.js
+"$binary" run "$scratch/build/math-exact.wasm" > "$scratch/actual-math-exact"
+printf '41\n42\n43\n44\n0\n' > "$scratch/expected-math-exact"
+cmp "$scratch/expected-math-exact" "$scratch/actual-math-exact"
 cat > "$scratch/strings.js" <<'SOURCE'
 export function main() {
     console.log("🪲\uD83E\uDEB2\u{1FAB2}");
