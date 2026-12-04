@@ -393,6 +393,7 @@
     <member path="Object.create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null or ordinary-object prototype. The descriptors argument currently accepts only undefined.</member>
     <member path="Object.setPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Replaces an ordinary-object prototype and checks for cycles.</member>
     <member path="Object.getPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the ordinary object or null at the head of the prototype chain.</member>
+    <member path="Object.is" status="implemented" static-length="2" evidence="tests/same-value.js">SameValue accepts any two values, treats NaN as equal to itself, distinguishes signed zero, and compares object and symbol identities without coercion.</member>
     <member path="Object.hasOwn" status="partial" evidence="tests/ordinary-objects.ts">Tests own data properties of ordinary objects and arrays.</member>
     <member path="Symbol.Symbol" status="partial" evidence="tests/symbols.ts">Creates a fresh symbol with an optional string description.</member>
     <member path="Symbol.for" status="partial" evidence="tests/symbols.ts">Interns a string key in this agent.</member>

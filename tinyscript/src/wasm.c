@@ -3571,6 +3571,18 @@ static bool ta_property_enumerable(ta_tinyscript_invocation *state, ta_binary64 
     return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, enumerable));
 }
 
+/* SameValue differs from strict equality only for numeric NaN and signed zero. */
+static bool ta_same_value(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right)
+{
+    if (ta_tag_kind(left.bits) == TA_NUMBER && ta_tag_kind(right.bits) == TA_NUMBER) {
+        bool same = left.bits == right.bits || (left.number != left.number && right.number != right.number);
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, same));
+    }
+    if (!ta_push_slot(state, left) || !ta_push_slot(state, right) || !ta_value_test(state, TA_INTRINSIC_VALUE_EQUAL))
+        return false;
+    return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
+}
+
 static bool ta_invoke_text_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
 
 static bool ta_invoke_collection_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
@@ -3624,6 +3636,7 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
         case TA_NATIVE_GLOBAL_DECODEURICOMPONENT: return ta_invoke_escape(state, TA_URI_DECODE_COMPONENT, arg);
     }
     if (id == TA_NATIVE_PROPERTYISENUMERABLE) return ta_property_enumerable(state, receiver, arg);
+    if (id == TA_NATIVE_STATIC_OBJECT_IS) return ta_same_value(state, arg, second);
     if (ta_native_methods[id].owner == TA_STRING) return ta_invoke_text_method(state, id, receiver, arg, second);
     if (ta_native_methods[id].intrinsic) return ta_invoke_collection_method(state, id, receiver, arg, second);
     if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
