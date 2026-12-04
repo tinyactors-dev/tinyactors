@@ -112,19 +112,17 @@ static void write_number(text *output, double number)
     text_append(output, (const char *)bytes, sizeof bytes);
 }
 
-/* Reply [1, id, value]. A host request's value is the envelope host.js
- * unwraps, [0, value] or [1, error]; an intrinsic's is the bare value. */
+/* Reply [1, id, value], or [2, id, error] for a host request whose reply throws
+ * (d-thrown-reply). An intrinsic's value is a number or null. */
 typedef struct { uint64_t id; const step *answer; int intrinsic; double number; } reply_plan;
 
 static bool reply(driver *state, const reply_plan *plan)
 {
     text message = {0};
     write_head(&message, 4, 3);
-    write_head(&message, 0, 1);
+    write_head(&message, 0, plan->answer != NULL && plan->answer->throws ? 2 : 1);
     write_head(&message, 0, plan->id);
     if (plan->answer != NULL) {
-        write_head(&message, 4, 2);
-        write_head(&message, 0, plan->answer->throws ? 1 : 0);
         text_append(&message, (const char *)plan->answer->reply.span.data, plan->answer->reply.span.length);
     } else if (plan->intrinsic == 1) {
         write_number(&message, plan->number);

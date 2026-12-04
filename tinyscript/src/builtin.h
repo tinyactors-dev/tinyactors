@@ -605,6 +605,7 @@ bool ta_ensure_error_prototype(ta_tinyscript_executor *state, unsigned kind);
 bool ta_error_cause(ta_tinyscript_executor *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred);
 bool ta_invoke_error(ta_tinyscript_executor *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype);
 bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
+bool ta_error_from_reply(ta_tinyscript_executor *state, ta_binary64 data);
 
 /* builtin-json.c */
 bool ta_parse_json(ta_tinyscript_executor *state);

@@ -5,12 +5,14 @@
  * The same replay data as tests/replay.c, the same session and the same
  * shims: the program's modules are the JavaScript text compile.xq erased
  * the types from, "tinyscript:host" is a C module whose request answers
- * from the transcript with the envelope tests/lib/host.js unwraps, and
+ * from the transcript, returning its value or throwing its error as
+ * Tinyscript does a thrown reply (transcripts/thrown-quickjs.h), and
  * console.log, Date.now and Math.random are the session's. Callbacks take
  * the signatures QuickJS fixes. Exit status as tests/replay.c's. */
 #define _GNU_SOURCE
 #include "quickjs.h"
 #include "transcripts/replay-data.h"
+#include "transcripts/thrown-quickjs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -178,10 +180,8 @@ static JSValue host_request(JSContext *context, JSValueConst self, int count, JS
         JS_SetUncatchableError(context, exception);
         return JS_Throw(context, exception);
     }
-    JSValue envelope = JS_NewArray(context);
-    JS_SetPropertyUint32(context, envelope, 0, JS_NewInt32(context, answer->throws ? 1 : 0));
-    JS_SetPropertyUint32(context, envelope, 1, to_javascript(context, &answer->reply));
-    return envelope;
+    JSValue reply = to_javascript(context, &answer->reply);
+    return answer->throws ? throw_reply(context, reply) : reply;
 }
 
 static int host_module(JSContext *context, JSModuleDef *module)

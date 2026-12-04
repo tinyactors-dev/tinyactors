@@ -1414,10 +1414,32 @@ static int host_request(regions memory)
             ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_DONE && out.number == 42,
             "resume with a decoded record and preserve a live operand beneath the call")) return 0;
     ta_tinyscript_value value;
-    return check(run_export(realm, "invalid", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
-                 ta_tinyscript_read_result(realm, &packet, &value) == TA_TINYSCRIPT_OK &&
-                 value.kind == TA_TINYSCRIPT_STRING_VALUE && value.bytes.length == 18 && bytes[0] == 'T',
-                 "cyclic request throws TypeError before emission");
+    if (!check(run_export(realm, "invalid", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &packet, &value) == TA_TINYSCRIPT_OK &&
+               value.kind == TA_TINYSCRIPT_STRING_VALUE && value.bytes.length == 18 && bytes[0] == 'T',
+               "cyclic request throws TypeError before emission")) return 0;
+    /* d-thrown-reply: [2, id, error] makes the request throw an instance of the named class. */
+    static const uint8_t thrown[] = {0x83,2,2,0xa3,0x64,'n','a','m','e',0x6a,'R','a','n','g','e','E','r','r','o','r',
+        0x67,'m','e','s','s','a','g','e',0x62,'n','o',0x64,'c','o','d','e',7};
+    static const char refusal[] = "true RangeError no 7 1";
+    uint8_t text[64];
+    ta_buffer result = {text, sizeof text, 0};
+    ta_tinyscript_buffer utf8 = {bytes, sizeof bytes, 0};
+    if (!check(run_export(realm, "refused", NULL, 0, &out) == TA_TINYSCRIPT_EFFECT && out.request == 2 &&
+               ta_tinyscript_reply(realm, (ta_bytes){thrown, sizeof thrown}) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &result, &value) == TA_TINYSCRIPT_OK &&
+               value.kind == TA_TINYSCRIPT_STRING_VALUE &&
+               ta_tinyscript_encode_utf8(value.bytes, &utf8) == TA_TINYSCRIPT_OK &&
+               ta_equal((ta_bytes){utf8.data, utf8.length}, ta_text(refusal)),
+               "a thrown reply throws an instance of the named error class from the request")) return 0;
+    static const uint8_t uncaught[] = {0x83,2,3,0x63,'n','o','!'};
+    return check(run_export(realm, "main", NULL, 0, &out) == TA_TINYSCRIPT_EFFECT && out.request == 3 &&
+                 ta_tinyscript_reply(realm, (ta_bytes){uncaught, sizeof uncaught}) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_THROWN &&
+                 ta_tinyscript_read_result(realm, &result, &value) == TA_TINYSCRIPT_OK &&
+                 value.kind == TA_TINYSCRIPT_STRING_VALUE && value.bytes.length == 6,
+                 "a thrown reply no handler takes ends the call as thrown, with the value as it came");
 }
 
 static int module_evaluation(regions memory)

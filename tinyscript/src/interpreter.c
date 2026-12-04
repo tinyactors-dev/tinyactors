@@ -770,6 +770,11 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane,
     return ta_runtime_error(state, TA_TINYSCRIPT_THROWN);
 }
 
+bool ta_throw_value(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, value);
+}
+
 static bool ta_throw_tag(ta_tinyscript_executor *state, uint32_t tag)
 {
     const ta_type *type = state->module->tags[tag];
