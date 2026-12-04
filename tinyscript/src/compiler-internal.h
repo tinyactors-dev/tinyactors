@@ -230,6 +230,7 @@ typedef struct {
     bool private_disabled, retry_private;
     bool original_intrinsics, effectful;
     bool library;
+    bool pattern_assigning; /* Inside the walk of an assignment pattern, whose targets are references. */
     uint32_t reducer; /* One-based proven scalar callback for the linked library body. */
     ta_bytes initializing;
     ta_program *program;
@@ -504,13 +505,17 @@ void ta_logical_write_end(ta_body *body, const ta_operator *write);
 
 /* Binding patterns (lower-pattern.c): a declaration's names, bound to the
  * parts of the value in source. */
-enum { TA_PATTERN_LET, TA_PATTERN_CONST, TA_PATTERN_VAR, TA_PATTERN_MODULE };
+enum { TA_PATTERN_LET, TA_PATTERN_CONST, TA_PATTERN_VAR, TA_PATTERN_MODULE, TA_PATTERN_ASSIGN };
 typedef struct { uint32_t source; uint8_t kind; } ta_pattern_bind;
 uint32_t ta_pattern_close(const ta_tokens *source, uint32_t open);
 bool ta_pattern_head(ta_token token);
 void ta_dynamic_constant(ta_writer *writer, uint8_t kind);
 bool ta_bind_pattern(ta_reader *reader, ta_body *body, ta_pattern_bind bind);
 bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind);
+/* Whether the reader is at an assignment pattern: [ or { whose close is followed by =. */
+bool ta_assignment_pattern_at(const ta_reader *reader);
+/* An assignment whose target is a pattern (ECMA-262 13.15.5): the value is left on the stack. */
+uint8_t ta_assign_pattern(ta_reader *reader, ta_body *body);
 bool ta_pattern_binds(const ta_tokens *source, uint32_t open, ta_bytes name);
 bool ta_parameter_target(ta_reader *reader, ta_function *function, uint32_t index);
 bool ta_parameter_initializer(ta_reader *reader, ta_function *function, uint32_t index);

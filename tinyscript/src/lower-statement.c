@@ -351,6 +351,11 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     uint8_t type = ta_compile_expression(reader, body);
     if (type == 0) return false;
     if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+    while (ta_take(reader, ",")) { /* The comma operator: each value but the last is discarded, and so is that. */
+        type = ta_compile_expression(reader, body);
+        if (type == 0) return false;
+        if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+    }
     return ta_end_statement(reader);
 }
 
