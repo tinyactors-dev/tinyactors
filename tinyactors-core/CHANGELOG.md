@@ -104,6 +104,7 @@ The upgrader in this repository, run as mise run upgrade -- PATH (tools/upgrade/
 
 **Fixed**
 
+- allow strncmp in the ECMAScript library's symbol check (57c68a9)
 - tinyactors run sizes its I/O processors by the config's ioProcessors (1c16efd)
 - test_otlp's fixed request at 0.5.0's scope version (35a4465)
 
