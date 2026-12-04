@@ -18,6 +18,10 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
     ta_binary64 source = ta_pop_slot(state);
     uint8_t kind = ta_tag_kind(source.bits);
     double ref = ta_unpack_scalar(source);
+    if (mode == TA_ITER_PROTOCOL) {
+        if (kind != TA_STRING && kind != TA_ARRAY && kind != TA_ITERATOR && !ta_collection_type(kind)) return ta_push(state, 0);
+        mode = TA_ITER_DEFAULT;
+    }
     bool empty = mode == TA_ITER_OPTIONAL && (kind == TA_VOID || kind == TA_NULL);
     if (mode == TA_ITER_OPTIONAL) mode = TA_ITER_DEFAULT;
     if (mode > TA_ITER_ENTRIES) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -139,6 +143,8 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (!ta_push_slot(state, value)) return false;
         return intrinsic == TA_INTRINSIC_ITER_RESULT_VALUE || ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH);
     }
+    /* A for-of that follows the protocol holds 0 or -1 for its built-in iterator (TA_ITER_PROTOCOL). */
+    if (intrinsic == TA_INTRINSIC_ITER_STEP && (ref == 0 || ref == -1)) return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(0)});
     const ta_object *object = ta_iterator_object(state, ref);
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
