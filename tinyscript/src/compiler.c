@@ -3484,15 +3484,17 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     continue;
                 }
             }
-            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || (receiver == TA_STRING &&
-                !ta_is(ta_peek(reader), "length") && reader->position + 1 < reader->source->count &&
-                !ta_is(reader->source->tokens[reader->position + 1], "("))) {
+            bool builtin_object = ta_collection_type(receiver) || ta_weak_collection_type(receiver) || receiver == TA_WEAK_REF;
+            bool next_call = reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
+            bool builtin_field = (receiver == TA_STRING && !ta_is(ta_peek(reader), "length")) ||
+                                 (builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size")));
+            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || (builtin_field && !next_call)) {
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
                 bool call = ta_is(ta_peek(reader), "(");
                 if (!call && !ta_is(ta_peek(reader), "=")) {
-                    if (receiver == TA_STRING) ta_box_value(body, TA_STRING);
+                    if (receiver != TA_RECORD && receiver != TA_DYNAMIC) ta_box_value(body, receiver);
                     if (!ta_emit_string(reader, body, field)) return 0;
                     ta_call_intrinsic(body, receiver == TA_RECORD ? TA_INTRINSIC_OBJECT_READ_FIELD : TA_INTRINSIC_VALUE_READ_FIELD);
                     expression.types[expression.depth - 1] = TA_DYNAMIC;

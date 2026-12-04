@@ -16,7 +16,7 @@
     <section title="Standard runtime">Use ECMA-262 algorithms and published implementations as references for arithmetic and object behavior. Keep the low-level WASM artifact format separate from the JavaScript realm and object model. A standard built-in may require scheduling, locale data, or entropy. The embedder supplies those policies or inputs through an explicit boundary.</section>
     <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
     <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
-    <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from its declarations and the argument positions observed by callable built-ins. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. The generic frame receives the callee. One table entry invokes all supported native methods, and each user closure receives its own environment. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construct calls remain pending.</section>
+    <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from its declarations and the argument positions observed by callable built-ins. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. The generic frame receives the callee. One table entry invokes all supported native methods, and each user closure receives its own environment. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construct calls remain pending. Map, Set, WeakMap, WeakSet and WeakRef methods are also callable through computed keys and Reflect.apply. Each method checks its receiver's brand before accessing storage. Collection expandos and mutable collection prototypes remain pending.</section>
     <section title="Array callback methods">The compiler generates private traversal bodies from the iteration policy of each method and links them on demand. The callback and traversal both run on resumable WASM frames. A proven scalar reducer can execute in the traversal frame over bounded spans of numbers. A hole or mixed value resumes the ordinary callback at the same index.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
     <section title="Target">The runtime target includes JavaScript standard built-in functions and classes, including BigInt, and SCXML interoperability. The first executable profile is scalar and command-line oriented. Planned status is work in scope. Excluded status denotes a source feature outside the chosen profile.</section>
@@ -773,10 +773,10 @@
     <intrinsic id="22" name="string_char_at" member="String.charAt" function-length="1" result-kind="string" type="string-index-to-unit" extension="string"/>
     <intrinsic id="23" name="set_new" type="void-to-i32" extension="set"/>
     <intrinsic id="24" name="set_size" member="Set.size" result-kind="number" type="i32-to-i32" extension="set"/>
-    <intrinsic id="25" name="set_add" member="Set.add" result-kind="set" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="26" name="set_has" member="Set.has" result-kind="boolean" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="27" name="set_delete" member="Set.delete" result-kind="boolean" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="28" name="set_clear" member="Set.clear" result-kind="void" type="i32-to-void" extension="set"/>
+    <intrinsic id="25" name="set_add" member="Set.add" function-length="1" result-kind="set" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="26" name="set_has" member="Set.has" function-length="1" result-kind="boolean" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="27" name="set_delete" member="Set.delete" function-length="1" result-kind="boolean" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="28" name="set_clear" member="Set.clear" function-length="0" result-kind="void" type="i32-to-void" extension="set"/>
     <intrinsic id="29" name="set_from_set" type="i32-to-i32" extension="set"/>
     <intrinsic id="30" name="set_from_string" type="i32-to-i32" extension="set"/>
     <intrinsic id="31" name="bigint_from_number" type="number-to-handle" extension="conversion"/>
@@ -799,11 +799,11 @@
     <intrinsic id="48" name="map_new" type="void-to-i32" extension="map"/>
     <intrinsic id="49" name="map_from_map" type="i32-to-i32" extension="map"/>
     <intrinsic id="50" name="map_size" member="Map.size" result-kind="number" type="i32-to-i32" extension="map"/>
-    <intrinsic id="51" name="map_set" member="Map.set" result-kind="map" type="map-pair" extension="map"/>
-    <intrinsic id="52" name="map_get" member="Map.get" result-kind="dynamic" type="map-value-result" extension="map"/>
-    <intrinsic id="53" name="map_has" member="Map.has" result-kind="boolean" type="set-value" extension="map"/>
-    <intrinsic id="54" name="map_delete" member="Map.delete" result-kind="boolean" type="set-value" extension="map"/>
-    <intrinsic id="55" name="map_clear" member="Map.clear" result-kind="void" type="i32-to-void" extension="map"/>
+    <intrinsic id="51" name="map_set" member="Map.set" function-length="2" result-kind="map" type="map-pair" extension="map"/>
+    <intrinsic id="52" name="map_get" member="Map.get" function-length="1" result-kind="dynamic" type="map-value-result" extension="map"/>
+    <intrinsic id="53" name="map_has" member="Map.has" function-length="1" result-kind="boolean" type="set-value" extension="map"/>
+    <intrinsic id="54" name="map_delete" member="Map.delete" function-length="1" result-kind="boolean" type="set-value" extension="map"/>
+    <intrinsic id="55" name="map_clear" member="Map.clear" function-length="0" result-kind="void" type="i32-to-void" extension="map"/>
     <intrinsic id="56" name="value_typeof" type="value-to-test" extension="value"/>
     <intrinsic id="57" name="array_new" type="void-to-i32" extension="array"/>
     <intrinsic id="58" name="array_append" type="set-value" extension="array"/>
@@ -872,17 +872,17 @@
     <intrinsic id="121" name="object_from_field" type="set-value" extension="object"/>
     <intrinsic id="122" name="weak_map_new" type="void-to-i32" extension="object"/>
     <intrinsic id="123" name="weak_set_new" type="void-to-i32" extension="object"/>
-    <intrinsic id="124" name="weak_map_set" member="WeakMap.set" result-kind="weak_map" type="map-pair" extension="object"/>
-    <intrinsic id="125" name="weak_map_get" member="WeakMap.get" result-kind="dynamic" type="map-value-result" extension="object"/>
-    <intrinsic id="126" name="weak_map_has" member="WeakMap.has" result-kind="boolean" type="set-value" extension="object"/>
-    <intrinsic id="127" name="weak_map_delete" member="WeakMap.delete" result-kind="boolean" type="set-value" extension="object"/>
-    <intrinsic id="128" name="weak_set_add" member="WeakSet.add" result-kind="weak_set" type="set-value" extension="object"/>
-    <intrinsic id="129" name="weak_set_has" member="WeakSet.has" result-kind="boolean" type="set-value" extension="object"/>
-    <intrinsic id="130" name="weak_set_delete" member="WeakSet.delete" result-kind="boolean" type="set-value" extension="object"/>
+    <intrinsic id="124" name="weak_map_set" member="WeakMap.set" function-length="2" result-kind="weak_map" type="map-pair" extension="object"/>
+    <intrinsic id="125" name="weak_map_get" member="WeakMap.get" function-length="1" result-kind="dynamic" type="map-value-result" extension="object"/>
+    <intrinsic id="126" name="weak_map_has" member="WeakMap.has" function-length="1" result-kind="boolean" type="set-value" extension="object"/>
+    <intrinsic id="127" name="weak_map_delete" member="WeakMap.delete" function-length="1" result-kind="boolean" type="set-value" extension="object"/>
+    <intrinsic id="128" name="weak_set_add" member="WeakSet.add" function-length="1" result-kind="weak_set" type="set-value" extension="object"/>
+    <intrinsic id="129" name="weak_set_has" member="WeakSet.has" function-length="1" result-kind="boolean" type="set-value" extension="object"/>
+    <intrinsic id="130" name="weak_set_delete" member="WeakSet.delete" function-length="1" result-kind="boolean" type="set-value" extension="object"/>
     <intrinsic id="131" name="weak_map_consume" type="table-consume" extension="object"/>
     <intrinsic id="132" name="weak_set_consume" type="table-consume" extension="object"/>
     <intrinsic id="133" name="weak_ref_new" type="value-to-test" extension="object"/>
-    <intrinsic id="134" name="weak_ref_deref" type="handle-to-value" extension="object"/>
+    <intrinsic id="134" name="weak_ref_deref" member="WeakRef.deref" function-length="0" result-kind="dynamic" type="handle-to-value" extension="object"/>
     <intrinsic id="135" name="string_code_unit" type="pair-to-i32" extension="string"/>
     <intrinsic id="136" name="string_coerce" type="value-to-test" extension="string"/>
     <intrinsic id="137" name="bigint_as_int_n" type="values-to-test" extension="bigint"/>

@@ -81,6 +81,7 @@ test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
 test "$("$binary" run tests/module-cycle)" = 0
 "$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
+test "$("$binary" run tests/collection-dispatch.js)" = 0
 for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors language-errors reference-errors concat string-dispatch concise-methods object-spread; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
@@ -131,7 +132,7 @@ for operation in 'new WeakMap().set(1,2)' 'new WeakSet().add(Symbol.for("registe
     echo "export function main(){ $operation; return 0; }" > "$scratch/invalid-weak.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-weak.js"
     if "$binary" run "$scratch/build/invalid-weak.wasm" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/error"
+    grep -q "uncaught exception" "$scratch/error"
 done
 # Capturing a binding is legal before its declaration. Reading or assigning
 # through the closure must fail until the declaration has executed.
