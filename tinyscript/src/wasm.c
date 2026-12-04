@@ -3710,6 +3710,162 @@ static bool ta_string_concat(ta_tinyscript_invocation *invocation, ta_string_vie
     return ta_store_object(invocation, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, length}});
 }
 
+static uint32_t ta_text_unit(ta_bytes text, size_t index)
+{
+    return text.data[index * 2] | ((uint32_t)text.data[index * 2 + 1] << 8);
+}
+
+static bool ta_text_number(ta_tinyscript_invocation *state, ta_binary64 value, double *out)
+{
+    if (ta_tag_kind(value.bits) == TA_NUMBER) { *out = value.number; return true; }
+    if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+    *out = ta_pop(state);
+    return true;
+}
+
+/* Clamp before casting, including infinities and out-of-range Numbers.
+ * A negative fraction between -1 and 0 truncates to index zero. */
+static size_t ta_text_position(double number, size_t length, bool relative)
+{
+    if (number >= (double)length) return length;
+    if (number >= 1) return (size_t)number;
+    if (relative && number <= -1 && number > -(double)length) return length - (size_t)-number;
+    return 0;
+}
+
+static bool ta_text_range(ta_tinyscript_invocation *state, double ref, const ta_string_view *view,
+                          size_t first, size_t last)
+{
+    if (last <= first) return ta_push(state, INT32_MIN);
+    if (!first && last == view->units.length / 2) return ta_push(state, ref);
+    if (!first && view->storage)
+        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {view->storage, last * 2}});
+    ta_tinyscript_value value = {.kind = TA_TINYSCRIPT_STRING_VALUE,
+        .bytes = {view->units.data + first * 2, (last - first) * 2}};
+    ta_tinyscript_status status = ta_import_concrete_value(state, TA_STRING, &value);
+    return status == TA_TINYSCRIPT_OK || ta_runtime_error(state, status);
+}
+
+static bool ta_string_position_method(ta_tinyscript_invocation *state, uint32_t method)
+{
+    bool at = method == TA_INTRINSIC_STRING_AT;
+    bool single = at || method == TA_INTRINSIC_STRING_CODE_POINT_AT;
+    ta_binary64 end = single ? ta_pack_value(TA_VOID, 0) : state->values[--state->value_count];
+    ta_binary64 start = state->values[--state->value_count];
+    double ref = ta_pop(state);
+    ta_string_view view;
+    if (!ta_string_view_at(state, ref, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    double position;
+    if (!ta_text_number(state, start, &position)) return false;
+    size_t length = view.units.length / 2;
+    size_t first = ta_text_position(position, length, at || method == TA_INTRINSIC_STRING_SLICE);
+    if (single) {
+        if (first >= length || (at ? position <= -(double)length - 1 : position <= -1))
+            return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+        size_t cursor = first * 2;
+        uint32_t value = at ? ta_text_unit(view.units, first) : ta_next_codepoint(view.units, &cursor);
+        return ta_push_slot(state, at ? ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + value) :
+            ta_pack_value(TA_NUMBER, value));
+    }
+    size_t last = length;
+    if (ta_tag_kind(end.bits) != TA_VOID) {
+        if (!ta_text_number(state, end, &position)) return false;
+        last = ta_text_position(position, length, method == TA_INTRINSIC_STRING_SLICE);
+    }
+    if (method == TA_INTRINSIC_STRING_SUBSTRING && first > last)
+        return ta_text_range(state, ref, &view, last, first);
+    return ta_text_range(state, ref, &view, first, last);
+}
+
+static bool ta_text_matches(ta_bytes haystack, size_t position, ta_bytes needle)
+{
+    return ta_equal((ta_bytes){haystack.data + position * 2, needle.length}, needle);
+}
+
+static bool ta_string_search(ta_tinyscript_invocation *state, uint32_t method)
+{
+    ta_binary64 offset = state->values[--state->value_count];
+    ta_binary64 needle = state->values[--state->value_count];
+    ta_string_view haystack, search;
+    if (!ta_string_view_at(state, ta_pop(state), &haystack)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool numeric = method == TA_INTRINSIC_STRING_INDEX_OF || method == TA_INTRINSIC_STRING_LAST_INDEX_OF;
+    if (!numeric && ta_tag_kind(needle.bits) == TA_RECORD) {
+        const ta_record *record = ta_record_at(state, ta_unpack_scalar(needle));
+        if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_key key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
+        uint64_t match;
+        if (ta_record_lookup(record, &key, &match)) {
+            if (!ta_push_slot(state, (ta_binary64){.bits = match}) ||
+                !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+            if (ta_pop(state)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        }
+    }
+    if (ta_tag_kind(needle.bits) == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_value_string(state, needle)) return false;
+    if (!ta_string_view_at(state, ta_pop(state), &search)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    size_t length = haystack.units.length / 2, width = search.units.length / 2;
+    double number;
+    if (!ta_text_number(state, offset, &number)) return false;
+    bool reverse = method == TA_INTRINSIC_STRING_LAST_INDEX_OF;
+    size_t pos = (reverse && number != number) ||
+        (method == TA_INTRINSIC_STRING_ENDS_WITH && ta_tag_kind(offset.bits) == TA_VOID) ?
+        length : ta_text_position(number, length, false);
+    if (method == TA_INTRINSIC_STRING_ENDS_WITH)
+        return ta_push(state, pos >= width && ta_text_matches(haystack.units, pos - width, search.units));
+    if (method == TA_INTRINSIC_STRING_STARTS_WITH)
+        return ta_push(state, width <= length - pos && ta_text_matches(haystack.units, pos, search.units));
+    if (width <= length) {
+        size_t limit = length - width;
+        if (reverse && pos > limit) pos = limit;
+        while (pos <= limit) {
+            if (ta_text_matches(haystack.units, pos, search.units)) return ta_push(state, numeric ? (double)pos : 1);
+            if (reverse && !pos) break;
+            pos = reverse ? pos - 1 : pos + 1;
+        }
+    }
+    return ta_push(state, numeric ? -1 : 0);
+}
+
+static bool ta_string_trim(ta_tinyscript_invocation *state, uint32_t method)
+{
+    double ref = ta_pop(state);
+    ta_string_view view;
+    if (!ta_string_view_at(state, ref, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    size_t first = 0, last = view.units.length / 2;
+    if (method != TA_INTRINSIC_STRING_TRIM_END)
+        while (first < last && ta_js_space(ta_text_unit(view.units, first))) ++first;
+    if (method != TA_INTRINSIC_STRING_TRIM_START)
+        while (first < last && ta_js_space(ta_text_unit(view.units, last - 1))) --last;
+    return ta_text_range(state, ref, &view, first, last);
+}
+
+static bool ta_string_well_formed(ta_tinyscript_invocation *state, bool repair)
+{
+    double ref = ta_pop(state);
+    ta_string_view view;
+    if (!ta_string_view_at(state, ref, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_buffer *copy = NULL;
+    size_t pos = 0;
+    while (pos < view.units.length) {
+        size_t begin = pos;
+        uint32_t point = ta_next_codepoint(view.units, &pos);
+        if (point < 0xd800 || point > 0xdfff) continue;
+        if (!repair) return ta_push(state, 0);
+        if (!copy) {
+            if (view.units.length == 2) return ta_push(state, (double)INT32_MIN + 1 + 0xfffd);
+            copy = ta_allocate(&state->managed, sizeof *copy, _Alignof(ta_buffer));
+            uint8_t *units = ta_allocate(&state->managed, view.units.length, 1);
+            if (!units || !copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            ta_copy(units, view.units.data, view.units.length);
+            *copy = (ta_buffer){units, view.units.length, view.units.length};
+        }
+        copy->data[begin] = 0xfd;
+        copy->data[begin + 1] = 0xff;
+    }
+    if (!copy) return ta_push(state, repair ? ref : 1);
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {copy, copy->length}});
+}
+
 static bool ta_string_character(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
 {
     double index = ta_pop(invocation);
@@ -4690,6 +4846,14 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     *left = ta_number_remainder(*left, right);
                     return true;
                 }
+                if (intrinsic >= TA_INTRINSIC_STRING_AT && intrinsic <= TA_INTRINSIC_STRING_SUBSTRING)
+                    return ta_string_position_method(invocation, intrinsic);
+                if (intrinsic >= TA_INTRINSIC_STRING_INDEX_OF && intrinsic <= TA_INTRINSIC_STRING_ENDS_WITH)
+                    return ta_string_search(invocation, intrinsic);
+                if (intrinsic >= TA_INTRINSIC_STRING_TRIM && intrinsic <= TA_INTRINSIC_STRING_TRIM_END)
+                    return ta_string_trim(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_STRING_IS_WELL_FORMED || intrinsic == TA_INTRINSIC_STRING_TO_WELL_FORMED)
+                    return ta_string_well_formed(invocation, intrinsic == TA_INTRINSIC_STRING_TO_WELL_FORMED);
                 if (intrinsic == TA_INTRINSIC_STRING_CHAR_AT || intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT)
                     return ta_string_character(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_STRING_EQUAL || intrinsic == TA_INTRINSIC_STRING_CONCAT ||
