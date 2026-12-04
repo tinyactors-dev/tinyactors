@@ -1,7 +1,7 @@
 // The platform's cases on a SimulatedClock: devices and their edge logic,
 // a customer's rule raising and clearing, every hostile and buggy upload
 // reported to its customer without stopping anyone else's rules; then the
-// measurements of measure.mjs at a small size, the same rules on the native
+// measurements of measure.mjs at a small size, the same rules on the "node"
 // datamodel, and the demo of main.mjs. Run by `mise run examples`
 // (`node test.mjs`, `bun test ./test.mjs`).
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Host, SimulatedClock } from '@tinyactors/node';
 import { escapeXML, image } from './check.mjs';
-import { costPerDevice, holdTimes, nativeEscape, nativeRule, neighbourDelay } from './measure.mjs';
+import { costPerDevice, holdTimes, nodeEscape, nodeRule, neighbourDelay } from './measure.mjs';
 import { run } from './main.mjs';
 import { Platform, SANDBOX } from './platform.mjs';
 
@@ -302,10 +302,10 @@ test('measured: a rule\'s bytes per device in its host\'s region', async () => {
 });
 
 test('the same rules on the node datamodel: one reaches the process, one never stops', async () => {
-  const found = await nativeEscape();
+  const found = await nodeEscape();
   assert.equal(found.globals, 'undefined undefined undefined undefined undefined', 'no globals of the process');
   assert.equal(found.escape, `pid ${process.pid}`, 'but the outer realm\'s Function constructor is the process\'s');
-  const spin = await nativeRule('spin', 300);
+  const spin = await nodeRule('spin', 300);
   assert.deepEqual([spin.stopped, spin.killed], [false, true]);
 });
 

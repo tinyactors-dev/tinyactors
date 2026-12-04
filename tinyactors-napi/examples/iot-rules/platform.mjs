@@ -2,10 +2,11 @@
 // platform's own chart, and whose customers upload alert rules that the
 // platform runs for them, untrusted, in the quickjs sandbox.
 //
-// - The fleet is one host on the native datamodel: charts/device.scxml is
-//   the platform's code, trusted. Each device's telemetry goes to the
-//   `urn:iot:telemetry` I/O processor, which routes a reading to the rules
-//   of the device's customer.
+// - The fleet is one host of portable charts: charts/device.scxml is the
+//   platform's code, trusted, its logic its own, on QuickJS, the host's
+//   default. Each device's telemetry goes to the `urn:iot:telemetry` I/O
+//   processor, which routes a reading to the rules of the device's
+//   customer.
 // - Each rule is a host of its own on quickjs, with `maxOps` and
 //   `memoryLimit`: one sandbox per rule. The engine's memory limit is the
 //   whole engine's, every actor of the host together, so a rule that hoards

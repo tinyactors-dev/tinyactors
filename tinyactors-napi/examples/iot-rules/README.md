@@ -37,7 +37,7 @@ customers upload, which the platform runs for them without trusting it.
 | [`platform.mjs`](platform.mjs) | the application: the fleet's host, one sandboxed host per rule, routing, reports, audits, suspension |
 | [`check.mjs`](check.mjs) | what the platform checks in an upload before compiling it (its name, a template rule's fields), and the template's filling |
 | [`uploads/`](uploads/) | customers' charts: two good ones, and one for each way a rule goes wrong |
-| [`measure.mjs`](measure.mjs), [`native-rule.mjs`](native-rule.mjs) | the measurements below, and the rules on the native datamodel |
+| [`measure.mjs`](measure.mjs), [`node-rule.mjs`](node-rule.mjs) | the measurements below, and the rules on the `"node"` datamodel |
 | [`main.mjs`](main.mjs) | three customers on the real clock, one of them uploading every file of `uploads/` |
 | [`test.mjs`](test.mjs) | every case, on a `SimulatedClock` |
 
@@ -78,8 +78,14 @@ text in it, which does not parse either.
   and not on the platform. A host costs about 580 KB resident with its
   first segment, so a rule's sandbox is affordable; the per-device cost is
   below.
-- **A host on the native datamodel for the fleet**: the device chart is
-  the platform's code, and native is what trusted charts run on.
+- **Which kind of chart, and why.** Every chart here is
+  `datamodel="ecmascript"`, a portable chart, which runs on QuickJS. The
+  rules must: QuickJS is the sandbox, and each rule's host registers the
+  ecmascript datamodel alone (`datamodels: { ecmascript: SANDBOX }`), so
+  no upload can name `"node"` and run in the application's engine. The
+  fleet's device chart is the platform's own code, trusted, but its logic
+  is its own (a reading's streaks in its `<data>`) and calls none of the
+  application's, so it stays portable too, on the host's default.
 - **I/O processors** (`urn:iot:telemetry`, `urn:iot:alert`): a device's
   reading and a rule's alert are sends with no answer. The alert's
   handler takes the rule from the host it belongs to, so a rule's
@@ -143,26 +149,27 @@ device, 2000 devices, from `hostStats` and the process:
 
 | Rule | region per device | of it, slab in use | resident per device (node, bun) |
 |---|---|---|---|
-| quickjs, the template | 283 B | 115 B | 1.4 to 2.5 KB, 3.8 to 4.3 KB |
-| quickjs, the template plus `<script>var unit = 'C';</script>` | 283 B | 115 B | 63 KB, 62 KB |
-| native, the template | 283 B | 115 B | 1.0 to 2.2 KB, 4.1 to 4.6 KB |
-| native, plus the same script | 287 B | 115 B | the template's (2.4 KB, 0.9 KB in one run, 2026-11-19): `unit` is a variable of the session |
+| quickjs, the template | 287 B | 115 B | 2.1 KB, 3.0 KB |
+| quickjs, the template plus `<script>var unit = 'C';</script>` | 287 B | 115 B | 2.9 KB, 1.8 KB |
+| node, the template | 287 B | 115 B | 1.4 KB, 4.2 KB |
+| node, plus the same script | 287 B | 115 B | 3.1 KB, 1.8 KB |
+
+(`main.mjs --measure`, 2026-12-04: Intel Xeon @ 2.30GHz, 4 CPUs, Linux
+6.18; node 22.23.5 and bun 1.4.4, one run each.)
 
 The region is what `hostStats` counts (`regionBytes` of a host sized
 for the devices, less one sized for one actor; `slabBytes.used`), and it
 is the same for both datamodels: the rule's state and strings in core.
 The engine's own heap is not in core's counters (`host.quickjsHeapBytes`
 reads it), so resident is the process's growth, which varies between
-runs. A rule whose script declares a name gets an engine
-context per device on quickjs, 62 KB (the native datamodel makes a
-top-level `var` a variable of the session, which costs no context), so a rule with that one `var` over
-130 devices fills an 8 MB `memoryLimit` by itself. The platform's limit
-is per rule, so it is the customer's rule that fails, but the customer
-pays a context for every device their rule watches.
+runs, and between runtimes more than between the rows. A rule whose
+script declares a name no longer costs an engine context per device on
+quickjs (63 KB a device when the table was first measured, 2026-11-19):
+in this run it costs what the template does, within that variation.
 
-## Why the rules do not run on the native datamodel
+## Why the rules do not run on the "node" datamodel
 
-The same uploads on a native host (`node examples/iot-rules/main.mjs
+The same uploads on a `"node"` host (`node examples/iot-rules/main.mjs
 --compare`):
 
 - **`nosy.scxml` reaches the process.** Its `process`, `require` and
@@ -181,7 +188,7 @@ The same uploads on a native host (`node examples/iot-rules/main.mjs
   JavaScript heap out of memory`, after 0.3 s with a 128 MB heap); under
   bun it was still growing after 60 s.
 
-So a native chart is code the application trusts, as much as its own
+So a `"node"` chart is code the application trusts, as much as its own
 modules. quickjs is the datamodel for code it does not.
 
 ## What the platform cannot tell its customers
@@ -245,6 +252,6 @@ bun test ./examples/iot-rules/test.mjs
 ```
 
 The cases run on a `SimulatedClock`; the measurements run at a small
-size, the native datamodel's spin in a child process killed after 300
+size, the `"node"` datamodel's spin in a child process killed after 300
 ms, and the last case runs `main.mjs` on the real clock. All of it takes
 about a second and a half.
