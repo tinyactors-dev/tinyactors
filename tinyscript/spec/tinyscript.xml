@@ -108,6 +108,7 @@
   </wasm-coverage>
   <sources>
     <source name="MDN JavaScript built-ins" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects" />
+    <source name="MDN browser compatibility data, CC0" href="https://github.com/mdn/browser-compat-data/releases/tag/v8.1.12"/>
     <source name="MDN JavaScript statements" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements" />
     <source name="MDN JavaScript operators" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators" />
     <source name="ECMAScript Language Specification" href="https://tc39.es/ecma262/"/>
@@ -223,15 +224,15 @@
     <feature name="const" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="continue" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="debugger" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="do...while" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="do...while" area="statements" status="partial">Post-tested loops execute their body once before checking the condition. Break and continue target the enclosing loop.</feature>
     <feature name="export" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="for" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="for-await...of" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="for...in" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="for...of" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="function" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="function*" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="if...else" area="statements" status="partial">Braced branches apply ECMAScript truth conversion to the supported scalar values.</feature>
+    <feature name="function*" area="statements" status="partial">An exported numeric generator can suspend, resume and unwind through its handlers using the host API. Guest generator objects remain open.</feature>
+    <feature name="if...else" area="statements" status="partial">Braced and single-statement branches use ECMAScript truth conversion on supported values.</feature>
     <feature name="import" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="label" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="let" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -310,7 +311,7 @@
     <feature name="import.meta" area="operators" status="planned">Expose stable metadata from the embedding module loader.</feature>
     <feature name="in" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="instanceof" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="new" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="new" area="operators" status="partial">Construct built-in Sets. General constructor functions, classes and new.target remain open.</feature>
     <feature name="new.target" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="null" area="operators" status="partial">Null literals and inferred locals support strict equality, truth tests, unary plus, Math conversion and nullish coalescing.</feature>
     <feature name="super" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -333,6 +334,27 @@
     <feature name="TSX" area="TypeScript" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
     <feature name="tsconfig and project type checking" area="TypeScript" status="excluded">The standalone compiler consumes an explicit source graph and checks the facts it needs to emit executable code. Project-wide diagnostics belong to a separate TypeScript tool.</feature>
   </features>
+  <member-coverage catalog="spec/mdn-surface.xml">
+    <review owner="BigInt"/>
+    <review owner="Date"/>
+    <review owner="Math"/>
+    <review owner="Number"/>
+    <review owner="RegExp"/>
+    <review owner="Set"/>
+    <review owner="String"/>
+    <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
+    <member path="RegExp.test" status="partial" evidence="examples/order-id/index.ts">An anchored literal can test the first CLI argument through a compiled automaton.</member>
+    <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
+    <member path="String.charCodeAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce the UTF-16 unit or NaN.</member>
+    <member path="String.length" status="partial" evidence="tests/strings.ts">Counts UTF-16 code units in a string value.</member>
+    <member path="Set.Set" status="partial" evidence="tests/sets.js">Construct from no argument, null, undefined, another built-in Set, or string code points.</member>
+    <member path="Set.add" status="partial" evidence="tests/sets.js">Returns the receiver, with identity and value semantics for executable types.</member>
+    <member path="Set.clear" status="partial" evidence="tests/sets.js">Empties the receiver while retaining its identity.</member>
+    <member path="Set.delete" status="partial" evidence="tests/sets.js">Returns whether a matching entry was removed.</member>
+    <member path="Set.has" status="partial" evidence="tests/sets.js">Queries SameValueZero membership.</member>
+    <member path="Set.size" status="partial" evidence="tests/sets.js">Reads the live entry count.</member>
+    <member path="Set.key_equality_for_zeros" status="implemented" evidence="tests/sets.js">Signed zeros occupy the same entry.</member>
+  </member-coverage>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>
     <constant name="MAX_SAFE_INTEGER" bits="433fffffffffffff"/>
@@ -407,9 +429,12 @@
     <module path="grammar/typescript-base.scm" layer="tool" needs="grammar/javascript.scm">TypeScript grammar derived from tinyparse std.typescript, using the same keyword terminals.</module>
     <module path="grammar/typescript.scm" layer="tool" needs="grammar/typescript-base.scm">TypeScript grammar overlay keeping non-null assertions distinct from inequality operators.</module>
     <module path="tools/generate-parser.c" layer="tool" uses="tinyparse">Build-only driver for native C parser generation.</module>
+    <module path="spec/import-mdn.xq" layer="tool" uses="sxml">Extract the JavaScript feature catalog from a pinned, locally supplied MDN data release.</module>
+    <module path="spec/mdn-surface.xml" layer="tool" needs="spec/import-mdn.xq">Checked-in reference paths, standards status and citations for MDN JavaScript features.</module>
+    <module path="spec/coverage.xq" layer="tool" needs="spec/mdn-surface.xml spec/tinyscript.xml" uses="sxml">Join built-in reference entries to the Tinyscript implementation evidence.</module>
     <module path="spec/tinyscript.xml" layer="tool">Source catalogue, API inventory and instruction numbers.</module>
     <module path="spec/tinyscript.xsd" layer="tool" uses="sxml">SXML schema for the catalogue.</module>
-    <module path="spec/validate.xq" layer="tool" needs="spec/tinyscript.xml include/tinyscript.h" uses="sxml">SXML cross-entry validation for the developer inventory.</module>
+    <module path="spec/validate.xq" layer="tool" needs="spec/tinyscript.xml spec/mdn-surface.xml include/tinyscript.h" uses="sxml">SXML cross-entry validation for the developer inventory.</module>
     <module path="spec/instructions.xsl" layer="tool" uses="sxml">SXML transform for the C opcode register.</module>
     <module path="spec/reference.xsl" layer="tool" uses="sxml">SXML transform for the human-readable reference.</module>
     <module path="build/instructions.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/instructions.xsl" uses="sxml">SXML-generated WASM opcode, Math member and intrinsic lookup tables.</module>

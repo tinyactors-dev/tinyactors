@@ -9,6 +9,9 @@ let $instructions := $root/instructions/instruction
 let $signatures := $root/wasm-signatures/signature
 let $intrinsics := $root/wasm-intrinsics/intrinsic
 let $methods := $root/host-protocol/method/@name
+let $catalog := doc(string($root/member-coverage/@catalog))/inventory
+let $paths := $catalog/area[@name = 'builtins']/item/@path
+let $claims := $root/member-coverage/member
 let $features := $root/features/feature
 let $keys := $features ! concat(@area, ':', @name)
 let $api := $root/api/function/@name ! string(.)
@@ -16,6 +19,18 @@ let $header := unparsed-text('include/tinyscript.h')
 let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tinyscript_[a-z_]+)\s*\(')/*:match/*:group ! string(.)
 return
   if (count($keys) != count(distinct-values($keys))) then error((), 'Duplicate feature')
+  else if (empty($paths) or
+           (some $area in $catalog/area satisfies count($area/item) != count(distinct-values($area/item/@path))) or
+           (some $owner in $paths[not(contains(., '.'))] satisfies not($owner = $features[@area='built-in']/@name)))
+    then error((), 'Invalid JavaScript reference catalog or missing built-in owner')
+  else if (exists($root/member-coverage/review[not(@owner = $paths)]) or
+           count($root/member-coverage/review) != count(distinct-values($root/member-coverage/review/@owner)))
+    then error((), 'Invalid built-in coverage review')
+  else if (count($claims) != count(distinct-values($claims/@path)) or
+           exists($claims[not(@path = $paths) or not(unparsed-text-available(string(@evidence)))]) or
+           (some $m in $root/(math-members | number-members)/* satisfies
+              not((if ($m/parent::math-members) then 'Math.' else 'Number.') || $m/@name = $paths)))
+    then error((), 'A built-in coverage claim lacks a reference entry or evidence')
   else if (count($instructions) != count(distinct-values($instructions/@code ! xs:integer(.)))) then error((), 'Duplicate opcode')
   else if (count($instructions) != count(distinct-values($instructions/@name))) then error((), 'Duplicate opcode name')
   else if (exists($instructions[not(matches(@name, '^[a-z][a-z0-9._]*$'))])) then error((), 'Invalid opcode spelling')
