@@ -356,13 +356,14 @@ event reads against the same captured bindings. The runner requires the
 chart to log its passing outcome and finish. A failed guard can take the
 chart to its failure state.
 
-The regression target covers 117 official fixtures and a separate Unicode
+The regression target covers 128 official fixtures, a nested shallow-copy foreach case, and a Unicode
 environment check. The full index runs with `make -C tinyscript scxml-survey`.
-It currently passes 107 of 158 mandatory fixtures and 10 of 33 optional
+It currently passes 116 of 158 mandatory fixtures and 12 of 33 optional
 fixtures. The survey exits unsuccessfully while any entry fails.
 
 The adapter queries active states from Core for `In(id)`, exposes session
 metadata and event fields, and advances the logical clock to the next
 deadline when idle. Executable script blocks share the chart’s data
-bindings. Global script declarations, arbitrary event payloads, foreach
-and external I/O are among the remaining integration gaps.
+bindings. Nested foreach loops share object identities and preserve the original
+item sequence. Global script declarations, arbitrary event payloads, XML DOM
+content and external I/O remain integration gaps.

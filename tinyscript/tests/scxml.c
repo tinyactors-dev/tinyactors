@@ -22,7 +22,8 @@ enum {
     ORIGIN_TYPE,
     INVOKE_ID,
     RAW,
-    SLOT_COUNT
+    LOOP_BASE,
+    SLOT_COUNT = LOOP_BASE + TA_COMPILE_MAX_CONTENT_NESTING
 };
 
 typedef struct {
@@ -37,6 +38,7 @@ typedef struct {
     void *memory;
     ta_tinyscript_invocation *realm;
     uint8_t *membership;
+    uint32_t loops;
     char log[4096];
 } chart_instance;
 
@@ -115,6 +117,34 @@ static int write_module(FILE *source, const chart_code *code) {
             return 0;
         fprintf(source, "let %.*s:unknown=undefined;\n", (int)data.id.length, data.id.pointer);
     }
+    for (uint32_t i = 0; i < code->expressions; ++i) {
+        ta_expression_info expr;
+        if (ta_image_expression(code->image, (ta_chart_item){code->chart, i}, &expr) != TA_OK)
+            return 0;
+        if (expr.kind != TA_EXPRESSION_ITEM || !identifier(expr.source) ||
+            protected_location(expr.source))
+            continue;
+        int declared = 0;
+        for (uint32_t j = 0; j < n; ++j) {
+            ta_data_info data;
+            if (ta_image_data(code->image, (ta_chart_item){code->chart, j}, &data) != TA_OK)
+                return 0;
+            if (data.id.length == expr.source.length &&
+                !memcmp(data.id.pointer, expr.source.pointer, data.id.length))
+                declared = 1;
+        }
+        for (uint32_t j = 0; j < i && !declared; ++j) {
+            ta_expression_info other;
+            if (ta_image_expression(code->image, (ta_chart_item){code->chart, j}, &other) != TA_OK)
+                return 0;
+            if (other.kind == TA_EXPRESSION_ITEM && other.source.length == expr.source.length &&
+                !memcmp(other.source.pointer, expr.source.pointer, expr.source.length))
+                declared = 1;
+        }
+        if (!declared)
+            fprintf(source, "let %.*s:unknown=undefined;\n", (int)expr.source.length,
+                    expr.source.pointer);
+    }
     fputs("return [\n", source);
     for (uint32_t i = 0; i < code->expressions; ++i) {
         ta_expression_info expr;
@@ -135,8 +165,13 @@ static int write_module(FILE *source, const chart_code *code) {
         case TA_EXPRESSION_SCRIPT:
             fprintf(source, "()=>{%.*s\n},\n", nbytes, s);
             break;
+        case TA_EXPRESSION_CONTENT:
+            fputs("undefined,\n", source);
+            break;
+        case TA_EXPRESSION_ITEM:
         case TA_EXPRESSION_LOCATION:
-            if (protected_location(expr.source)) {
+            if (protected_location(expr.source) ||
+                (expr.kind == TA_EXPRESSION_ITEM && !identifier(expr.source))) {
                 fputs("undefined,\n", source);
                 break;
             }
@@ -155,6 +190,12 @@ static int write_module(FILE *source, const chart_code *code) {
                 data.id.pointer);
     }
     fputs("($tsValue:unknown)=>{_event=$tsValue;}];}\n"
+          "export function literal(v:string){return v;}export function "
+          "parseContent(v:string){return JSON.parse(v);}"
+          "export function loopValues(a:unknown){if(!Array.isArray(a))return undefined;"
+          "const out=[];for(let i=0;i<a.length;i++){out.push(a[i]);}return out;}"
+          "export function loopLength(a:unknown){return Array.isArray(a)?Number(a.length):-1;}"
+          "export function loopValue(a:unknown,i:number){return a[i];}"
           "export function read(fs:unknown,id:number){return fs[id]();}\n"
           "export function write(fs:unknown,id:number,v:unknown){fs[id](v);}\n"
           "export function dictionary(){return Object.create(null);}"
@@ -219,11 +260,17 @@ done:
     return status;
 }
 
-static int run(chart_instance *instance, const char *name, const uint32_t *slots, uint32_t count) {
+static ta_tinyscript_status run_status(chart_instance *instance, const char *name,
+                                       const uint32_t *slots, uint32_t count) {
     ta_tinyscript_call_request call = {text(name), slots, count};
     ta_tinyscript_outcome result;
-    return ta_tinyscript_call(instance->realm, &call) == TA_TINYSCRIPT_OK &&
-           ta_tinyscript_run(instance->realm, 1000000, &result) == TA_TINYSCRIPT_DONE;
+    ta_tinyscript_status status = ta_tinyscript_call(instance->realm, &call);
+    return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(instance->realm, 1000000, &result)
+                                      : status;
+}
+
+static int run(chart_instance *instance, const char *name, const uint32_t *slots, uint32_t count) {
+    return run_status(instance, name, slots, count) == TA_TINYSCRIPT_DONE;
 }
 
 static int put_text(chart_instance *instance, uint32_t slot, ta_string_view s) {
@@ -310,15 +357,59 @@ static int refresh_states(chart_instance *instance, const ta_datamodel_environme
     return 1;
 }
 
+static int xml_space(char ch) {
+    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
+}
+
+static ta_status read_content(chart_instance *instance, ta_string_view text_value) {
+    uint32_t start = 0;
+    while (start < text_value.length && xml_space(text_value.pointer[start]))
+        ++start;
+    if (start < text_value.length && text_value.pointer[start] == '<') return TA_ERROR_UNSUPPORTED;
+    const uint32_t slot = FIELD_VALUE;
+    if (!put_text(instance, slot, text_value)) return TA_ERROR_NO_MEMORY;
+    if (start < text_value.length && strchr("{[\"-0123456789tfn", text_value.pointer[start])) {
+        ta_tinyscript_status status = run_status(instance, "parseContent", &slot, 1);
+        if (status == TA_TINYSCRIPT_DONE) return TA_OK;
+        if (status != TA_TINYSCRIPT_TRAP) return TA_ERROR_EXECUTION;
+    }
+    char *normalized = malloc((size_t)text_value.length + 1);
+    if (!normalized) return TA_ERROR_NO_MEMORY;
+    uint32_t n = 0;
+    int space = 0;
+    for (uint32_t i = start; i < text_value.length; ++i) {
+        char ch = text_value.pointer[i];
+        if (xml_space(ch))
+            space = 1;
+        else {
+            if (space && n) normalized[n++] = ' ';
+            normalized[n++] = ch;
+            space = 0;
+        }
+    }
+    int ok = put_text(instance, slot, (ta_string_view){normalized, n}) &&
+             run(instance, "literal", &slot, 1);
+    free(normalized);
+    return ok ? TA_OK : TA_ERROR_EXECUTION;
+}
+
 static ta_status evaluate(const ta_datamodel_call *call, uint32_t id, int write) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
     observation *stats = call->datamodel;
-    if (write && id < instance->code->expressions) {
+    if (id < instance->code->expressions) {
         ta_expression_info expr;
         if (ta_image_expression(instance->code->image, (ta_chart_item){instance->code->chart, id},
                                 &expr) != TA_OK)
             return TA_ERROR_INVALID;
-        if (expr.kind == TA_EXPRESSION_LOCATION && protected_location(expr.source))
+        if (!write && expr.kind == TA_EXPRESSION_CONTENT) {
+            ++stats->evaluations;
+            ta_status status = read_content(instance, expr.source);
+            if (status != TA_OK) ++stats->errors;
+            return status;
+        }
+        if (write && ((expr.kind == TA_EXPRESSION_LOCATION && protected_location(expr.source)) ||
+                      (expr.kind == TA_EXPRESSION_ITEM &&
+                       (!identifier(expr.source) || protected_location(expr.source)))))
             return TA_ERROR_EXECUTION;
     }
     ++stats->evaluations;
@@ -413,6 +504,58 @@ static ta_status log_text(const ta_datamodel_call *call, ta_expression expr, ta_
     return TA_OK;
 }
 
+/* Each nested loop roots its own shallow copy. Changes to the original
+ * array cannot replace the next item, while object identities stay live. */
+static ta_status foreach_begin(const ta_datamodel_call *call, ta_expression expr,
+                               ta_datamodel_loop *loop) {
+    chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
+    if (instance->loops >= TA_COMPILE_MAX_CONTENT_NESTING) return TA_ERROR_NO_MEMORY;
+    uint32_t slot = LOOP_BASE + instance->loops;
+    uint32_t input = VALUE;
+    if (evaluate(call, expr, 0) != TA_OK ||
+        ta_tinyscript_save_result(instance->realm, input) != TA_TINYSCRIPT_OK ||
+        !run(instance, "loopValues", &input, 1) ||
+        ta_tinyscript_save_result(instance->realm, slot) != TA_TINYSCRIPT_OK ||
+        !run(instance, "loopLength", &slot, 1))
+        return TA_ERROR_EXECUTION;
+    ta_tinyscript_value result;
+    ta_tinyscript_buffer storage = {0};
+    if (ta_tinyscript_read_result(instance->realm, &storage, &result) != TA_TINYSCRIPT_OK ||
+        result.kind != TA_TINYSCRIPT_NUMBER_VALUE ||
+        !(result.number >= 0 && result.number <= UINT32_MAX)) {
+        ta_tinyscript_write_slot(instance->realm, slot, NULL);
+        return TA_ERROR_EXECUTION;
+    }
+    ++instance->loops;
+    loop->iter = slot;
+    loop->n = (uint32_t)result.number;
+    return TA_OK;
+}
+
+static ta_status foreach_item(const ta_datamodel_call *call, const ta_datamodel_loop *loop) {
+    chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
+    if (loop->iter < LOOP_BASE || loop->iter >= LOOP_BASE + instance->loops)
+        return TA_ERROR_INVALID;
+    const uint32_t slots[] = {(uint32_t)loop->iter, FIELD_KEY};
+    ta_tinyscript_value index = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = loop->i};
+    if (ta_tinyscript_write_slot(instance->realm, FIELD_KEY, &index) != TA_TINYSCRIPT_OK ||
+        !run(instance, "loopValue", slots, 2) ||
+        ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK ||
+        evaluate(call, loop->item, 1) != TA_OK)
+        return TA_ERROR_EXECUTION;
+    if (loop->index == TA_NIL) return TA_OK;
+    if (ta_tinyscript_write_slot(instance->realm, VALUE, &index) != TA_TINYSCRIPT_OK)
+        return TA_ERROR_EXECUTION;
+    return evaluate(call, loop->index, 1);
+}
+
+static void foreach_end(const ta_datamodel_call *call, const ta_datamodel_loop *loop) {
+    chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
+    if (!instance->loops || loop->iter != LOOP_BASE + instance->loops - 1) return;
+    ta_tinyscript_write_slot(instance->realm, (uint32_t)loop->iter, NULL);
+    --instance->loops;
+}
+
 static ta_status capture(const ta_datamodel_call *call, const ta_datamodel_capture *request,
                          ta_payload *out) {
     *out = 0;
@@ -437,9 +580,12 @@ static const ta_datamodel_vtable vtable = {.size = sizeof vtable,
                                            .script = script,
                                            .log = log_text,
                                            .eval_string = log_text,
+                                           .foreach_begin = foreach_begin,
+                                           .foreach_item = foreach_item,
+                                           .foreach_end = foreach_end,
                                            .capture = capture};
 
-static int inspect(const char *path) {
+static int inspect(const char *path, const test_file *files) {
     FILE *f = fopen(path, "rb");
     if (!f) {
         perror(path);
@@ -449,7 +595,7 @@ static int inspect(const char *path) {
     fclose(f);
     if (!source) return 0;
     size_t bytes = 0;
-    void *image_bytes = compile_chart(path, source, NULL, &bytes, 0);
+    void *image_bytes = compile_chart(path, source, files, &bytes, 0);
     free(source);
     ta_image image;
     ta_system *system = NULL;
@@ -463,12 +609,15 @@ static int inspect(const char *path) {
     if (ta_system_layout(&image, &config, &need) != TA_OK || !(memory = malloc(need))) goto done;
     ta_system_setup setup = {{memory, need}, &image, &config, &binding, 1, 0};
     if (ta_system_init(&setup, &system) != TA_OK || ta_system_boot(system) != TA_OK) goto done;
+    uint32_t root = 0, cursor = 0;
+    if (ta_system_actors(system, &cursor, (ta_uint32_array){&root, 1}) != 1) goto done;
     unsigned pass = 0, fail = 0, finished = 0;
     for (unsigned step = 0; step < 100; ++step) {
         ta_run result = ta_system_run(system, 100000);
         const ta_effect *effects;
         uint32_t n = ta_system_effects(system, &effects);
         for (uint32_t i = 0; i < n; ++i) {
+            if (effects[i].actor != root) continue;
             if (effects[i].kind == TA_EFFECT_DONE) ++finished;
             if (effects[i].kind != TA_EFFECT_LOG || !same(effects[i].auxiliary, "Outcome"))
                 continue;
@@ -498,8 +647,39 @@ done:
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 4 && !strcmp(argv[1], "--fixture")) {
+        size_t count = (size_t)(argc - 3);
+        test_file *files = calloc(2 * count + 1, sizeof *files);
+        if (!files) return 1;
+        size_t used = 0;
+        for (int i = 3; i < argc; ++i) {
+            const char *file = argv[i];
+            FILE *f = fopen(file, "rb");
+            if (!f) break;
+            char *bytes = read_stream(f);
+            fclose(f);
+            const char *name = strrchr(file, '/');
+            name = name ? name + 1 : file;
+            char *uri = malloc(strlen(name) + 6);
+            if (!bytes || !uri) {
+                free(bytes);
+                free(uri);
+                break;
+            }
+            sprintf(uri, "file:%s", name);
+            files[used++] = (test_file){uri, bytes};
+            files[used++] = (test_file){name, bytes};
+        }
+        int ok = used == 2 * count && inspect(argv[2], files);
+        for (size_t i = 0; i < used; i += 2) {
+            free((void *)files[i].name);
+            free((void *)files[i].text);
+        }
+        free(files);
+        return ok ? 0 : 1;
+    }
     int good = argc > 1;
     for (int i = 1; i < argc; ++i)
-        if (!inspect(argv[i])) good = 0;
+        if (!inspect(argv[i], NULL)) good = 0;
     return good ? 0 : 1;
 }

@@ -218,7 +218,7 @@
     <feature name="with" area="language" status="excluded">Lexical binding remains statically resolvable.</feature>
     <feature name="JSX" area="language" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
     <feature name="regular-expression backreferences" area="language" status="planned">Compile a matching path with capture state and an explicit work budget. Finite automata still handle regular fragments.</feature>
-    <feature name="SCXML datamodel" area="language" status="partial">An optional TinyActors integration runner compiles chart expressions and keeps one guest environment per session. tests/scxml.c exercises the W3C fixtures selected by the scxml-test target. Full datamodel and protocol coverage remain planned.</feature>
+    <feature name="SCXML datamodel" area="language" status="partial">An optional TinyActors integration runner compiles chart expressions and keeps one guest environment per session. The adapter evaluates literal JSON in the guest, normalizes plain text, and retains shallow array copies across nested foreach loops. The runner resolves companion files from the official fixture index. tests/scxml.c exercises the W3C fixtures selected by the scxml-test target. Full datamodel and protocol coverage remain planned.</feature>
     <feature name="Empty" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Expression_statement" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="async_function" area="statements" status="planned">Outside the first executable profile.</feature>
