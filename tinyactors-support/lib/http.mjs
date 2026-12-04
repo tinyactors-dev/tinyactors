@@ -16,6 +16,7 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { crc32 } from 'node:zlib';
 import { createMcpHandler, isLegacyRequest, ProtocolError, ProtocolErrorCode, ResourceNotFoundError, Server }
   from '@modelcontextprotocol/server';
 import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from '@modelcontextprotocol/node';
@@ -199,11 +200,39 @@ function obsidianInstallPage(base) {
 <p>The Files app hides <code>.obsidian</code>. Use <a href="https://apps.apple.com/app/a-shell/id1473805438">a-Shell</a>: run <code>pickFolder</code> and choose your vault's folder, then</p>
 <pre style="white-space: pre-wrap">curl -fsSL ${base}/obsidian/install.sh | sh</pre>
 <h2>Android</h2>
-<p>The same command in Termux, from your vault's folder, or download the files and move them with a file manager:</p>
+<p>Download <a href="${base}/obsidian/tinyactors-news.zip" download>tinyactors-news.zip</a> and unpack it into your vault's <code>.obsidian/plugins/</code> with a file manager: it holds the folders <code>tinyactors-news</code> and <code>tinyactors-news-rescue</code>. Or run the command above in Termux, from your vault's folder, or download the files one by one:</p>
 <ul>${links}</ul>
 <h2>A computer</h2>
-<p>The same command, or <code>tinyactors-support/obsidian/install.sh &lt;vault&gt;</code> from a checkout.</p>
+<p>The same command, the zip, or <code>tinyactors-support/obsidian/install.sh &lt;vault&gt;</code> from a checkout.</p>
 </body>`;
+}
+
+// A zip of files stored as they are (no compression: a few hundred KB of
+// text), each entry {name, bytes}: the local headers, the central directory
+// and its end record (APPNOTE.TXT 4.3), dated 1980-01-01 so the same files
+// make the same bytes.
+function storedZip(entries) {
+  const locals = [], centrals = [];
+  let offset = 0;
+  for (const { name, bytes } of entries) {
+    const path = Buffer.from(name, 'utf8'), sum = crc32(bytes);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0, 8); local.writeUInt16LE(0, 10); local.writeUInt16LE(0x21, 12);
+    local.writeUInt32LE(sum, 14); local.writeUInt32LE(bytes.length, 18); local.writeUInt32LE(bytes.length, 22);
+    local.writeUInt16LE(path.length, 26); local.writeUInt16LE(0, 28);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10); central.writeUInt16LE(0, 12); central.writeUInt16LE(0x21, 14);
+    central.writeUInt32LE(sum, 16); central.writeUInt32LE(bytes.length, 20); central.writeUInt32LE(bytes.length, 24);
+    central.writeUInt16LE(path.length, 28); central.writeUInt32LE(offset, 42);
+    locals.push(local, path, bytes); centrals.push(central, path);
+    offset += local.length + path.length + bytes.length;
+  }
+  const directory = Buffer.concat(centrals), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
 }
 
 const OBSIDIAN = new URL('../obsidian/dist/', import.meta.url);
@@ -429,6 +458,7 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
       response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' });
       return response.end(obsidianInstallScript(base()));
     }
+    if (path === '/obsidian/tinyactors-news.zip') return installZip(response);
     const named = /^\/obsidian\/(plugin|rescue)\/([a-z.]+)$/.exec(path);
     if (named) return installFile(response, named[1], named[2]);
     const file = path === '/obsidian/latest.json' ? 'latest.json' : /^\/obsidian\/files\/([0-9a-f]{64})$/.exec(path)?.[1];
@@ -442,18 +472,39 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
 
   // A file of the latest release by its name (the plugin's, through
   // latest.json's hashes; the rescue's, from its build), for a download.
-  function installFile(response, kind, name) {
-    if (!INSTALL_FILES[kind].includes(name)) return send(response, 404, { error: 'not found' });
+  function installBytes(kind, name) {
+    if (!INSTALL_FILES[kind].includes(name)) return null;
     let at;
     if (kind === 'plugin') {
       const latest = new URL('latest.json', obsidian);
       const hash = existsSync(latest) ? JSON.parse(readFileSync(latest, 'utf8')).files?.[name]?.sha256 : null;
       at = hash && /^[0-9a-f]{64}$/.test(hash) ? new URL(`files/${hash}`, obsidian) : null;
     } else at = new URL(`rescue/${name}`, obsidian);
-    if (!at || !existsSync(at)) return send(response, 404, { error: 'no plugin release on this server' });
-    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"`,
+    return at && existsSync(at) ? readFileSync(at) : null;
+  }
+
+  function download(response, filename, bytes, type = 'application/octet-stream') {
+    response.writeHead(200, { 'content-type': type, 'content-disposition': `attachment; filename="${filename}"`,
       'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
-    return response.end(readFileSync(at));
+    return response.end(bytes);
+  }
+
+  function installFile(response, kind, name) {
+    if (!INSTALL_FILES[kind].includes(name)) return send(response, 404, { error: 'not found' });
+    const bytes = installBytes(kind, name);
+    return bytes ? download(response, name, bytes) : send(response, 404, { error: 'no plugin release on this server' });
+  }
+
+  // Both plugins' folders in one zip, to unpack into .obsidian/plugins/.
+  function installZip(response) {
+    const entries = [];
+    for (const [kind, names] of Object.entries(INSTALL_FILES))
+      for (const name of names) {
+        const bytes = installBytes(kind, name);
+        if (!bytes) return send(response, 404, { error: 'no plugin release on this server' });
+        entries.push({ name: `${INSTALL_FOLDERS[kind]}/${name}`, bytes });
+      }
+    return download(response, 'tinyactors-news.zip', storedZip(entries), 'application/zip');
   }
 
   // Each step of an OAuth client's connection, logged, so a client that stops

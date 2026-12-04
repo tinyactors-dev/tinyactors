@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { crc32 } from 'node:zlib';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, describe, it } from 'node:test';
@@ -102,6 +103,40 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
     assert.equal((await fetch(`${base}/obsidian/files/%2e%2e%2flatest.json`)).status, 404);
   });
 
+  it('the zip holds both plugins\' folders, and unzip reads it', async () => {
+    const full = mkdtempSync(join(tmpdir(), 'plugin-full-'));
+    mkdirSync(join(full, 'files')); mkdirSync(join(full, 'rescue'));
+    const files = {};
+    for (const name of ['main.js', 'manifest.json', 'styles.css']) {
+      writeFileSync(join(full, 'files', sha(`${name} bytes`)), `${name} bytes`);
+      files[name] = { sha256: sha(`${name} bytes`) };
+    }
+    writeFileSync(join(full, 'latest.json'), JSON.stringify({ version: 'v2', files }));
+    for (const name of ['main.js', 'manifest.json']) writeFileSync(join(full, 'rescue', name), `rescue ${name}`);
+    const other = await serve({ support: s.support, gateway: s.gateway, standinUsers: [], obsidian: pathToFileURL(`${full}/`) });
+    try {
+      const response = await fetch(`http://127.0.0.1:${other.address().port}/obsidian/tinyactors-news.zip`);
+      assert.equal(response.headers.get('content-type'), 'application/zip');
+      const zip = Buffer.from(await response.arrayBuffer());
+      // read it back through its central directory, each entry's CRC checked
+      const end = zip.length - 22;
+      assert.equal(zip.readUInt32LE(end), 0x06054b50);
+      const got = {};
+      for (let at = zip.readUInt32LE(end + 16), n = 0; n < zip.readUInt16LE(end + 10); n++) {
+        assert.equal(zip.readUInt32LE(at), 0x02014b50);
+        const size = zip.readUInt32LE(at + 20), length = zip.readUInt16LE(at + 28), local = zip.readUInt32LE(at + 42);
+        const name = zip.subarray(at + 46, at + 46 + length).toString();
+        const data = zip.subarray(local + 30 + zip.readUInt16LE(local + 26), local + 30 + zip.readUInt16LE(local + 26) + size);
+        assert.equal(crc32(data), zip.readUInt32LE(at + 16), name);
+        got[name] = data.toString();
+        at += 46 + length;
+      }
+      assert.equal(got['tinyactors-news/styles.css'], 'styles.css bytes');
+      assert.equal(got['tinyactors-news-rescue/manifest.json'], 'rescue manifest.json');
+      assert.equal(Object.keys(got).length, 5);
+    } finally { other.close(); }
+  });
+
   it('installs from a phone: a page, a script for the vault\'s folder, and the files by name', async () => {
     const bare = await fetch(`${base}/obsidian`, { redirect: 'manual' });
     assert.equal(bare.status, 301);
@@ -116,6 +151,7 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
     assert.equal(await main.text(), 'main.js bytes');
     assert.equal(await (await fetch(`${base}/obsidian/rescue/main.js`)).text(), 'rescue bytes');
     assert.equal((await fetch(`${base}/obsidian/plugin/styles.css`)).status, 404);   // not in this release
+    assert.equal((await fetch(`${base}/obsidian/tinyactors-news.zip`)).status, 404); // not every file is there
     assert.equal((await fetch(`${base}/obsidian/plugin/data.json`)).status, 404);    // not a file a vault gets
   });
 });
