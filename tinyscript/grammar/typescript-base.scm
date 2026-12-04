@@ -410,15 +410,19 @@
   ; A field/property definition or signature, with modifiers and a `: T`.
   (override (rule field_definition
     (seq (repeat decorator)
-         (optional (choice
-                     (seq kw_declare (optional accessibility_modifier))
-                     (seq accessibility_modifier (optional kw_declare))))
-         (optional kw_static)
-         (optional kw_override)
-         (optional kw_abstract)
-         (optional kw_readonly)
-         (optional kw_accessor)
-         (field property: property_key)
+         ; Contextual modifiers can themselves name fields (static = 1).
+         ; Retry the full prefix as a single name if it has no property.
+         (choice
+           (seq (optional (choice
+                            (seq kw_declare (optional accessibility_modifier))
+                            (seq accessibility_modifier (optional kw_declare))))
+                (optional kw_static)
+                (optional kw_override)
+                (optional kw_abstract)
+                (optional kw_readonly)
+                (optional kw_accessor)
+                (field property: property_key))
+           (field property: identifier_name))
          (optional (choice "?" "!"))
          (optional (field type: type_annotation))
          (optional (seq "=" (field value: assignment_expression)))

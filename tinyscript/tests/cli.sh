@@ -86,6 +86,13 @@ test "$("$binary" run tests/classes.js)" = 0
 test "$("$binary" run tests/derived-classes.js)" = 0
 test "$("$binary" run tests/super-properties.js)" = 0
 test "$("$binary" run tests/accessor-declarations.js)" = 0
+test "$("$binary" run tests/class-fields.js)" = 0
+test "$("$binary" run tests/class-fields.ts)" = 22
+for member in 'constructor = 1;' 'static prototype = 1;' 'static { return; }' 'x = arguments;' 'x = () => typeof arguments;'; do
+    printf 'export function main(){ class C { %s } return C; }\n' "$member" > "$scratch/invalid-field.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-field.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -Eq 'reserved class field|return outside a function|arguments is forbidden' "$scratch/error"
+done
 for member in 'get v(x){}' 'set v(){}' 'set v(x,y){}' 'get constructor(){}' 'static set prototype(v){}'; do
     printf 'export function main(){ class C { %s } return C; }\n' "$member" > "$scratch/invalid-accessor.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-accessor.js" > "$scratch/error" 2>&1; then exit 1; fi

@@ -7176,6 +7176,45 @@ static bool ta_derived_receiver(ta_tinyscript_invocation *state, bool bind)
     return ta_push_slot(state, result);
 }
 
+static bool ta_register_class_field(ta_tinyscript_invocation *state)
+{
+    bool is_static = ta_pop(state) != 0;
+    ta_array *fields = ta_array_at(state, ta_pop(state));
+    double initializer = ta_pop(state);
+    ta_binary64 name = state->values[--state->value_count];
+    double ctor = ta_pop(state);
+    if (!fields || fields->length > UINT32_MAX - 2) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 method = ta_pack_value(initializer ? TA_FUNCTION : TA_VOID, initializer);
+    if (initializer) {
+        ta_binary64 home = ta_pack_value(TA_FUNCTION, ctor);
+        if (!is_static && !ta_constructor_prototype(state, home, &home)) return false;
+        if (!ta_install_home(state, method, home)) return false;
+    }
+    ta_map_pair key = {.key = ta_index_key(fields->length), .value = name.bits};
+    ta_map_pair value = {.key = ta_index_key(fields->length + 1), .value = method.bits};
+    if (!ta_array_put(state, fields, &key) || !ta_array_put(state, fields, &value)) return false;
+    fields->length += 2;
+    return ta_push(state, ctor);
+}
+
+/* DefineField always creates an own data property, including when a
+ * superclass has a setter or a constructor returned a foreign object. */
+static bool ta_define_public_field(ta_tinyscript_invocation *state)
+{
+    bool assign_name = ta_pop(state) != 0;
+    ta_binary64 value = state->values[--state->value_count], name = state->values[--state->value_count];
+    ta_binary64 receiver = state->values[--state->value_count];
+    ta_key key;
+    if (!ta_property_key(state, name, &key)) return false;
+    if (assign_name && !ta_name_new_function(state, value, name, 0)) return false;
+    ta_binary64 yes = ta_pack_value(TA_BOOLEAN, true);
+    ta_descriptor_input descriptor = {.fields = (1u << TA_DESC_GET) - 1u,
+        .values = {[TA_DESC_WRITABLE] = yes, [TA_DESC_ENUMERABLE] = yes, [TA_DESC_CONFIGURABLE] = yes, [TA_DESC_VALUE] = value}};
+    if (!ta_apply_descriptor(state, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, receiver, key, descriptor)) return false;
+    --state->value_count;
+    return true;
+}
+
 static bool ta_define_class_method(ta_tinyscript_invocation *state)
 {
     uint32_t flags = (uint32_t)ta_pop(state);
@@ -9812,6 +9851,13 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_SUPER_CONSTRUCTOR) return ta_super_constructor(invocation);
                 if (intrinsic == TA_INTRINSIC_BIND_SUPER || intrinsic == TA_INTRINSIC_DERIVED_RESULT)
                     return ta_derived_receiver(invocation, intrinsic == TA_INTRINSIC_BIND_SUPER);
+                if (intrinsic == TA_INTRINSIC_FUNCTION_NAME) {
+                    ta_binary64 name = invocation->values[--invocation->value_count];
+                    double ref = ta_pop(invocation);
+                    return ta_name_new_function(invocation, ta_pack_value(TA_FUNCTION, ref), name, 0) && ta_push(invocation, ref);
+                }
+                if (intrinsic == TA_INTRINSIC_FIELD_REGISTER) return ta_register_class_field(invocation);
+                if (intrinsic == TA_INTRINSIC_FIELD_DEFINE) return ta_define_public_field(invocation);
                 if (intrinsic == TA_INTRINSIC_CLASS_METHOD) return ta_define_class_method(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED || intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);

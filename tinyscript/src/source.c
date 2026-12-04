@@ -296,6 +296,7 @@ static uint32_t ta_inferred_name(tinyparse_tree_cursor_storage storage, const ti
         if (ta_equal(owner, ta_text("parenthesized_expression"))) continue;
         if (ta_equal(owner, ta_text("variable_declarator")) && ta_equal(role, ta_text("value"))) key = "name";
         else if (ta_equal(owner, ta_text("pair")) && ta_equal(role, ta_text("value"))) key = "key";
+        else if (ta_equal(owner, ta_text("field_definition")) && ta_equal(role, ta_text("value"))) key = "property";
         else if (ta_equal(owner, ta_text("assignment_expression")) && ta_equal(role, ta_text("right"))) key = "left";
         else return 0;
         break;
@@ -311,7 +312,7 @@ static uint32_t ta_inferred_name(tinyparse_tree_cursor_storage storage, const ti
     }
     if (lo == tokens->count) return 0;
     const ta_token *token = tokens->tokens + lo;
-    if (method || ta_equal(field, ta_text("key"))) {
+    if (method || ta_equal(field, ta_text("key")) || ta_equal(field, ta_text("property"))) {
         if (ta_equal(token->text, ta_text("[")) || token->kind == TA_LITERAL_NUMBER) return UINT32_MAX;
     }
     return token->source_end == end && (token->kind == TA_WORD || token->kind == TA_LITERAL_STRING) ? lo + 1 : 0;
@@ -341,6 +342,8 @@ static bool ta_scan_one(ta_scan_operation operation)
     uint32_t depth = 0, function_start = 0, function_end = 0, inferred_name = 0;
     uint32_t class_end = 0, class_body = 0, class_element_end = 0, strict_class_end = 0;
     bool class_declaration = false;
+    uint8_t class_element_kind = 0;
+    uint32_t field_value = 0, field_property = 0;
     uint8_t form = TA_FORM_NONE, type_fact = TA_TS_NONE;
     uint32_t type_start = 0, type_end = 0, scope_end = 0;
     bool has_types = false;
@@ -390,8 +393,29 @@ static bool ta_scan_one(ta_scan_operation operation)
         if (ta_equal(name, ta_text("method_definition")) || ta_equal(name, ta_text("field_definition")) ||
             ta_equal(name, ta_text("class_static_block"))) {
             tinyparse_tree_cursor_storage direct = storage;
-            if (ta_parent_is((tinyparse_tree_cursor *)&direct, tree, "class_body"))
+            if (ta_parent_is((tinyparse_tree_cursor *)&direct, tree, "class_body")) {
                 class_element_end = tinyparse_tree_cursor_end_byte(cursor);
+                bool block = ta_equal(name, ta_text("class_static_block"));
+                if (block || ta_equal(name, ta_text("field_definition"))) {
+                    direct = storage;
+                    tinyparse_tree_cursor *field = (tinyparse_tree_cursor *)&direct;
+                    class_element_kind = block ? TA_FIELD_BLOCK : TA_FIELD_INSTANCE;
+                    if (!block) {
+                        if (!tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){(const uint8_t *)"property", 8})) return false;
+                        field_property = tinyparse_tree_cursor_start_byte(field);
+                        direct = storage;
+                        if (tinyparse_tree_cursor_goto_first_child(field)) do {
+                            uint32_t begin = tinyparse_tree_cursor_start_byte(field), end = tinyparse_tree_cursor_end_byte(field);
+                            if (begin >= field_property) break;
+                            if (ta_equal((ta_bytes){text.data + begin, end - begin}, ta_text("static"))) class_element_kind = TA_FIELD_STATIC;
+                        } while (tinyparse_tree_cursor_goto_next_sibling(field));
+                    }
+                    direct = storage;
+                    ta_bytes role = block ? ta_text("body") : ta_text("value");
+                    if (tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){role.data, (uint32_t)role.length}))
+                        field_value = tinyparse_tree_cursor_start_byte(field);
+                }
+            }
         }
         uint8_t node = TA_FORM_NONE;
         if (ta_equal(name, ta_text("arrow_function"))) node = TA_FORM_ARROW;
@@ -541,7 +565,7 @@ static bool ta_scan_one(ta_scan_operation operation)
                 .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
                 .class_end = class_end, .class_declaration = class_declaration, .class_strict = start < strict_class_end,
-                .statement_end = class_element_end ? class_element_end : statement_end, .case_colon = case_colon, .declarator_end = class_end ? class_body : declarator_end, .function_start = function_start, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
+                .statement_end = class_element_end ? class_element_end : statement_end, .case_colon = class_element_kind ? field_value : case_colon, .class_element_kind = class_element_kind, .field_property = field_property, .declarator_end = class_end ? class_body : declarator_end, .function_start = function_start, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
             if (type_fact && start == type_start) {
                 has_types = has_types || type_fact == TA_TS_DECLARATION || type_fact == TA_TS_PARAMETERS;
                 if (type_fact == TA_TS_PARAMETERS) token->type_scope_end = scope_end;
@@ -559,6 +583,8 @@ static bool ta_scan_one(ta_scan_operation operation)
                 token->lexical = TA_LEXICAL_LET;
             class_end = class_body = class_element_end = 0;
             class_declaration = false;
+            class_element_kind = 0;
+            field_value = field_property = 0;
             statement_end = declarator_end = case_colon = 0;
             try_clauses = 0;
             function_var = false;
