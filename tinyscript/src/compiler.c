@@ -1517,6 +1517,8 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
         ta_token member = reader->source->tokens[reader->position + 2];
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
             if (!ta_is(builtin, ta_static_functions[i].owner) || !ta_is(member, ta_static_functions[i].member)) continue;
+            if (ta_static_functions[i].direct_lowering && reader->position + 3 < reader->source->count &&
+                ta_is(reader->source->tokens[reader->position + 3], "(")) break;
             ta_token path = {.kind = TA_WORD, .text = ta_text(ta_static_functions[i].path)};
             if (!ta_emit_string(reader, body, path)) return false;
             ta_call_intrinsic(body, TA_INTRINSIC_BUILTIN_FUNCTION);

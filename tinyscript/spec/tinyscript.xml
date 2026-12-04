@@ -366,6 +366,10 @@
     <member path="decodeURIComponent" status="partial" evidence="tests/uri.js">Decodes percent escapes including delimiters, checks every UTF-8 sequence and preserves unescaped UTF-16. Malformed input throws URIError. Input conversion uses the shared ToString implementation.</member>
     <member path="parseInt.leading_zero_strings_as_decimal" status="implemented" evidence="tests/numeric-globals.js">A missing radix selects decimal for an ordinary leading zero and hexadecimal for a 0x prefix.</member>
     <member path="BigInt.BigInt" status="partial" evidence="tests/conversions.js">Callable conversion from integral Numbers, integer strings, booleans and BigInts. Invalid numeric inputs throw RangeError and malformed integer strings throw SyntaxError.</member>
+    <member path="Number.isFinite" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
+    <member path="Number.isNaN" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
+    <member path="Number.isInteger" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
+    <member path="Number.isSafeInteger" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
     <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>

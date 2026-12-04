@@ -96,12 +96,12 @@
     <xsl:text>static const uint8_t ta_initial_globals[] = { 0</xsl:text>
     <xsl:for-each select="$global-functions"><xsl:value-of select="', TA_NATIVE_GLOBAL_' || upper-case(@name)"/></xsl:for-each>
     <xsl:text> };&#10;_Static_assert(TA_NATIVE_COUNT &lt;= 256, "native function name references");&#10;</xsl:text>
-    <xsl:text>static const struct { const char *path, *owner, *member; uint8_t id; } ta_static_functions[] = {&#10;    { "", "", "", 0 },&#10;</xsl:text>
+    <xsl:text>static const struct { const char *path, *owner, *member; uint8_t id; bool direct_lowering; } ta_static_functions[] = {&#10;    { "", "", "", 0, false },&#10;</xsl:text>
     <xsl:for-each select="$static-functions">
-      <xsl:value-of select="'    { &quot;' || @path || '&quot;, &quot;' || substring-before(@path, '.') || '&quot;, &quot;' || substring-after(@path, '.') || '&quot;, TA_NATIVE_STATIC_' || upper-case(translate(@path, '.', '_')) || ' },&#10;'"/>
+      <xsl:value-of select="'    { &quot;' || @path || '&quot;, &quot;' || substring-before(@path, '.') || '&quot;, &quot;' || substring-after(@path, '.') || '&quot;, TA_NATIVE_STATIC_' || upper-case(translate(@path, '.', '_')) || ', ' || (if (@path = /tinyscript/number-members/method[@implementation='predicate']/('Number.' || @name)) then 'true' else 'false') || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:for-each select="number-members/method[@implementation='global-alias']">
-      <xsl:value-of select="'    { &quot;Number.' || @name || '&quot;, &quot;Number&quot;, &quot;' || @name || '&quot;, TA_NATIVE_GLOBAL_' || upper-case(@name) || ' },&#10;'"/>
+      <xsl:value-of select="'    { &quot;Number.' || @name || '&quot;, &quot;Number&quot;, &quot;' || @name || '&quot;, TA_NATIVE_GLOBAL_' || upper-case(@name) || ', false },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>enum ta_well_known_id {&#10;</xsl:text>

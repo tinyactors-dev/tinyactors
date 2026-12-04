@@ -3586,6 +3586,20 @@ static bool ta_same_value(ta_tinyscript_invocation *state, ta_binary64 left, ta_
 static bool ta_text_number(ta_tinyscript_invocation *, ta_binary64, double *);
 static uint32_t ta_number_word(double);
 
+static bool ta_number_predicate(ta_binary64 value, uint32_t predicate)
+{
+    if (ta_tag_kind(value.bits) != TA_NUMBER) return false;
+    uint64_t magnitude = value.bits & (UINT64_MAX >> 1);
+    uint64_t infinity = UINT64_C(0x7ff0000000000000);
+    if (predicate == TA_NUMBER_ISFINITE) return magnitude < infinity;
+    if (predicate == TA_NUMBER_ISNAN) return magnitude > infinity;
+    unsigned exponent = (unsigned)(magnitude >> 52);
+    if (magnitude == 0) return true;
+    if (exponent < 1023 || exponent == 2047 || (predicate == TA_NUMBER_ISSAFEINTEGER && exponent >= 1076))
+        return false;
+    return exponent >= 1075 || (magnitude & ((UINT64_C(1) << (1075 - exponent)) - 1)) == 0;
+}
+
 static bool ta_numeric_argument(ta_tinyscript_invocation *state, ta_binary64 value, double *out)
 {
     uint8_t kind = ta_tag_kind(value.bits);
@@ -3669,6 +3683,16 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     }
     if (id == TA_NATIVE_PROPERTYISENUMERABLE) return ta_property_enumerable(state, receiver, arg);
     if (id == TA_NATIVE_STATIC_OBJECT_IS) return ta_same_value(state, arg, second);
+    switch (id) {
+        case TA_NATIVE_STATIC_NUMBER_ISFINITE:
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_number_predicate(arg, TA_NUMBER_ISFINITE)));
+        case TA_NATIVE_STATIC_NUMBER_ISNAN:
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_number_predicate(arg, TA_NUMBER_ISNAN)));
+        case TA_NATIVE_STATIC_NUMBER_ISINTEGER:
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_number_predicate(arg, TA_NUMBER_ISINTEGER)));
+        case TA_NATIVE_STATIC_NUMBER_ISSAFEINTEGER:
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_number_predicate(arg, TA_NUMBER_ISSAFEINTEGER)));
+    }
     if (id == TA_NATIVE_GLOBAL_ISFINITE || id == TA_NATIVE_GLOBAL_ISNAN ||
         id == TA_NATIVE_GLOBAL_PARSEFLOAT || id == TA_NATIVE_GLOBAL_PARSEINT)
         return ta_numeric_global(state, id, arg, second);
@@ -4610,20 +4634,11 @@ static bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrin
 
 static bool ta_value_predicate(ta_tinyscript_invocation *state)
 {
-    int32_t predicate = (int32_t)ta_pop(state);
+    uint32_t predicate = (uint32_t)(int32_t)ta_pop(state);
     ta_binary64 value = state->values[--state->value_count];
-    if (ta_tag_kind(value.bits) != TA_NUMBER) return ta_push(state, 0);
-    uint64_t magnitude = value.bits & (UINT64_MAX >> 1);
-    uint64_t infinity = UINT64_C(0x7ff0000000000000);
-    if (predicate == TA_NUMBER_ISFINITE) return ta_push(state, magnitude < infinity);
-    if (predicate == TA_NUMBER_ISNAN) return ta_push(state, magnitude > infinity);
-    if (predicate != TA_NUMBER_ISINTEGER && predicate != TA_NUMBER_ISSAFEINTEGER)
+    if (predicate >= sizeof ta_number_predicates / sizeof ta_number_predicates[0])
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    unsigned exponent = (unsigned)(magnitude >> 52);
-    if (magnitude == 0) return ta_push(state, 1);
-    if (exponent < 1023 || exponent == 2047 || (predicate == TA_NUMBER_ISSAFEINTEGER && exponent >= 1076))
-        return ta_push(state, 0);
-    return ta_push(state, exponent >= 1075 || (magnitude & ((UINT64_C(1) << (1075 - exponent)) - 1)) == 0);
+    return ta_push(state, ta_number_predicate(value, predicate));
 }
 
 static bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
