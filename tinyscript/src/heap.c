@@ -30,9 +30,15 @@ static void ta_mark_word(ta_heap_trace *trace, uint64_t bits)
  * integer in a live frame lane may conservatively retain a matching slot. */
 void ta_heap_root(ta_heap_trace *trace, ta_binary64 word)
 {
-    if (ta_tag_kind(word.bits) == TA_NUMBER)
+    if (ta_tag_kind(word.bits) == TA_NUMBER) {
         ta_mark_id(trace, word.number < 0 ? -word.number : word.number);
-    else ta_mark_word(trace, word.bits);
+        /* Boxing spans several WASM instructions. A pause after extend_i32_u
+         * sees the raw 32-bit handle before its JS tag has been attached. */
+        if (word.bits <= UINT32_MAX) {
+            uint32_t payload = (uint32_t)word.bits;
+            ta_mark_id(trace, payload <= INT32_MAX ? payload : 0u - payload);
+        }
+    } else ta_mark_word(trace, word.bits);
 }
 
 bool ta_heap_begin(ta_heap_trace *trace, ta_heap heap, ta_buffer scratch)

@@ -61,7 +61,8 @@ done
 echo 'export function main() { return Number("1.25e2"); }' > "$scratch/constant-number.js"
 "$binary" compile --out "$scratch/build/" "$scratch/constant-number.js"
 "$binary" disassemble "$scratch/build/constant-number.wasm" > "$scratch/constant-number.txt"
-test "$(grep '^func ' "$scratch/constant-number.txt")" = 'func 0 main'
+grep -q 'constructor_original' "$scratch/constant-number.txt"
+grep -q 'f64.const bits=0x405f400000000000' "$scratch/constant-number.txt"
 test "$("$binary" run "$scratch/build/constant-number.wasm")" = 125
 test "$("$binary" run tests/numbers.js)" = 0
 test "$("$binary" run tests/declaration-lists.js)" = 0

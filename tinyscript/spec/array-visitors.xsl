@@ -12,10 +12,10 @@
       'while (' || $within || ') {',
       'if (provided &amp;&amp; typeof option === &quot;number&quot;) {',
       'const span = numberSpan(list, index, ' || (if ($reverse) then 'true' else 'false') || ');',
-      'if (span &gt; 0) { let total = Number(option);',
+      'if (span &gt; 0) { let total = +option;',
       (if ($reverse) then 'const stop = index-span; while (index &gt; stop) {'
        else 'const end = index+span; const stop = end &lt; length ? end : length; while (index &lt; stop) {'),
-      'const element = Number(list[index]); total = numericReducer(total,element,index);', $step, '}',
+      'const element = +list[index]; total = numericReducer(total,element,index);', $step, '}',
       'option = total; continue; } }',
       'if (index in list) { const value = list[index];', visit, '}', $step,
       '}', finish, '}'), '&#10;')"/>

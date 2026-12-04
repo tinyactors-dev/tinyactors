@@ -158,7 +158,7 @@ typedef struct {
     bool saw_return;
     bool widen_result, widen_local;
     bool private_disabled, retry_private;
-    bool original_math, effectful;
+    bool original_intrinsics, effectful;
     bool library;
     uint32_t reducer; /* One-based proven scalar callback for the linked library body. */
     ta_bytes initializing;
@@ -1081,7 +1081,7 @@ static void ta_integer(ta_writer *writer, uint32_t number)
 static void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
 {
     ta_program *program = body->program;
-    if (body->original_math && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
+    if (body->original_intrinsics && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
     if (program->intrinsic_slots[intrinsic] == 0) {
         program->intrinsics[program->intrinsic_count++] = (uint8_t)intrinsic;
         program->intrinsic_slots[intrinsic] = (uint8_t)program->intrinsic_count;
@@ -1093,7 +1093,7 @@ static void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
  * direct call so discovering a later import never moves instruction spans. */
 static void ta_call_definition(ta_body *body, uint32_t function)
 {
-    if (body->original_math) body->effectful = true;
+    if (body->original_intrinsics) body->effectful = true;
     ta_call_site *call = ta_allocate(body->program->scratch, sizeof *call, _Alignof(ta_call_site));
     if (call == NULL) {
         body->writer.failed = true;
@@ -1748,19 +1748,21 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
         expression->types[expression->depth++] = result;
         return true;
     }
+    bool tagged_yield = operator.kind == TA_YIELD_EXPRESSION && expression->types[expression->depth - 1] != TA_NUMBER;
+    if (tagged_yield) ta_box_value(body, expression->types[expression->depth - 1]);
     for (uint32_t index = 0; index < operands; ++index)
-        if (expression->types[--expression->depth] != input)
+        if (expression->types[--expression->depth] != input && !tagged_yield)
             return ta_error(reader, "operand types are outside the scalar profile");
     bool comparison = operator.opcode >= TA_OP_F64_EQ && operator.opcode <= TA_OP_F64_GE;
     expression->types[expression->depth++] = comparison ? TA_BOOLEAN : TA_NUMBER;
     if (operator.kind == TA_YIELD_EXPRESSION) {
         ta_cleanup *cleanup = body->cleanup;
         if (cleanup == NULL) {
-            ta_call_intrinsic(body, TA_INTRINSIC_YIELD_NUMBER);
+            ta_call_intrinsic(body, tagged_yield ? TA_INTRINSIC_YIELD_VALUE : TA_INTRINSIC_YIELD_NUMBER);
         } else {
             /* NEXT carries the resume value out of the expression block.
              * Only a return or throw needs a pending record for cleanup. */
-            ta_call_intrinsic(body, TA_INTRINSIC_YIELD_GUARDED);
+            ta_call_intrinsic(body, tagged_yield ? TA_INTRINSIC_YIELD_GUARDED_VALUE : TA_INTRINSIC_YIELD_GUARDED);
             ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
             ta_write_byte(&body->writer, TA_OP_I32_EQZ);
             ta_index_instruction(&body->writer, TA_OP_BR_IF, 0);
@@ -2444,7 +2446,8 @@ static bool ta_global_read(ta_reader *reader, ta_body *body, ta_token name, bool
 {
     uint32_t offset;
     if (!ta_intern_string(reader, body, name, &offset, NULL)) return false;
-    if (body->program->script_entries) {
+    if (body->program->script_entries || ta_is(name, "Number") || ta_is(name, "BigInt") ||
+        ta_is(name, "String") || ta_is(name, "Object")) {
         ta_environment_op(body, offset, required ? TA_ENV_READ : TA_ENV_OPTIONAL);
         return true;
     }
@@ -2614,7 +2617,7 @@ static bool ta_update_token(ta_token token)
 
 static bool ta_widen_binding(ta_reader *reader, ta_body *body, const ta_binding *binding, const char *reason)
 {
-    if (!body->original_math && binding && binding->writable && !binding->cell && binding->declaration && binding->declaration != UINT32_MAX) {
+    if (!body->original_intrinsics && binding && binding->writable && !binding->cell && binding->declaration && binding->declaration != UINT32_MAX) {
         ta_token *declaration = &reader->source->tokens[binding->declaration - 1];
         if (!declaration->widened) {
             declaration->widened = true;
@@ -3000,12 +3003,6 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         return ta_array_factory(reader, body, expression);
     if (ta_take(reader, "new")) {
         ta_token name = ta_peek(reader);
-        if (direct_new && (ta_is(name, "Number") || ta_is(name, "BigInt") || ta_is(name, "String") || ta_is(name, "Object"))) {
-            ++reader->position;
-            uint8_t mode = ta_is(name, "Number") ? TA_BOX_NEW_NUMBER :
-                           ta_is(name, "BigInt") ? TA_BOX_NEW_BIGINT : ta_is(name, "String") ? TA_BOX_NEW_STRING : TA_BOX_TO_OBJECT;
-            return ta_object_conversion(reader, body, expression, mode);
-        }
         if (direct_new && ta_is(name, "WeakRef")) {
             ++reader->position;
             if (!ta_collection_types(reader, false)) return false;
@@ -3044,7 +3041,12 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         }
         return true;
     }
-    if (body->original_math && ta_is(token, "Math") && !ta_local(body, token.text) &&
+    if (body->original_intrinsics && !ta_pending_construct(expression) && (ta_is(token, "Number") || ta_is(token, "BigInt") || ta_is(token, "String")) &&
+        reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(") &&
+        !ta_local(body, token.text) && !ta_module_name(body->program, reader->source_index, token.text) &&
+        ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX)
+        return ta_read_builtin(reader, body, expression);
+    if (body->original_intrinsics && ta_is(token, "Math") && !ta_local(body, token.text) &&
         !ta_module_name(body->program, reader->source_index, token.text) &&
         ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX &&
         reader->source->count - reader->position >= 4 &&
@@ -3113,17 +3115,8 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             return true;
         }
         return ta_match_argument(reader, body, expression);
-    } else if ((ta_is(token, "Number") || ta_is(token, "String") || ta_is(token, "BigInt") || ta_is(token, "Object")) &&
-               !ta_local(body, token.text) && ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX &&
-               (reader->position + 1 == reader->source->count ||
-                (!ta_is(reader->source->tokens[reader->position + 1], ".") && !ta_is(reader->source->tokens[reader->position + 1], "(")))) {
-        if (!ta_global_read(reader, body, token, true)) return false;
-        ++reader->position;
-        expression->types[expression->depth++] = TA_DYNAMIC;
-        expression->wants_operand = false;
-        return true;
-    } else if ((ta_is(token, "Date") || ta_is(token, "JSON") || ta_is(token, "Number") ||
-                ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "Reflect") || ta_is(token, "Object") || ta_is(token, "Symbol") || ta_is(token, "String")) &&
+    } else if ((ta_is(token, "Date") || ta_is(token, "JSON") ||
+                ta_is(token, "Boolean") || ta_is(token, "Reflect") || ta_is(token, "Symbol")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
@@ -5179,7 +5172,7 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
     uint8_t expected = ta_annotation(reader, 0, NULL);
     const ta_token *shape = ta_declared_shape(reader, declaration, expected);
     bool inferred_local = writable && !expected;
-    if (inferred_local && !body->original_math && reader->source->tokens[declaration - 1].widened) expected = TA_DYNAMIC;
+    if (inferred_local && !body->original_intrinsics && reader->source->tokens[declaration - 1].widened) expected = TA_DYNAMIC;
     bool initialized = ta_take(reader, "=");
     if (!initialized && !writable) return ta_error(reader, "const requires an initializer");
     uint32_t start = reader->position;
@@ -5501,7 +5494,7 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
             /* A TypeScript annotation cannot constrain a replacement method
              * or a property read. Preserve the observed JavaScript result. */
             if (!body->function->infer_result &&
-                (type != TA_DYNAMIC || body->function->result_type == TA_VOID || body->function->generator))
+                (type != TA_DYNAMIC || body->function->result_type == TA_VOID))
                 return ta_error(reader, "return type mismatch");
             body->widen_result = true;
             return false;
@@ -6486,20 +6479,26 @@ static void ta_prepare_worker(ta_compilation *compilation, ta_program *p, uint32
 
 /* Keep the ordinary, writable-realm implementation as the fallback. A
  * numeric body which cannot call into guest or host code can check all its
- * Math callees at entry and keep loop locals in scalar WASM registers.
+ * intrinsic callees at entry and keep loop locals in scalar WASM registers.
  * The realm rejects host mutation during a running or fuel-paused call. */
-static void ta_version_math_kernel(ta_reader *reader, ta_body *generic, size_t start)
+static void ta_version_intrinsic_kernel(ta_reader *reader, ta_body *generic, size_t start)
 {
     const ta_function *fn = generic->function;
     if (fn->generator || fn->script || generic->lexical || fn->arguments_main || !generic->saw_return) return;
     for (uint32_t i = 0; i < fn->parameter_count; ++i)
         if (fn->parameter_types[i] != TA_NUMBER && fn->parameter_types[i] != TA_BOOLEAN) return;
     enum { methods = sizeof ta_math_methods / sizeof ta_math_methods[0] };
-    const ta_token *names[methods] = {0};
+    const ta_token *names[methods] = {0}, *conversions[TA_CTOR_COUNT] = {0};
     bool found = false;
-    for (uint32_t i = fn->body; i + 3 < fn->end; ++i) {
+    for (uint32_t i = fn->body; i + 1 < fn->end; ++i) {
         const ta_token *t = &reader->source->tokens[i];
         if (t->closure) return;
+        if (ta_is(t[1], "(")) {
+            unsigned slot = ta_is(t[0], "Number") ? TA_CTOR_NUMBER :
+                ta_is(t[0], "BigInt") ? TA_CTOR_BIGINT : ta_is(t[0], "String") ? TA_CTOR_STRING : 0;
+            if (slot) { conversions[slot] = t; found = true; }
+        }
+        if (i + 3 >= fn->end) continue;
         if (!ta_is(t[0], "Math") || !ta_is(t[1], ".") || !ta_is(t[3], "(")) continue;
         unsigned index = ta_math_method(t[2]);
         if (index < methods && ta_math_methods[index].kind != TA_MATH_HOST) {
@@ -6522,17 +6521,18 @@ static void ta_version_math_kernel(ta_reader *reader, ta_body *generic, size_t s
     bool had_exception = p->exception_tag, first = true;
     uint8_t assumptions[TA_MAX_FUNCTIONS];
     ta_copy(assumptions, p->assumed_results, sizeof assumptions);
-    for (unsigned i = 0; i < methods; ++i) {
-        if (!names[i]) continue;
+    for (unsigned i = 0; i < methods + TA_CTOR_COUNT; ++i) {
+        const ta_token *name = i < methods ? names[i] : conversions[i - methods];
+        if (!name) continue;
         uint32_t offset;
-        if (!ta_intern_string(&at, &fast, *names[i], &offset, NULL)) goto discard;
+        if (!ta_intern_string(&at, &fast, *name, &offset, NULL)) goto discard;
         ta_integer(&fast.writer, offset);
-        ta_call_intrinsic(&fast, TA_INTRINSIC_MATH_ORIGINAL);
+        ta_call_intrinsic(&fast, i < methods ? TA_INTRINSIC_MATH_ORIGINAL : TA_INTRINSIC_CONSTRUCTOR_ORIGINAL);
         if (!first) ta_write_byte(&fast.writer, TA_OP_I32_AND);
         first = false;
     }
     ta_empty_block(&fast.writer, TA_OP_IF);
-    fast.original_math = true;
+    fast.original_intrinsics = true;
     if (!ta_compile_body(&at, &fast) || fast.effectful || p->calls != mark.calls || fast.writer.failed ||
         p->code.data[p->code.length - 2] != TA_OP_UNREACHABLE) goto discard;
 
@@ -6610,7 +6610,7 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
             ta_reader reader = {compilation, source, function->source, function->body};
             ta_body body = {.function = function, .owner = entry->index, .program = program, .writer = {&program->code, false}};
             size_t start = program->code.length;
-            if (function->generator && ta_wasm_type(function->result_type) != function->result_type)
+            if (function->generator && function->result_type != TA_DYNAMIC && ta_wasm_type(function->result_type) != function->result_type)
                 return ta_error(&reader, "generator completion currently requires a scalar result");
             ta_emission_mark start_body = ta_mark_emission(&body);
             bool private_disabled = false;
@@ -6644,7 +6644,7 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
             uint8_t assumed = program->assumed_results[entry->index];
             if (assumed != 0 && assumed != function->result_type)
                 return ta_error(&reader, "recursive returns require a consistent representation");
-            ta_version_math_kernel(&reader, &body, start);
+            ta_version_intrinsic_kernel(&reader, &body, start);
             function->code = (ta_bytes){program->code.data + start, program->code.length - start};
             ta_prepare_worker(compilation, program, entry->index);
             active[entry->index] = false;
