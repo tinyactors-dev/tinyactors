@@ -122,6 +122,9 @@ return
   else if (some $module in $root/modules/module[@layer != 'generated'][matches(@path,'[.][ch]$')]
            satisfies exists(local:missing-include($module)))
     then error((), 'A local include is missing from its module dependency list')
+  else if (some $module in $root/modules/module[starts-with(@path, 'src/builtin')]
+           satisfies analyze-string(unparsed-text(string($module/@path)), '#include\s+"([^"]+)"')/*:match/*:group = ('runtime.h', 'heap.h'))
+    then error((), 'A built-in includes builtin.h, not the run loop''s or the heap''s own header')
   else if (not(deep-equal(sort($api), sort($public-functions)))) then error((), 'The C API inventory must match the public header')
   else if (not(deep-equal(sort($native-abi/@name ! string(.)), sort($native-names))) or
     (some $i in 1 to count($native-abi) satisfies xs:integer($native-abi[$i]/@id) != $i) or
