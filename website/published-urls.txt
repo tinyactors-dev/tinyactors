@@ -100,3 +100,6 @@
 /blog/
 /blog/workers/
 /guides/testing-recipes/
+/news/
+/news/feed.xml
+/blog/feed.xml

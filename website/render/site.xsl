@@ -51,8 +51,14 @@
   <!-- The site's other origin, which redirects to $origin: a namespace's
        URI may name it (site.xsd, site/@alias). -->
   <xsl:variable name="origins" select="$origin, $site/@alias/string()"/>
+  <!-- Another directory of posts, a URI ending in "/", whose posts join
+       the site's: the test's example post (test/news/), never a published
+       one. -->
+  <xsl:param name="posts" as="xs:string" select="''"/>
   <xsl:variable name="content-pages" as="element(s:page)*"
-                select="$site/s:pages/s:page ! doc(resolve-uri(@src, base-uri($site)))/s:page"/>
+                select="$site/s:pages/s:page ! doc(resolve-uri(@src, base-uri($site)))/s:page,
+                        ($site/s:pages/s:posts ! resolve-uri(@src, base-uri($site)), $posts[. != ''])
+                          ! sort(uri-collection(. || '?select=*.xml')) ! doc(.)/s:page"/>
   <xsl:variable name="commands" as="element(s:commands)?" select="($content-pages//s:commands)[1]"/>
   <xsl:variable name="cli-doc" as="element(cli)?" select="if (exists($commands) and $cli != '') then doc($cli)/cli else ()"/>
   <xsl:variable name="api-doc" as="element(apis)?" select="if ($api != '') then doc($api)/apis else ()"/>
@@ -94,7 +100,7 @@
     <xsl:call-template name="audiences"/>
     <xsl:call-template name="voices"/>
     <xsl:call-template name="feed"/>
-    <xsl:call-template name="posts-feed"/>
+    <xsl:call-template name="news-feed"/>
   </xsl:template>
 
   <!-- What the schema cannot check: names across documents. -->
@@ -149,16 +155,16 @@
         <xsl:message terminate="yes">site: {f:where(.)}: a link to the section "{@section}", which the page "{@to}" does not have</xsl:message>
       </xsl:if>
     </xsl:for-each>
-    <xsl:variable name="blog" select="$pages[.//s:posts]"/>
-    <xsl:if test="count($blog) gt 1 or count($pages//s:posts) gt 1">
-      <xsl:message terminate="yes">site: two blocks list the posts (&lt;posts/&gt;); one page, the blog, does</xsl:message>
+    <xsl:variable name="news" select="$pages[.//s:news]"/>
+    <xsl:if test="count($news) gt 1 or count($pages//s:news) gt 1">
+      <xsl:message terminate="yes">site: two blocks list the news (&lt;news&gt;); one page, the news, does</xsl:message>
     </xsl:if>
     <xsl:for-each select="f:posts()">
-      <xsl:if test="empty($blog)">
-        <xsl:message terminate="yes">site: {f:where(.)}: a post (a hero with &lt;published&gt;), and no page lists the posts (&lt;posts/&gt;)</xsl:message>
+      <xsl:if test="empty($news)">
+        <xsl:message terminate="yes">site: {f:where(.)}: a post (a hero with &lt;published&gt;), and no page lists the news (&lt;news&gt;)</xsl:message>
       </xsl:if>
-      <xsl:if test="not(starts-with(@path, $blog/@path)) or @path = $blog/@path">
-        <xsl:message terminate="yes">site: {f:where(.)}: a post served at {@path}, outside the blog's path {$blog/@path}</xsl:message>
+      <xsl:if test="not(starts-with(@path, $news/@path)) or @path = $news/@path">
+        <xsl:message terminate="yes">site: {f:where(.)}: a post served at {@path}, outside the news's path {$news/@path}</xsl:message>
       </xsl:if>
     </xsl:for-each>
     <xsl:variable name="audiences" select="$site/s:audiences/s:audience"/>
@@ -194,11 +200,23 @@
         <xsl:for-each select="f:feed-page(.)">
           <link rel="alternate" type="application/atom+xml" href="{f:feed-path(.)}" title="{normalize-space(s:title)}"/>
         </xsl:for-each>
-        <meta property="og:type" content="website"/>
+        <meta property="og:type" content="{if (s:hero/s:published) then 'article' else 'website'}"/>
         <meta property="og:site_name" content="{$site/s:name}"/>
         <meta property="og:title" content="{normalize-space(s:title)}"/>
         <meta property="og:description" content="{normalize-space(s:description)}"/>
         <meta property="og:url" content="{$origin}{@path}"/>
+        <xsl:for-each select="s:hero/s:published">
+          <meta property="article:published_time" content="{.}"/>
+        </xsl:for-each>
+        <!-- A post's share image (<share>): one of its images, with its alt. -->
+        <xsl:for-each select="s:share">
+          <xsl:variable name="image" select="(../descendant::s:image[@src = current()/@src])[1]"/>
+          <meta property="og:image" content="{$origin}{f:image-path(@src)}"/>
+          <meta property="og:image:alt" content="{normalize-space($image/@alt)}"/>
+          <meta name="twitter:card" content="summary_large_image"/>
+          <meta name="twitter:image" content="{$origin}{f:image-path(@src)}"/>
+          <meta name="twitter:image:alt" content="{normalize-space($image/@alt)}"/>
+        </xsl:for-each>
         <meta name="color-scheme" content="light dark"/>
         <!-- What the page is for, and whom (README.md, "Audiences and page kinds"). -->
         <xsl:for-each select="s:purpose">
@@ -505,7 +523,7 @@
        to it. -->
   <xsl:template match="s:author">
     <p class="hero__author">
-      <img src="{replace(@src, '^\.\./images/', '/assets/images/')}" alt="" width="48" height="48"/>
+      <img src="{f:image-path(@src)}" alt="" width="48" height="48"/>
       <a href="{@href}">{normalize-space(.)}</a>
       <xsl:apply-templates select="../s:published"/>
     </p>
@@ -516,18 +534,42 @@
     <time class="hero__date" datetime="{.}">{f:date(.)}</time>
   </xsl:template>
 
-  <!-- Every post, newest first: its headline linking to it, its date and
-       author, and its description. -->
-  <xsl:template match="s:posts">
-    <ol class="posts">
-      <xsl:for-each select="f:posts()">
-        <li class="posts__item">
-          <h2 class="posts__title"><a href="{@path}"><xsl:apply-templates select="s:hero/s:headline/node()"/></a></h2>
-          <p class="posts__meta"><time datetime="{s:hero/s:published}">{f:date(s:hero/s:published)}</time> · {normalize-space(s:hero/s:author)}</p>
-          <p class="posts__summary">{normalize-space(s:description)}</p>
+  <!-- The news, newest first: each post and each release, its kind's
+       word beside its date. A post links its page by its headline and
+       names its author; a release links its section on the changelog
+       page and quotes its summary's first paragraph. -->
+  <xsl:template match="s:news">
+    <xsl:variable name="news" select="."/>
+    <ol class="news">
+      <xsl:for-each select="f:news()">
+        <li class="news__item news__item--{?kind}">
+          <xsl:choose>
+            <xsl:when test="?kind = 'post'">
+              <xsl:variable name="post" select="?page"/>
+              <h2 class="news__title"><a href="{$post/@path}"><xsl:apply-templates select="$post/s:hero/s:headline/node()"/></a></h2>
+              <p class="news__meta"><span class="news__kind">{normalize-space($news/s:post)}</span> <time datetime="{?date}">{f:date(?date)}</time> · {normalize-space($post/s:hero/s:author)}</p>
+              <p class="news__summary">{normalize-space($post/s:description)}</p>
+            </xsl:when>
+            <xsl:otherwise>
+              <h2 class="news__title"><a href="{?href}">{?title}</a></h2>
+              <p class="news__meta"><span class="news__kind">{normalize-space($news/s:release)}</span> <time datetime="{?date}">{f:date(?date)}</time></p>
+              <xsl:if test="?summary"><p class="news__summary"><xsl:sequence select="f:inline(?summary)"/></p></xsl:if>
+            </xsl:otherwise>
+          </xsl:choose>
         </li>
       </xsl:for-each>
     </ol>
+  </xsl:template>
+
+  <!-- A post's picture, with what it shows as its alt, and its caption
+       under it. -->
+  <xsl:template match="s:image">
+    <figure class="image">
+      <img src="{f:image-path(@src)}" alt="{normalize-space(@alt)}" loading="lazy" decoding="async"/>
+      <xsl:for-each select="s:caption">
+        <figcaption class="image__caption"><xsl:apply-templates/></figcaption>
+      </xsl:for-each>
+    </figure>
   </xsl:template>
 
   <!-- ===================================================== audiences -->
@@ -1544,14 +1586,16 @@
     </xsl:if>
   </xsl:template>
 
-  <!-- The blog's Atom feed (RFC 4287), beside the page that lists the
-       posts ("/blog/" as /blog/feed.xml), which links it in its head, as
-       every post does: an entry per post, newest first, its link the post,
-       its author the post's and its summary the post's description. -->
-  <xsl:template name="posts-feed">
-    <xsl:variable name="page" select="$pages[.//s:posts][1]"/>
-    <xsl:variable name="posts" select="f:posts()"/>
+  <!-- The news's Atom feed (RFC 4287), beside the page that lists the
+       news ("/news/" as /news/feed.xml), which links it in its head, as
+       every post does: an entry per post and per release, newest first. A
+       post's links the post, its author the post's, its summary the post's
+       description; a release's links its section on the changelog page,
+       its summary the first paragraph of the release's summary. -->
+  <xsl:template name="news-feed">
+    <xsl:variable name="page" select="$pages[.//s:news][1]"/>
     <xsl:if test="exists($page)">
+      <xsl:variable name="entries" select="f:news()"/>
       <xsl:result-document href="{substring(f:feed-path($page), 2)}" method="xml" indent="yes">
         <feed xmlns="http://www.w3.org/2005/Atom">
           <title>{normalize-space($page/s:title)}</title>
@@ -1559,23 +1603,82 @@
           <id>{$origin}{f:feed-path($page)}</id>
           <link rel="self" type="application/atom+xml" href="{$origin}{f:feed-path($page)}"/>
           <link rel="alternate" type="text/html" href="{$origin}{$page/@path}"/>
-          <updated>{($posts[1]/s:hero/s:published, f:lastmod($page), '2026-01-01')[1]}T00:00:00Z</updated>
+          <updated>{($entries[1]?date, f:lastmod($page), '2026-01-01')[1]}T00:00:00Z</updated>
           <author><name>{normalize-space($site/s:name)}</name></author>
-          <xsl:for-each select="$posts">
-            <entry>
-              <title>{normalize-space(s:title)}</title>
-              <id>{$origin}{@path}</id>
-              <link rel="alternate" type="text/html" href="{$origin}{@path}"/>
-              <published>{s:hero/s:published}T00:00:00Z</published>
-              <updated>{s:hero/s:published}T00:00:00Z</updated>
-              <author><name>{normalize-space(s:hero/s:author)}</name><uri>{s:hero/s:author/@href}</uri></author>
-              <summary>{normalize-space(s:description)}</summary>
-            </entry>
+          <xsl:for-each select="$entries">
+            <xsl:choose>
+              <xsl:when test="?kind = 'post'">
+                <xsl:variable name="post" select="?page"/>
+                <entry>
+                  <title>{normalize-space($post/s:title)}</title>
+                  <id>{$origin}{$post/@path}</id>
+                  <link rel="alternate" type="text/html" href="{$origin}{$post/@path}"/>
+                  <published>{?date}T00:00:00Z</published>
+                  <updated>{?date}T00:00:00Z</updated>
+                  <author><name>{normalize-space($post/s:hero/s:author)}</name><uri>{$post/s:hero/s:author/@href}</uri></author>
+                  <category term="post" label="{normalize-space($page//s:news/s:post)}"/>
+                  <summary>{normalize-space($post/s:description)}</summary>
+                </entry>
+              </xsl:when>
+              <xsl:otherwise>
+                <entry>
+                  <title>{?title}</title>
+                  <id>{$origin}{?href}</id>
+                  <link rel="alternate" type="text/html" href="{$origin}{?href}"/>
+                  <published>{?date}T00:00:00Z</published>
+                  <updated>{?date}T00:00:00Z</updated>
+                  <category term="release" label="{normalize-space($page//s:news/s:release)}"/>
+                  <summary type="html">{serialize(f:inline(string(?summary)), map { 'method': 'html' })}</summary>
+                </entry>
+              </xsl:otherwise>
+            </xsl:choose>
           </xsl:for-each>
         </feed>
       </xsl:result-document>
     </xsl:if>
   </xsl:template>
+
+  <!-- The news, newest first, as maps: a post's {kind: 'post', date,
+       page}, a release's {kind: 'release', date, title, href, summary},
+       one per release of each changelog of site.xml's packages (packages
+       that share a changelog, @tinyactors/node and @tinyactors/wasm, share
+       its entries: "@tinyactors/node and @tinyactors/wasm 0.5.0"), its
+       href the release on the changelog page (the first package's), its
+       summary the first paragraph of the release's hand-written part. On
+       one day, posts come first, then releases in the packages' order. -->
+  <xsl:function name="f:news" as="map(*)*" cache="yes">
+    <xsl:variable name="changelog" select="$pages[.//s:changelog][1]"/>
+    <xsl:variable name="entries" as="map(*)*">
+      <xsl:for-each select="f:posts()">
+        <xsl:sequence select="map { 'kind': 'post', 'date': string(s:hero/s:published), 'page': . }"/>
+      </xsl:for-each>
+      <xsl:if test="exists($changelog)">
+        <xsl:for-each-group select="$site/s:packages/s:package" group-by="@changelog">
+          <xsl:variable name="packages" select="current-group()"/>
+          <xsl:for-each select="f:releases($packages[1])">
+            <xsl:sequence select="map {
+              'kind': 'release',
+              'date': ?date,
+              'title': string-join($packages ! normalize-space(.), ' and ') || ' ' || ?version,
+              'href': $changelog/@path || '#' || $packages[1]/@id || '-' || translate(?version, '.', '-'),
+              'summary': (?lines[normalize-space()][not(matches(., '^(#|- |&lt;!--)'))])[1]
+            }"/>
+          </xsl:for-each>
+        </xsl:for-each-group>
+      </xsl:if>
+    </xsl:variable>
+    <xsl:perform-sort select="$entries">
+      <xsl:sort select="?date" order="descending"/>
+    </xsl:perform-sort>
+  </xsl:function>
+
+  <!-- Where the build serves an image of content/images/ ("../images/x.jpg"
+       from a page, "../images/news/name/x.png" from a post): under
+       /assets/images/. -->
+  <xsl:function name="f:image-path" as="xs:string">
+    <xsl:param name="src" as="xs:string"/>
+    <xsl:sequence select="replace($src, '^(\.\./)+images/', '/assets/images/')"/>
+  </xsl:function>
 
   <!-- The site's posts (each page whose hero has a published date),
        newest first. -->
@@ -1584,11 +1687,11 @@
   </xsl:function>
 
   <!-- The page whose feed a page links in its head: its own, for the page
-       of the changelogs or of the posts; the blog's, for a post. -->
+       of the changelogs or of the news; the news's, for a post. -->
   <xsl:function name="f:feed-page" as="element(s:page)?">
     <xsl:param name="page" as="element(s:page)"/>
-    <xsl:sequence select="if ($page//(s:changelog, s:posts)) then $page
-                          else if ($page/s:hero/s:published) then $pages[.//s:posts][1]
+    <xsl:sequence select="if ($page//(s:changelog, s:news)) then $page
+                          else if ($page/s:hero/s:published) then $pages[.//s:news][1]
                           else ()"/>
   </xsl:function>
 

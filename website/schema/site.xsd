@@ -54,6 +54,23 @@
                   </xs:attribute>
                 </xs:complexType>
               </xs:element>
+              <xs:element name="posts" minOccurs="0">
+                <xs:annotation><xs:documentation>
+                  A directory of posts (`src`, relative to site.xml, ending
+                  in "/": "news/"): every `*.xml` file in it is a page, a
+                  post (its hero has `published`), served at the path it
+                  names, in the order of the files' names. A post is added
+                  by writing its file there; site.xml does not list it. The
+                  directory must exist, empty or not.
+                </xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="src" use="required">
+                    <xs:simpleType>
+                      <xs:restriction base="path"><xs:pattern value="[a-z0-9-]+/"/></xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
             </xs:sequence>
           </xs:complexType>
         </xs:element>
@@ -489,6 +506,7 @@
           <xs:annotation><xs:documentation>One or two sentences for search results, link previews and llms.txt.</xs:documentation></xs:annotation>
         </xs:element>
         <xs:element ref="purpose" minOccurs="0"/>
+        <xs:element ref="share" minOccurs="0"/>
         <xs:choice>
           <xs:sequence>
             <xs:element ref="hero"/>
@@ -514,6 +532,21 @@
       <xs:assert test="(: a problem opens a section of an explanation page, right under its heading :) not(.//problem) or (purpose/@kind = 'explanation' and (every $p in .//problem satisfies $p/preceding-sibling::*[1][self::heading]))"/>
       <xs:assert test="(: every page but the 404 declares its purpose :) exists(purpose) or @path = '/404'"/>
       <xs:assert test="(: a section's kind differs from its page's :) every $kind in section/@kind satisfies $kind != string(purpose/@kind)"/>
+      <xs:assert test="(: an image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(.//image) or (hero/published and (every $i in .//image satisfies matches($i/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$')))"/>
+      <xs:assert test="(: a post's share image is one of the images it shows :) not(share) or share/@src = .//image/@src"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="share">
+    <xs:annotation><xs:documentation>
+      The picture a link to the page shows when it is shared (its
+      `og:image` and its large Twitter card): `src` names one of the
+      page's own `image` blocks, whose `alt` it takes. Only a post has
+      images, so only a post has one; a page without it is shared with
+      its title and description alone.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="src" type="path" use="required"/>
     </xs:complexType>
   </xs:element>
 
@@ -611,9 +644,10 @@
       announcement or an essay with a named author (the hero's `author`,
       which a post must have) and a date, in the voice of its kind (an
       explanation's "we" for what the maintainers built, tried or
-      measured). A post is served under the path of the page that lists
-      the posts (`posts`, the blog: "/blog/name/"), which lists it by this
-      date and puts it in the blog's Atom feed.
+      measured). A post is a file of site.xml's directory of posts
+      (content/news/NAME.xml), served under the path of the page that
+      lists the news (`news`: "/news/NAME/"), which lists it by this date
+      and puts it in the news's Atom feed.
     </xs:documentation></xs:annotation>
   </xs:element>
 
@@ -669,15 +703,27 @@
     </xs:complexType>
   </xs:element>
 
-  <xs:element name="posts">
+  <xs:element name="news">
     <xs:annotation><xs:documentation>
-      Every post of the site (each page whose hero has a `published` date),
-      newest first: its headline linking to it, its date, its author and its
-      description. One page holds it, the blog; the build writes that page's
-      Atom feed beside it ("/blog/" as /blog/feed.xml), an entry per post,
-      and the blog and every post link the feed in their head.
+      The news, newest first, in two kinds of entry, each marked with its
+      kind: every post of the site (each page whose hero has a `published`
+      date: its headline linking to it, its date, its author and its
+      description), and every release of each changelog of site.xml's
+      `packages` (its packages' names and version, its date and the first
+      paragraph of its summary, linking to the release on the page that
+      holds the changelogs). Nobody writes a release's entry: the build
+      reads it from the changelog. `post` and `release` are the words that
+      mark each kind ("Post", "Release"). One page holds it; the build
+      writes that page's Atom feed beside it ("/news/" as /news/feed.xml),
+      an entry per post and per release, and the page and every post link
+      the feed in their head.
     </xs:documentation></xs:annotation>
-    <xs:complexType/>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="post" type="plain"/>
+        <xs:element name="release" type="plain"/>
+      </xs:sequence>
+    </xs:complexType>
   </xs:element>
 
   <xs:element name="section">
@@ -737,7 +783,8 @@
       <xs:element ref="drawing"/>
       <xs:element ref="playground"/>
       <xs:element ref="changelog"/>
-      <xs:element ref="posts"/>
+      <xs:element ref="news"/>
+      <xs:element ref="image"/>
       <xs:element ref="features"/>
       <xs:element ref="commands"/>
       <xs:element ref="api"/>
@@ -778,6 +825,26 @@
       </xs:sequence>
       <xs:attribute name="src" type="path" use="required"/>
       <xs:assert test="(: a drawing from content/images :) matches(@src, '^\.\./images/[a-z0-9-]+\.svg$')"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="image">
+    <xs:annotation><xs:documentation>
+      A picture in a post: a screenshot, a photograph, a chart someone
+      drew. `src` is a PNG, JPEG or WebP file of the post's own directory,
+      content/images/news/NAME/ for the post content/news/NAME.xml
+      (served at /assets/images/news/NAME/), and `alt` says what it shows,
+      for a reader who cannot see it, for the page's Markdown and for the
+      share card. `caption`, when there is one, is shown under it. Only a
+      post has images (the page's assertion); a drawing of the site's own
+      is a `figure`.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="caption" type="inline" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="src" type="path" use="required"/>
+      <xs:attribute name="alt" type="plain-attribute" use="required"/>
     </xs:complexType>
   </xs:element>
 

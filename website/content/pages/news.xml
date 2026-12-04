@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="news" path="/news/">
+  <title>tinyactors news</title>
+  <description>Every release of tinyactors, with what changed, and posts from its maintainers on what they built, tried and measured, newest first.</description>
+  <purpose kind="reference" for="tech-lead agent-platform workflow-tester"/>
+
+  <reference>
+    <headline>News</headline>
+    <p>Every release of tinyactors, with what changed in it, and the maintainers' posts, newest first. The <link href="https://tinyactors.dev/news/feed.xml">Atom feed</link> has every entry.</p>
+    <news>
+      <post>Post</post>
+      <release>Release</release>
+    </news>
+  </reference>
+</page>

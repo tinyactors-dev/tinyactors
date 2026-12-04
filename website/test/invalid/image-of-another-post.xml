@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A post's images are its own, from content/images/news/<its name>/. expect: cvc-assertion: element 'Q{https://www.tinyactors.dev/ns/site}page' breaks the assertion '(: an image is a post's -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="t" path="/news/t/"><title>T</title><description>A test page.</description><purpose kind="explanation" for="a"/><hero><headline>T</headline><lede>Lede.</lede><author src="../images/dhamidi.jpg" href="https://github.com/dhamidi">Dario Hamidi</author><published>2026-12-04</published></hero><section id="s"><heading>S</heading><image src="../images/news/other/screen.png" alt="A screen."/></section></page>

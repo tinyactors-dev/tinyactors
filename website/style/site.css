@@ -827,14 +827,22 @@ html:has(> #tinyactors-copywriter) .app { --app-inset-start: 68px; --app-inset-b
 .hero__author a { color: var(--fg-1); }
 .hero__date { color: var(--fg-3); }
 
-/* The blog's posts, newest first: each a headline, its date and author,
-   and its description. */
-.posts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-8); max-width: 44rem; }
-.posts__title { font: var(--type-h3); margin: 0; }
-.posts__title a { color: var(--fg-1); text-decoration: none; }
-.posts__title a:hover { text-decoration: underline; }
-.posts__meta { margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--fg-3); }
-.posts__summary { margin: var(--space-3) 0 0; font: var(--type-body); color: var(--fg-2); }
+/* The news, newest first: each a headline, its kind beside its date
+   (and a post's author), and its description or a release's summary. */
+.news { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-8); max-width: 44rem; }
+.news__title { font: var(--type-h3); margin: 0; }
+.news__title a { color: var(--fg-1); text-decoration: none; }
+.news__title a:hover { text-decoration: underline; }
+.news__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--fg-3); }
+.news__kind { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--radius-1); font: 500 11px/1 var(--font-mono); letter-spacing: .02em; text-transform: uppercase; color: var(--fg-2); background: var(--surface-2); }
+.news__item--post .news__kind { color: var(--accent-fg); background: var(--accent-subtle); }
+.news__summary { margin: var(--space-3) 0 0; font: var(--type-body); color: var(--fg-2); }
+.news__summary code { font-size: .9em; }
+
+/* A post's picture: as wide as the prose, its caption under it. */
+.image { margin: 0; display: grid; gap: var(--space-2); max-width: var(--prose-max); }
+.image img { display: block; width: 100%; height: auto; border: 1px solid var(--border-1); border-radius: var(--radius-2); }
+.image__caption { font: var(--type-body-sm); color: var(--fg-2); }
 
 /* The live chat (examples/chat-live/page.mjs): a window laid out and
    coloured as team chat clients are (an aubergine frame holding a top bar

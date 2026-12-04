@@ -397,11 +397,23 @@
     <xsl:sequence select="string-join($blocks, $blank)"/>
   </xsl:template>
 
-  <!-- Every post, newest first, as the HTML lists them: the headline
-       linking to its Markdown, the date and author, the description. -->
-  <xsl:template match="s:posts" mode="md" as="xs:string">
-    <xsl:sequence select="string-join(f:posts() ! ('- [' || f:md-inline(s:hero/s:headline) || '](' || $origin || f:md-path(@path) || '), '
-                            || f:date(s:hero/s:published) || ', ' || normalize-space(s:hero/s:author) || ': ' || normalize-space(s:description)), $nl)"/>
+  <!-- The news, newest first, as the HTML lists them: each entry's kind,
+       its title linking to it (a post's Markdown, a release's section on
+       the changelog page), its date, a post's author and description, a
+       release's summary. -->
+  <xsl:template match="s:news" mode="md" as="xs:string">
+    <xsl:variable name="news" select="."/>
+    <xsl:sequence select="string-join(f:news() ! (
+      if (?kind = 'post')
+      then '- ' || normalize-space($news/s:post) || ': [' || f:md-inline(?page/s:hero/s:headline) || '](' || $origin || f:md-path(?page/@path) || '), '
+           || f:date(?date) || ', ' || normalize-space(?page/s:hero/s:author) || ': ' || normalize-space(?page/s:description)
+      else '- ' || normalize-space($news/s:release) || ': [' || ?title || '](' || $origin || ?href || '), ' || f:date(?date)
+           || (?summary ! (': ' || normalize-space(.)))), $nl)"/>
+  </xsl:template>
+
+  <!-- A post's picture, as Markdown's image with its alt, then its caption. -->
+  <xsl:template match="s:image" mode="md" as="xs:string">
+    <xsl:sequence select="string-join(('![' || normalize-space(@alt) || '](' || $origin || f:image-path(@src) || ')', s:caption ! f:md-inline(.)), $blank)"/>
   </xsl:template>
 
   <!-- The command's commands: its usage, then each command, as the HTML. -->

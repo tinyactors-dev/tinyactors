@@ -24,6 +24,8 @@ content and runs the stylesheet. Node.js runs the examples and wrangler.
 |---|---|
 | `content/site.xml` | the site: its name, its audiences, navigation, the pages in order, the footer |
 | `content/pages/*.xml` | one page each: a hero, then sections of prose, lists, code, claims and actions |
+| `content/news/*.xml` | the posts of `/news/`, one page each, served at `/news/<name>/`; site.xml lists the directory (`<posts src="news/"/>`), not each post. What a post is, element by element, as the Markdown converter of tinyactors-support writes it: [`docs/news-markdown.md`](docs/news-markdown.md) |
+| `content/images/` | the content's images, served at `/assets/images/`: drawings (`figure`), authors' portraits, and each post's images in `news/<name>/` |
 | `content/guides/*.xml` | the guides, one page each, served at `/guides/<name>/`; their examples run in `examples/guides` against the published packages |
 | `schema/site.xsd` | what content may say, as XSD 1.1: every element is documented there |
 | `schema/audience.xsd` | the published format of an audience file, `/audiences/audience.xsd` ("Audiences and page kinds") |
@@ -69,7 +71,9 @@ Beside the pages the build writes what machines read: `sitemap.xml`,
 each page's `<lastmod>` the date of the last commit that touched its
 content file (`build/dates.xml`; in a shallow clone a file older than
 its first commit gets that commit's date); `/changelog/feed.xml`, the
-changelog as Atom; a page at each XML namespace of the site (named under
+changelog as Atom; `/news/feed.xml`, the news as Atom: an entry per post
+and per release of each changelog (the build reads the releases from the
+changelogs: nobody writes them); a page at each XML namespace of the site (named under
 www.tinyactors.dev, `site.xml`'s `alias`, which redirects to the origin
 with the path kept, so each page is served at its URI's path on
 tinyactors.dev:

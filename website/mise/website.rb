@@ -105,8 +105,9 @@ module Website
     [out, status.success?]
   end
 
-  # The content's documents: the site, then its pages, its guides and its posts.
-  def documents = [CONTENT.join('site.xml'), *CONTENT.glob('pages/*.xml').sort, *CONTENT.glob('guides/*.xml').sort, *CONTENT.glob('posts/*.xml').sort]
+  # The content's documents: the site, then its pages, its guides and its
+  # posts (content/news/, site.xml's <posts src="news/">).
+  def documents = [CONTENT.join('site.xml'), *CONTENT.glob('pages/*.xml').sort, *CONTENT.glob('guides/*.xml').sort, *CONTENT.glob('news/*.xml').sort]
 
   # The cold reads of the pages' copy (mise run copy:read): one line a read,
   # "<content file> <hash of its words> <date> <model> <result>", the result
@@ -191,7 +192,11 @@ module Website
     '/cli/snapshots/' => '/cli/guides/snapshots/',
     '/cli/run.schema.json' => '/cli/commands/run.schema.json',
     # the blog's first post, removed: the guide it summarized
-    '/blog/workers/' => '/guides/workers/'
+    '/blog/workers/' => '/guides/workers/',
+    # the blog became the news (docs/adr/0023), with its feed
+    '/blog/' => '/news/',
+    '/blog' => '/news/',
+    '/blog/feed.xml' => '/news/feed.xml'
   }.freeze
 
   # _redirects (Cloudflare's static assets read it): MOVED, each
@@ -201,6 +206,11 @@ module Website
   # applies _redirects first, whether or not an asset matches).
   def redirects!(commands)
     moved = MOVED.merge(commands.to_h { |command| ["/cli/#{command}/", "/cli/commands/#{command}/"] })
+    # A post taken off the site (its file removed) leaves its path in
+    # published-urls.txt: it lands on the news.
+    news = CONTENT.join('pages/news.xml').file? && CONTENT.join('pages/news.xml').read[/<page\b[^>]*\bpath="([^"]+)"/, 1]
+    gone = news ? (published_paths.grep(%r{\A#{Regexp.escape(news)}[a-z0-9-]+/\z}) - sitemap_paths).to_h { |path| [path, news] } : {}
+    moved = moved.merge(gone)
     slashless = sitemap_paths.select { |path| path.end_with?('/') && path != '/' }.to_h { |path| [path.delete_suffix('/'), path] }
     SITE.join('_redirects').write(moved.merge(slashless) { |from| fail!("_redirects: #{from} is both moved and a page") }
                                        .map { |from, to| "#{from} #{to} 301\n" }.join)
@@ -280,7 +290,8 @@ module Website
     # The API references are made from the packages the examples pin (mise/api.rb).
     api = API.packages.empty? ? [] : ["--param=api=#{API.capture!.to_path}"]
     dates!
-    run('sxml', 'transform', "--result-directory=#{SITE}", "--param=version=#{version}", "--param=dates=#{DATES}", *cli, *api, STYLESHEET, CONTENT.join('site.xml'))
+    @transform = ["--param=version=#{version}", "--param=dates=#{DATES}", *cli, *api]
+    transform!(SITE)
     CLI.serve!(SITE) unless cli.empty?
     redirects!(cli.empty? ? [] : CLI.commands)
     schemas!
@@ -293,6 +304,16 @@ module Website
     live!
     copywriter!
     puts "website: built #{SITE.relative_path_from(ROOT)} (#{SITE.glob('**/*').count(&:file?)} files)"
+  end
+
+  # The stylesheet over content/site.xml into `directory`, with the
+  # parameters build! gave it (so after build!); `posts` is another
+  # directory of posts whose pages join the site's: mise run test builds
+  # the example post of test/news/ so, into a directory of its own.
+  def transform!(directory, posts: nil)
+    fail!('transform! runs after build!') unless @transform
+    extra = posts ? ["--param=posts=file://#{posts.expand_path.to_s.chomp('/')}/"] : []
+    run('sxml', 'transform', "--result-directory=#{directory}", *@transform, *extra, STYLESHEET, CONTENT.join('site.xml'))
   end
 
   # The needs report (render/needs.xq) into build/needs.json, not
@@ -369,7 +390,7 @@ module Website
         Content-Type: text/plain; charset=utf-8
       /changelog/feed.xml
         Content-Type: application/atom+xml; charset=utf-8
-      /blog/feed.xml
+      /news/feed.xml
         Content-Type: application/atom+xml; charset=utf-8
     HEADERS
   end
