@@ -17,12 +17,12 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 | Branching reconnect policy | 206,451,121 | 328,454,104 | 576,553,938 | 37.1% |
 | Clamp a retry deadline with Math.min/max | 28,398,946 | 95,503,891 | 155,639,725 | 70.3% |
 | Resume a generator 10,000 times and cancel through a yielding finalizer | 6,461,238 | 20,180,006 | 24,810,932 | 68.0% |
-| Append status lines and branch from a saved header | 2,031,700 | 2,601,207 | 3,445,453 | 21.9% |
-| Deduplicate message IDs within each batch | 32,593,949 | 35,740,038 | 93,969,284 | 8.8% |
-| Track the last offset for each of 64 partitions | 9,137,574 | 13,125,404 | 39,035,131 | 30.4% |
+| Append status lines and branch from a saved header | 2,019,397 | 2,601,207 | 3,445,453 | 22.4% |
+| Deduplicate message IDs within each batch | 32,593,949 | 35,740,038 | 93,969,290 | 8.8% |
+| Track the last offset for each of 64 partitions | 9,131,174 | 13,125,404 | 39,035,131 | 30.4% |
 | Maintain a rolling total in a 16-sample latency buffer | 6,789,987 | 8,699,925 | 15,294,250 | 22.0% |
-| Sum pending counts across live partition records | 5,770,585 | 8,454,660 | 11,364,454 | 31.7% |
-| Read inherited and overridden session retry delays | 7,286,543 | 7,929,299 | 13,001,214 | 8.1% |
+| Sum pending counts across live partition records | 5,744,321 | 8,454,660 | 11,364,454 | 32.1% |
+| Read inherited and overridden session retry delays | 7,286,519 | 7,929,299 | 13,001,214 | 8.1% |
 
 ## Reproduce
 

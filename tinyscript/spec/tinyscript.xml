@@ -162,7 +162,7 @@
     <feature name="Proxy" area="built-in" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
     <feature name="RangeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Reflect" area="built-in" status="planned">Expose the standard reflective operations over the same object internal methods used by Proxy.</feature>
+    <feature name="Reflect" area="built-in" status="partial">Reflect.ownKeys enumerates supported objects in ECMAScript property order. Additional internal methods and Proxy remain in scope.</feature>
     <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
     <feature name="Set" area="built-in" status="partial">Construction accepts null, undefined, another built-in Set, or a string iterated by Unicode code point. Membership uses SameValueZero in add, has and delete. Size and clear track live entries. Set objects have invocation-local identity. Keys, values and entries are live through compaction. User-defined iterables, set algebra and subclasses remain open.</feature>
     <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
@@ -347,6 +347,7 @@
     <review owner="String"/>
     <review owner="Symbol"/>
     <review owner="Object"/>
+    <review owner="Reflect"/>
     <member path="BigInt.BigInt" status="partial" evidence="tests/conversions.js">Callable conversion from integral Numbers, integer strings, booleans and BigInts. Invalid inputs trap.</member>
     <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
@@ -356,6 +357,12 @@
     <member path="Object.valueOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.hasOwnProperty" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.isPrototypeOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
+    <member path="Object.keys" status="partial" evidence="tests/own-keys.ts">Returns enumerable own string keys in property order.</member>
+    <member path="Object.values" status="partial" evidence="tests/own-keys.ts">Reads enumerable own string-keyed values in property order.</member>
+    <member path="Object.entries" status="partial" evidence="tests/own-keys.ts">Creates a fresh key/value array for each enumerable own string key.</member>
+    <member path="Object.getOwnPropertyNames" status="partial" evidence="tests/own-keys.ts">Includes non-enumerable own string keys such as array length.</member>
+    <member path="Object.getOwnPropertySymbols" status="partial" evidence="tests/own-keys.ts">Returns only own symbol keys in creation order.</member>
+    <member path="Reflect.ownKeys" status="partial" evidence="tests/own-keys.ts">Returns indices, other string keys and symbols, including non-enumerable own properties. Primitive receivers trap.</member>
     <member path="Object.create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null or ordinary-object prototype. The descriptors argument currently accepts only undefined.</member>
     <member path="Object.setPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Replaces an ordinary-object prototype and checks for cycles.</member>
     <member path="Object.getPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the ordinary object or null at the head of the prototype chain.</member>
@@ -732,6 +739,12 @@
     <intrinsic id="97" name="object_literal_proto" type="record-init" extension="object"/>
     <intrinsic id="98" name="property_name" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="99" name="call_native" type="three-values" extension="object"/>
+    <intrinsic id="100" name="object_keys" type="value-to-test" extension="object"/>
+    <intrinsic id="101" name="object_values" type="value-to-test" extension="object"/>
+    <intrinsic id="102" name="object_entries" type="value-to-test" extension="object"/>
+    <intrinsic id="103" name="object_names" type="value-to-test" extension="object"/>
+    <intrinsic id="104" name="object_symbols" type="value-to-test" extension="object"/>
+    <intrinsic id="105" name="reflect_keys" type="value-to-test" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

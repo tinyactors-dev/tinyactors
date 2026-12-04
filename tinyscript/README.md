@@ -98,6 +98,11 @@ default prototype supplies `toString`, `valueOf`, `hasOwnProperty` and
 A literal such as `{ __proto__: defaults, [id]: value }` sets its prototype
 and defines an own property under the computed key.
 
+Enumerate own data with `Object.keys`, `Object.values` or `Object.entries`.
+`Reflect.ownKeys` also includes symbols and non-enumerable keys. All six
+enumeration methods order array indices numerically before other string keys
+and then symbols. A sparse array is enumerated by its present properties.
+
 Create dictionary objects with `Object.create(null)`, or pass another ordinary
 object to inherit its properties. Dot and bracket access, `in`, `Object.hasOwn`,
 `Object.getPrototypeOf`, and `Object.setPrototypeOf` operate on the same live
