@@ -470,7 +470,7 @@ the plan, so update both in one commit):
 | p2-bindings | todo | Destructuring, spread, rest and default values |
 | p2-async | todo | Promises, async functions and the job queue |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
-| p2-collections | todo | Array, Object and JSON complete |
+| p2-collections | done (255cb4c4) | Array, Object and JSON complete |
 | p2-classes | todo | Classes and errors complete |
 | p2-control | todo | Iteration and exceptions complete |
 | p2-library | todo | Map, Set, Date, Math and Number complete |
