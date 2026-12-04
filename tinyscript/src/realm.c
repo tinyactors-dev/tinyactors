@@ -16,6 +16,12 @@ static ta_tinyscript_invocation *ta_spill_session(ta_arena_spill *spill)
     return (ta_tinyscript_invocation *)(void *)((uint8_t *)spill - offsetof(ta_tinyscript_invocation, spill));
 }
 
+/* A session's heap blocks come from its executor's allocator. */
+static ta_tinyscript_allocator *ta_spill_allocator(ta_arena_spill *spill)
+{
+    return &ta_spill_session(spill)->executor->allocator;
+}
+
 enum { TA_OVERFLOW_HEADER = (sizeof(ta_overflow) + 7u) & ~7u };
 
 /* ta_allocate's slow path for a heap from the allocator: the newest overflow block, or a new one of
@@ -40,7 +46,7 @@ void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment)
     size_t left = spill->ceiling - spill->total;
     if (bytes > left) bytes = need;
     if (bytes > left) return NULL;
-    ta_overflow *block = spill->allocator.allocate(spill->allocator.context, bytes, 8);
+    ta_overflow *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, bytes, 8);
     if (!block) return NULL;
     *block = (ta_overflow){spill->blocks, bytes, (uint8_t *)block};
     spill->blocks = block;
@@ -71,7 +77,7 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     uint8_t *old = spill->main;
     uintptr_t header = ((uintptr_t)(old + spill->main_bytes) - sizeof(ta_overflow)) & ~(uintptr_t)7;
     if (header < (uintptr_t)(old + (spill->closed ? spill->floor : arena->used))) return false;
-    uint8_t *block = spill->allocator.allocate(spill->allocator.context, total, 8);
+    uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
     if (!block) return false;
     ta_object *objects = (ta_object *)(void *)(block + total - memory);
     ta_copy(objects - count, state->hot.objects - count, handles);
@@ -122,8 +128,8 @@ static bool ta_park(ta_tinyscript_executor *executor)
     ta_arena *heap = &executor->hot.managed;
     uint8_t *parked = heap->data + heap->used;
     if (values + frames > heap->capacity - heap->used) {
-        ta_tinyscript_allocator *allocator = &session->spill.allocator;
-        if (!allocator->allocate) return false;
+        ta_tinyscript_allocator *allocator = &executor->allocator;
+        if (!session->spill.main) return false; /* A heap in a caller's workspace has no allocator. */
         parked = allocator->allocate(allocator->context, values + frames, 8);
         if (!parked) return false;
         session->parked_block = parked;
@@ -131,6 +137,9 @@ static bool ta_park(ta_tinyscript_executor *executor)
     ta_copy(parked, executor->hot.values, values);
     ta_copy(parked + values, executor->frames, frames);
     session->parked = values + frames;
+    const ta_image_heap *image = &executor->module->image;
+    for (uint32_t i = 0; i < image->session_well_known_count; ++i)
+        session->well_known[i] = executor->hot.well_known[image->session_well_known[i]];
     ta_copy(session->hot, executor, TA_SESSION_HOT_BYTES);
     ta_copy(session->rest, (uint8_t *)executor + TA_SESSION_REST_START, TA_SESSION_REST_BYTES);
     executor->current = NULL;
@@ -151,6 +160,10 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
     if (executor->current && !ta_park(executor)) return NULL;
     ta_copy(executor, session->hot, TA_SESSION_HOT_BYTES);
     ta_copy((uint8_t *)executor + TA_SESSION_REST_START, session->rest, TA_SESSION_REST_BYTES);
+    const ta_image_heap *image = &executor->module->image;
+    ta_copy(executor->hot.well_known, image->well_known, sizeof executor->hot.well_known);
+    for (uint32_t i = 0; i < image->session_well_known_count; ++i)
+        executor->hot.well_known[image->session_well_known[i]] = session->well_known[i];
     if (session->parked) {
         const uint8_t *parked = session->parked_block ? session->parked_block :
             executor->hot.managed.data + executor->hot.managed.used;
@@ -158,7 +171,7 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
         ta_copy(executor->hot.values, parked, values);
         ta_copy(executor->frames, parked + values, session->parked - values);
         if (session->parked_block)
-            session->spill.allocator.release(session->spill.allocator.context, session->parked_block, session->parked);
+            executor->allocator.release(executor->allocator.context, session->parked_block, session->parked);
         session->parked_block = NULL;
         session->parked = 0;
     }
@@ -191,6 +204,12 @@ ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_re
     return TA_TINYSCRIPT_OK;
 }
 
+/* A session record: its fixed part and the well-known ids it keeps of its own. */
+static size_t ta_session_bytes(const ta_tinyscript_module *module)
+{
+    return sizeof(ta_tinyscript_invocation) + module->image.session_well_known_count * sizeof(uint32_t);
+}
+
 typedef struct {
     ta_tinyscript_executor *executor; /* NULL: the record arena holds one of its own. */
     ta_bytes input;
@@ -208,7 +227,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
     ta_bytes input = setup.input;
     ta_arena arena = setup.record;
     ta_tinyscript_executor *state = setup.executor ? setup.executor : ta_executor_in(&arena);
-    ta_tinyscript_invocation *session = ta_allocate(&arena, sizeof *session, _Alignof(ta_tinyscript_invocation));
+    ta_tinyscript_invocation *session = ta_allocate(&arena, ta_session_bytes(request->module), _Alignof(ta_tinyscript_invocation));
     if (state == NULL || session == NULL) return TA_TINYSCRIPT_LIMIT;
     if (state->current && !ta_park(state)) return TA_TINYSCRIPT_LIMIT;
     session->executor = state; /* Its saved state is written when it is parked. */
@@ -280,7 +299,7 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *r
     ta_tinyscript_allocator allocator = executor->allocator;
     const ta_tinyscript_module *module = request->module;
     if (!allocator.allocate) return TA_TINYSCRIPT_INVALID;
-    size_t record = sizeof(ta_tinyscript_invocation) + 8 + ((size_t)request->slot_count + module->mutable_globals) * 8;
+    size_t record = ta_session_bytes(module) + 8 + ((size_t)request->slot_count + module->mutable_globals) * 8;
     size_t heap = TA_HEAP_INITIAL + (module->memory_writable ? (size_t)module->pages * TA_PAGE_BYTES : 0);
     size_t ceiling = request->workspace.capacity;
     if (record > ceiling || heap > ceiling - record) return TA_TINYSCRIPT_LIMIT;
@@ -297,7 +316,7 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *r
     }
     ta_tinyscript_invocation *session = *realm;
     session->record_bytes = record;
-    session->spill = (ta_arena_spill){.allocator = allocator, .main = heap_block, .main_bytes = heap,
+    session->spill = (ta_arena_spill){.main = heap_block, .main_bytes = heap,
         .total = record + heap, .ceiling = ceiling};
     executor->hot.managed.spill = &session->spill;
     executor->collect_below = TA_HEAP_INITIAL / 4;
@@ -323,14 +342,15 @@ ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
     if (realm->executor->current == realm) realm->executor->current = NULL;
     if (!realm->record_bytes) return TA_TINYSCRIPT_OK;
     ta_arena_spill spill = realm->spill;
-    void *context = spill.allocator.context;
+    ta_tinyscript_allocator allocator = realm->executor->allocator;
+    void *context = allocator.context;
     for (ta_overflow *block = spill.blocks, *next; block; block = next) {
         next = block->next;
-        spill.allocator.release(context, block->start, block->bytes);
+        allocator.release(context, block->start, block->bytes);
     }
-    spill.allocator.release(context, spill.main, spill.main_bytes);
-    if (realm->parked_block) spill.allocator.release(context, realm->parked_block, realm->parked);
-    spill.allocator.release(context, realm, realm->record_bytes);
+    allocator.release(context, spill.main, spill.main_bytes);
+    if (realm->parked_block) allocator.release(context, realm->parked_block, realm->parked);
+    allocator.release(context, realm, realm->record_bytes);
     return TA_TINYSCRIPT_OK;
 }
 
@@ -1064,11 +1084,11 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t gap = total - live;
     state->collect_below = least < gap ? least : gap / 2;
     if (!spill->blocks && total == spill->main_bytes) return ta_collect_in_place(spill, trace);
-    uint8_t *block = spill->allocator.allocate(spill->allocator.context, total, 8);
+    uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
     if (!block) return spill->blocks ? false : ta_collect_in_place(spill, trace);
     ta_object *old_objects = trace->heap.end;
     if (!ta_heap_apply(trace, block)) {
-        spill->allocator.release(spill->allocator.context, block, total);
+        ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, block, total);
         return false;
     }
     uint32_t high = trace->heap.count;
@@ -1077,12 +1097,12 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     if (memory) ta_copy(objects, old_objects, memory);
     trace->heap.end = objects;
     trace->heap.payload.capacity = (size_t)((uint8_t *)(objects - high) - block);
-    void *context = spill->allocator.context;
+    void *context = ta_spill_allocator(spill)->context;
     for (ta_overflow *old = spill->blocks, *next; old; old = next) {
         next = old->next;
-        spill->allocator.release(context, old->start, old->bytes);
+        ta_spill_allocator(spill)->release(context, old->start, old->bytes);
     }
-    spill->allocator.release(context, spill->main, spill->main_bytes);
+    ta_spill_allocator(spill)->release(context, spill->main, spill->main_bytes);
     spill->total = spill->ceiling - room + total;
     spill->main = block;
     spill->main_bytes = total;
@@ -1195,12 +1215,12 @@ bool ta_heap_settle(ta_tinyscript_executor *state)
     for (const ta_overflow *block = spill->blocks; block; block = block->next) ++blocks;
     size_t bytes = 256 + count * (1 + sizeof(uint32_t) + 2 * sizeof(void *) + 16) +
         (count * 5 + 8) * sizeof(ta_heap_range) + blocks * sizeof(ta_heap_block);
-    uint8_t *scratch = spill->allocator.allocate(spill->allocator.context, bytes, 8);
+    uint8_t *scratch = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, bytes, 8);
     bool settled = false;
     if (scratch) {
         ta_tinyscript_collection result;
         settled = ta_collect_paused(state, (ta_buffer){scratch, bytes, 0}, &result);
-        spill->allocator.release(spill->allocator.context, scratch, bytes);
+        ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, scratch, bytes);
     }
     /* Unsettled, the heap goes on in its blocks; try again once the gap has halved. */
     if (!settled) state->collect_below = (state->hot.managed.capacity - state->hot.managed.used) / 2;

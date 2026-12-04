@@ -575,6 +575,33 @@ sessions.
 The previous section's figures are in parentheses. The engine is
 unchanged, so the counts of Callgrind's workloads are too.
 
+## 2026-12-04: a session record keeps only its own well-known ids
+
+The session record keeps a copy of the part of the executor that belongs
+to the running session, for when another session is swapped in. That
+copy held all 46 well-known ids (184 B). The image fixes all of them
+except the few it leaves 0: the global object and the script
+environment, which a session sets when its program names them, and the
+lazily made ones. The record now keeps just those (five here, 20 B).
+Swapping in copies the image's ids and lays the session's over them.
+The heap's spill also stops carrying a copy of the executor's allocator
+(24 B). The record falls from 832 to 644 B. Same machine and method;
+10,000 sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|
+| counter | 1,953 (2,129) | 1,953 (2,129) | 1,952 | 1,952 | 648 | 1,015 |
+| policy | 1,969 (2,145) | 3,541 (3,717) | 1,968 | 2,528 | 1,048 | 1,590 |
+| user | 1,950 (2,126) | 3,246 (3,422) | 1,952 | 2,208 | 835 | 1,202 |
+| job | 4,100 (4,276) | 4,100 (4,276) | 3,680 | 3,680 | 2,468 | 2,468 |
+
+The previous section's figures are in parentheses. Callgrind's workloads
+retire 2 more instructions each, except reduction (+450, +0.012 %) and
+requests (−10,207, −0.035 %). Over the whole memory bench at 1,000
+sessions: counter 199.5M → 196.5M, policy 243.9M → 237.2M, user
+266.2M → 259.6M, job 785.6M → 772.1M (each about 1.5 to 2.7 % fewer):
+a swap copies 184 B fewer.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
