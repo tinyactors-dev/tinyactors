@@ -367,6 +367,11 @@ static bool ta_bind_coercion_records(ta_tinyscript_module *module)
         if (import->coercion || !ta_intrinsics[module->imports[slot]].coerce_mask || type->result != import->type->result ||
             !ta_equal((ta_bytes){type->arguments, type->count}, (ta_bytes){import->type->arguments, import->type->count}))
             return false;
+        /* An adapter converts two neighbouring arguments at most, so the dispatch checks two. */
+        unsigned mask = ta_intrinsics[module->imports[slot]].coerce_mask, offset = mask > 3u ? 1 : 0;
+        if ((mask >> offset) > 3u || offset >= import->type->count) return false;
+        import->coercion_depth = (uint8_t)(import->type->count - offset);
+        import->coercion_mask = (uint8_t)(mask >> offset);
         import->coercion = target;
     }
     return !records.failed && records.position == records.bytes.length;

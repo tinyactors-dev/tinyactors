@@ -80,7 +80,9 @@ return
   else if (exists($features[@native-length][@global-type != 'function' or xs:integer(@native-length) gt 255]))
     then error((), 'Invalid callable global descriptor')
   else if (exists($intrinsics[boolean(@coerce-hint) != boolean(@coerce-mask) or
-           (@coerce-hint and (not(@coerce-hint=('default','string','number','text')) or not(@coerce-mask=('1','2','3'))))]))
+           (@coerce-hint and (let $hints := tokenize(@coerce-hint), $mask := xs:integer(@coerce-mask)
+             return exists($hints[not(. = ('default','string','number','text'))]) or not($mask = 1 to 7) or
+                    not(count($hints) = (1, count((1, 2, 4)[$mask idiv . mod 2 = 1])))))]))
     then error((), 'Invalid operation coercion')
   else if (exists($features[@prototype-kind][not(@native-length and @constructible) or not(@prototype-kind=('array','bigint','boolean','function','number','record','string','symbol','map','set','weak_map','weak_set','weak_ref','iterator','void','regexp'))]))
     then error((), 'Invalid intrinsic constructor descriptor')

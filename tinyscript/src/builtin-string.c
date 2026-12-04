@@ -223,7 +223,7 @@ static bool ta_string_search(ta_tinyscript_executor *state, uint32_t method)
     bool regexp = false;
     if (!numeric && !ta_is_regexp(state, needle, &regexp)) return false;
     if (regexp) return ta_language_error(state, TA_ERROR_TYPEERROR, "The search string must not be a regular expression");
-    if (ta_tag_kind(needle.bits) == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_tag_kind(needle.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
     if (!ta_value_string(state, needle)) return false;
     if (!ta_string_view_at(state, ta_pop(state), &search)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     size_t length = haystack.units.length / 2, width = search.units.length / 2;
