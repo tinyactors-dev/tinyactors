@@ -168,10 +168,107 @@ static void ta_bigint_combine(ta_bigint *result, ta_bigint_operation operation)
     }
 }
 
+/* Normalize both magnitudes so the leading divisor word is at least 2^31.
+ * The quotient estimate then needs at most two corrections (Knuth D). */
+static uint32_t ta_shift_words(uint32_t *out, const ta_bigint *value, unsigned shift)
+{
+    uint64_t carry = 0;
+    for (uint32_t i = 0; i < value->count; ++i) {
+        uint64_t word = ((uint64_t)value->limbs[i] << shift) | carry;
+        out[i] = (uint32_t)word;
+        carry = word >> 32;
+    }
+    return (uint32_t)carry;
+}
+
+static uint32_t ta_quotient_digit(uint32_t *window, const uint32_t *divisor, uint32_t n)
+{
+    uint64_t pair = ((uint64_t)window[n] << 32) | window[n - 1];
+    uint32_t leading = divisor[n - 1];
+    uint64_t digit = window[n] == leading ? UINT32_MAX : pair / leading;
+    uint64_t remaining = pair - digit * leading;
+    while (remaining <= UINT32_MAX && digit * divisor[n - 2] > ((remaining << 32) | window[n - 2])) {
+        --digit;
+        remaining += leading;
+    }
+    uint64_t carry = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint64_t product = digit * divisor[i] + carry;
+        uint32_t low = (uint32_t)product;
+        carry = (product >> 32) + (window[i] < low);
+        window[i] -= low;
+    }
+    bool borrowed = window[n] < carry;
+    window[n] -= (uint32_t)carry;
+    if (borrowed) {
+        --digit;
+        carry = 0;
+        for (uint32_t i = 0; i < n; ++i) {
+            uint64_t sum = (uint64_t)window[i] + divisor[i] + carry;
+            window[i] = (uint32_t)sum;
+            carry = sum >> 32;
+        }
+        window[n] += (uint32_t)carry;
+    }
+    return (uint32_t)digit;
+}
+
+static ta_bigint *ta_bigint_division(ta_arena *arena, ta_bigint_operation operation)
+{
+    const ta_bigint *left = operation.left;
+    const ta_bigint *right = operation.right;
+    bool remainder = operation.operator == TA_BIGINT_REMAINDER;
+    uint32_t n = right->count;
+    if (n == 0) return NULL;
+    bool smaller = ta_bigint_compare_magnitude(left, right) < 0;
+    uint32_t digits = smaller ? 0 : left->count - n + 1;
+    uint32_t count = remainder ? (smaller ? left->count : n) : digits;
+    ta_bigint *result = ta_bigint_allocate(arena, count);
+    if (result == NULL) return NULL;
+    result->count = count;
+    result->negative = remainder ? left->negative : left->negative != right->negative;
+    if (smaller) {
+        if (remainder) ta_copy(result->limbs, left->limbs, (size_t)count * sizeof(uint32_t));
+    } else if (n == 1) {
+        uint64_t carry = 0;
+        for (uint32_t j = digits; j != 0; --j) {
+            uint64_t pair = (carry << 32) | left->limbs[j - 1];
+            if (!remainder) result->limbs[j - 1] = (uint32_t)(pair / right->limbs[0]);
+            carry = pair % right->limbs[0];
+        }
+        if (remainder) result->limbs[0] = (uint32_t)carry;
+    } else {
+        /* Temporary normalized words share an arena cursor. Only the result
+         * survives the operation, including when thousands of divisions run. */
+        ta_arena scratch = *arena;
+        uint32_t *u = ta_allocate(&scratch, (size_t)(left->count + 1) * sizeof *u, _Alignof(uint32_t));
+        uint32_t *v = ta_allocate(&scratch, (size_t)n * sizeof *v, _Alignof(uint32_t));
+        if (u == NULL || v == NULL) return NULL;
+        unsigned shift = 0;
+        for (uint32_t head = right->limbs[n - 1]; !(head >> 31); head <<= 1) ++shift;
+        u[left->count] = ta_shift_words(u, left, shift);
+        ta_shift_words(v, right, shift);
+        for (uint32_t j = digits; j != 0; --j) {
+            uint32_t digit = ta_quotient_digit(u + j - 1, v, n);
+            if (!remainder) result->limbs[j - 1] = digit;
+        }
+        if (remainder) {
+            for (uint32_t i = 0; i < n; ++i) {
+                uint64_t pair = ((uint64_t)u[i + 1] << 32) | u[i];
+                result->limbs[i] = (uint32_t)(pair >> shift);
+            }
+        }
+    }
+    ta_bigint_trim(result);
+    return result;
+}
+
 ta_bigint *ta_bigint_calculate(ta_arena *arena, ta_bigint_operation operation)
 {
     const ta_bigint *left = operation.left;
     const ta_bigint *right = operation.right;
+    if (operation.operator == TA_BIGINT_DIVIDE || operation.operator == TA_BIGINT_REMAINDER)
+        return ta_bigint_division(arena, operation);
     bool multiply = operation.operator == TA_BIGINT_MULTIPLY;
     if (multiply && (left->count == 0 || right->count == 0))
         return ta_bigint_allocate(arena, 0);

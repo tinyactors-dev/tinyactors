@@ -19,4 +19,6 @@ typedef struct {
 
 double ta_round_integer(ta_rounded_integer input);
 
+double ta_number_remainder(double dividend, double divisor);
+
 #endif

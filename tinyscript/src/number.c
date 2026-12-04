@@ -277,3 +277,34 @@ bool ta_parse_number(ta_bytes text, ta_number_syntax syntax, double *out)
     *out = negative ? -result : result;
     return true;
 }
+
+/* Reduce significands directly. Computing x - trunc(x/y)*y would lose
+ * low bits and can overflow even when the answer is a tiny subnormal. */
+double ta_number_remainder(double dividend, double divisor)
+{
+    const uint64_t sign = UINT64_C(1) << 63;
+    const uint64_t implicit = UINT64_C(1) << 52;
+    const uint64_t infinity = UINT64_C(0x7ff0000000000000);
+    uint64_t raw = (ta_binary64){.number = dividend}.bits;
+    uint64_t a = raw & ~sign;
+    uint64_t b = (ta_binary64){.number = divisor}.bits & ~sign;
+    if (a >= infinity || b > infinity || b == 0) return ta_binary64_nan();
+    if (a < b) return dividend;
+    int ea = (int)(a >> 52);
+    int eb = (int)(b >> 52);
+    a = ea ? (a & (implicit - 1)) | implicit : a;
+    b = eb ? (b & (implicit - 1)) | implicit : b;
+    if (ea == 0) ea = 1;
+    if (eb == 0) eb = 1;
+    a %= b;
+    while (a && ea > eb) {
+        unsigned shift = ea - eb < 11 ? (unsigned)(ea - eb) : 11;
+        a = (a << shift) % b;
+        ea -= (int)shift;
+    }
+    if (a) {
+        while (a < implicit && eb > 1) { a <<= 1; --eb; }
+        if (a >= implicit) a = ((uint64_t)eb << 52) | (a - implicit);
+    }
+    return (ta_binary64){.bits = (raw & sign) | a}.number;
+}

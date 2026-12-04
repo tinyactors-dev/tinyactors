@@ -18,7 +18,7 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 | Clamp a retry deadline with Math.min/max | 27,598,920 | 95,503,891 | 155,639,725 | 71.1% |
 | Resume a generator 10,000 times and cancel through a yielding finalizer | 6,361,204 | 20,179,998 | 24,810,948 | 68.5% |
 | Append status lines and branch from a saved header | 1,896,369 | 2,601,207 | 3,445,453 | 27.1% |
-| Deduplicate message IDs within each batch | 31,726,636 | 35,740,047 | 93,969,300 | 11.2% |
+| Deduplicate message IDs within each batch | 31,726,635 | 35,740,047 | 93,969,309 | 11.2% |
 
 ## Reproduce
 

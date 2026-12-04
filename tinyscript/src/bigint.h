@@ -11,7 +11,7 @@ typedef struct {
     uint32_t limbs[];
 } ta_bigint;
 
-typedef enum { TA_BIGINT_ADD, TA_BIGINT_SUBTRACT, TA_BIGINT_MULTIPLY } ta_bigint_operator;
+typedef enum { TA_BIGINT_ADD, TA_BIGINT_SUBTRACT, TA_BIGINT_MULTIPLY, TA_BIGINT_DIVIDE, TA_BIGINT_REMAINDER } ta_bigint_operator;
 
 typedef struct {
     const ta_bigint *left;
