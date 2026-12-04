@@ -98,7 +98,7 @@
     </xsl:for-each>
     <xsl:for-each select="$accessors">
       <xsl:variable name="get" select="local-name(.)='getter-name'"/>
-      <xsl:value-of select="'    [TA_NATIVE_' || (if ($get) then 'GET_' else 'SET_') || upper-case(translate(../@path, '.', '_')) || '] = { &quot;' || . || '&quot;, ' || (2 * string-length(.)) || ', {' || string-join(string-to-codepoints(.) ! (string(.) || ', 0'), ', ') || '}, ' || (if ($get) then '0' else '1') || ', 0, 0, 0 },&#10;'"/>
+      <xsl:value-of select="'    [TA_NATIVE_' || (if ($get) then 'GET_' else 'SET_') || upper-case(translate(../@path, '.@', '_')) || '] = { &quot;' || . || '&quot;, ' || (2 * string-length(.)) || ', {' || string-join(string-to-codepoints(.) ! (string(.) || ', 0'), ', ') || '}, ' || (if ($get) then '0' else '1') || ', 0, 0, 0 },&#10;'"/>
     </xsl:for-each>
     <xsl:text>    [TA_NATIVE_PROTO_FUNCTION_PROTOTYPE] = { "", 0, {0}, 0, 0, 0, TA_FUNCTION },&#10;</xsl:text>
     <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0, TA_RECORD },&#10;};&#10;</xsl:text>

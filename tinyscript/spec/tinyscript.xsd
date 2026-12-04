@@ -26,6 +26,7 @@
           </xs:extension></xs:simpleContent></xs:complexType></xs:element>
         </xs:sequence><xs:attribute name="catalog" use="required"/></xs:complexType></xs:element>
         <xs:element name="array-visitors"><xs:complexType><xs:sequence>
+          <xs:element name="species" type="xs:string"/>
           <xs:element name="method" maxOccurs="unbounded"><xs:complexType><xs:sequence>
             <xs:element name="initial" type="xs:string" minOccurs="0"/>
             <xs:element name="visit" type="xs:string"/>

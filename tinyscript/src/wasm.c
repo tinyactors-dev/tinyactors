@@ -4002,6 +4002,10 @@ static bool ta_get_plan(ta_tinyscript_invocation *state, ta_binary64 receiver, t
     ta_accessor_descriptor pair;
     if (!ta_accessor_pair(state, value->bits, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     *value = ta_pack_value(TA_VOID, 0);
+    if (pair.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAY_SPECIES).bits) {
+        *value = receiver;
+        return true;
+    }
     if (!ta_callable(pair.get)) return true;
     if (!call) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     *call = (ta_accessor_call){.receiver = receiver, .target = pair.get};
@@ -5837,6 +5841,7 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
             return ta_push_slot(state, arg) &&
                    ta_symbol_operation(state, id == TA_NATIVE_GLOBAL_SYMBOL ? TA_INTRINSIC_SYMBOL_NEW : TA_INTRINSIC_SYMBOL_FOR) &&
                    ta_push_slot(state, ta_pack_value(TA_SYMBOL, ta_pop(state)));
+        case TA_NATIVE_GET_ARRAY_SPECIES: return ta_push_slot(state, receiver);
         case TA_NATIVE_STATIC_SYMBOL_KEYFOR:
             return ta_push_slot(state, arg) && ta_symbol_operation(state, TA_INTRINSIC_SYMBOL_KEY_FOR);
         case TA_NATIVE_PROTO_SYMBOL_VALUEOF: case TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE:
@@ -6488,6 +6493,13 @@ static bool ta_init_constructor(ta_tinyscript_invocation *state, unsigned slot)
             uint32_t id = ta_static_functions[i].id;
             if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
         }
+        if (kind == TA_ARRAY) {
+            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAY_SPECIES), ta_pack_value(TA_VOID, 0)};
+            key = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
+            key.read_only = true;
+            if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = getter}) ||
+                !ta_hidden_field(state, record, key, ta_pack_value(TA_ACCESSOR, ta_pop(state)))) return false;
+        }
         if (kind == TA_SYMBOL) {
             for (int id = 1; id < TA_SYMBOL_COUNT; ++id) {
                 ta_binary64 member = ta_pack_value(TA_STRING, TA_SYMBOL_MEMBER_REFERENCE + id);
@@ -6895,6 +6907,48 @@ static bool ta_apply_descriptor(ta_tinyscript_invocation *state, unsigned method
     if (pair.key.read_only) state->has_read_only_fields = true;
     ta_invalidate_fields(state);
     return ta_definition_result(state, method, target, true);
+}
+
+/* The default fast case never runs a getter. Any observable lookup resumes in
+ * the guest implementation, in constructor-then-species order. */
+static bool ta_default_array_species(const ta_tinyscript_invocation *state, ta_binary64 list)
+{
+    if (ta_tag_kind(list.bits) != TA_ARRAY) return true;
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+    if (!array) return false;
+    if (array->elements.dense && !array->prototype.bits && !state->array_prototype) return true;
+    ta_key constructor = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
+    uint64_t value;
+    if (!ta_array_lookup(state, array, &constructor, &value) || value == ta_pack_value(TA_VOID, 0).bits) return true;
+    if (value != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits) return false;
+    uint32_t id = state->constructor_properties[TA_CTOR_ARRAY];
+    if (!id) return true;
+    ta_key species = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
+    ta_accessor_descriptor getter;
+    return ta_record_own(ta_record_at(state, id), &species, &value) && ta_accessor_pair(state, value, &getter) &&
+           getter.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAY_SPECIES).bits;
+}
+
+static bool ta_define_array_result(ta_tinyscript_invocation *state)
+{
+    ta_binary64 v = state->values[--state->value_count], k = state->values[--state->value_count];
+    ta_binary64 target = state->values[--state->value_count];
+    if (ta_tag_kind(k.bits) != TA_NUMBER || k.number < 0 || !ta_object_type(ta_tag_kind(target.bits)))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_key key = ta_index_key(k.number);
+    ta_array *a = ta_tag_kind(target.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(target)) : NULL;
+    if (a && ta_array_index(&key) && (a->elements.dense || !ta_set_has(&a->elements, &key))) {
+        if (!ta_array_put(state, a, &(ta_map_pair){.key = key, .value = v.bits})) return false;
+        if (k.number >= a->length) a->length = (uint32_t)k.number + 1;
+    } else {
+        const ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
+        ta_descriptor_input d = {.fields = (1u << TA_DESC_VALUE) | (1u << TA_DESC_WRITABLE) |
+                (1u << TA_DESC_ENUMERABLE) | (1u << TA_DESC_CONFIGURABLE),
+            .values = {[TA_DESC_VALUE] = v, [TA_DESC_WRITABLE] = yes, [TA_DESC_CONFIGURABLE] = yes, [TA_DESC_ENUMERABLE] = yes}};
+        if (!ta_apply_descriptor(state, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, target, key, d)) return false;
+        --state->value_count;
+    }
+    return ta_push_slot(state, v);
 }
 
 static bool ta_define_property(ta_tinyscript_invocation *state, unsigned method, ta_native_arguments args)
@@ -10009,17 +10063,9 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                         return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Value is not callable");
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
-                if (intrinsic == TA_INTRINSIC_ARRAY_DEFINE_ELEMENT) {
-                    ta_binary64 v = invocation->values[--invocation->value_count], k = invocation->values[--invocation->value_count];
-                    ta_binary64 receiver = invocation->values[--invocation->value_count];
-                    ta_array *out = ta_tag_kind(receiver.bits) == TA_ARRAY ? ta_array_at(invocation, ta_unpack_scalar(receiver)) : NULL;
-                    ta_map_pair item = {.key = ta_index_key(k.number), .value = v.bits};
-                    if (!out || ta_tag_kind(k.bits) != TA_NUMBER || !ta_array_index(&item.key))
-                        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
-                    if (!ta_array_put(invocation, out, &item)) return false;
-                    if (k.number >= out->length) out->length = (uint32_t)k.number + 1;
-                    return ta_push_slot(invocation, v);
-                }
+                if (intrinsic == TA_INTRINSIC_ARRAY_DEFINE_ELEMENT) return ta_define_array_result(invocation);
+                if (intrinsic == TA_INTRINSIC_ARRAY_DEFAULT_SPECIES)
+                    return ta_push(invocation, ta_default_array_species(invocation, invocation->values[--invocation->value_count]));
                 if (intrinsic == TA_INTRINSIC_EMPTY_REDUCE) return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Reduce of empty array with no initial value");
                 if (intrinsic == TA_INTRINSIC_CONSTRUCT_BOUND_FRAME)
                     return ta_call_native(invocation, invocation->module->functions[callee].type->count - 4u, true, true, true);
