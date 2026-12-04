@@ -1204,7 +1204,7 @@ static bool ta_bind_callables(ta_tinyscript_module *module)
         uint8_t kind = ta_byte(&entries);
         uint32_t arity = ta_unsigned(&entries), offset = ta_unsigned(&entries);
         if (entries.failed || !module->table_count || slot < TA_FIRST_GUEST_SLOT ||
-            slot >= module->tables[0].length || (kind < TA_JS_CALLABLE || kind > TA_JS_CLASS) ||
+            slot >= module->tables[0].length || (kind < TA_JS_CALLABLE || kind > TA_JS_DERIVED) ||
             arity > TA_SOURCE_PARAMETERS || offset > module->data.length || module->data.length - offset < 4)
             return false;
         const uint8_t *p = module->data.data + offset;
@@ -5381,7 +5381,7 @@ static bool ta_guest_function_properties(ta_tinyscript_invocation *state, ta_bin
         constructor.key.hidden = true;
         if (!ta_new_record(state, state->root, &constructor)) return false;
         ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
-        if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, function->callable_kind != TA_JS_CLASS, false), prototype)) return false;
+        if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, function->callable_kind < TA_JS_CLASS, false), prototype)) return false;
     }
     ta_binary64 backing = ta_pack_value(TA_RECORD, record->identity);
     if (closure) closure->properties = record->identity;
@@ -5525,6 +5525,9 @@ static bool ta_construct_receiver(ta_tinyscript_invocation *state, ta_binary64 c
     if (!ta_require_constructor(state, callee) ||
         (callee.bits != new_target.bits && !ta_require_constructor(state, new_target))) return false;
     if (ta_tag_kind(callee.bits) == TA_NATIVE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
+    if (state->module->functions[state->module->tables[0].slots[slot] - 1].callable_kind == TA_JS_DERIVED)
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     ta_binary64 prototype;
     return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
 }
@@ -6028,6 +6031,58 @@ static bool ta_name_new_function(ta_tinyscript_invocation *state, ta_binary64 fu
         name = ta_pack_value(TA_STRING, ta_pop(state));
     }
     return ta_hidden_field(state, ta_record_at(state, (uint32_t)function.bits), ta_fixed_key(TA_FIELD_NAME), name);
+}
+
+/* Class heritage is evaluated once per class definition. Constructor and
+ * instance prototype chains have distinct roots for `extends null`. */
+static bool ta_link_class(ta_tinyscript_invocation *state)
+{
+    double ref = ta_pop(state);
+    ta_binary64 parent = state->values[--state->value_count];
+    ta_binary64 ctor = ta_pack_value(TA_FUNCTION, ref), proto, inherited = ta_pack_value(TA_NULL, 0);
+    if (ta_tag_kind(parent.bits) != TA_NULL) {
+        if (!ta_require_constructor(state, parent) || !ta_constructor_prototype(state, parent, &inherited)) return false;
+        if (ta_tag_kind(inherited.bits) != TA_NULL && !ta_object_type(ta_tag_kind(inherited.bits)))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Superclass prototype must be an object or null");
+    }
+    if (!ta_constructor_prototype(state, ctor, &proto) || !ta_function_properties(state, &ctor)) return false;
+    ta_record_at(state, ta_unpack_scalar(proto))->prototype = inherited;
+    if (ta_tag_kind(parent.bits) != TA_NULL) ta_record_at(state, ta_unpack_scalar(ctor))->prototype = parent;
+    ta_invalidate_fields(state);
+    return ta_push(state, ref);
+}
+
+static bool ta_super_constructor(ta_tinyscript_invocation *state)
+{
+    ta_binary64 callee = state->values[--state->value_count];
+    if (!ta_function_properties(state, &callee)) return false;
+    return ta_push_slot(state, ta_record_at(state, ta_unpack_scalar(callee))->prototype);
+}
+
+static bool ta_derived_receiver(ta_tinyscript_invocation *state, bool bind)
+{
+    ta_binary64 result;
+    ta_object *cell;
+    if (bind) {
+        result = state->values[--state->value_count];
+        cell = ta_cell_at(state, ta_pop(state));
+    } else {
+        cell = ta_cell_at(state, ta_pop(state));
+        result = state->values[--state->value_count];
+    }
+    if (!cell) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (bind) {
+        if (cell->value.cell != ta_tag_prefix(0))
+            return ta_language_error(state, TA_ERROR_REFERENCEERROR, "super() already initialized this");
+        cell->value.cell = result.bits;
+    } else if (!ta_object_type(ta_tag_kind(result.bits))) {
+        if (ta_tag_kind(result.bits) != TA_VOID)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Derived constructor returned a primitive");
+        if (cell->value.cell == ta_tag_prefix(0))
+            return ta_language_error(state, TA_ERROR_REFERENCEERROR, "super() has not initialized this");
+        result.bits = cell->value.cell;
+    }
+    return ta_push_slot(state, result);
 }
 
 static bool ta_define_class_method(ta_tinyscript_invocation *state)
@@ -8527,6 +8582,10 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_MATH_ORIGINAL) return ta_math_original(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
+                if (intrinsic == TA_INTRINSIC_CLASS_EXTENDS) return ta_link_class(invocation);
+                if (intrinsic == TA_INTRINSIC_SUPER_CONSTRUCTOR) return ta_super_constructor(invocation);
+                if (intrinsic == TA_INTRINSIC_BIND_SUPER || intrinsic == TA_INTRINSIC_DERIVED_RESULT)
+                    return ta_derived_receiver(invocation, intrinsic == TA_INTRINSIC_BIND_SUPER);
                 if (intrinsic == TA_INTRINSIC_CLASS_METHOD) return ta_define_class_method(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED || intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
