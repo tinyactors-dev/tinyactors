@@ -42,6 +42,8 @@ cp "$scratch/words.js" "$scratch/words.ts"
 test "$("$binary" run "$scratch/words.js")" = 4
 test "$("$binary" run "$scratch/words.ts")" = 4
 test "$("$binary" run tests/conversions.js)" = 0
+test "$("$binary" run tests/top-level-statements.js)" = 0
+test "$("$binary" run tests/for-in.js)" = 0
 for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_2"' '"123n"'; do
     printf '%s\n' 'function later() { console.log(17); }' \
         "export function main() { return BigInt($invalid, later()); }" > "$scratch/invalid-cast.js"
