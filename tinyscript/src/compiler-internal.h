@@ -121,6 +121,70 @@ typedef struct {
     ta_buffer data;
     ta_buffer code;
 } ta_program;
+
+/* One-based definition indices; zero means the call target is unknown. */
+typedef struct { uint16_t first, second; } ta_targets;
+
+typedef struct {
+    ta_bytes name;
+    uint32_t slot;
+    uint8_t type;
+    bool writable;
+    ta_targets targets;
+    bool cell;
+    uint32_t declaration; /* One-based lexical declaration token, or UINT32_MAX for var. */
+    uint16_t worker; /* One-based factory id when the environment stays in this frame. */
+    bool module;
+    uint32_t flag;
+    bool imported;
+    bool global; /* slot names an interned global object property. */
+    const ta_token *shape;
+    const ta_tinyscript_record_layout *host_layout;
+} ta_binding;
+
+typedef struct ta_cleanup {
+    struct ta_cleanup *parent;
+    uint32_t label;
+    uint32_t value;
+    uint32_t kind;
+    uint32_t return_slot; /* One-based, allocated only for a value returned through finally. */
+    bool returns;
+    bool breaks;
+    bool continues;
+} ta_cleanup;
+
+typedef struct ta_loop {
+    struct ta_loop *parent;
+    uint32_t stop;
+    uint32_t next;
+    bool breaks;
+} ta_loop;
+
+typedef struct {
+    ta_function *function;
+    const ta_function *generic_source;
+    uint32_t owner;
+    ta_lexical *lexical;
+    ta_cleanup *cleanup;
+    ta_loop *loop;
+    uint32_t labels;
+    uint32_t temporary_slots[4]; /* One-based scratch slots for Number and managed references. */
+    uint8_t argument_slots[TA_MAX_LOCALS];
+    uint32_t argument_slot_count;
+    ta_binding bindings[TA_MAX_LOCALS];
+    uint32_t binding_count;
+    bool saw_return;
+    bool widen_result, widen_local;
+    bool private_disabled, retry_private;
+    bool original_intrinsics, effectful;
+    bool library;
+    uint32_t reducer; /* One-based proven scalar callback for the linked library body. */
+    ta_bytes initializing;
+    ta_program *program;
+    ta_writer writer;
+} ta_body;
+
+enum { TA_FRAME_TARGET = 1, TA_FRAME_SUPER_CALL = 2, TA_FRAME_SUPER_PROPERTY = 4 };
 extern const uint8_t ta_host_source[];
 
 
@@ -160,5 +224,18 @@ const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta
 bool ta_add_module_step(ta_reader *r, ta_program *p, const ta_module_binding *binding,
                                uint32_t begin, uint32_t end);
 bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool exported, bool hoisted);
+
+/* binding.c */
+bool ta_inventory(ta_compilation *compilation, ta_program *program,
+                         ta_tinyscript_compiler *scanner);
+bool ta_class_named_key(ta_token token, const char *name);
+bool ta_inventory_closures(ta_compilation *compilation, ta_program *program);
+uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
+ta_binding *ta_local(ta_body *body, ta_bytes name);
+ta_binding *ta_resolve_value(ta_reader *r, ta_body *body, ta_bytes name, ta_binding *location);
+bool ta_is_new_target(const ta_token *tokens, uint32_t i, uint32_t end);
+bool ta_uses_frame_binding(const ta_program *program, const ta_function *source, unsigned kinds);
+bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name);
+bool ta_captured(const ta_body *body, ta_bytes name);
 
 #endif
