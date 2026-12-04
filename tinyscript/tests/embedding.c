@@ -901,6 +901,15 @@ static int packed_at_park(regions memory)
      * live bytes only, and its next run grows it again in overflow blocks (158 KB unpacked). */
     ok = ok && bytes[1] * 4 < bytes[0] && bytes[3] * 4 < bytes[2];
     ok = ok && run_to_end(realms[0], "orderTotal", 1, &out) == TA_TINYSCRIPT_DONE && out.number == 7 * 3 + 3;
+    /* Packed again while session 1 runs, session 0 logs a line: its message takes an overflow block. */
+    ok = ok && run_to_end(realms[1], "orderTotal", 1, &out) == TA_TINYSCRIPT_DONE &&
+        run_to_end(realms[0], "noted", 0, &out) == TA_TINYSCRIPT_EFFECT && out.message.length > 8;
+    /* The request's id is its message's third item: [version, id, method, arguments]. */
+    const uint8_t reply[] = {0x83, 1, ok ? out.message.data[2] : 0, 0xf6};
+    ok = ok && reply[2] < 24 && ta_tinyscript_reply(realms[0], (ta_bytes){reply, sizeof reply}) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+    while (ok && status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(realms[0], 1000000, &out);
+    ok = ok && status == TA_TINYSCRIPT_DONE && out.number == 7;
     for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
     return check(ok && count.blocks == 0, "a session parked with a gap gives it back, and runs on");
 }

@@ -54,3 +54,10 @@ export function orderTotal(made: { [key: string]: number }): number {
 export function appended(count: number): string {
     return "x".repeat(count) + "y";
 }
+
+// A log line from a session whose heap was packed at its last park: it makes no handle, so the
+// message finds no gap to fill.
+export function noted(id: number): number {
+    console.log(id);
+    return id;
+}

@@ -173,18 +173,11 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     }
     ta_wire_request request = {.id = request_id, .method = ta_text(ta_intrinsics[intrinsic].method)};
     const ta_wire_join *join = NULL;
-    ta_buffer message = {invocation->hot.managed.data + invocation->hot.managed.used,
-                         invocation->hot.managed.capacity - invocation->hot.managed.used, 0};
     uint8_t magnitude[TA_BIGINT_BYTES];
+    ta_string_view view = {0};
     if (intrinsic == TA_INTRINSIC_STRING_LOG) {
-        ta_string_view view;
         if (!ta_string_view_at(invocation, ta_pop(invocation), &view)) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
-        if (!ta_string_utf8(view.units, &message)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
         request.argument_count = 1;
-        request.argument = (ta_wire_value){.kind = TA_WIRE_BYTES, .bytes = {message.data, message.length}};
-        message.data += message.length;
-        message.capacity -= message.length;
-        message.length = 0;
     } else if (intrinsic == TA_INTRINSIC_BIGINT_LOG) {
         ta_buffer bytes = {magnitude, sizeof magnitude, 0};
         if (!ta_managed_log(invocation, &request, &bytes)) return false;
@@ -206,9 +199,25 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         };
         if (intrinsic == TA_INTRINSIC_LOG_ARGUMENTS) join = &invocation->cli_arguments;
     }
-    if (!ta_wire_write_request(&message, &request, join)) {
-        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
-        return false;
+    /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
+     * packed session's heap always needs (d-heap-sizing-small). */
+    ta_arena *heap = &invocation->hot.managed;
+    ta_buffer room = {heap->data + heap->used, heap->capacity - heap->used, 0}, message;
+    for (;;) {
+        message = room;
+        bool written = true;
+        if (intrinsic == TA_INTRINSIC_STRING_LOG) {
+            written = ta_string_utf8(view.units, &message);
+            request.argument = (ta_wire_value){.kind = TA_WIRE_BYTES, .bytes = {message.data, message.length}};
+            message.data += message.length;
+            message.capacity -= message.length;
+            message.length = 0;
+        }
+        if (written && ta_wire_write_request(&message, &request, join)) break;
+        if (!ta_heap_room_grow(heap, &room)) {
+            invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+            return false;
+        }
     }
     invocation->pending_intrinsic = intrinsic;
     invocation->effect = (ta_tinyscript_outcome){
