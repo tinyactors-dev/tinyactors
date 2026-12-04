@@ -1,0 +1,113 @@
+#!/usr/bin/env ruby
+#MISE description="Upgrade an application's code for core 0.6, @tinyactors/node 0.5 and tinyactors 0.5: rewrite what can be rewritten, report the rest"
+#USAGE flag "--check" help="Write nothing: report what would change and what needs a hand"
+#USAGE flag "--test" help="Run the rules' own tests (tools/upgrade/tests/) and nothing else"
+#USAGE arg "[path]..." help="Files or directories of the application (default: the directory mise was run from)"
+# vim:ft=ruby
+
+# The upgrader (tools/upgrade/README.md): ast-grep rules with a fix each,
+# for the application's C, JavaScript, TypeScript and Python
+# (tools/upgrade/rules/), run with --update-all; then the charts, which
+# ast-grep does not parse: what a chart needs that no rule can write (a
+# script's functions moving to a host module) is reported with its place.
+# A path is read from the directory mise was run from.
+
+require 'json'
+require 'pathname'
+require 'rexml/document'
+require 'toolchain'
+
+ROOT = Pathname(__dir__).join('../..').expand_path
+CONFIG = ROOT.join('tools/upgrade/sgconfig.yml')
+CHARTS = '**/*.scxml'
+
+check = !ARGV.delete('--check').nil?
+if ARGV.delete('--test')
+  out, err, status = Toolchain::Tool[:ast_grep].capture('test', '--config', CONFIG.to_s, '--skip-snapshot-tests',
+                                                        chdir: ROOT.to_s)
+  puts out, err
+  exit(status.success? ? 0 : 1)
+end
+
+base = Pathname(ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd))
+paths = (ARGV.empty? ? [base] : ARGV.map { |path| base.join(path) }).map(&:expand_path)
+missing = paths.reject(&:exist?)
+abort "upgrade: no such file or directory: #{missing.join(', ')}" unless missing.empty?
+
+# ---- code: the rules -------------------------------------------------------
+
+out, err, status = Toolchain::Tool[:ast_grep].capture('scan', '--config', CONFIG.to_s, '--json=compact',
+                                                      *paths.map(&:to_s), chdir: ROOT.to_s)
+abort "upgrade: ast-grep scan failed:\n#{err}" if out.strip.empty? && !status.success?
+matches = JSON.parse(out)
+matches.each do |match|
+  start = match.fetch('range').fetch('start')
+  verb = check ? 'would change' : 'changed'
+  puts "#{match.fetch('file')}:#{start.fetch('line') + 1}: #{verb} (#{match.fetch('ruleId')}): #{match.fetch('message')}"
+end
+unless check || matches.empty?
+  _, err, status = Toolchain::Tool[:ast_grep].capture('scan', '--config', CONFIG.to_s, '--update-all',
+                                                      *paths.map(&:to_s), chdir: ROOT.to_s)
+  abort "upgrade: ast-grep could not write the changes:\n#{err}" unless status.success?
+end
+
+# ---- charts: what needs a hand ---------------------------------------------
+
+# A finding in a chart: its place and what to do.
+Advice = Struct.new(:path, :line, :text)
+
+DEF = /^[ \t]*(async[ \t]+)?def[ \t]+([A-Za-z_]\w*)/
+PYTHON_SCRIPTS = <<~TEXT.tr("\n", ' ').strip
+  a "python" script is a function body now, and a def refuses the chart:
+  move the functions to a Python module given to the host
+  (Host(..., modules={"rules": rules})), give each a first parameter, the
+  session (def %<name>s(session, ...)), and call it from the chart as
+  rules.%<name>s(...)
+TEXT
+MODULE_IN_RUNTIME = <<~TEXT.tr("\n", ' ').strip
+  a .mjs module is a portable chart's: declare the chart
+  datamodel="ecmascript", or give the functions to the host as a module
+TEXT
+
+def charts_under(paths)
+  paths.flat_map { |path| path.directory? ? Pathname.glob(path.join(CHARTS)) : [path] }
+       .select { |path| path.extname == '.scxml' }.uniq
+end
+
+def line_of(text, offset)
+  text[0, offset].count("\n") + 1
+end
+
+def chart_advice(path)
+  text = path.read
+  document = REXML::Document.new(text)
+  root = document.root
+  return [] unless root&.name == 'scxml'
+
+  datamodel = root.attributes['datamodel']
+  advice = []
+  REXML::XPath.each(root, './/*[local-name()="script"]') do |script|
+    src = script.attributes['src']
+    if src&.end_with?('.mjs') && %w[python node browser].include?(datamodel)
+      advice << Advice.new(path, line_of(text, text.index(src) || 0), MODULE_IN_RUNTIME)
+    end
+    next unless datamodel == 'python'
+
+    body = src ? (path.dirname.join(src).exist? ? path.dirname.join(src).read : '') : script.texts.join
+    body.scan(DEF) do
+      name = Regexp.last_match(2)
+      place = src ? text.index(src) : text.index("def #{name}")
+      advice << Advice.new(path, line_of(text, place || 0), format(PYTHON_SCRIPTS, name: name))
+    end
+  end
+  advice
+rescue REXML::ParseException => e
+  [Advice.new(path, 1, "not read as XML: #{e.message.lines.first.strip}")]
+end
+
+advice = charts_under(paths).flat_map { |path| chart_advice(path) }
+advice.each { |finding| puts "#{finding.path}:#{finding.line}: needs a hand: #{finding.text}" }
+
+changed = check ? 'would change' : 'changed'
+puts "upgrade: #{matches.size} place(s) #{changed} in code, #{advice.size} place(s) in charts need a hand"
+exit(check && !(matches.empty? && advice.empty?) ? 1 : 0)
