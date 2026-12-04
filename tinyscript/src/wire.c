@@ -57,6 +57,10 @@ void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta
             ta_cbor_head(writer, TA_CBOR_BYTES, value->bytes.length);
             ta_write(writer, value->bytes);
             break;
+        case TA_WIRE_TEXT:
+            ta_cbor_head(writer, TA_CBOR_TEXT, value->bytes.length);
+            ta_write(writer, value->bytes);
+            break;
         case TA_WIRE_BYTES:
             if (join == NULL) {
                 ta_cbor_head(writer, TA_CBOR_BYTES, value->bytes.length);
@@ -78,7 +82,7 @@ void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta
     }
 }
 
-static void ta_wire_prefix(ta_writer *writer, uint32_t fields, uint64_t id)
+void ta_wire_prefix(ta_writer *writer, uint32_t fields, uint64_t id)
 {
     ta_cbor_head(writer, TA_CBOR_ARRAY, fields);
     ta_cbor_head(writer, TA_CBOR_UNSIGNED, TA_HOST_PROTOCOL_VERSION);
@@ -184,11 +188,15 @@ bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value)
         ta_copy(&value->number, &bits, sizeof bits);
         return true;
     }
+    if (major == TA_CBOR_TEXT) {
+        *value = (ta_wire_value){.kind = TA_WIRE_TEXT};
+        return ta_cbor_read_span(input, TA_CBOR_TEXT, &value->bytes);
+    }
     *value = (ta_wire_value){.kind = TA_WIRE_BYTES};
     return ta_cbor_read_span(input, TA_CBOR_BYTES, &value->bytes);
 }
 
-static bool ta_wire_read_prefix(ta_bytes *input, uint32_t fields, uint64_t *id)
+bool ta_wire_read_prefix(ta_bytes *input, uint32_t fields, uint64_t *id)
 {
     uint64_t count, version;
     return input->data != NULL && ta_cbor_read_head(input, TA_CBOR_ARRAY, &count) && count == fields &&

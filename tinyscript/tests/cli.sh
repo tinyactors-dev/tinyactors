@@ -419,3 +419,11 @@ export function main() {
 }
 SOURCE
 test "$("$binary" run "$scratch/for.js")" = 15
+cat > "$scratch/host.js" <<'SOURCE'
+import {request} from "tinyscript:host";
+request("console.write", ["queue ready"]);
+export function main() { return typeof request("clock.now", []); }
+SOURCE
+"$binary" compile --out "$scratch/build/host.wasm" "$scratch/host.js"
+test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
+number"

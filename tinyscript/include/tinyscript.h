@@ -199,6 +199,12 @@ typedef struct {
 
 ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *invocation,
                                          const ta_tinyscript_resume_request *request);
+/* Configure storage for request(method, args) from "tinyscript:host".
+ * The host owns both buffers exclusively until replacement or realm teardown.
+ * Keep them disjoint from each other, the realm, and messages supplied to
+ * reply. A parked request borrows the packet buffer until accepted. */
+ta_tinyscript_status ta_tinyscript_set_host_buffers(ta_tinyscript_invocation *realm,
+                                                    ta_tinyscript_buffer packet, ta_tinyscript_buffer scratch);
 /* Accept a CBOR response to the pending effect. Malformed or stale replies
  * return INVALID without consuming the request. */
 ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation,

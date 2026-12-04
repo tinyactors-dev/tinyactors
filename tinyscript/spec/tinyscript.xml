@@ -635,17 +635,19 @@
     <function name="ta_tinyscript_collect">Trace an invocation between execution slices. Preserve pending host messages and terminal values. Compact live payload allocations, reuse unreachable handle slots and return measured heap usage. Insufficient scratch leaves the invocation intact.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
     <function name="ta_tinyscript_resume">Inject a next, return or throw completion at a suspended yield. Run again to observe further yields, effects or the terminal outcome.</function>
+    <function name="ta_tinyscript_set_host_buffers">Supply separate transport packet and traversal scratch storage for structured host requests. Both buffers are exclusive to the realm until replaced. A request retains its packet until a matching reply succeeds.</function>
     <function name="ta_tinyscript_reply">Accept a CBOR response to the pending host request. Validate the version, request number, payload and end of message before resuming execution.</function>
     <function name="ta_tinyscript_disassemble">Render decoded standard instructions into a caller-owned byte buffer.</function>
   </api>
   <host-protocol version="1" encoding="CBOR">
     <frame kind="request">[version, requestId, method, arguments]</frame>
     <frame kind="reply">[version, requestId, result]</frame>
-    <rule>One definite-length CBOR item per frame. Use minimal encodings for lengths and integers. Encode outgoing Number values as IEEE-754 binary64, big-endian with canonical NaN. A reply may use binary64 or an integer in the JavaScript safe integer range.</rule>
+    <rule>One definite-length CBOR item per frame. Use minimal encodings for lengths and integers. Structured requests use the slot data encoding, including safe integer Numbers, binary64 for other Numbers, and UTF-8 text. Scalar service adapters may also encode integral Numbers in binary64. Preserve negative zero.</rule>
     <rule>Request identifiers are positive unsigned 64-bit integers scoped to an invocation. Transport must retain that invocation identity. Replies with the wrong version, identifier, payload, or trailing data leave the request pending.</rule>
     <rule>The caller owns the transport and authorizes methods. The core exposes a byte view while parked and never calls the clock, entropy source, output sink, or a transport.</rule>
     <rule>One protocol operation per external service action. Value types belong in payloads. VM instructions and portable image imports are private adapter details.</rule>
-    <rule>BigInt output uses CBOR tags 2 and 3 even when the magnitude fits an ordinary CBOR integer. Magnitudes are minimal unsigned big-endian bytes. Tag 3 represents minus one minus the magnitude. No current host method returns BigInt.</rule>
+    <rule>BigInt output uses CBOR tags 2 and 3 even when the magnitude fits an ordinary CBOR integer. Magnitudes are minimal unsigned big-endian bytes. Tag 3 represents minus one minus the magnitude. An embedder-defined method may return BigInt or any supported CBOR data tree.</rule>
+    <rule>The built-in module tinyscript:host exports request(method, args). A nonempty string names the operation, and one JavaScript Array supplies the argument list. The embedder implements and authorizes methods by name. One generic image import serves all such methods. Invalid data produces a guest TypeError before emission. A matching reply returns the decoded value to the parked call.</rule>
     <method name="console.write" arguments="[number-bigint-or-bytes]" result="null">Write one Number, BigInt, or byte string formed inside the invocation. Numeric output, text output and an argument join use the same host method.</method>
     <method name="clock.now" arguments="[]" result="number">Return an integral epoch timestamp in milliseconds within the Date range.</method>
     <method name="random.next" arguments="[]" result="number">Return a value in the interval [0, 1).</method>
@@ -916,6 +918,7 @@
     <intrinsic id="164" name="dispatch_slot" type="value-to-test" extension="object"/>
     <intrinsic id="165" name="object_spread" type="set-value" extension="object"/>
     <intrinsic id="166" name="module_initialized" type="i32-to-void" extension="object"/>
+    <intrinsic id="167" name="host_request" type="value-pair" extension="host"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

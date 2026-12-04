@@ -329,9 +329,27 @@ An invocation that returns `TA_TINYSCRIPT_EFFECT` exposes a CBOR message
 in `outcome.message`. A request is `[1, requestId, method, arguments]`.
 Respond using `ta_tinyscript_reply` with `[1, requestId, result]` on the same
 invocation. The host chooses how to transport and authorize these calls.
-The request borrows the invocation workspace until a valid reply arrives.
+The request bytes remain valid until a matching reply succeeds.
 Invalid or stale replies leave it parked. The protocol and admitted payload
 types are listed in the [specification](spec/tinyscript.xml).
+
+An application can define its own operations through one built-in module.
+
+```js
+import {request} from "tinyscript:host";
+
+export function nextBatch(queue, cursor) {
+    return request("queue.read", [{queue, after: cursor}, 32]).rows;
+}
+```
+
+The C host calls `ta_tinyscript_set_host_buffers` with exclusive packet and
+scratch buffers before running this module. The request names the operation
+and carries the whole argument array as CBOR. A reply can carry a record,
+an array, a string, a Number, a BigInt, a Boolean, null or undefined.
+The call resumes at the same expression with that value. A malformed reply
+leaves the request available for retry. The CLI supplies the clock, random
+and console operations. Application-specific methods belong to the embedder.
 
 ## Verify and measure
 

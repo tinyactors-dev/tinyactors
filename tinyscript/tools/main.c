@@ -245,7 +245,7 @@ static int output_effect(ta_wire_value value)
 {
     if (value.kind == TA_WIRE_NUMBER)
         return printf("%.17g\n", value.number) >= 0;
-    if (value.kind == TA_WIRE_BYTES) return print_text(value.bytes) && putchar('\n') != EOF;
+    if (value.kind == TA_WIRE_BYTES || value.kind == TA_WIRE_TEXT) return print_text(value.bytes) && putchar('\n') != EOF;
     if (value.kind != TA_WIRE_BIGINT_POSITIVE && value.kind != TA_WIRE_BIGINT_NEGATIVE) return 0;
     _Alignas(ta_bigint) uint8_t storage[sizeof(ta_bigint) + TA_BIGINT_BYTES + sizeof(uint32_t)];
     ta_arena arena = {storage, sizeof storage, 0};
@@ -365,6 +365,15 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
         free(workspace);
         free(arguments);
         return message("could not start the program");
+    }
+    /* The CLI runs a single program. These pages are first touched by an
+     * actual structured request. Embedders supply their own transport. */
+    static uint8_t packet[64 * 1024], traversal[64 * 1024];
+    if (ta_tinyscript_set_host_buffers(invocation, (ta_buffer){packet, sizeof packet, 0},
+        (ta_buffer){traversal, sizeof traversal, 0}) != TA_TINYSCRIPT_OK) {
+        free(workspace);
+        free(arguments);
+        return message("could not initialize host transport");
     }
     uint64_t remaining = UINT64_C(1000000000);
     for (;;) {

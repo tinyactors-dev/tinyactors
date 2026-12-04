@@ -372,6 +372,45 @@ static int structured_slots(regions memory)
             ta_equal((ta_bytes){deep,sizeof deep}, (ta_bytes){copy,nested.length}), "512 nested CBOR arrays use bounded caller scratch");
 }
 
+static int host_request(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/host-request.ts");
+    ta_tinyscript_invocation *realm;
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, gc_scratch = {memory.other_frames, RUN_BYTES, 0};
+    uint8_t bytes[256], work[2048];
+    ta_buffer packet = {bytes, sizeof bytes, 0}, scratch = {work, sizeof work, 0};
+    ta_tinyscript_outcome out;
+    static const uint8_t expected[] = {0x84,1,1,0x6a,'q','u','e','u','e','.','r','e','a','d',0x82,
+        0xa2,0x65,'q','u','e','u','e',0x64,'j','o','b','s',0x65,'a','f','t','e','r',0xc2,0x41,12,0xf5};
+    static const uint8_t response[] = {0x83,1,1,0xa1,0x64,'r','o','w','s',0x81,2};
+    static const uint8_t stale[] = {0x83,1,2,0xf6};
+    if (!check(module && ta_tinyscript_open_realm(module, workspace, 0, &realm) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_set_host_buffers(realm, packet, packet) == TA_TINYSCRIPT_INVALID &&
+            ta_tinyscript_set_host_buffers(realm, workspace, scratch) == TA_TINYSCRIPT_INVALID &&
+            ta_tinyscript_set_host_buffers(realm, packet, scratch) == TA_TINYSCRIPT_OK &&
+            run_export(realm, "main", NULL, 0, &out) == TA_TINYSCRIPT_EFFECT &&
+            out.request == 1 && out.message.data == bytes &&
+            ta_equal(out.message, (ta_bytes){expected, sizeof expected}), "send host method with nested arguments")) return 0;
+    ta_tinyscript_collection gc;
+    if (!check(ta_tinyscript_collect(realm, gc_scratch, &gc) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_set_host_buffers(realm, packet, scratch) == TA_TINYSCRIPT_INVALID &&
+            ta_tinyscript_reply(realm, (ta_bytes){stale,sizeof stale}) == TA_TINYSCRIPT_INVALID,
+            "collect a parked call and reject a stale structured reply")) return 0;
+    for (size_t i = 0; i < sizeof response; ++i)
+        if (!check(ta_tinyscript_reply(realm, (ta_bytes){response,i}) == TA_TINYSCRIPT_INVALID,
+                   "incomplete host reply leaves the call parked")) return 0;
+    if (!check(ta_tinyscript_run(realm, 5, &out) == TA_TINYSCRIPT_EFFECT && out.instructions == 0 &&
+            ta_equal(out.message, (ta_bytes){expected,sizeof expected}) &&
+            ta_tinyscript_reply(realm,(ta_bytes){response,sizeof response}) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_DONE && out.number == 42,
+            "resume with a decoded record and preserve a live operand beneath the call")) return 0;
+    ta_tinyscript_value value;
+    return check(run_export(realm, "invalid", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+                 ta_tinyscript_read_result(realm, &packet, &value) == TA_TINYSCRIPT_OK &&
+                 value.kind == TA_TINYSCRIPT_STRING_VALUE && value.bytes.length == 18 && bytes[0] == 'T',
+                 "cyclic request throws TypeError before emission");
+}
+
 static int module_evaluation(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/module-clock.ts");
@@ -1069,7 +1108,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
