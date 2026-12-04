@@ -28,6 +28,19 @@ export function main() {
     if (!isError(e) || !(e instanceof Gone) || e.cause !== cause || e.toString() !== 'TypeError: gone') return 11;
     Other.cause = 73;
     if (new Error('',Other).cause !== 73) return 12;
+    const old = Error('write failed'), broken = RangeError('cleanup failed');
+    const both = new SuppressedError(broken, old, 'close', {cause:11});
+    if (SuppressedError.length !== 3 || !(both instanceof Error) || !isError(both) || both.message !== 'close' ||
+        both.error !== broken || both.suppressed !== old || Object.hasOwn(both, 'cause')) return 17;
+    for (const k of ['error','suppressed']) {
+        const d = Object.getOwnPropertyDescriptor(both,k);
+        if (d.enumerable || !d.writable || !d.configurable) return 18;
+    }
+    const empty = SuppressedError();
+    if (!Object.hasOwn(empty,'error') || !Object.hasOwn(empty,'suppressed') || Object.hasOwn(empty,'message') ||
+        empty.error !== undefined || empty.suppressed !== undefined) return 19;
+    const foreign = Reflect.construct(SuppressedError,[broken,old,'x'],Other);
+    if (!isError(foreign) || Object.getPrototypeOf(foreign) !== Other.prototype || foreign.suppressed !== old) return 20;
     const saved = TypeError;
     if (!(TypeError(replace('text')) instanceof saved) || TypeError !== Other) return 13;
     if (!(new TypeError() instanceof Other) || !isError(new saved())) return 14;

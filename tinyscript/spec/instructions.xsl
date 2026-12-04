@@ -51,7 +51,7 @@
     <xsl:for-each select="features/feature[@error-kind]">
       <xsl:value-of select="'    TA_ERROR_' || upper-case(@name) || ' = ' || @error-kind || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:text>    TA_ERROR_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
+    <xsl:text>    TA_ERROR_COUNT = </xsl:text><xsl:value-of select="count(features/feature[@error-kind]) + 1"/><xsl:text> };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
     <xsl:value-of select="2 * max(features/feature[@error-kind]/@name ! string-length(.))"/>
     <xsl:text>]; } ta_error_names[TA_ERROR_COUNT] = {&#10;</xsl:text>
     <xsl:for-each select="features/feature[@error-kind]">
