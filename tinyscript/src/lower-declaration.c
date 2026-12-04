@@ -115,6 +115,11 @@ bool ta_prepare_script(ta_reader *r, ta_body *body)
         if (ta_is(name, "console") || (ta_global_type(name) >= 0 && !ta_is(name, "globalThis") &&
             !ta_is(name, "undefined") && !ta_is(name, "Infinity") && !ta_is(name, "NaN")))
             return ta_error(r, "script binding shadows a builtin without a first-class realm object");
+        ta_binding session;
+        if (ta_session_binding(r, name.text, &session)) {
+            if (mode != TA_ENV_CHECK_VAR) return ta_error(r, "declaration of a session variable");
+            continue; /* var declares nothing: the session's slot is the binding. */
+        }
         ta_binding *b = ta_local(body, name.text);
         if (b) {
             uint32_t slot = (uint32_t)(b - body->bindings);
@@ -215,6 +220,7 @@ ta_binding *ta_var_target(ta_reader *reader, ta_body *body, ta_binding *location
             if (b) b->declaration = UINT32_MAX;
         }
     }
+    if (!b && body->function->script) b = ta_session_binding(reader, name, location);
     return b && b->declaration == UINT32_MAX ? b : NULL;
 }
 

@@ -838,7 +838,7 @@
     <function name="ta_tinyscript_compiler_init">Initialize retained compiler memory. Load each generated grammar on first use and share it across compilations.</function>
     <function name="ta_tinyscript_check_syntax">Check a syntax request's source as a whole program or a single expression, its goal, with the generated JS or TS grammar, selected by source extension. Return a byte offset for syntax failure. Binding and executable support are checked by the compiler.</function>
     <function name="ta_tinyscript_compile_with">Compile with a reusable compiler and separate operation scratch.</function>
-    <function name="ta_tinyscript_compile">Compile source modules and independently callable script sources into caller-owned WebAssembly bytes. Each script mapping names one source index and a unique UTF-8 WebAssembly export. Calling the export evaluates that script in the realm of the caller. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns.</function>
+    <function name="ta_tinyscript_compile">Compile source modules and independently callable script sources into caller-owned WebAssembly bytes. Each script mapping names one source index and a unique UTF-8 WebAssembly export. Calling the export evaluates that script in the realm of the caller. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns. The request’s session variables name free identifiers that every source, module or script entry, reads and writes in a realm slot before the global environment: a script’s var of one declares nothing, any other declaration of one is a compile error, and a write to a read-only one throws TypeError.</function>
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code, and the intrinsics every realm of the module shares, in caller-owned workspace.</function>
     <function name="ta_tinyscript_start_program">Evaluate module initialization and then call the requested zero-argument export if present. An empty name evaluates initialization alone. Host effects use the same run and reply API.</function>
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
@@ -1460,7 +1460,7 @@
     <intrinsic id="227" name="array_define_element" type="three-values" extension="array"/>
     <intrinsic id="228" name="apply_staged_properties" type="handle-to-void" extension="object"/>
     <intrinsic id="229" name="assign_source" type="table-consume" extension="object"/>
-    <intrinsic id="230" name="array_default_species" type="value-to-test" extension="array"/>
+    <intrinsic id="230" name="array_default_species" type="value-to-test" extension="array"/><intrinsic id="231" name="session_read" type="handle-to-value" extension="object"/><intrinsic id="232" name="session_write" type="named-value-write" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none"/>

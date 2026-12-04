@@ -181,6 +181,7 @@ typedef struct {
     uint32_t flag;
     bool imported;
     bool global; /* slot names an interned global object property. */
+    bool session; /* slot names a realm slot: a session variable of the request. */
     const ta_token *shape;
     const ta_tinyscript_record_layout *host_layout;
 } ta_binding;
@@ -362,6 +363,7 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program);
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
 ta_binding *ta_local(ta_body *body, ta_bytes name);
 ta_binding *ta_resolve_value(ta_reader *r, ta_body *body, ta_bytes name, ta_binding *location);
+ta_binding *ta_session_binding(const ta_reader *r, ta_bytes name, ta_binding *location);
 bool ta_is_new_target(const ta_token *tokens, uint32_t i, uint32_t end);
 bool ta_uses_frame_binding(const ta_program *program, const ta_function *source, unsigned kinds);
 bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name);

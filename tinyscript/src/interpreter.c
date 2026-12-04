@@ -642,6 +642,16 @@ static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_p
            ((mask & 2u) && ta_tag_kind(args[1].bits) == TA_RECORD);
 }
 
+/* A session variable of the compile request (d-session-variables): its realm slot. */
+static bool ta_session_variable(ta_tinyscript_executor *state, unsigned intrinsic)
+{
+    uint32_t slot = (uint32_t)ta_pop(state);
+    if (slot >= state->slot_count) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Session variable has no realm slot");
+    if (intrinsic == TA_INTRINSIC_SESSION_READ) return ta_push_slot(state, state->slots[slot]);
+    state->slots[slot] = ta_pop_slot(state);
+    return true;
+}
+
 static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const ta_instruction *operation)
 {
     switch (operation->opcode) {
@@ -1137,6 +1147,8 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     return ta_push(invocation, value);
                 }
                 if (intrinsic == TA_INTRINSIC_HOST_REQUEST) return ta_host_request(invocation);
+                if (intrinsic == TA_INTRINSIC_SESSION_READ || intrinsic == TA_INTRINSIC_SESSION_WRITE)
+                    return ta_session_variable(invocation, intrinsic);
                 return ta_effect(invocation, intrinsic);
             }
             if (!ta_start_frame(invocation, &invocation->module->functions[callee])) {

@@ -81,6 +81,11 @@ bool ta_global_update_target(ta_reader *reader, ta_body *body, ta_token name, ta
 
 static bool ta_global_read(ta_reader *reader, ta_body *body, ta_token name, bool required)
 {
+    ta_binding session;
+    if (ta_session_binding(reader, name.text, &session)) {
+        ta_get_binding(body, &session);
+        return true;
+    }
     if (required) {
         for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i) {
             unsigned id = ta_initial_globals[i];
@@ -201,6 +206,11 @@ void ta_check_initialized(ta_body *body, uint32_t flag)
 
 void ta_get_binding(ta_body *body, const ta_binding *b)
 {
+    if (b->session) {
+        ta_integer(&body->writer, b->slot);
+        ta_call_intrinsic(body, TA_INTRINSIC_SESSION_READ);
+        return;
+    }
     if (b->global) {
         if (body->program->script_entries) ta_environment_op(body, b->slot, TA_ENV_READ);
         else {
@@ -217,9 +227,9 @@ void ta_get_binding(ta_body *body, const ta_binding *b)
 
 void ta_set_binding(ta_body *body, const ta_binding *b)
 {
-    if (b->global) {
+    if (b->global || b->session) {
         ta_integer(&body->writer, b->slot);
-        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_PUT);
+        ta_call_intrinsic(body, b->session ? TA_INTRINSIC_SESSION_WRITE : TA_INTRINSIC_GLOBAL_PUT);
         return;
     }
     ta_check_initialized(body, b->flag);
@@ -311,7 +321,9 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     if (deletion) {
         if (deletion->opcode) return ta_error(reader, "cannot delete an unqualified identifier in strict code");
         const ta_binding *binding = ta_local(body, token.text);
-        if (binding && !binding->global) ta_integer(&body->writer, 0);
+        ta_binding session;
+        if ((binding && !binding->global) || (!binding && ta_session_binding(reader, token.text, &session)))
+            ta_integer(&body->writer, 0);
         else {
             uint32_t name;
             if (!ta_intern_string(reader, body, token, &name, NULL)) return false;
