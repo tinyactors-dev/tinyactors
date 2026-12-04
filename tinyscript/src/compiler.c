@@ -2859,6 +2859,15 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             return true;
         }
         return ta_match_argument(reader, body, expression);
+    } else if ((ta_is(token, "Number") || ta_is(token, "String") || ta_is(token, "BigInt") || ta_is(token, "Object")) &&
+               !ta_local(body, token.text) && ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX &&
+               (reader->position + 1 == reader->source->count ||
+                (!ta_is(reader->source->tokens[reader->position + 1], ".") && !ta_is(reader->source->tokens[reader->position + 1], "(")))) {
+        if (!ta_global_read(reader, body, token, true)) return false;
+        ++reader->position;
+        expression->types[expression->depth++] = TA_DYNAMIC;
+        expression->wants_operand = false;
+        return true;
     } else if ((ta_is(token, "Date") || ta_is(token, "JSON") || ta_is(token, "Number") ||
                 ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "Reflect") || ta_is(token, "Object") || ta_is(token, "Symbol") || ta_is(token, "String")) &&
                ta_local(body, token.text) == NULL &&

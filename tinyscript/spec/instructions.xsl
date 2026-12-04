@@ -115,6 +115,18 @@
     <xsl:text>static const uint8_t ta_initial_globals[] = { 0</xsl:text>
     <xsl:for-each select="$global-functions"><xsl:value-of select="', TA_NATIVE_GLOBAL_' || upper-case(@name)"/></xsl:for-each>
     <xsl:text> };&#10;_Static_assert(TA_NATIVE_COUNT &lt;= 256, "native function name references");&#10;</xsl:text>
+    <xsl:variable name="constructors" select="$global-functions[@prototype-kind]"/>
+    <xsl:text>enum ta_constructor_slot { TA_CTOR_NONE, </xsl:text>
+    <xsl:for-each select="$constructors"><xsl:value-of select="'TA_CTOR_' || upper-case(@name) || ', '"/></xsl:for-each>
+    <xsl:text>TA_CTOR_COUNT };&#10;static const uint8_t ta_constructor_slots[TA_NATIVE_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="$constructors">
+      <xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = TA_CTOR_' || upper-case(@name) || ',&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;static const struct { uint8_t id, kind; bool constructible; } ta_constructors[TA_CTOR_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="$constructors">
+      <xsl:value-of select="'    [TA_CTOR_' || upper-case(@name) || '] = {TA_NATIVE_GLOBAL_' || upper-case(@name) || ', TA_' || upper-case(@prototype-kind) || ', ' || @constructible || '},&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { const char *path, *owner, *member; uint8_t id; bool direct_lowering; } ta_static_functions[] = {&#10;    { "", "", "", 0, false },&#10;</xsl:text>
     <xsl:for-each select="$static-functions">
       <xsl:value-of select="'    { &quot;' || @path || '&quot;, &quot;' || substring-before(@path, '.') || '&quot;, &quot;' || substring-after(@path, '.') || '&quot;, TA_NATIVE_STATIC_' || upper-case(translate(@path, '.', '_')) || ', ' || (if (@path = (/tinyscript/number-members/method[@implementation='predicate']/('Number.' || @name), /tinyscript/math-members/method[@opcode or @implementation='host']/('Math.' || @name))) then 'true' else 'false') || ' },&#10;'"/>
@@ -178,6 +190,11 @@
     <xsl:text>enum ta_intrinsic {&#10;</xsl:text>
     <xsl:for-each select="wasm-intrinsics/intrinsic">
       <xsl:value-of select="'    TA_INTRINSIC_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const uint8_t ta_static_intrinsics[TA_NATIVE_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="$static-functions[@static-intrinsic]">
+      <xsl:value-of select="'    [TA_NATIVE_STATIC_' || upper-case(translate(@path, '.', '_')) || '] = TA_INTRINSIC_' || upper-case(@static-intrinsic) || ',&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { const char *name; uint8_t owner, intrinsic, result; } ta_builtin_members[] = {&#10;</xsl:text>
