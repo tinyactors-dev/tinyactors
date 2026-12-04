@@ -464,7 +464,7 @@ the plan, so update both in one commit):
 | p1-errors | todo | An uncaught exception says what and where |
 | p1-runtime-compiler | todo | The compiler callable inside an invocation |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |
-| p2-globals | todo | Every built-in global is a first-class value |
+| p2-globals | done (b25af893) | Every built-in global is a first-class value |
 | p2-native-coercion | todo | Library calls coerce through guest code |
 | p2-type-imports | done (7363b1db) | Type-only imports and declarations erased |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
