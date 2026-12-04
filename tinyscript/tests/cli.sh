@@ -25,8 +25,8 @@ grep -q 'call 0' "$scratch/assembly"
 "$binary" compile -g --out "$scratch/build/" "$scratch/forward.js"
 test "$("$binary" run "$scratch/build/forward.wasm")" = 'linked
 10'
-"$binary" compile --out "$scratch/build/" bench/deadline.js
-"$binary" disassemble "$scratch/build/deadline.wasm" > "$scratch/pure"
+"$binary" compile --out "$scratch/build/" bench/scalar.js
+"$binary" disassemble "$scratch/build/scalar.wasm" > "$scratch/pure"
 test "$(grep '^func ' "$scratch/pure")" = 'func 0 main'
 # Keywords end at identifier boundaries in both generated parsers.
 cat > "$scratch/words.js" <<'JS'
@@ -72,6 +72,7 @@ for js in 'let a=1,a=2;' 'let a=1; var a;' 'let a=1,b=2; var b;' 'const a=1,b;' 
 done
 test "$("$binary" run tests/uri.js)" = 0
 test "$("$binary" run tests/math-realm.js)" = 0
+test "$("$binary" run tests/math-annotated.ts)" = 0
 test "$("$binary" run tests/numeric-globals.js)" = 0
 test "$("$binary" run tests/numeric-formatting.js)" = 0
 test "$("$binary" run tests/numeric-radix.js)" = 0

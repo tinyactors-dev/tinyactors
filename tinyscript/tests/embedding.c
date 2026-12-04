@@ -1281,7 +1281,7 @@ int main(void)
         "function start(){ let now = 0; const read = () => now; "
         "const fetch = () => { [0].forEach(() => { now = Date.now(); }); }; return {read,fetch}; } "
         "export function main() { const clock = start(); Reflect.apply(clock.fetch,clock,[]); const now = Number(clock.read()); "
-        "console.log(now); console.log(-1n); return now + Math.random(); }";
+        "console.log(now); console.log(-1n); return now + Number(Math.random()); }";
     static const uint8_t name[] = "main";
     void *compilation = malloc(COMPILE_BYTES);
     void *image = malloc(IMAGE_BYTES);

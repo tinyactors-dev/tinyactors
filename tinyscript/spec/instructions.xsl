@@ -43,7 +43,7 @@
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { const char *name; uint8_t type; } ta_global_names[] = {&#10;</xsl:text>
-    <xsl:for-each select="features/feature[@global-type and not(@native-length)]">
+    <xsl:for-each select="features/feature[@global-type and not(@native-length or @realm-namespace)]">
       <xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_NAME_' || upper-case(@global-type) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
