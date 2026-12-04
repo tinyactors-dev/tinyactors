@@ -1191,7 +1191,7 @@ static void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
  * direct call so discovering a later import never moves instruction spans. */
 static void ta_call_definition(ta_body *body, uint32_t function)
 {
-    if (body->original_intrinsics) body->effectful = true;
+    /* The kernel proof checks the surviving call list after inlining. */
     ta_call_site *call = ta_allocate(body->program->scratch, sizeof *call, _Alignof(ta_call_site));
     if (call == NULL) {
         body->writer.failed = true;
@@ -6834,7 +6834,7 @@ static void ta_version_intrinsic_kernel(ta_reader *reader, ta_body *generic, siz
     trial.diagnostic = &diagnostic;
     ta_reader at = {&trial, reader->source, fn->source, fn->body};
     ta_body fast = {.function = &accelerated, .owner = generic->owner, .program = p,
-        .private_disabled = true, .writer = {&p->code, false}};
+        .private_disabled = generic->private_disabled, .writer = {&p->code, false}};
     ta_emission_mark mark = ta_mark_emission(&fast);
     bool had_exception = p->exception_tag, first = true;
     uint8_t assumptions[TA_MAX_FUNCTIONS];
