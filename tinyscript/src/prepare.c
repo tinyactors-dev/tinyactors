@@ -205,7 +205,9 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
     while (pc + 1 < fn->count && block->cost < TA_BLOCK_INSTRUCTIONS &&
            block->count + TA_REGION_OPERATIONS + 1 <= TA_BLOCK_OPERATIONS) {
         const ta_instruction *current = &fn->instructions[pc];
-        if (current->opcode == TA_OP_BLOCK || current->opcode == TA_OP_LOOP || current->opcode == TA_OP_END) {
+        /* Entering a try region runs nothing: its handlers are found by range when a throw unwinds. */
+        if (current->opcode == TA_OP_BLOCK || current->opcode == TA_OP_LOOP || current->opcode == TA_OP_END ||
+            current->opcode == TA_OP_TRY_TABLE) {
             ++pc;
             ++block->cost;
             continue;
