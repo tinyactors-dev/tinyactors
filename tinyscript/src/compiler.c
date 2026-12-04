@@ -5190,8 +5190,10 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool string_field = receiver == TA_STRING && (!ta_is(ta_peek(reader), "length") ||
                 (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")));
             bool builtin_field = builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size"));
+            bool iterator_field = receiver == TA_ITERATOR || (ta_collection_type(receiver) &&
+                (ta_is(ta_peek(reader), "keys") || ta_is(ta_peek(reader), "values") || ta_is(ta_peek(reader), "entries")));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_SYMBOL || receiver == TA_BOOLEAN || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || (builtin_field && !next_call) ||
+            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_SYMBOL || receiver == TA_BOOLEAN || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || iterator_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
@@ -5265,20 +5267,6 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                         .function = TA_INTRINSIC_PROPERTY_WRITE, .base = --expression.depth};
                     expression.wants_operand = true;
                 }
-                continue;
-            }
-            ta_token member = ta_peek(reader);
-            bool factory = ta_collection_type(receiver) &&
-                (ta_is(member, "keys") || ta_is(member, "values") || ta_is(member, "entries"));
-            if (factory || (receiver == TA_ITERATOR && ta_is(member, "next"))) {
-                ++reader->position;
-                if (!ta_expect(reader, "(")) return 0;
-                if (factory) ta_box_value(body, receiver);
-                expression.operators[expression.count++] = (ta_operator){.kind = TA_RECEIVER_CALL, .base = --expression.depth,
-                    .opcode = ta_is(member, "keys") ? TA_ITER_KEYS : ta_is(member, "values") ? TA_ITER_VALUES : TA_ITER_ENTRIES,
-                    .function = factory ? TA_INTRINSIC_ITER_MAKE : TA_INTRINSIC_ITER_NEXT,
-                    .value_type = factory ? TA_ITERATOR : TA_RECORD};
-                expression.wants_operand = true;
                 continue;
             }
             if (receiver == TA_ARRAY) {
@@ -7800,16 +7788,8 @@ static bool ta_build_iterable_driver(ta_program *program)
     ta_write_byte(w, TA_OP_RETURN);
     ta_write_byte(w, TA_OP_END);
     ta_read_protocol_property(&body, 0, TA_SYMBOL, TA_WELL_KNOWN_ITERATOR);
-    ta_index_instruction(w, TA_OP_LOCAL_TEE, method);
-    ta_box_value(&body, TA_VOID);
-    ta_write_byte(w, TA_OP_I64_EQ);
-    ta_write_byte(w, TA_OP_IF);
-    ta_write_byte(w, TA_I64);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
-    ta_call_intrinsic(&body, TA_INTRINSIC_ITERATOR_FALLBACK);
-    ta_write_byte(w, TA_OP_ELSE);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
     ta_dispatch_no_arguments(&body, 0, method);
-    ta_write_byte(w, TA_OP_END);
     ta_call_intrinsic(&body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, iterator);
     ta_read_protocol_property(&body, iterator, TA_STRING, TA_FIELD_NEXT);

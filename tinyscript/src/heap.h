@@ -26,6 +26,7 @@ typedef struct {
     uint64_t index;
     uint8_t source, mode;
     bool done, array_like;
+    uint32_t properties; /* Own descriptors and prototype after exposure as a guest object. */
 } ta_iterator;
 
 enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 6, TA_SHAPE_FIELDS = TA_LITERAL_FIELDS, TA_LAYOUT_BUCKETS = 32 };

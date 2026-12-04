@@ -204,6 +204,7 @@ test "$("$binary" run tests/string-boxes.js)" = 0
 test "$("$binary" run tests/intrinsic-constructors.js)" = 0
 test "$("$binary" run tests/error-constructors.js)" = 0
 test "$("$binary" run tests/aggregate-error.js)" = 0
+test "$("$binary" run tests/iterator-protocol.js)" = 0
 test "$("$binary" run tests/object-prototype-exotics.js)" = 0
 test "$("$binary" run tests/same-value.js)" = 0
 # Every import arity infers its own WASM signature. Larger literals still work
