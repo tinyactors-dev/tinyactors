@@ -111,13 +111,19 @@ ta_tinyscript_status ta_tinyscript_decode_utf8(ta_bytes text, ta_buffer *output)
     return TA_TINYSCRIPT_OK;
 }
 
+bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point)
+{
+    if (!ta_source_point(text, position, point)) return false;
+    return *point != '\\' || (*position < text.length && text.data[(*position)++] == 'u' &&
+                            ta_hex_escape(text, position, 'u', point));
+}
+
 bool ta_identifier_string(ta_bytes text, ta_buffer *units)
 {
     ta_writer writer = {units, false};
     for (size_t pos = 0; pos < text.length;) {
         uint32_t point;
-        if (!ta_source_point(text, &pos, &point)) return false;
-        if (point == '\\' && (pos == text.length || text.data[pos++] != 'u' || !ta_hex_escape(text, &pos, 'u', &point))) return false;
+        if (!ta_identifier_point(text, &pos, &point)) return false;
         ta_write_point(&writer, point);
         if (writer.failed) return false;
     }
