@@ -15,7 +15,7 @@ typedef struct {
     ta_ordered_table elements;
     ta_binary64 prototype; /* Zero uses the realm's intrinsic Array.prototype. */
     uint32_t length;
-    bool nonextensible, length_read_only, has_own_accessors;
+    bool nonextensible, length_read_only, has_own_accessors, descriptor_log;
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
 } ta_array;
 

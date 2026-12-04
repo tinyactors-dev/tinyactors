@@ -442,7 +442,7 @@
     <member path="Reflect.has" static-length="2" status="partial" evidence="tests/reflect-properties.js">Tests indexed, named and symbol properties along the ordinary or array prototype chain. Rejects primitive targets. Proxy traps remain open.</member>
     <member path="Reflect.getPrototypeOf" static-length="1" status="partial" evidence="tests/reflect-properties.js">Returns the current ordinary or array prototype, including null. Rejects primitive targets. Complete intrinsic prototype families and Proxy traps remain open.</member>
     <member path="Reflect.setPrototypeOf" static-length="2" status="partial" evidence="tests/reflect-properties.js">Changes ordinary or array prototype links and returns false for a cycle or the immutable Object.prototype. Primitive targets and invalid parent types throw. Exotic prototype families and Proxy traps remain open.</member>
-    <member path="Object.create" static-length="2" static-intrinsic="object_create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null, ordinary object or Array as its prototype. The descriptors argument currently accepts only undefined.</member>
+    <member path="Object.create" static-length="2" static-intrinsic="object_create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null, ordinary object or Array as its prototype. A supplied descriptor map uses the same two-phase definition operation as Object.defineProperties.</member>
     <member path="Object.setPrototypeOf" static-length="2" static-intrinsic="object_set_prototype" status="partial" evidence="tests/mixed-prototypes.js">Ordinary objects and Arrays support mutable, mixed prototype chains and reject cycles with TypeError.</member>
     <member path="Object.getPrototypeOf" static-length="1" static-intrinsic="object_prototype" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the exact ordinary, Array or null prototype by identity.</member>
     <member path="Object.isExtensible" static-length="1" status="implemented" evidence="tests/extensibility.js">Reads whether the object accepts a new own property.</member>
@@ -454,6 +454,7 @@
     <member path="Reflect.isExtensible" static-length="1" status="implemented" evidence="tests/extensibility.js">Reads whether the object accepts a new own property.</member>
     <member path="Reflect.preventExtensions" static-length="1" status="implemented" evidence="tests/extensibility.js">Closes the object to new own properties and prototype changes while retaining writable fields and internal slots.</member>
     <member path="Object.is" status="implemented" static-length="2" evidence="tests/same-value.js">SameValue accepts any two values, treats NaN as equal to itself, distinguishes signed zero, and compares object and symbol identities without coercion.</member>
+    <member path="Object.defineProperties" status="partial" static-length="2" evidence="tests/define-properties.js">Collects and converts every enumerable own descriptor before applying any. A failed definition leaves earlier successful definitions in place. String and Symbol keys share the same order used by reflective own-key enumeration.</member>
     <member path="Object.defineProperty" status="partial" static-length="3" evidence="tests/define-property.js">Defines or updates data properties of ordinary objects and represented function-property records. Enforces non-extensibility, non-configurability and immutable values. Array definitions respect sparse indices, immutable length and partial shrink at permanent indices. Guest accessors preserve the receiver, resume through ordinary WASM frames and support redefinition or conversion to data properties. Descriptor getters run once each in the standard field order, resuming after each read and stopping immediately on an invalid getter or setter. Native bulk consumers remain in progress.</member>
     <member path="Reflect.defineProperty" status="partial" static-length="3" evidence="tests/define-property.js">Returns false for a rejected definition and propagates descriptor conversion errors. Shares ordinary data-property definition with Object.defineProperty.</member>
     <member path="Object.getOwnPropertyDescriptor" status="implemented" static-length="2" evidence="tests/descriptors.js">Return fresh own descriptors including array and string indices, intrinsic function properties, built-in accessors and Symbol keys. Inherited properties and holes yield undefined.</member>
@@ -1001,6 +1002,7 @@
     <entry id="180" name="PROTO_ARRAY_FINDLASTINDEX"/>
     <entry id="181" name="PROTO_ARRAY_REDUCE"/>
     <entry id="182" name="PROTO_ARRAY_REDUCERIGHT"/>
+    <entry id="183" name="STATIC_OBJECT_DEFINEPROPERTIES"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
@@ -1094,6 +1096,7 @@
     <signature name="four-values" arguments="i64 i64 i64 i64" result="i64" extension="object"/>
     <signature name="named-value-write" arguments="i64 i32" result="void" extension="object"/>
     <signature name="counted-construction" arguments="i64 i64 i64 i32" result="i64" extension="object" frame="true"/>
+    <signature name="handle-to-void" arguments="i32" result="void" extension="object"/>
     <signature name="own-property-output" arguments="i32 i32 i64 i64" result="void" extension="object"/>
     <signature name="define-descriptor" arguments="i64 i64 i64 i64 i64 i64 i64 i64 i32 i32" result="i64" extension="object"/>
     <signature name="counted-frame" arguments="i64 i64 i32" result="i64" extension="object" frame="true"/>
@@ -1332,6 +1335,7 @@
     <intrinsic id="225" name="function_name" type="set-value" extension="object"/>
     <intrinsic id="226" name="empty_reduce" type="void-to-i32" extension="object"/>
     <intrinsic id="227" name="array_define_element" type="three-values" extension="array"/>
+    <intrinsic id="228" name="apply_staged_properties" type="handle-to-void" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

@@ -4537,7 +4537,8 @@ static bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary
     return record && record->has_own_accessors;
 }
 
-static bool ta_begin_own_visits(ta_tinyscript_invocation *, ta_binary64, uint32_t, uint32_t, bool, bool);
+typedef struct { uint32_t handle; ta_binary64 result; } ta_property_output;
+static bool ta_begin_own_visits(ta_tinyscript_invocation *, ta_binary64, uint32_t, ta_property_output);
 
 static bool ta_object_spread(ta_tinyscript_invocation *state)
 {
@@ -4548,7 +4549,7 @@ static bool ta_object_spread(ta_tinyscript_invocation *state)
     if (kind == TA_VOID || kind == TA_NULL) return true;
     if (ta_needs_own_visits(state, value)) {
         --state->value_count;
-        return ta_begin_own_visits(state, value, TA_INTRINSIC_OBJECT_SPREAD, target->identity, false, false);
+        return ta_begin_own_visits(state, value, TA_INTRINSIC_OBJECT_SPREAD, (ta_property_output){target->identity, {.number = target->identity}});
     }
     ta_own_source source = {0};
     if (!ta_own_source_for(state, value, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -4743,23 +4744,40 @@ static bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op)
 
 /* The caller's result stays below the void driver frame, already in its
  * required representation. A thrown getter unwinds it with the original call. */
-static bool ta_begin_own_visits(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op,
-                                uint32_t destination, bool tagged, bool truth)
+static bool ta_begin_own_visits(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, ta_property_output output)
 {
     if (!state->module->own_value_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    if (!ta_push_slot(state, source) ||
-        !ta_enumerate(state, op == TA_INTRINSIC_OBJECT_SPREAD ? TA_INTRINSIC_REFLECT_KEYS : TA_INTRINSIC_OBJECT_NAMES)) return false;
+    bool symbols = op == TA_INTRINSIC_OBJECT_SPREAD || op == 0;
+    if (!ta_push_slot(state, source) || !ta_enumerate(state, symbols && ta_object_type(ta_tag_kind(source.bits)) ?
+            TA_INTRINSIC_REFLECT_KEYS : TA_INTRINSIC_OBJECT_NAMES)) return false;
     double keys = ta_pop(state);
-    if (!destination) {
-        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-        destination = (uint32_t)ta_pop(state);
-    }
-    ta_binary64 result = truth ? ta_pack_value(TA_BOOLEAN, 1) : tagged ? ta_pack_value(TA_ARRAY, destination) :
-        (ta_binary64){.number = destination};
-    return ta_push_slot(state, result) && ta_push_slot(state, source) && ta_push(state, destination) &&
+    return ta_push_slot(state, output.result) && ta_push_slot(state, source) && ta_push(state, output.handle) &&
         ta_push(state, keys) && ta_push(state, op) &&
         (ta_start_frame(state, &state->module->functions[state->module->own_value_driver - 1]) ||
          ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
+}
+
+static bool ta_begin_values(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, bool tagged, bool truth)
+{
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    uint32_t id = (uint32_t)ta_pop(state);
+    ta_binary64 result = truth ? ta_pack_value(TA_BOOLEAN, 1) : tagged ? ta_pack_value(TA_ARRAY, id) : (ta_binary64){.number = id};
+    return ta_begin_own_visits(state, source, op, (ta_property_output){id, result});
+}
+
+/* Staging lives in one private dense array. Row zero roots the target;
+ * each following row retains the key, mask and every normalized field. */
+static bool ta_begin_definitions(ta_tinyscript_invocation *state, ta_binary64 target, ta_binary64 descriptors, ta_binary64 result)
+{
+    if (!ta_object_type(ta_tag_kind(target.bits)))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Property target must be an object");
+    if (ta_tag_kind(descriptors.bits) == TA_VOID || ta_tag_kind(descriptors.bits) == TA_NULL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected property descriptors");
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) || !ta_push_slot(state, target) ||
+        !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
+    uint32_t log = (uint32_t)ta_pop(state);
+    ta_array_at(state, log)->descriptor_log = true;
+    return ta_begin_own_visits(state, descriptors, 0, (ta_property_output){log, result});
 }
 
 static bool ta_collect_own_value(ta_tinyscript_invocation *state)
@@ -5991,11 +6009,25 @@ static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool
     }
     ta_native_arguments args = {frame + 2, count};
     ta_accessor_call access = {0};
+    if (!construct && id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTIES) {
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? args.values[0] : undef;
+        ta_binary64 descriptors = count > 1 ? args.values[1] : undef;
+        state->value_count = base;
+        return ta_begin_definitions(state, target, descriptors, truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
+    }
+    if (!construct && id == TA_NATIVE_STATIC_OBJECT_CREATE && count >= 2 && ta_tag_kind(args.values[1].bits) != TA_VOID) {
+        ta_binary64 parent = args.values[0], descriptors = args.values[1];
+        state->value_count = base;
+        if (!ta_push_slot(state, parent) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+            !ta_record_operation(state, TA_INTRINSIC_OBJECT_CREATE)) return false;
+        ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state));
+        return ta_begin_definitions(state, target, descriptors, truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
+    }
     if (!construct && count && (id == TA_NATIVE_STATIC_OBJECT_VALUES || id == TA_NATIVE_STATIC_OBJECT_ENTRIES) &&
         ta_needs_own_visits(state, args.values[0])) {
         ta_binary64 source = args.values[0];
         state->value_count = base;
-        return ta_begin_own_visits(state, source, ta_static_intrinsics[id], 0, true, truth_result);
+        return ta_begin_values(state, source, ta_static_intrinsics[id], true, truth_result);
     }
     if (!construct && state->has_guest_accessors && state->module->definition_driver &&
         (id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY)) {
@@ -6007,10 +6039,12 @@ static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool
         if (!ta_object_type(ta_tag_kind(desc.bits)))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Property descriptor must be an object");
         state->value_count = base;
-        return ta_push_slot(state, target) && ta_push_slot(state, ta_pack_value(key.type, key.value)) &&
-            ta_push_slot(state, desc) && ta_push(state, id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) &&
-            (ta_start_frame(state, &state->module->functions[state->module->definition_driver - 1]) ||
-             ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
+        if (!ta_push_slot(state, target) || !ta_push_slot(state, ta_pack_value(key.type, key.value)) ||
+            !ta_push_slot(state, desc) || !ta_push(state, id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) ||
+            !ta_start_frame(state, &state->module->functions[state->module->definition_driver - 1]))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        state->frames[state->frame_count - 1].truth_result = truth_result;
+        return true;
     }
     bool ok = !construct && (id == TA_NATIVE_STATIC_REFLECT_GET || id == TA_NATIVE_STATIC_REFLECT_SET) ?
                   ta_reflect_property(state, id, args, &access) :
@@ -6760,9 +6794,68 @@ static bool ta_define_property(ta_tinyscript_invocation *state, unsigned method,
     return ta_apply_descriptor(state, method, target, key, input);
 }
 
+static bool ta_valid_descriptor(ta_tinyscript_invocation *state, const ta_descriptor_input *input)
+{
+    for (unsigned i = 0; i < TA_DESC_COUNT; ++i) {
+        if (!ta_desc_has(input, i) || i == TA_DESC_VALUE) continue;
+        ta_binary64 v = input->values[i];
+        if (i == TA_DESC_GET || i == TA_DESC_SET) {
+            if (ta_tag_kind(v.bits) != TA_VOID && !ta_callable(v))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Accessor must be callable or undefined");
+            if (ta_desc_has(input, TA_DESC_VALUE) || ta_desc_has(input, TA_DESC_WRITABLE))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Descriptor mixes data and accessor properties");
+        } else if (ta_tag_kind(v.bits) != TA_BOOLEAN || (uint32_t)v.bits > 1)
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    return true;
+}
+
+enum { TA_DESCRIPTOR_ROW = TA_DESC_COUNT + 2 };
+static bool ta_stage_descriptor(ta_tinyscript_invocation *state, ta_binary64 target, const ta_key *key, const ta_descriptor_input *input)
+{
+    ta_array *log = ta_tag_kind(target.bits) == TA_ARRAY ? ta_array_at(state, (uint32_t)target.bits) : NULL;
+    if (!log || !log->descriptor_log || !log->elements.dense || log->length != log->elements.size)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (log->length > UINT32_MAX - TA_DESCRIPTOR_ROW) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (unsigned i = 0; i < TA_DESCRIPTOR_ROW; ++i) {
+        ta_binary64 value;
+        if (i == 0) value = ta_pack_value(key->type, key->value);
+        else if (i == 1) value = ta_pack_value(TA_NUMBER, input->fields);
+        else value = ta_desc_has(input, i - 2) ? input->values[i - 2] : ta_pack_value(TA_VOID, 0);
+        ta_map_pair item = {.key = ta_index_key(log->length), .value = value.bits};
+        if (!ta_map_put(&log->elements, &item, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ++log->length;
+    }
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
+static bool ta_apply_staged_properties(ta_tinyscript_invocation *state)
+{
+    ta_array *log = ta_array_at(state, ta_pop(state));
+    if (!log || !log->descriptor_log || !log->elements.dense || !log->length || log->length != log->elements.size ||
+        (log->length - 1) % TA_DESCRIPTOR_ROW) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 target = {.bits = log->elements.values[0]};
+    if (!ta_object_type(ta_tag_kind(target.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
+    uint32_t length = log->length;
+    for (uint32_t row = 1; row < length; row += TA_DESCRIPTOR_ROW) {
+        const uint64_t *cells = log->elements.values + row;
+        ta_binary64 mask = {.bits = cells[1]};
+        if (!(mask.number >= 0 && mask.number < (1u << TA_DESC_COUNT)) || (unsigned)mask.number != mask.number)
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_descriptor_input input = {.fields = (unsigned)mask.number};
+        ta_copy(input.values, cells + 2, TA_DESC_COUNT * sizeof *cells);
+        ta_key key;
+        if (!ta_valid_descriptor(state, &input) || !ta_property_key(state, (ta_binary64){.bits = cells[0]}, &key) ||
+            !ta_apply_descriptor(state, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, target, key, input)) return false;
+        --state->value_count;
+    }
+    return true;
+}
+
 static bool ta_finish_descriptor(ta_tinyscript_invocation *state)
 {
-    bool reflect = ta_pop(state) != 0;
+    uint32_t mode = (uint32_t)(int32_t)ta_pop(state);
+    if (mode > TA_DEFINE_STAGE) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_descriptor_input input = {.fields = (uint32_t)ta_pop(state)};
     if (input.fields >= (1u << TA_DESC_COUNT)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     for (unsigned i = TA_DESC_COUNT; i > 0; --i) input.values[i - 1] = state->values[--state->value_count];
@@ -6770,18 +6863,9 @@ static bool ta_finish_descriptor(ta_tinyscript_invocation *state)
     if (!ta_object_type(ta_tag_kind(target.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
     ta_key key;
     if (!ta_property_key(state, name, &key)) return false;
-    for (unsigned i = 0; i < TA_DESC_COUNT; ++i) {
-        if (!ta_desc_has(&input, i) || i == TA_DESC_VALUE) continue;
-        ta_binary64 v = input.values[i];
-        if (i == TA_DESC_GET || i == TA_DESC_SET) {
-            if (ta_tag_kind(v.bits) != TA_VOID && !ta_callable(v))
-                return ta_language_error(state, TA_ERROR_TYPEERROR, "Accessor must be callable or undefined");
-            if (ta_desc_has(&input, TA_DESC_VALUE) || ta_desc_has(&input, TA_DESC_WRITABLE))
-                return ta_language_error(state, TA_ERROR_TYPEERROR, "Descriptor mixes data and accessor properties");
-        } else if (ta_tag_kind(v.bits) != TA_BOOLEAN || (uint32_t)v.bits > 1)
-            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    }
-    return ta_apply_descriptor(state, reflect ? TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY : TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY,
+    if (!ta_valid_descriptor(state, &input)) return false;
+    if (mode == TA_DEFINE_STAGE) return ta_stage_descriptor(state, target, &key, &input);
+    return ta_apply_descriptor(state, mode == TA_DEFINE_REFLECT ? TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY : TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY,
                                target, key, input);
 }
 
@@ -8106,11 +8190,12 @@ static bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrin
         return ta_object_type(kind) ? ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED) :
             ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
     if (create) {
-        if (arg.bits != ta_tag_prefix(TA_VOID)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         ta_binary64 canonical = parent;
         if (!ta_function_properties(state, &canonical) || !ta_new_record(state, NULL, NULL)) return false;
         ta_record_at(state, state->values[state->value_count - 1].number)->prototype = parent;
-        return true;
+        if (arg.bits == ta_tag_prefix(TA_VOID)) return true;
+        double id = ta_pop(state);
+        return ta_begin_definitions(state, ta_pack_value(TA_RECORD, id), arg, (ta_binary64){.number = id});
     }
     uint8_t receiver = ta_tag_kind(first.bits);
     if (receiver == TA_NULL || receiver == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
@@ -9773,7 +9858,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     if ((intrinsic == TA_INTRINSIC_OBJECT_VALUES || intrinsic == TA_INTRINSIC_OBJECT_ENTRIES) &&
                         ta_needs_own_visits(invocation, invocation->values[invocation->value_count - 1])) {
                         ta_binary64 source = invocation->values[--invocation->value_count];
-                        return ta_begin_own_visits(invocation, source, intrinsic, 0, false, false);
+                        return ta_begin_values(invocation, source, intrinsic, false, false);
                     }
                     return ta_enumerate(invocation, intrinsic);
                 }
@@ -9903,6 +9988,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_MATH_ORIGINAL) return ta_math_original(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
+                if (intrinsic == TA_INTRINSIC_APPLY_STAGED_PROPERTIES) return ta_apply_staged_properties(invocation);
                 if (intrinsic == TA_INTRINSIC_APPLY_DESCRIPTOR) return ta_finish_descriptor(invocation);
                 if (intrinsic == TA_INTRINSIC_CLASS_EXTENDS) return ta_link_class(invocation);
                 if (intrinsic == TA_INTRINSIC_SUPER_CONSTRUCTOR) return ta_super_constructor(invocation);
