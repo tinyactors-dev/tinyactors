@@ -186,7 +186,7 @@ struct ta_tinyscript_invocation {
     bool native_nonextensible[TA_NATIVE_COUNT];
     uint32_t function_registry, function_prototype;
     uint32_t script_environment;
-    uint32_t number_prototype, bigint_prototype, string_prototype;
+    uint32_t number_prototype, bigint_prototype, string_prototype, boolean_prototype;
     uint32_t regexp_prototype;
     uint32_t error_prototypes[TA_ERROR_COUNT];
     uint32_t pending_intrinsic;
@@ -3281,8 +3281,8 @@ static const ta_binary64 *ta_boxed_primitive(const ta_tinyscript_invocation *sta
     return &((const ta_boxed_record *)object->value.ordinary.record)->primitive;
 }
 
-/* ThisNumberValue and ThisBigIntValue use internal slots. Prototype
- * inheritance grants the methods without granting the primitive brand. */
+/* Wrapper methods use the private primitive slot. Inheriting from a
+ * wrapper prototype grants its methods without granting its brand. */
 static bool ta_primitive_receiver(ta_tinyscript_invocation *state, ta_binary64 receiver, uint8_t expected,
                                   ta_binary64 *value)
 {
@@ -3290,7 +3290,8 @@ static bool ta_primitive_receiver(ta_tinyscript_invocation *state, ta_binary64 r
     *value = boxed ? *boxed : receiver;
     return ta_tag_kind(value->bits) == expected || ta_language_error(state, TA_ERROR_TYPEERROR,
         expected == TA_NUMBER ? "Number method requires a Number receiver" :
-        expected == TA_STRING ? "String method requires a String receiver" : "BigInt method requires a BigInt receiver");
+        expected == TA_STRING ? "String method requires a String receiver" :
+        expected == TA_BOOLEAN ? "Boolean method requires a Boolean receiver" : "BigInt method requires a BigInt receiver");
 }
 
 static bool ta_record_primitive(ta_tinyscript_invocation *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result)
@@ -3308,13 +3309,14 @@ static bool ta_record_primitive(ta_tinyscript_invocation *state, const ta_record
         }
         if (ta_tag_kind(method) != TA_NATIVE) return false;
         switch ((uint32_t)method) {
+            case TA_NATIVE_PROTO_BOOLEAN_VALUEOF: case TA_NATIVE_PROTO_BOOLEAN_TOSTRING:
             case TA_NATIVE_PROTO_STRING_TOSTRING: case TA_NATIVE_PROTO_STRING_VALUEOF:
             case TA_NATIVE_PROTO_NUMBER_TOSTRING: case TA_NATIVE_PROTO_BIGINT_TOSTRING:
             case TA_NATIVE_PROTO_NUMBER_VALUEOF: case TA_NATIVE_PROTO_BIGINT_VALUEOF: {
                 uint32_t id = (uint32_t)method;
                 if (!ta_primitive_receiver(state, ta_pack_value(TA_RECORD, record->identity),
                                            ta_native_methods[id].owner, result)) return false;
-                if (id == TA_NATIVE_PROTO_NUMBER_TOSTRING || id == TA_NATIVE_PROTO_BIGINT_TOSTRING)
+                if (id == TA_NATIVE_PROTO_BOOLEAN_TOSTRING || id == TA_NATIVE_PROTO_NUMBER_TOSTRING || id == TA_NATIVE_PROTO_BIGINT_TOSTRING)
                     *result = ta_pack_value(TA_BOXED_PRIMITIVE_TEXT, record->identity);
                 return true;
             }
@@ -3355,6 +3357,7 @@ static bool ta_write_object_tag(ta_tinyscript_invocation *state, ta_binary64 rec
             name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" : "Object";
             if (object->value.ordinary.boxed) {
                 uint8_t primitive = ta_tag_kind(((const ta_boxed_record *)object->value.ordinary.record)->primitive.bits);
+                if (primitive == TA_BOOLEAN) name = "Boolean";
                 if (primitive == TA_NUMBER) name = "Number";
                 if (primitive == TA_STRING) name = "String";
             }
@@ -3850,7 +3853,7 @@ static bool ta_read_getter(ta_tinyscript_invocation *state, ta_binary64 receiver
         uint8_t kind = ta_tag_kind(receiver.bits);
         if (kind == TA_NULL || kind == TA_VOID)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid __proto__ receiver");
-        if (kind == TA_STRING || kind == TA_NUMBER || kind == TA_BIGINT) {
+        if (kind == TA_BOOLEAN || kind == TA_STRING || kind == TA_NUMBER || kind == TA_BIGINT) {
             if (!ta_get_primitive_prototype(state, kind)) return false;
             *bits = ta_pack_value(TA_RECORD, ta_pop(state)).bits;
             return true;
@@ -4077,10 +4080,10 @@ static bool ta_property_access_raw(ta_tinyscript_invocation *state, uint32_t int
     ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
     if (!has && ta_tag_kind(receiver.bits) == TA_STRING)
         return ta_string_property(state, receiver, name, write);
-    if (!has && (owner == TA_NUMBER || owner == TA_BIGINT)) {
+    if (!has && (owner == TA_BOOLEAN || owner == TA_NUMBER || owner == TA_BIGINT)) {
         ta_key key;
         if (!ta_property_key(state, name, &key)) return false;
-        if (write) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a numeric primitive");
+        if (write) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a primitive");
         if (!ta_get_primitive_prototype(state, owner)) return false;
         uint32_t prototype = (uint32_t)ta_pop(state);
         ta_record_lookup(state, ta_record_at(state, prototype), &key, &value.bits);
@@ -5546,6 +5549,15 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
         case TA_NATIVE_STATIC_STRING_FROMCHARCODE: return ta_string_codes(state, args, false);
         case TA_NATIVE_STATIC_STRING_FROMCODEPOINT: return ta_string_codes(state, args, true);
         case TA_NATIVE_PROTO_STRING_CONCAT: return ta_string_concat_arguments(state, receiver, args);
+        case TA_NATIVE_GLOBAL_BOOLEAN:
+            return ta_push_slot(state, arg) && ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH) &&
+                   ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
+        case TA_NATIVE_PROTO_BOOLEAN_VALUEOF: case TA_NATIVE_PROTO_BOOLEAN_TOSTRING: {
+            ta_binary64 value;
+            if (!ta_primitive_receiver(state, receiver, TA_BOOLEAN, &value)) return false;
+            if (id == TA_NATIVE_PROTO_BOOLEAN_VALUEOF) return ta_push_slot(state, value);
+            return ta_value_string(state, value) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+        }
         case TA_NATIVE_GLOBAL_NUMBER:
             if (!args.count) return ta_push_slot(state, ta_pack_value(TA_NUMBER, 0));
             return ta_push_slot(state, arg) && ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER) &&
@@ -5820,11 +5832,11 @@ static bool ta_hidden_field(ta_tinyscript_invocation *state, ta_record *record, 
 
 static bool ta_get_primitive_prototype(ta_tinyscript_invocation *state, uint8_t owner)
 {
-    uint32_t *handle = owner == TA_STRING ? &state->string_prototype :
+    uint32_t *handle = owner == TA_BOOLEAN ? &state->boolean_prototype : owner == TA_STRING ? &state->string_prototype :
         owner == TA_BIGINT ? &state->bigint_prototype : &state->number_prototype;
     if (*handle) return ta_push(state, *handle);
     if (!ta_ensure_root(state)) return false;
-    if (owner == TA_NUMBER || owner == TA_STRING) {
+    if (owner == TA_BOOLEAN || owner == TA_NUMBER || owner == TA_STRING) {
         if (!ta_new_boxed_record(state, state->root, ta_pack_value(owner, owner == TA_STRING ? INT32_MIN : 0))) return false;
     } else if (!ta_new_record(state, state->root, NULL)) return false;
     ta_record *proto = ta_record_at(state, ta_pop(state));
@@ -6170,9 +6182,22 @@ static bool ta_invoke_native_constructor(ta_tinyscript_invocation *state, ta_bin
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;
         return ta_invoke_error(state, error, args, prototype);
     }
-    if (id != TA_NATIVE_GLOBAL_NUMBER && id != TA_NATIVE_GLOBAL_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    if (!args.count) first = id == TA_NATIVE_GLOBAL_NUMBER ? ta_pack_value(TA_NUMBER, 0) : ta_pack_value(TA_STRING, INT32_MIN);
-    if (!ta_box_object(state, first, id == TA_NATIVE_GLOBAL_NUMBER ? TA_BOX_NEW_NUMBER : TA_BOX_NEW_STRING)) return false;
+    uint32_t mode;
+    switch (id) {
+        case TA_NATIVE_GLOBAL_NUMBER:
+            if (!args.count) first = ta_pack_value(TA_NUMBER, 0);
+            mode = TA_BOX_NEW_NUMBER;
+            break;
+        case TA_NATIVE_GLOBAL_STRING:
+            if (!args.count) first = ta_pack_value(TA_STRING, INT32_MIN);
+            mode = TA_BOX_NEW_STRING;
+            break;
+        case TA_NATIVE_GLOBAL_BOOLEAN:
+            mode = TA_BOX_NEW_BOOLEAN;
+            break;
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    }
+    if (!ta_box_object(state, first, mode)) return false;
     if (alternate) {
         if (!ta_constructor_prototype(state, new_target, &prototype)) return false;
         if (ta_object_type(ta_tag_kind(prototype.bits))) {
@@ -6186,7 +6211,10 @@ static bool ta_invoke_native_constructor(ta_tinyscript_invocation *state, ta_bin
 static bool ta_box_object(ta_tinyscript_invocation *state, ta_binary64 value, uint32_t mode)
 {
     if (mode == TA_BOX_NEW_BIGINT) return ta_language_error(state, TA_ERROR_TYPEERROR, "BigInt is not a constructor");
-    if (mode == TA_BOX_NEW_NUMBER) {
+    if (mode == TA_BOX_NEW_BOOLEAN) {
+        if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+        value = ta_pack_value(TA_BOOLEAN, ta_pop(state));
+    } else if (mode == TA_BOX_NEW_NUMBER) {
         if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER)) return false;
         value = ta_pack_value(TA_NUMBER, ta_pop(state));
     } else if (mode == TA_BOX_NEW_STRING) {
@@ -6199,7 +6227,7 @@ static bool ta_box_object(ta_tinyscript_invocation *state, ta_binary64 value, ui
     if (kind == TA_VOID || kind == TA_NULL) {
         if (!ta_ensure_root(state) || !ta_new_record(state, state->root, NULL)) return false;
     } else {
-        if (kind != TA_NUMBER && kind != TA_BIGINT && kind != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        if (kind != TA_BOOLEAN && kind != TA_NUMBER && kind != TA_BIGINT && kind != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         if (!ta_get_primitive_prototype(state, kind)) return false;
         ta_record *proto = ta_record_at(state, ta_pop(state));
         if (!ta_new_boxed_record(state, proto, value)) return false;
@@ -7512,7 +7540,7 @@ static bool ta_stringify_json(ta_tinyscript_invocation *state)
         } else if (boxed && ta_tag_kind(boxed->bits) == TA_STRING) {
             if (!ta_value_string(state, value)) return false;
             value = ta_pack_value(TA_STRING, ta_pop(state));
-        } else if (boxed && ta_tag_kind(boxed->bits) == TA_BIGINT) value = *boxed;
+        } else if (boxed && (ta_tag_kind(boxed->bits) == TA_BOOLEAN || ta_tag_kind(boxed->bits) == TA_BIGINT)) value = *boxed;
         uint8_t kind = ta_tag_kind(value.bits);
         if (ta_object_type(kind) && !ta_json_omitted(kind)) {
             ta_json_container *next = spare;
@@ -7577,7 +7605,7 @@ static bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrin
 {
     ta_binary64 arg = state->values[--state->value_count];
     if (intrinsic == TA_INTRINSIC_OBJECT_PROTOTYPE) {
-        if (ta_tag_kind(arg.bits) == TA_NUMBER || ta_tag_kind(arg.bits) == TA_BIGINT || ta_tag_kind(arg.bits) == TA_STRING)
+        if (ta_tag_kind(arg.bits) == TA_BOOLEAN || ta_tag_kind(arg.bits) == TA_NUMBER || ta_tag_kind(arg.bits) == TA_BIGINT || ta_tag_kind(arg.bits) == TA_STRING)
             return ta_get_primitive_prototype(state, ta_tag_kind(arg.bits)) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
         ta_binary64 parent;
         if (!ta_object_type(ta_tag_kind(arg.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
@@ -9654,6 +9682,7 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
     if (state->bigint_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->bigint_prototype));
     if (state->math_object) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->math_object));
     if (state->regexp_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->regexp_prototype));
+    if (state->boolean_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->boolean_prototype));
     if (state->number_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->number_prototype));
     if (state->string_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->string_prototype));
     if (state->global_object) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->global_object));

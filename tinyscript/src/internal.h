@@ -65,7 +65,7 @@ enum { TA_PROTO_NAME_REFERENCE = TA_NATIVE_NAME_REFERENCE + 256,
 enum { TA_DESC_ENUMERABLE, TA_DESC_CONFIGURABLE, TA_DESC_VALUE, TA_DESC_WRITABLE, TA_DESC_GET, TA_DESC_SET, TA_DESC_COUNT };
 
 /* The mode accompanying the first argument of the object_box import. */
-enum { TA_BOX_TO_OBJECT, TA_BOX_NEW_NUMBER, TA_BOX_NEW_BIGINT, TA_BOX_NEW_STRING };
+enum { TA_BOX_TO_OBJECT, TA_BOX_NEW_NUMBER, TA_BOX_NEW_BIGINT, TA_BOX_NEW_STRING, TA_BOX_NEW_BOOLEAN };
 
 /* Encoded operands of the script environment import. Each script checks all
  * of its declarations before installing its first binding. */
