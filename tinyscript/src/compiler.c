@@ -2006,6 +2006,12 @@ static bool ta_array_factory(ta_reader *reader, ta_body *body, ta_expression *ex
     ++reader->position; /* Array */
     uint8_t operation = TA_INTRINSIC_ARRAY_SINGLE;
     if (!construct && ta_take(reader, ".")) {
+        if (ta_take(reader, "prototype")) {
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_PROTOTYPE);
+            expr->types[expr->depth++] = TA_ARRAY;
+            expr->wants_operand = false;
+            return true;
+        }
         if (ta_take(reader, "isArray")) operation = TA_INTRINSIC_ARRAY_IS_ARRAY;
         else if (ta_take(reader, "of")) operation = TA_INTRINSIC_ARRAY_APPEND;
         else return ta_error(reader, "unsupported static Array method");
@@ -2851,8 +2857,7 @@ static bool ta_array_argument(ta_reader *reader, ta_body *body, ta_expression *e
     ta_operator *call = &expr->operators[expr->count - 1];
     if (expr->depth != call->base + 1) return ta_error(reader, "expected array method argument");
     uint8_t type = expr->types[--expr->depth];
-    if (call->function == TA_INTRINSIC_ARRAY_POP ||
-        (call->function == TA_INTRINSIC_ARRAY_IS_ARRAY && call->commas != 0)) {
+    if (call->function == TA_INTRINSIC_ARRAY_IS_ARRAY && call->commas != 0) {
         if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
     } else ta_box_value(body, type);
     return true;
@@ -2904,7 +2909,7 @@ static bool ta_finish_math(ta_reader *reader, ta_body *body, const ta_operator *
 
 /* Once all argument expressions finish, save the tail in frame locals,
  * then append left to right. Calls of any arity share these slots, since
- * no user code runs during the append. A one-element push needs no spill. */
+ * no user code runs during the append. A one-element constructor needs no spill. */
 static bool ta_finish_array_call(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
     ta_operator call = expr->operators[expr->count - 1];
@@ -2913,8 +2918,7 @@ static bool ta_finish_array_call(ta_reader *reader, ta_body *body, ta_expression
     if (call.function == TA_INTRINSIC_ARRAY_IS_ARRAY) {
         if (count == 0) ta_box_value(body, TA_VOID);
         ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_IS_ARRAY);
-    } else if (call.function == TA_INTRINSIC_ARRAY_POP) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_POP);
-    else if (call.function == TA_INTRINSIC_ARRAY_SINGLE && count == 1) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_SINGLE);
+    } else if (call.function == TA_INTRINSIC_ARRAY_SINGLE && count == 1) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_SINGLE);
     else {
         unsigned tail = count > 0 ? count - 1 : 0;
         if (!ta_argument_locals(reader, body, tail)) return false;
@@ -2924,7 +2928,6 @@ static bool ta_finish_array_call(ta_reader *reader, ta_body *body, ta_expression
             if (i) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[i - 1]);
             ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
         }
-        if (call.value_type == TA_NUMBER) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_LENGTH);
     }
     expr->types[expr->depth++] = call.value_type;
     return true;
@@ -3701,8 +3704,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool next_call = reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
             bool builtin_field = (receiver == TA_STRING && !ta_is(ta_peek(reader), "length")) ||
                                  (builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size")));
-            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || (builtin_field && !next_call) ||
-                ta_is(ta_peek(reader), "propertyIsEnumerable")) {
+            bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length") &&
+                !(next_call && (ta_is(ta_peek(reader), "keys") || ta_is(ta_peek(reader), "values") || ta_is(ta_peek(reader), "entries")));
+            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || array_field || ta_is(ta_peek(reader), "propertyIsEnumerable") || (builtin_field && !next_call)) {
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
@@ -3768,16 +3772,6 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 continue;
             }
             if (receiver == TA_ARRAY) {
-                if (ta_is(ta_peek(reader), "push") || ta_is(ta_peek(reader), "pop")) {
-                    bool push = ta_take(reader, "push");
-                    if (!push) ++reader->position;
-                    if (!ta_expect(reader, "(")) return 0;
-                    expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_CALL, .base = --expression.depth,
-                        .function = push ? TA_INTRINSIC_ARRAY_APPEND : TA_INTRINSIC_ARRAY_POP,
-                        .value_type = push ? TA_NUMBER : TA_DYNAMIC};
-                    expression.wants_operand = true;
-                    continue;
-                }
                 if (!ta_expect(reader, "length")) return 0;
                 if (ta_take(reader, "=")) {
                     expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE,
