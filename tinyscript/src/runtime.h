@@ -286,9 +286,6 @@ bool ta_borrowed_tag(ta_tinyscript_invocation *state, ta_binary64 receiver);
 bool ta_prototype_test(ta_tinyscript_invocation *state, ta_binary64 parent, ta_binary64 candidate);
 bool ta_instance_method(ta_tinyscript_invocation *state);
 bool ta_ordinary_instance(ta_tinyscript_invocation *state);
-bool ta_join_text_parts(ta_tinyscript_invocation *state, uint32_t first);
-bool ta_string_codes(ta_tinyscript_invocation *state, ta_native_arguments args, bool points);
-bool ta_string_concat_arguments(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_native_arguments args);
 bool ta_extensibility(ta_tinyscript_invocation *state, ta_binary64 argument, uint32_t method);
 bool ta_integrity_level(ta_tinyscript_invocation *state, ta_binary64 argument, uint32_t method);
 bool ta_static_operation(ta_tinyscript_invocation *state, unsigned intrinsic, ta_native_arguments args);
@@ -324,11 +321,6 @@ bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic
 bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_invoke_collection_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
                                         ta_binary64 first, ta_binary64 second);
-bool ta_require_number(ta_tinyscript_invocation *state, ta_binary64 value, double *out);
-bool ta_apply_text_method(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
-bool ta_invoke_text_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
-                                  ta_binary64 first, ta_binary64 second);
-bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
 bool ta_invoke_math_opcode(ta_tinyscript_invocation *state, uint8_t opcode, ta_native_arguments args);
 bool ta_invoke_math_exact(ta_tinyscript_invocation *state, uint32_t method, ta_binary64 first, ta_binary64 second);
 
@@ -506,6 +498,16 @@ bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 r
                             ta_native_arguments args);
 bool ta_default_array_species(const ta_tinyscript_invocation *state, ta_binary64 list);
 bool ta_define_array_result(ta_tinyscript_invocation *state);
+
+/* builtin-string.c */
+bool ta_join_text_parts(ta_tinyscript_invocation *state, uint32_t first);
+bool ta_string_codes(ta_tinyscript_invocation *state, ta_native_arguments args, bool points);
+bool ta_string_concat_arguments(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_native_arguments args);
+bool ta_require_number(ta_tinyscript_invocation *state, ta_binary64 value, double *out);
+bool ta_apply_text_method(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
+bool ta_invoke_text_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
+                                  ta_binary64 first, ta_binary64 second);
+bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
 
 /* Small helpers the run loop and the built-ins inline. */
 
