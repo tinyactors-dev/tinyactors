@@ -17860,7 +17860,7 @@ language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 language/eval-code/indirect/var-env-var-strict.js
 
-# language/expressions: 4387 failing (compile-error 3942, runtime-error 445); most often test: async callback requires asynchronous execution
+# language/expressions: 4381 failing (compile-error 3942, runtime-error 439); most often test: async callback requires asynchronous execution
 language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T2.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
@@ -22217,12 +22217,6 @@ language/expressions/tagged-template/cache-realm.js
 language/expressions/tagged-template/tco-call.js
 language/expressions/tagged-template/tco-member.js
 language/expressions/tco-pos.js
-language/expressions/template-literal/literal-expr-obj.js
-language/expressions/template-literal/literal-expr-tostr-error.js
-language/expressions/template-literal/middle-list-many-expr-obj.js
-language/expressions/template-literal/middle-list-many-expr-tostr-error.js
-language/expressions/template-literal/middle-list-one-expr-obj.js
-language/expressions/template-literal/middle-list-one-expr-tostr-error.js
 language/expressions/template-literal/mongolian-vowel-separator-eval.js
 language/expressions/this/11.1.1-1.js
 language/expressions/this/S11.1.1_A3.2.js

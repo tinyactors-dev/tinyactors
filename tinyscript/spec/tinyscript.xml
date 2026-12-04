@@ -1688,7 +1688,7 @@ while (true) {
     <intrinsic id="133" name="weak_ref_new" type="value-to-test" extension="object"/>
     <intrinsic id="134" name="weak_ref_deref" member="WeakRef.deref" function-length="0" result-kind="dynamic" type="handle-to-value" extension="object"/>
     <intrinsic id="135" name="string_code_unit" type="pair-to-i32" extension="string"/>
-    <intrinsic id="136" name="string_coerce" type="value-to-test" extension="string"/>
+    <intrinsic id="136" name="string_coerce" coerce-hint="text" coerce-mask="1" type="value-to-test" extension="string"/>
     <intrinsic id="137" name="bigint_as_int_n" type="values-to-test" extension="bigint"/>
     <intrinsic id="138" name="bigint_as_uint_n" type="values-to-test" extension="bigint"/>
     <intrinsic id="139" name="value_loose_equal" coerce-hint="default" coerce-mask="3" type="values-to-test" extension="value"/>
