@@ -387,6 +387,15 @@ unless example_posts.empty?
 end
 puts "website: #{lastmods.size} sitemap entries have their <lastmod>; the changelog's feed lists every release, the news's every post and release; #{example_posts.size} example post builds"
 
+# 3f'. The home page's band of the newest post: the post's share image,
+#     with the author's portrait on its corner, when the post has one.
+newest = Website::CONTENT.glob('news/*.xml').map { |file| [file.read[/<published>([^<]+)</, 1].to_s, file] }.max_by(&:first)&.last
+if newest && (share = newest.read[/<share\b[^>]*\ssrc="\.\.\/images\/([^"]+)"/, 1])
+  home = Website::SITE.join('index.html').read
+  failures << "index.html: the newest post's band lacks its share image /assets/images/#{share}" unless home.include?(%(<img class="latest__share" src="/assets/images/#{share}"))
+  failures << 'index.html: the newest post\'s band lacks the author\'s portrait on its share image' unless home.include?('latest__avatar--bubble')
+end
+
 # 3g. /.well-known/security.txt (RFC 9116): Contact, an Expires within a
 #     year of now and after it, the Canonical URL of the file itself.
 security = Website::SITE.join('.well-known/security.txt')

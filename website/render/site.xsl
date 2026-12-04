@@ -574,8 +574,10 @@
   <!-- The newest post, in one line across the page: its date, a toggle
        between the date as a person says it and the date itself
        (<ta-when>, components/when.mjs; without scripts, the date itself),
-       then one link of the author's portrait (no alt: the headline is
-       beside it) and the headline. -->
+       then one link of its picture and the headline. The picture is the
+       post's share image as a small card with the author's portrait on
+       its corner, or the portrait alone for a post without one; neither
+       has an alt, since the headline is beside them. -->
   <xsl:template match="s:latest-post">
     <xsl:variable name="post" select="f:posts()[1]"/>
     <xsl:if test="empty($post)">
@@ -591,7 +593,17 @@
           </button>
         </ta-when>
         <a class="latest__link" href="{$post/@path}">
-          <img class="latest__avatar" src="{f:image-path($post/s:hero/s:author/@src)}" alt="" width="40" height="40"/>
+          <xsl:choose>
+            <xsl:when test="$post/s:share">
+              <span class="latest__picture">
+                <img class="latest__share" src="{f:image-path($post/s:share/@src)}" alt="" width="96" height="50" decoding="async"/>
+                <img class="latest__avatar latest__avatar--bubble" src="{f:image-path($post/s:hero/s:author/@src)}" alt="" width="28" height="28"/>
+              </span>
+            </xsl:when>
+            <xsl:otherwise>
+              <img class="latest__avatar" src="{f:image-path($post/s:hero/s:author/@src)}" alt="" width="40" height="40"/>
+            </xsl:otherwise>
+          </xsl:choose>
           <span class="latest__title"><xsl:apply-templates select="$post/s:hero/s:headline/node()"/></span>
           <span class="latest__arrow" aria-hidden="true">→</span>
         </a>
