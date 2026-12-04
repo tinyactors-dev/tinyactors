@@ -22,5 +22,16 @@ export function main() {
   const groups = Map.groupBy([1, 2, 3, 4, -0], (value) => value % 2 ? "odd" : value === 0 ? 0 : "even");
   check(groups.get("odd").length === 2 && groups.get("even")[1] === 4 && groups.get(0).length === 1);
   check(Map.groupBy.length === 2 && Map.groupBy.name === "groupBy");
+  // JSON and Reflect are namespace objects: values of the global, tagged with their names.
+  const J = JSON, R = Reflect;
+  check(typeof J === "object" && J === globalThis.JSON && R === globalThis.Reflect);
+  check(Object.prototype.toString.call(J) === "[object JSON]" && R[Symbol.toStringTag] === "Reflect");
+  check(Object.getPrototypeOf(R) === Object.prototype && J.isRawJSON(J.rawJSON("1")) && J.foo === undefined);
+  check(R.get({ a: 3 }, "a") === 3 && R.has({ a: 1 }, "a") && R.ownKeys({ x: 1, y: 2 }).length === 2);
+  const tag = Object.getOwnPropertyDescriptor(JSON, Symbol.toStringTag);
+  check(!tag.writable && !tag.enumerable && tag.configurable);
+  const binding = Object.getOwnPropertyDescriptor(globalThis, "Reflect");
+  check(binding.writable && !binding.enumerable && binding.configurable);
+  check(JSON.stringify([1]) === "[1]" && Reflect.apply(Math.max, null, [1, 5]) === 5);
   return failed;
 }
