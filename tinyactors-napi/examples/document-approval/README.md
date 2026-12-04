@@ -177,7 +177,7 @@ Recorded in [`docs/log.xml`](../../docs/log.xml):
 - `l-p4-examples-approval-xml-content`: inline XML `<content>` sent to an
   I/O processor was an `XMLNode` on the native datamodel and could not be
   read on quickjs (`TA_ERROR_INVALID`). Fixed in the binding and in core:
-  both datamodels give its XML text. The chart still writes its record,
+  both datamodels gave its XML text. The chart still writes its record,
   which holds the document's variables, as text.
 - `l-p4-examples-approval-context-null`: `actorContext` read `null` for
   an `undefined` variable, and for every variable before the first turn.
