@@ -99,6 +99,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         case TA_OBJECT_RECORD: {
             const ta_record *r = object->value.ordinary.record;
             if (object->value.ordinary.boxed) ta_mark_word(trace, ((const ta_boxed_record *)r)->primitive.bits);
+            if (object->value.ordinary.regexp & TA_REGEXP_RUNTIME) ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
             ta_mark_word(trace, r->prototype.bits);
             if (r->field_count == TA_RECORD_SHAPED) {
                 if (r->compact.shape->identity <= INT32_MAX) ta_mark_id(trace, r->compact.shape->identity);

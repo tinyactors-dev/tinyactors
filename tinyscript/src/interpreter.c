@@ -990,7 +990,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     ta_object *entry = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(invocation, (uint32_t)value.bits, TA_OBJECT_RECORD) : NULL;
                     if (!entry || entry->kind != TA_OBJECT_RECORD || !entry->value.ordinary.regexp)
                         return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
-                    return ta_push(invocation, entry->value.ordinary.regexp);
+                    return ta_push(invocation, ta_regexp_automaton(invocation, entry->value.ordinary.regexp));
                 }
                 if (intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE || intrinsic == TA_INTRINSIC_BIGINT_PROTOTYPE)
                     return ta_get_primitive_prototype(invocation, intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE ? TA_NUMBER : TA_BIGINT);

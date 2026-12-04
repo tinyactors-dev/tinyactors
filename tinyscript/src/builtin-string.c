@@ -196,8 +196,7 @@ static bool ta_text_matches(ta_bytes haystack, size_t position, ta_bytes needle)
     return ta_equal((ta_bytes){haystack.data + position * 2, needle.length}, needle);
 }
 
-/* IsRegExp (7.2.6): an object's defined Symbol.match by its truth, else whether it is a RegExp. */
-static bool ta_is_regexp(ta_tinyscript_executor *state, ta_binary64 value, bool *regexp)
+bool ta_is_regexp(ta_tinyscript_executor *state, ta_binary64 value, bool *regexp)
 {
     *regexp = false;
     if (!ta_object_type(ta_tag_kind(value.bits))) return true;
@@ -665,7 +664,7 @@ static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_argum
 }
 
 /* String.prototype.match and matchAll (ECMA-262, 22.1.3.13 and 22.1.3.14): RegExp's @@match or
- * @@matchAll runs; a string pattern needs a RegExp made at run time. */
+ * @@matchAll runs, on the pattern or on RegExpCreate(pattern, undefined or "g"). */
 static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
 {
     uint8_t kind = ta_tag_kind(call->receiver.bits);
@@ -684,7 +683,13 @@ static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_argumen
     if (method.found)
         return ta_regexp_method(state, &(ta_regexp_call){method.builtin, call->first, call->receiver, ta_pack_value(TA_VOID, 0)});
     if (!ta_text_argument(state, call->receiver)) return false;
-    return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    double global = (double)INT32_MIN + 1 + 'g';
+    if (!ta_regexp_create(state, call->first, all ? ta_pack_value(TA_STRING, global) : ta_pack_value(TA_VOID, 0))) return false;
+    method.pattern = ta_pop_slot(state);
+    ta_binary64 text = ta_pack_value(TA_STRING, ta_pop(state));
+    if (!ta_pattern_protocol(state, &method)) return false;
+    if (!method.found) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    return ta_regexp_method(state, &(ta_regexp_call){method.builtin, method.pattern, text, ta_pack_value(TA_VOID, 0)});
 }
 
 static const uint8_t ta_raw_name[] = {'r', 0, 'a', 0, 'w', 0};

@@ -229,6 +229,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
             prototype = ta_record_ref(ta_object_prototype(state));
+        } else if (kind == TA_REGEXP) {
+            if (!ta_regexp_prototype(state)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (kind == TA_ITERATOR) { /* Iterator.prototype is %IteratorPrototype%. */
             if (!ta_ensure_iterator_species(state, 0)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE));
@@ -258,8 +261,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
             uint32_t id = ta_static_functions[i].id;
             if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
         }
-        if (kind == TA_ARRAY) {
-            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAY_SPECIES), ta_pack_value(TA_VOID, 0)};
+        if (kind == TA_ARRAY || kind == TA_REGEXP) {
+            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES : TA_NATIVE_GET_REGEXP_SPECIES),
+                                             ta_pack_value(TA_VOID, 0)};
             key = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
             key.read_only = true;
             if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = getter}) ||
@@ -360,7 +364,7 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
            ta_language_error(state, TA_ERROR_TYPEERROR, "Function is not a constructor");
 }
 
-static bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype)
+bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype)
 {
     if (!ta_function_properties(state, &new_target)) return false;
     ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
@@ -434,6 +438,9 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
     }
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_unsupported(state, "Date");
+    if (id == TA_NATIVE_GLOBAL_REGEXP)
+        return ta_regexp_construct(state, &(ta_regexp_construction){new_target, first,
+            args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)});
     if (id == TA_NATIVE_GLOBAL_ITERATOR) { /* Abstract: only a subclass constructs, an ordinary object. */
         if (!alternate) return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator cannot be constructed directly");
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);

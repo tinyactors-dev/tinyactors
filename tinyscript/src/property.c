@@ -215,14 +215,13 @@ bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_
     const ta_object *entry = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD);
     if (!entry || !entry->value.ordinary.regexp)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
-    uint32_t descriptor = entry->value.ordinary.regexp;
-    const uint8_t *words = state->module->data.data + descriptor;
+    uint32_t regexp = entry->value.ordinary.regexp;
     if (flag) {
-        uint32_t set = ta_regex_word(words + TA_REGEX_DESCRIPTOR_FLAGS);
+        uint32_t set = (uint32_t)ta_unpack_scalar((ta_binary64){.bits = ta_regexp_fact(state, regexp, TA_REGEXP_FACT_SET)});
         *bits = ta_pack_value(TA_BOOLEAN, (set >> (getter - TA_REGEX_FLAG_GETTER)) & 1u).bits;
         return true;
     }
-    *bits = ta_pack_value(TA_STRING, ta_regex_word(words + (source ? 0u : 4u))).bits;
+    *bits = ta_regexp_fact(state, regexp, source ? TA_REGEXP_FACT_SOURCE : TA_REGEXP_FACT_FLAGS);
     return true;
 }
 

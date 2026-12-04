@@ -163,10 +163,7 @@ static bool ta_emit_regexp_methods(ta_reader *reader, ta_body *body)
     ta_empty_block(w, TA_OP_IF);
     ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
     ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_DESCRIPTOR);
-    ta_index_instruction(w, TA_OP_LOCAL_TEE, descriptor);
-    ta_write_byte(w, TA_OP_I32_LOAD);
-    ta_write_byte(w, 0);
-    ta_write_unsigned(w, 8); /* The DFA's classes: 0 when the descriptor has none. */
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, descriptor); /* 0 when the RegExp has no DFA. */
     ta_write_byte(w, TA_OP_I32_EQZ);
     ta_index_instruction(w, TA_OP_BR_IF, 1);
     ta_index_instruction(w, TA_OP_BR, 2);
