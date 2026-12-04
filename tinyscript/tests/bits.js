@@ -24,5 +24,8 @@ export function main(){
     b |= 16n;
     if(b !== -9n) return 11;
     if ((true | false) !== 1 || ('17' & 3) !== 1 || (null<<4) !== 0) return 12;
+    if ((8 < 1 << 4) !== true || (8 > 16 >> 2) !== true || (2 <= 9 >>> 2) !== true) return 13;
+    if ((3 < 1 + 1 << 1) !== true || (1 in [0,1] === true) !== true) return 14;
+    if ((4n >= 2n << 2n) !== false || (4 >= 3 & 1) !== 1) return 15;
     return 0;
 }

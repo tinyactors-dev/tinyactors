@@ -680,9 +680,9 @@ static bool ta_binary(ta_token token, ta_operator *operator)
     static const struct { const char *text; uint8_t opcode; uint8_t precedence; } choices[] = {
         {"*", TA_OP_F64_MUL, 10}, {"/", TA_OP_F64_DIV, 10}, {"%", TA_NUMERIC_REMAINDER, 10},
         {"+", TA_OP_F64_ADD, 9}, {"-", TA_OP_F64_SUB, 9},
-        {"<", TA_OP_F64_LT, 8}, {"<=", TA_OP_F64_LE, 8},
-        {">", TA_OP_F64_GT, 8}, {">=", TA_OP_F64_GE, 8},
-        {"in", TA_IN_ARRAY, 8}, {"==", TA_ABSTRACT_EQ, 7}, {"!=", TA_ABSTRACT_NE, 7}, {"===", TA_OP_F64_EQ, 7}, {"!==", TA_OP_F64_NE, 7},
+        {"<", TA_OP_F64_LT, 7}, {"<=", TA_OP_F64_LE, 7},
+        {">", TA_OP_F64_GT, 7}, {">=", TA_OP_F64_GE, 7},
+        {"in", TA_IN_ARRAY, 7}, {"==", TA_ABSTRACT_EQ, 6}, {"!=", TA_ABSTRACT_NE, 6}, {"===", TA_OP_F64_EQ, 6}, {"!==", TA_OP_F64_NE, 6},
         {"&", TA_OP_I32_AND, 5}, {"^", TA_OP_I32_XOR, 4}, {"|", TA_OP_I32_OR, 3},
         {"<<", TA_OP_I32_SHL, 8}, {">>", TA_OP_I32_SHR_S, 8}, {">>>", TA_OP_I32_SHR_U, 8},
     };
