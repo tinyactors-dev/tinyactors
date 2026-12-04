@@ -1771,10 +1771,12 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
             return true;
         }
         uint8_t method, arity = 2, result = TA_DYNAMIC;
-        if (reflect && ta_take(reader, "apply")) {
+        if (reflect && (ta_is(ta_peek(reader), "apply") || ta_is(ta_peek(reader), "construct"))) {
+            bool construct = ta_take(reader, "construct");
+            if (!construct) ++reader->position;
             if (!ta_expect(reader, "(")) return false;
             expression->operators[expression->count++] = (ta_operator){
-                .kind = TA_APPLY_CALL, .base = expression->depth, .opcode = 3, .value_type = TA_DYNAMIC};
+                .kind = TA_APPLY_CALL, .base = expression->depth, .opcode = 3, .function = construct, .value_type = TA_DYNAMIC};
             return true;
         }
         if (reflect) {
@@ -3625,21 +3627,28 @@ static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, 
 
 /* Generic frames consume at most the image's positional width. Ordinary
  * data properties beyond it have no observable read effects. */
-static bool ta_apply_callback(ta_reader *reader, ta_body *body)
+static bool ta_apply_callback(ta_reader *reader, ta_body *body, bool construct, uint32_t argc)
 {
     if (!ta_argument_locals(reader, body, 3)) return false;
     const uint8_t *slots = body->argument_slots;
     for (unsigned i = 3; i > 0; --i) ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[i - 1]);
+    uint32_t receiver = construct ? (argc >= 3 ? slots[2] : slots[0]) : slots[1];
+    uint32_t list = construct ? slots[1] : slots[2];
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
-    ta_call_intrinsic(body, TA_INTRINSIC_DISPATCH_SLOT);
+    ta_call_intrinsic(body, construct ? TA_INTRINSIC_REQUIRE_CONSTRUCTOR : TA_INTRINSIC_DISPATCH_SLOT);
     ta_write_byte(&body->writer, TA_OP_DROP);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);
+    if (construct && argc >= 3) {
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
+        ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_CONSTRUCTOR);
+        ta_write_byte(&body->writer, TA_OP_DROP);
+    }
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, list);
     ta_integer(&body->writer, body->program->arity);
     ta_call_intrinsic(body, TA_INTRINSIC_BOUNDED_ARGUMENT_LENGTH);
     uint32_t length = ta_scratch_slot(body, TA_BOOLEAN);
     if (length == UINT32_MAX) return ta_error(reader, "argument list exceeds local limit");
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, length);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[1]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
     for (uint32_t i = 0; i < body->program->arity; ++i) {
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, length);
@@ -3647,7 +3656,7 @@ static bool ta_apply_callback(ta_reader *reader, ta_body *body)
         ta_write_byte(&body->writer, TA_OP_I32_GT_S);
         ta_write_byte(&body->writer, TA_OP_IF);
         ta_write_byte(&body->writer, TA_I64);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, list);
         ta_number_constant(&body->writer, i);
         ta_box_value(body, TA_NUMBER);
         ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
@@ -3656,7 +3665,7 @@ static bool ta_apply_callback(ta_reader *reader, ta_body *body)
         ta_write_byte(&body->writer, TA_OP_END);
     }
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, length);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, construct ? UINT32_MAX : TA_MAX_FUNCTIONS);
     return true;
 }
 
@@ -3693,7 +3702,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (marker.kind != TA_BUILTIN_CALL)
             for (unsigned i = argc; i < marker.opcode; ++i) ta_box_value(body, TA_VOID);
         if (marker.kind == TA_APPLY_CALL) {
-            if (!ta_apply_callback(reader, body)) return false;
+            if (!ta_apply_callback(reader, body, marker.function != 0, argc)) return false;
         } else if (marker.kind == TA_BUILTIN_CALL) {
             marker.commas = (uint8_t)argc;
             if (!ta_call_checked_builtin(reader, body, marker)) return false;
@@ -4093,6 +4102,11 @@ static bool ta_begin_construct(ta_reader *reader, ta_body *body, ta_expression *
     ta_operator *pending = &expr->operators[expr->count - 1];
     if (expr->depth != pending->base + 1) return ta_error(reader, "expected constructor expression");
     ta_box_value(body, expr->types[--expr->depth]);
+    /* new C(args) evaluates C once and supplies it as both target and newTarget. */
+    uint32_t target = ta_scratch_slot(body, TA_DYNAMIC);
+    if (target == UINT32_MAX) return ta_error(reader, "constructor target exceeds local limit");
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, target);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, target);
     if (arguments) {
         ++reader->position;
         *pending = (ta_operator){.kind = TA_CONSTRUCT_CALL, .base = expr->depth,
@@ -6553,12 +6567,12 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
 static void ta_forward_call(ta_body *body, bool construct)
 {
     ta_program *program = body->program;
-    uint32_t callee = construct ? 0u : 1u;
+    uint32_t callee = 1u;
     if (program->table_count) {
         for (uint32_t i = 0; i < program->arity; ++i)
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee + 1 + i);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee);
-        if (construct) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee);
+        if (construct) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 0);
         else ta_box_value(body, TA_VOID);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee + program->arity + 1);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee);
@@ -6566,9 +6580,13 @@ static void ta_forward_call(ta_body *body, bool construct)
         ta_index_instruction(&body->writer, TA_OP_CALL_INDIRECT, 0);
         ta_write_byte(&body->writer, 0);
     } else {
+        if (construct) {
+            ta_write_byte(&body->writer, TA_OP_DROP); /* Native constructors allocate their own receiver. */
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 0);
+        }
         for (uint32_t i = 0; i < program->arity + 2; ++i)
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee + i);
-        ta_call_intrinsic(body, TA_INTRINSIC_CALL_NATIVE_FRAME);
+        ta_call_intrinsic(body, construct ? TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME : TA_INTRINSIC_CALL_NATIVE_FRAME);
     }
 }
 
@@ -6619,19 +6637,33 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
         }
     } while (extended);
     ta_body body = {.program = program, .writer = {&program->code, false}};
+    bool constructs = false;
+    for (ta_call_site *site = program->calls; site; site = site->previous)
+        if (site->function == UINT32_MAX) constructs = true;
     if (program->table_count) {
-        /* Native calls use their existing compact host ABI. Only guest code
-         * can read the hidden new.target binding. */
+        /* Both native imports borrow the same operand window. They interpret
+         * its first lane as either an ordinary receiver or newTarget. */
         ta_function *fn = ta_generic_entry(program, program->arity + 4u);
         if (!fn) return false;
         program->table_functions[1] = program->function_count;
         size_t start = program->code.length;
-        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 0);
-        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 1u);
-        for (uint32_t i = 0; i < program->arity; ++i)
-            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, i + 1);
-        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 3);
-        ta_call_intrinsic(&body, TA_INTRINSIC_CALL_NATIVE_FRAME);
+        if (constructs) {
+            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 2);
+            ta_box_value(&body, TA_VOID);
+            ta_write_byte(&body.writer, TA_OP_I64_EQ);
+            ta_write_byte(&body.writer, TA_OP_IF);
+            ta_write_byte(&body.writer, TA_I64);
+        }
+        for (unsigned mode = 0; mode < (constructs ? 2u : 1u); ++mode) {
+            if (mode) ta_write_byte(&body.writer, TA_OP_ELSE);
+            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, mode ? program->arity + 2 : 0);
+            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 1);
+            for (uint32_t i = 0; i < program->arity; ++i)
+                ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, i + 1);
+            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 3);
+            ta_call_intrinsic(&body, mode ? TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME : TA_INTRINSIC_CALL_NATIVE_FRAME);
+        }
+        if (constructs) ta_write_byte(&body.writer, TA_OP_END);
         ta_write_byte(&body.writer, TA_OP_END);
         fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
     }
@@ -6645,20 +6677,18 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     ta_forward_call(&body, false);
     ta_write_byte(&body.writer, TA_OP_END);
     dispatch->code = (ta_bytes){program->code.data + start, program->code.length - start};
-    bool constructs = false;
-    for (ta_call_site *site = program->calls; site; site = site->previous)
-        if (site->function == UINT32_MAX) constructs = true;
     if (constructs) {
         /* Callee and all arguments are already evaluated. The saved
          * receiver survives a thrown exception, fuel boundary or host call
          * under the same WASM frame rules as ordinary JavaScript calls. */
         program->construct = program->function_count;
-        ta_function *fn = ta_generic_entry(program, program->arity + 2u);
+        ta_function *fn = ta_generic_entry(program, program->arity + 3u);
         if (!fn) return false;
         start = program->code.length;
         fn->local_types[fn->local_count++] = TA_DYNAMIC;
+        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 1);
         ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 0);
-        ta_call_intrinsic(&body, TA_INTRINSIC_CONSTRUCT_RECEIVER);
+        ta_call_intrinsic(&body, TA_INTRINSIC_CONSTRUCT_WITH_TARGET);
         ta_index_instruction(&body.writer, TA_OP_LOCAL_TEE, fn->parameter_count);
         ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, fn->parameter_count);
         ta_forward_call(&body, true);
@@ -6771,7 +6801,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
             if (!ta_is(source->tokens[j], ".")) continue;
             ta_token field = source->tokens[j + 1];
             if (!ta_is(source->tokens[j + 2], "(")) continue;
-            if (j && ta_is(source->tokens[j - 1], "Reflect") && ta_is(field, "apply")) {
+            if (j && ta_is(source->tokens[j - 1], "Reflect") && (ta_is(field, "apply") || ta_is(field, "construct"))) {
                 program->arity = TA_SOURCE_PARAMETERS;
                 break;
             }
