@@ -3841,7 +3841,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool builtin_field = (receiver == TA_STRING && !ta_is(ta_peek(reader), "length")) ||
                                  (builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size")));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_NUMBER || receiver == TA_BIGINT || array_field || (builtin_field && !next_call) ||
+            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_NUMBER || receiver == TA_BIGINT || array_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITER_RESULT || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
