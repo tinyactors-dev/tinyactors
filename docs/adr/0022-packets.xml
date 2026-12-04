@@ -771,7 +771,7 @@
     <phase id="pg" title="G. Words, numbers, records and the release">
       <goal>The repository says what it does, its published numbers are this design's, and the changelogs carry the Upgrading text.</goal>
 
-      <packet id="g1-glossary" status="todo" component="root" decisions="1 2 4 14" after="b1-image c2-rename" surfaces="s-glossary" commit="docs">
+      <packet id="g1-glossary" status="done" component="root" decisions="1 2 4 14" after="b1-image c2-rename" surfaces="s-glossary" commit="docs" landed="0e57f3cc">
         <title>The glossary's terms</title>
         <now>"Datamodel" names <code>ecmascript</code> (quickjs) and <code>python</code>.</now>
         <then>"Datamodel" distinguishes the portable datamodel (<code>ecmascript</code>, QuickJS in core) from the runtime datamodels (<code>node</code>, <code>browser</code>, <code>python</code>); new terms: portable chart, runtime datamodel, host module, module table. Each entry lands with the first packet that makes it true (the module table with b1, the datamodels with c2), since the glossary is current-state documentation and names no ADR.</then>

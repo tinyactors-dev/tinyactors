@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 21 done, 0 doing, 19 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 22 done, 0 doing, 18 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -69,7 +69,7 @@ flowchart LR
     f5_support["f5-support"]:::todo
   end
   subgraph pg["G. Words, numbers, records and the release"]
-    g1_glossary["g1-glossary"]:::todo
+    g1_glossary["g1-glossary"]:::done
     g2_website_guides["g2-website-guides"]:::todo
     g3_numbers["g3-numbers"]:::todo
     g4_records["g4-records"]:::done
@@ -227,7 +227,7 @@ The repository says what it does, its published numbers are this design's, and t
 
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
-| g1-glossary | ☐ todo | The glossary's terms | `docs` | b1-image c2-rename |
+| g1-glossary | ☑ done (0e57f3cc) | The glossary's terms | `docs` | b1-image c2-rename |
 | g2-website-guides | ☐ todo | The website's guides and pages | `docs(website)` | g5-release |
 | g3-numbers | ☐ todo | The published numbers, rerun | `docs` | c8-docs d6-examples-docs |
 | g4-records | ☑ done (2e631c12) | The roadmap, the proposal's status and core's MCP catalog | `docs` | a1-vendor |
