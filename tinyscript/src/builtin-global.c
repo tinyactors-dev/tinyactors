@@ -48,6 +48,10 @@ static bool ta_namespace_object(ta_tinyscript_executor *state, ta_record *global
         uint32_t id = ta_static_functions[i].id;
         if (!ta_hidden_field(state, space, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
     }
+    /* console's members have no catalog entry, so no static function stands for them. */
+    if (field == TA_FIELD_CONSOLE &&
+        !ta_hidden_field(state, space, ta_native_key(TA_NATIVE_CONSOLE_LOG), ta_pack_value(TA_NATIVE, TA_NATIVE_CONSOLE_LOG)))
+        return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     return ta_hidden_field(state, space, tag, ta_pack_value(TA_STRING, field)) &&
@@ -77,6 +81,7 @@ bool ta_intrinsic_global(ta_tinyscript_executor *state)
     if (!ta_get_math_object(state) ||
         !ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_MATH), ta_pack_value(TA_RECORD, ta_pop(state))) ||
         !ta_namespace_object(state, global, TA_FIELD_JSON) || !ta_namespace_object(state, global, TA_FIELD_REFLECT) ||
+        !ta_namespace_object(state, global, TA_FIELD_CONSOLE) ||
         !ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_GLOBAL_THIS), ta_pack_value(TA_RECORD, global->identity)))
         return false;
     ta_set_well_known(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL, global->identity);

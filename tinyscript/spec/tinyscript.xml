@@ -195,7 +195,7 @@
     <feature name="WeakRef" area="built-in" global-type="function" status="partial" native-length="1" prototype-kind="weak_ref" constructible="true">Constructing a reference or successfully dereferencing it retains its target through the current job. Collection after an explicit job boundary clears unreachable targets before reusing handles. Intrinsic prototypes and catchable errors remain pending.</feature>
     <feature name="WeakSet" area="built-in" global-type="function" status="partial" native-length="0" prototype-kind="weak_set" constructible="true">Construct from a supported iterable, add, query and delete weak object and nonregistered symbol keys. Collection removes dead handles before slot reuse. Dynamic method dispatch and intrinsic prototypes remain pending.</feature>
     <feature name="WebAssembly" area="built-in" global-type="object" status="planned">Provide the guest WebAssembly API over the supported engine. Engine feature coverage and guest scheduling need their own conformance inventory.</feature>
-    <feature name="console" area="built-in" global-type="object" status="partial">Host-mediated log for numeric, text, BigInt, dynamically typed expressions and main argument joining. Each call uses the existing console.write CBOR method.</feature>
+    <feature name="console" area="built-in" global-type="object" status="partial" realm-namespace="true">Host-mediated log for numeric, text, BigInt, dynamically typed expressions and main argument joining. Each call uses the existing console.write CBOR method.</feature>
     <feature name="decodeURI" area="built-in" global-type="function" native-length="1" status="partial">Decodes strict UTF-8 percent escapes and preserves reserved delimiters with the original escape spelling. Malformed input throws URIError. The global is a first-class, writable native function. Object coercion shares the runtime’s current ToPrimitive limits.</feature>
     <feature name="decodeURIComponent" area="built-in" global-type="function" native-length="1" status="partial">Decodes percent escapes including delimiters, checks every UTF-8 sequence and preserves unescaped UTF-16. Malformed input throws URIError. The global is a first-class, writable native function. Object coercion shares the runtime’s current ToPrimitive limits.</feature>
     <feature name="encodeURI" area="built-in" global-type="function" native-length="1" status="partial">Encodes a Unicode scalar as UTF-8 percent escapes while preserving URI delimiters. Unpaired surrogates throw URIError. The global is a first-class, writable native function. Object coercion shares the runtime’s current ToPrimitive limits.</feature>
@@ -410,7 +410,7 @@
     <member path="Math.round" static-length="1" status="partial" evidence="tests/math-exact.js">Rounds half-integers toward positive infinity while preserving negative zero. Object arguments use the shared numeric conversion.</member>
     <member path="Math.sign" static-length="1" status="partial" evidence="tests/math-exact.js">Returns the sign and preserves negative zero and NaN. Object arguments use the shared numeric conversion.</member>
     <member path="Math.f16round" static-length="1" status="partial" evidence="tests/math-exact.js">Rounds a binary64 Number directly to binary16 with ties to even, including subnormals. Object arguments use the shared numeric conversion.</member>
-    <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
+    <member path="Date.now" status="partial" evidence="tests/embedding.c" static-length="0">Reads the embedder clock through CBOR.</member>
     <member path="Error.isError" static-length="1" status="implemented" evidence="tests/errors.ts">Inspect the internal brand, including after a prototype change.</member>
     <member path="Error.cause" status="implemented" evidence="tests/aggregate-error.js">Install a nonenumerable writable, configurable own cause for a supplied own or inherited property. Read its getter with the options receiver and retain the result even when undefined.</member>
     <member path="Error.message" status="partial" evidence="tests/errors.ts">Coerce a supplied message to a UTF-16 string. An omitted or undefined message uses the empty string inherited from the prototype.</member>
@@ -1432,6 +1432,8 @@ while (true) {
     <entry id="518" name="STATIC_MAP_GROUPBY"/>
     <entry id="519" name="GLOBAL_DATE"/>
     <entry id="520" name="GLOBAL_ITERATOR"/>
+    <entry id="521" name="STATIC_DATE_NOW"/>
+    <entry id="522" name="CONSOLE_LOG"/>
     <entry id="545" name="THROW_TYPE_ERROR"/>
   </native-abi>
   <well-known-symbols>

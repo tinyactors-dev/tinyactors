@@ -210,6 +210,7 @@ struct ta_tinyscript_executor {
     uint32_t nonextensible_natives; /* A set handle: the native ids made non-extensible, once one was. */
     uint32_t pending_intrinsic;
     bool effect_truth_result;
+    bool effect_undefined_result; /* An effect native's void effect: the reply leaves undefined. */
     uint32_t resume_kind;
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */

@@ -60,6 +60,17 @@ for date in 'new Date(0).getTime()' 'Date()'; do
     if "$binary" run "$scratch/date.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
     grep -qx 'tinyscript: unsupported runtime operation: Date' "$scratch/error"
 done
+# console.log and Date.now read as values finish their call with the direct call's effect.
+printf '%s\n' 'export function main() { const log = console.log, now = Date.now;' \
+    '  log("order 7"); console.log("order 7"); log(7); log(1n); [8].map(log);' \
+    '  return typeof now() === "number" && log(0) === undefined ? 0 : 1; }' > "$scratch/effect-natives.js"
+test "$("$binary" run "$scratch/effect-natives.js")" = "$(printf 'order 7\norder 7\n7\n1\n8\n0\n0')"
+# JSON.parse and JSON.stringify read as values are refused at compile time, by name.
+for member in parse stringify; do
+    echo "export function main() { const f = JSON.$member; return 0; }" > "$scratch/json-value.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/json-value.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "JSON.$member as a value waits for the library image (d-effect-natives)" "$scratch/error"
+done
 for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_2"' '"123n"'; do
     printf '%s\n' 'function later() { console.log(17); }' \
         "export function main() { return BigInt($invalid, later()); }" > "$scratch/invalid-cast.js"

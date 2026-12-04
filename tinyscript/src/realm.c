@@ -172,7 +172,7 @@ static bool ta_at_rest(const ta_tinyscript_executor *executor)
     return ta_heap_packed(executor) &&
         (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_DONE || status == TA_TINYSCRIPT_THROWN) &&
         !executor->hot.value_count && !executor->frame_count && !executor->hot.pending_error &&
-        !executor->hot.importing_data && !executor->effect_truth_result &&
+        !executor->hot.importing_data && !executor->effect_truth_result && !executor->effect_undefined_result &&
         executor->resume_kind == TA_TINYSCRIPT_NEXT && !executor->host_packet.data && !executor->host_scratch.data &&
         !executor->cli_arguments.count && !executor->effect.request && !executor->effect.instructions &&
         !executor->effect.message.length && executor->input.data == (const uint8_t *)ta_default_input;
@@ -1575,6 +1575,9 @@ static ta_tinyscript_status ta_executor_reply(ta_tinyscript_executor *invocation
         if (!ta_push(invocation, number)) return TA_TINYSCRIPT_LIMIT;
     } else if (reply.value.kind != TA_WIRE_NULL) {
         return TA_TINYSCRIPT_INVALID;
+    } else if (invocation->effect_undefined_result) {
+        if (!ta_push_slot(invocation, ta_pack_value(TA_VOID, 0))) return TA_TINYSCRIPT_LIMIT;
+        invocation->effect_undefined_result = false;
     }
     if (invocation->effect_truth_result) {
         invocation->effect_truth_result = false;

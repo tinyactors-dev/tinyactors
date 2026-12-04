@@ -141,6 +141,7 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
     <xsl:text>    [TA_NATIVE_PROTO_FUNCTION_PROTOTYPE] = { "", 0, {0}, 0, 0, 0, TA_FUNCTION },
 </xsl:text>
     <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0, TA_RECORD },
+    [TA_NATIVE_CONSOLE_LOG] = { "log", 6, {'l',0,'o',0,'g',0}, 0, 0, 0, 0 },
 };
 </xsl:text>
     <xsl:text>static const uint8_t ta_visitor_modes[TA_NATIVE_COUNT] = {
