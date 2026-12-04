@@ -15,14 +15,14 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 | Numeric loop | 69,001,087 | 83,279,226 | 155,584,112 | 17.1% |
 | Numeric loop with a helper | 69,001,107 | 156,179,616 | 236,884,502 | 55.8% |
 | Branching reconnect policy | 215,301,367 | 328,454,104 | 576,553,938 | 34.5% |
-| Clamp a retry deadline with Math.min/max | 29,699,190 | 95,503,909 | 155,639,725 | 68.9% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,751,506 | 20,179,998 | 24,810,948 | 66.5% |
+| Clamp a retry deadline with Math.min/max | 29,699,190 | 95,503,891 | 155,639,725 | 68.9% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,751,506 | 20,179,998 | 24,810,932 | 66.5% |
 | Append status lines and branch from a saved header | 1,851,151 | 2,601,207 | 3,445,453 | 28.8% |
-| Deduplicate message IDs within each batch | 34,395,765 | 35,740,038 | 93,969,295 | 3.8% |
-| Track the last offset for each of 64 partitions | 10,017,399 | 13,125,404 | 39,035,131 | 23.7% |
+| Deduplicate message IDs within each batch | 34,395,765 | 35,740,046 | 93,969,300 | 3.8% |
+| Track the last offset for each of 64 partitions | 10,017,399 | 13,125,404 | 39,035,156 | 23.7% |
 | Maintain a rolling total in a 16-sample latency buffer | 7,238,549 | 8,699,925 | 15,294,250 | 16.8% |
-| Sum pending counts across live partition records | 6,182,569 | 8,454,660 | 11,364,454 | 26.9% |
-| Read inherited and overridden session retry delays | 6,269,320 | 7,929,299 | 13,001,222 | 20.9% |
+| Sum pending counts across live partition records | 6,182,569 | 8,454,660 | 11,364,463 | 26.9% |
+| Read inherited and overridden session retry delays | 6,269,320 | 7,929,299 | 13,001,224 | 20.9% |
 | Select a delivery policy for each event | 5,408,343 | 9,702,991 | 14,758,176 | 44.3% |
 | Advance a captured high-water mark per delivered offset | 6,688,262 | 10,630,073 | 15,740,653 | 37.1% |
 | Fold delivered byte counts across telemetry batches | 3,849,524 | 4,074,794 | 4,068,815 | 5.5% |

@@ -115,16 +115,17 @@ bool ta_identifier_string(ta_bytes text, ta_buffer *units)
     return true;
 }
 
-bool ta_string_decode(ta_bytes literal, ta_buffer *units)
+static bool ta_cook_string(ta_bytes text, ta_buffer *units, uint8_t quote)
 {
-    if (literal.length < 2 || (literal.data[0] != '\'' && literal.data[0] != '"') ||
-        literal.data[literal.length - 1] != literal.data[0]) return false;
-    ta_bytes text = {literal.data + 1, literal.length - 2};
     ta_writer out = {units, false};
     for (size_t position = 0; position < text.length;) {
         uint32_t point;
         if (!ta_source_point(text, &position, &point)) return false;
-        if (point == '\r' || point == '\n' || point == literal.data[0]) return false;
+        if (quote && (point == '\r' || point == '\n' || point == quote)) return false;
+        if (!quote && point == '\r') {
+            if (position < text.length && text.data[position] == '\n') ++position;
+            point = '\n';
+        }
         if (point == '\\') {
             if (position == text.length || !ta_source_point(text, &position, &point)) return false;
             switch (point) {
@@ -154,6 +155,19 @@ bool ta_string_decode(ta_bytes literal, ta_buffer *units)
         if (out.failed) return false;
     }
     return true;
+}
+
+bool ta_string_decode(ta_bytes literal, ta_buffer *units)
+{
+    if (literal.length < 2 || (literal.data[0] != '\'' && literal.data[0] != '"') ||
+        literal.data[literal.length - 1] != literal.data[0]) return false;
+    ta_bytes text = {literal.data + 1, literal.length - 2};
+    return ta_cook_string(text, units, literal.data[0]);
+}
+
+bool ta_template_decode(ta_bytes text, ta_buffer *units)
+{
+    return ta_cook_string(text, units, 0);
 }
 
 static uint32_t ta_unit_at(ta_bytes units, size_t pos)

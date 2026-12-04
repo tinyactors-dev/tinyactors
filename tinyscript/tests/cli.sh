@@ -78,10 +78,19 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
+cp tests/templates.ts "$scratch/templates.js"
+test "$("$binary" run "$scratch/templates.js")" = 0
+cat > "$scratch/template-symbol.js" <<'JS'
+function later() { console.log(17); return 1; }
+export function main() { return `${Symbol()}${later()}`; }
+JS
+if "$binary" run "$scratch/template-symbol.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+test ! -s "$scratch/output"
+grep -q trap "$scratch/error"
 for body in 'const o = {}; o.self = o; return JSON.stringify(o);' 'return JSON.stringify([1n]);'; do
     printf 'export function main(){ %s }\n' "$body" > "$scratch/json-cycle.js"
     "$binary" compile --out "$scratch/build/" "$scratch/json-cycle.js"
