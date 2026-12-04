@@ -1,0 +1,288 @@
+#include "heap.h"
+
+static void ta_mark_id(ta_heap_trace *trace, double candidate)
+{
+    if (!(candidate >= 1 && candidate <= trace->heap.count)) return;
+    uint32_t id = (uint32_t)candidate;
+    if (id != candidate || trace->marked[id - 1] || trace->heap.end[-(ptrdiff_t)id].kind == TA_OBJECT_FREE) return;
+    trace->marked[id - 1] = 1;
+    trace->live[trace->count++] = id;
+}
+
+static void ta_mark_typed(ta_heap_trace *trace, uint8_t kind, double scalar)
+{
+    if (kind == TA_STRING || kind == TA_FUNCTION) ta_mark_id(trace, -scalar);
+    else if (kind == TA_BIGINT || kind == TA_SYMBOL || kind == TA_OBJECT_TAG_TEXT ||
+             (ta_object_type(kind) && kind != TA_NATIVE)) ta_mark_id(trace, scalar);
+}
+
+static void ta_mark_word(ta_heap_trace *trace, uint64_t bits)
+{
+    uint8_t kind = ta_tag_kind(bits);
+    if (kind != TA_NUMBER) {
+        uint32_t payload = (uint32_t)bits;
+        double scalar = payload <= INT32_MAX ? (double)payload : (double)payload - 4294967296.0;
+        ta_mark_typed(trace, kind, scalar);
+    }
+}
+
+/* The VM carries both unboxed i32 references and tagged JS values. A raw
+ * integer in a live frame lane may conservatively retain a matching slot. */
+void ta_heap_root(ta_heap_trace *trace, ta_binary64 word)
+{
+    if (ta_tag_kind(word.bits) == TA_NUMBER)
+        ta_mark_id(trace, word.number < 0 ? -word.number : word.number);
+    else ta_mark_word(trace, word.bits);
+}
+
+bool ta_heap_begin(ta_heap_trace *trace, ta_heap heap, ta_buffer scratch)
+{
+    *trace = (ta_heap_trace){.heap = heap, .scratch = {scratch.data, scratch.capacity, 0}};
+    trace->marked = ta_allocate(&trace->scratch, heap.count, 1);
+    if (heap.count > scratch.capacity / sizeof *trace->live) return false;
+    trace->live = ta_allocate(&trace->scratch, (size_t)heap.count * sizeof *trace->live, _Alignof(uint32_t));
+    if (!trace->marked || !trace->live) return false;
+    ta_zero(trace->marked, heap.count);
+    if (heap.root) ta_mark_id(trace, heap.root->identity);
+    return true;
+}
+
+static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
+{
+    if (!table) return;
+    for (uint32_t i = 0; i < table->used; ++i) {
+        if (!table->dense) {
+            const ta_key *key = &table->entries[i].key;
+            if (!key->type) continue;
+            ta_mark_typed(trace, key->type, key->value);
+        }
+        if (table == trace->heap.symbols) ta_mark_id(trace, (uint32_t)table->values[i]);
+        else if (table->mapped) ta_mark_word(trace, table->values[i]);
+    }
+}
+
+static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
+{
+    switch (object->kind) {
+        case TA_OBJECT_CELL: ta_mark_word(trace, object->value.cell); break;
+        case TA_OBJECT_CLOSURE: {
+            const ta_closure *c = object->value.closure;
+            for (uint32_t i = 0; i < c->count; ++i) ta_mark_id(trace, c->cells[i]);
+            break;
+        }
+        case TA_OBJECT_RECORD: {
+            const ta_record *r = object->value.record;
+            if (r->prototype) ta_mark_id(trace, r->prototype->identity);
+            ta_mark_table(trace, &r->properties);
+            break;
+        }
+        case TA_OBJECT_TABLE: ta_mark_table(trace, object->value.table); break;
+        case TA_OBJECT_ARRAY: ta_mark_table(trace, &object->value.array->elements); break;
+        case TA_OBJECT_ITERATOR: {
+            const ta_iterator *it = object->value.iterator;
+            ta_mark_typed(trace, it->source, it->receiver);
+            ta_mark_word(trace, it->current);
+            break;
+        }
+        case TA_OBJECT_RESULT: ta_mark_word(trace, object->value.result.value); break;
+        case TA_OBJECT_SYMBOL: ta_mark_word(trace, object->value.symbol.description); break;
+        case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: break;
+    }
+}
+
+/* Each entry describes an actual allocation, never a borrowed slice. Shared
+ * string prefixes can name the same allocation. Sort and deduplicate before
+ * moving anything, so scratch exhaustion leaves the invocation untouched. */
+typedef struct {
+    uintptr_t old, dest;
+    size_t bytes;
+    unsigned align;
+    bool string_buffer;
+} ta_heap_range;
+
+typedef struct {
+    ta_heap_range *ranges;
+    size_t count, capacity;
+    uintptr_t begin, end;
+} ta_move_plan;
+
+static bool ta_span(ta_move_plan *plan, const void *ptr, size_t bytes, unsigned align, bool buffer)
+{
+    if (!bytes || !ptr) return true;
+    uintptr_t at = (uintptr_t)ptr;
+    if (at < plan->begin || at > plan->end || bytes > plan->end - at || plan->count == plan->capacity) return false;
+    plan->ranges[plan->count++] = (ta_heap_range){at, 0, bytes, align, buffer};
+    return true;
+}
+
+static bool ta_table_spans(ta_move_plan *p, const ta_ordered_table *t)
+{
+    size_t n = t->capacity;
+    return ta_span(p, t->values, n * sizeof *t->values, _Alignof(uint64_t), false) &&
+        ta_span(p, t->entries, n * sizeof *t->entries, _Alignof(ta_key_entry), false) &&
+        ta_span(p, t->buckets, n * sizeof *t->buckets, _Alignof(uint32_t), false) &&
+        ta_span(p, t->ordinals, n * sizeof *t->ordinals, _Alignof(uint64_t), false);
+}
+
+static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
+{
+    switch (obj->kind) {
+        case TA_OBJECT_BIGINT: {
+            const ta_bigint *b = obj->value.bigint;
+            return ta_span(p, b, sizeof *b + b->count * sizeof *b->limbs, _Alignof(ta_bigint), false);
+        }
+        case TA_OBJECT_STRING: {
+            const ta_buffer *b = obj->value.string.storage;
+            return ta_span(p, b, sizeof *b, _Alignof(ta_buffer), true) && ta_span(p, b->data, b->capacity, 1, false);
+        }
+        case TA_OBJECT_RECORD: return ta_span(p, obj->value.record, sizeof(ta_record), _Alignof(ta_record), false) &&
+            ta_table_spans(p, &obj->value.record->properties);
+        case TA_OBJECT_ARRAY: return ta_span(p, obj->value.array, sizeof(ta_array), _Alignof(ta_array), false) &&
+            ta_table_spans(p, &obj->value.array->elements);
+        case TA_OBJECT_TABLE: return ta_span(p, obj->value.table, sizeof(ta_ordered_table), _Alignof(ta_ordered_table), false) &&
+            ta_table_spans(p, obj->value.table);
+        case TA_OBJECT_CLOSURE: {
+            const ta_closure *c = obj->value.closure;
+            return ta_span(p, c, sizeof *c + c->capacity * sizeof *c->cells, _Alignof(ta_closure), false);
+        }
+        case TA_OBJECT_ITERATOR: return ta_span(p, obj->value.iterator, sizeof(ta_iterator), _Alignof(ta_iterator), false);
+        case TA_OBJECT_RESULT: case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_FREE: return true;
+    }
+    return false;
+}
+
+static void ta_sift_range(ta_heap_range *ranges, size_t count, size_t root)
+{
+    ta_heap_range value = ranges[root];
+    while (root < count / 2) {
+        size_t child = root * 2 + 1;
+        if (child + 1 < count && ranges[child].old < ranges[child + 1].old) ++child;
+        if (value.old >= ranges[child].old) break;
+        ranges[root] = ranges[child];
+        root = child;
+    }
+    ranges[root] = value;
+}
+
+static bool ta_finish_plan(ta_move_plan *p, size_t *used)
+{
+    for (size_t i = p->count / 2; i > 0; --i) ta_sift_range(p->ranges, p->count, i - 1);
+    for (size_t i = p->count; i > 1; --i) {
+        ta_heap_range swap = p->ranges[0];
+        p->ranges[0] = p->ranges[i - 1];
+        p->ranges[i - 1] = swap;
+        ta_sift_range(p->ranges, i - 1, 0);
+    }
+    uintptr_t next = p->begin;
+    size_t unique = 0;
+    for (size_t i = 0; i < p->count; ++i) {
+        ta_heap_range range = p->ranges[i];
+        if (unique && range.old == p->ranges[unique - 1].old) continue;
+        if (unique && range.old < p->ranges[unique - 1].old + p->ranges[unique - 1].bytes) return false;
+        range.dest = next + ((0u - next) & (range.align - 1u));
+        if (range.dest > range.old) return false;
+        next = range.dest + range.bytes;
+        p->ranges[unique++] = range;
+    }
+    p->count = unique;
+    *used = next - p->begin;
+    return true;
+}
+
+/* Static image strings keep their addresses. A table key can also point
+ * inside a managed string backing buffer or BigInt's limbs. */
+static void *ta_moved(const ta_move_plan *p, const void *ptr)
+{
+    uintptr_t at = (uintptr_t)ptr;
+    if (at < p->begin || at >= p->end) return (void *)ptr;
+    size_t lo = 0, hi = p->count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        const ta_heap_range *r = &p->ranges[mid];
+        if (at < r->old) hi = mid;
+        else if (at - r->old >= r->bytes) lo = mid + 1;
+        else return (void *)(r->dest + (at - r->old));
+    }
+    return NULL;
+}
+
+static void ta_fix_table(const ta_move_plan *p, ta_ordered_table *t)
+{
+    t->values = ta_moved(p, t->values);
+    t->entries = ta_moved(p, t->entries);
+    t->buckets = ta_moved(p, t->buckets);
+    t->ordinals = ta_moved(p, t->ordinals);
+    if (!t->dense) for (uint32_t i = 0; i < t->used; ++i) {
+        ta_key *key = &t->entries[i].key;
+        if (key->type && key->tail.length) key->tail.data = ta_moved(p, key->tail.data);
+    }
+}
+
+static void ta_fix_object(const ta_move_plan *p, ta_object *o)
+{
+    switch (o->kind) {
+        case TA_OBJECT_BIGINT: o->value.bigint = ta_moved(p, o->value.bigint); break;
+        case TA_OBJECT_STRING: o->value.string.storage = ta_moved(p, o->value.string.storage); break;
+        case TA_OBJECT_CLOSURE: o->value.closure = ta_moved(p, o->value.closure); break;
+        case TA_OBJECT_ITERATOR: o->value.iterator = ta_moved(p, o->value.iterator); break;
+        case TA_OBJECT_ARRAY:
+            o->value.array = ta_moved(p, o->value.array);
+            ta_fix_table(p, &o->value.array->elements);
+            break;
+        case TA_OBJECT_TABLE:
+            o->value.table = ta_moved(p, o->value.table);
+            ta_fix_table(p, o->value.table);
+            break;
+        case TA_OBJECT_RECORD:
+            o->value.record = ta_moved(p, o->value.record);
+            o->value.record->prototype = ta_moved(p, o->value.record->prototype);
+            ta_fix_table(p, &o->value.record->properties);
+            break;
+        case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_RESULT: case TA_OBJECT_FREE: break;
+    }
+}
+
+bool ta_heap_compact(ta_heap_trace *trace)
+{
+    ta_heap *heap = &trace->heap;
+    ta_mark_table(trace, heap->symbols);
+    for (uint32_t i = 0; i < trace->count; ++i) ta_trace_children(trace, &heap->end[-(ptrdiff_t)trace->live[i]]);
+    ta_move_plan p = {.begin = (uintptr_t)heap->payload.data, .end = (uintptr_t)(heap->payload.data + heap->payload.used)};
+    p.ranges = ta_allocate(&trace->scratch, 0, _Alignof(ta_heap_range));
+    if (!p.ranges) return false;
+    p.capacity = (trace->scratch.capacity - trace->scratch.used) / sizeof *p.ranges;
+    if (heap->symbols && (!ta_span(&p, heap->symbols, sizeof *heap->symbols, _Alignof(ta_ordered_table), false) ||
+        !ta_table_spans(&p, heap->symbols))) return false;
+    for (uint32_t i = 0; i < trace->count; ++i)
+        if (!ta_object_spans(&p, &heap->end[-(ptrdiff_t)trace->live[i]])) return false;
+    size_t used;
+    if (!ta_finish_plan(&p, &used)) return false;
+
+    for (size_t i = 0; i < p.count; ++i) {
+        const ta_heap_range *r = &p.ranges[i];
+        if (r->old != r->dest) ta_copy((void *)r->dest, (const void *)r->old, r->bytes);
+    }
+    for (size_t i = 0; i < p.count; ++i) {
+        if (!p.ranges[i].string_buffer) continue;
+        ta_buffer *buffer = (ta_buffer *)p.ranges[i].dest;
+        buffer->data = ta_moved(&p, buffer->data);
+    }
+    heap->root = ta_moved(&p, heap->root);
+    heap->symbols = ta_moved(&p, heap->symbols);
+    if (heap->symbols) ta_fix_table(&p, heap->symbols);
+    uint32_t high = heap->count;
+    while (high && !trace->marked[high - 1]) --high;
+    heap->free_head = 0;
+    for (uint32_t i = high; i > 0; --i) {
+        ta_object *o = heap->end - i;
+        if (trace->marked[i - 1]) ta_fix_object(&p, o);
+        else {
+            *o = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = heap->free_head};
+            heap->free_head = i;
+        }
+    }
+    heap->payload.capacity += (heap->count - high) * sizeof(ta_object);
+    heap->count = high;
+    heap->payload.used = used;
+    return true;
+}

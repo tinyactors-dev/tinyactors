@@ -200,6 +200,22 @@ The standard runtime scope includes BigInt and the ECMAScript built-in
 classes. The current executable profile implements only the entries marked
 implemented or partially implemented in the specification.
 
+## Invocation memory
+
+Compiled programs collect under allocation pressure before entering a runtime
+import. The collector traces the guest frames and moves live payloads inside
+the invocation's workspace. Closures, cyclic objects, collection keys and
+iterator cursors keep their identities. Raw integer lanes that could contain
+an object handle can keep additional objects alive.
+
+An embedder can call `ta_tinyscript_collect` between execution slices with
+separate scratch. It reports bytes held before and after collection, plus
+the number of live handles. A parked generator or CBOR request can be
+collected. A pending message remains readable at its original address until
+the host replies. If the planning scratch is too small, the call returns
+`TA_TINYSCRIPT_LIMIT` and the embedder can retry. Collection pauses are
+synchronous. Weak collections and finalization remain in scope.
+
 ## Query language coverage
 
 The reference catalog records MDN JavaScript feature paths, including constructor

@@ -2,7 +2,7 @@
 #include "instructions.inc"
 #include "wire.h"
 #include "bigint.h"
-#include "collection.h"
+#include "heap.h"
 #include "number.h"
 
 enum {
@@ -13,7 +13,6 @@ enum {
     TA_NO_TARGET = UINT32_MAX,
     TA_REGION_OPERATIONS = 8,
     TA_REGION_INSTRUCTIONS = 24,
-    TA_FIRST_HANDLE_CAPACITY = 16,
 };
 
 typedef struct {
@@ -105,27 +104,6 @@ typedef struct {
     ta_binary64 locals[TA_MAX_LOCALS];
 } ta_frame;
 
-typedef struct {
-    ta_buffer *storage;
-    size_t length;
-} ta_string_prefix;
-
-typedef struct {
-    ta_ordered_table elements;
-    uint32_t length;
-} ta_array;
-
-typedef struct {
-    ta_table_cursor table;
-    uint64_t current;
-    double receiver;
-    uint32_t index;
-    uint8_t source, mode;
-    bool done;
-} ta_iterator;
-
-typedef struct { uint64_t value; bool done; } ta_iteration_result;
-
 /* A cached data property can only change on a write or prototype change.
  * Keep both hits and misses per invocation; clear them on either mutation. */
 static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
@@ -136,37 +114,6 @@ static const struct { uint8_t length; uint8_t units[12]; } ta_field_names[] = {
 };
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 8 };
-
-typedef struct ta_record {
-    struct ta_record *prototype;
-    ta_ordered_table properties;
-    uint32_t identity;
-} ta_record;
-
-typedef struct { uint64_t description; bool registered; } ta_symbol;
-
-typedef struct {
-    uint32_t function, capacity, count;
-    uint32_t cells[];
-} ta_closure;
-
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE } ta_object_kind;
-
-typedef struct {
-    ta_object_kind kind;
-    union {
-        const ta_bigint *bigint;
-        ta_string_prefix string;
-        ta_ordered_table *table;
-        ta_array *array;
-        ta_iterator *iterator;
-        ta_iteration_result result;
-        ta_symbol symbol;
-        ta_record *record;
-        ta_closure *closure;
-        uint64_t cell;
-    } value;
-} ta_object;
 
 struct ta_tinyscript_invocation {
     const ta_tinyscript_module *module;
@@ -182,9 +129,9 @@ struct ta_tinyscript_invocation {
     ta_bytes input;
     ta_wire_join cli_arguments;
     ta_arena managed;
+    size_t collect_below;
     ta_object *objects;
-    uint32_t object_count;
-    uint32_t object_capacity;
+    uint32_t object_count, free_head;
     ta_ordered_table *symbols;
     ta_record *root;
     ta_field_read fields[TA_FIELD_CACHE_SIZE];
@@ -1188,13 +1135,17 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
         ta_bytes argument = request->cli_arguments[index];
         if (argument.length != 0 && argument.data == NULL) return TA_TINYSCRIPT_INVALID;
     }
-    state->managed = arena;
-    state->objects = NULL;
+    uintptr_t end = (uintptr_t)(arena.data + arena.capacity);
+    size_t padding = end % _Alignof(ta_object);
+    if (padding > arena.capacity - arena.used) return TA_TINYSCRIPT_LIMIT;
+    state->managed = (ta_arena){arena.data + arena.used, arena.capacity - arena.used - padding, 0};
+    state->objects = (ta_object *)(end - padding);
+    state->collect_below = module->explicit_abi ? state->managed.capacity / 2 : 0;
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i) state->fields[i].object = 0;
     state->root = NULL;
     state->symbols = NULL;
     state->object_count = 0;
-    state->object_capacity = 0;
+    state->free_head = 0;
     state->input = request->input.data == NULL ? ta_text("undefined") : request->input;
     for (uint32_t index = 0; index < request->argument_count; ++index) {
         if (arguments.typed) {
@@ -1258,31 +1209,36 @@ static bool ta_runtime_error(ta_tinyscript_invocation *invocation, ta_tinyscript
     return false;
 }
 
-static const ta_bigint *ta_bigint_at(const ta_tinyscript_invocation *invocation, double handle)
+static ta_object *ta_object_at(const ta_tinyscript_invocation *state, double id, ta_object_kind kind)
 {
-    if (handle < 1 || handle > invocation->object_count) return NULL;
-    const ta_object *object = &invocation->objects[(uint32_t)handle - 1];
-    return object->kind == TA_OBJECT_BIGINT ? object->value.bigint : NULL;
+    if (!(id >= 1 && id <= state->object_count) || (uint32_t)id != id) return NULL;
+    ta_object *slot = state->objects - (uint32_t)id;
+    return slot->kind == kind ? slot : NULL;
+}
+
+static const ta_bigint *ta_bigint_at(const ta_tinyscript_invocation *state, double id)
+{
+    const ta_object *slot = ta_object_at(state, id, TA_OBJECT_BIGINT);
+    return slot ? slot->value.bigint : NULL;
 }
 
 static bool ta_store_object(ta_tinyscript_invocation *invocation, ta_object object)
 {
-    if (invocation->object_count == invocation->object_capacity) {
-        uint32_t current = invocation->object_capacity;
-        if (current > INT32_MAX / 2) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        uint32_t capacity = current == 0 ? TA_FIRST_HANDLE_CAPACITY : current * 2;
-        size_t available = invocation->managed.capacity - invocation->managed.used;
-        if (capacity > available / sizeof invocation->objects[0])
+    /* Payloads grow up and stable handle slots grow down. Adding a handle
+     * only reserves its own slot. Live payloads and pointers never move. */
+    uint32_t id = invocation->free_head;
+    if (id) {
+        invocation->free_head = invocation->objects[-(ptrdiff_t)id].value.next_free;
+    } else {
+        if (invocation->object_count == INT32_MAX ||
+            sizeof object > invocation->managed.capacity - invocation->managed.used)
             return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        ta_object *objects = ta_allocate(&invocation->managed,
-            (size_t)capacity * sizeof objects[0], _Alignof(ta_object));
-        if (objects == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        ta_copy(objects, invocation->objects, (size_t)current * sizeof objects[0]);
-        invocation->objects = objects;
-        invocation->object_capacity = capacity;
+        invocation->managed.capacity -= sizeof object;
+        id = ++invocation->object_count;
     }
-    invocation->objects[invocation->object_count++] = object;
-    double handle = invocation->object_count;
+    invocation->objects[-(ptrdiff_t)id] = object;
+    if (object.kind == TA_OBJECT_RECORD) object.value.record->identity = id;
+    double handle = id;
     return ta_push(invocation, (object.kind == TA_OBJECT_STRING || object.kind == TA_OBJECT_CLOSURE) ? -handle : handle);
 }
 
@@ -1477,9 +1433,8 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         return true;
     }
     if (reference < 0) {
-        if (-reference > invocation->object_count) return false;
-        const ta_object *object = &invocation->objects[(uint32_t)-reference - 1];
-        if (object->kind != TA_OBJECT_STRING) return false;
+        const ta_object *object = ta_object_at(invocation, -reference, TA_OBJECT_STRING);
+        if (!object) return false;
         ta_string_prefix prefix = object->value.string;
         *view = (ta_string_view){.units = {prefix.storage->data, prefix.length}, .storage = prefix.storage};
         return true;
@@ -1517,23 +1472,19 @@ static bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsi
 
 static ta_ordered_table *ta_table_at(const ta_tinyscript_invocation *state, double ref, uint8_t type)
 {
-    if (!(ref >= 1 && ref <= state->object_count)) return NULL;
-    const ta_object *object = &state->objects[(uint32_t)ref - 1];
-    return object->kind == TA_OBJECT_TABLE && object->value.table->mapped == (type == TA_MAP) ? object->value.table : NULL;
+    const ta_object *slot = ta_object_at(state, ref, TA_OBJECT_TABLE);
+    return slot && slot->value.table->mapped == (type == TA_MAP) ? slot->value.table : NULL;
 }
 
 static const ta_object *ta_iterator_object(const ta_tinyscript_invocation *state, double ref, uint8_t kind)
 {
-    if (!(ref >= 1 && ref <= state->object_count) || (uint32_t)ref != ref) return NULL;
-    const ta_object *object = &state->objects[(uint32_t)ref - 1];
-    return object->kind == (kind == TA_ITERATOR ? TA_OBJECT_ITERATOR : TA_OBJECT_RESULT) ? object : NULL;
+    return ta_object_at(state, ref, kind == TA_ITERATOR ? TA_OBJECT_ITERATOR : TA_OBJECT_RESULT);
 }
 
 static ta_record *ta_record_at(const ta_tinyscript_invocation *state, double ref)
 {
-    if (!(ref >= 1 && ref <= state->object_count) || (uint32_t)ref != ref) return NULL;
-    const ta_object *object = &state->objects[(uint32_t)ref - 1];
-    return object->kind == TA_OBJECT_RECORD ? object->value.record : NULL;
+    const ta_object *slot = ta_object_at(state, ref, TA_OBJECT_RECORD);
+    return slot ? slot->value.record : NULL;
 }
 
 static bool ta_record_lookup(const ta_record *record, const ta_key *key, uint64_t *value)
@@ -1545,9 +1496,8 @@ static bool ta_record_lookup(const ta_record *record, const ta_key *key, uint64_
 
 static ta_array *ta_array_at(const ta_tinyscript_invocation *state, double ref)
 {
-    if (!(ref >= 1 && ref <= state->object_count) || (uint32_t)ref != ref) return NULL;
-    const ta_object *object = &state->objects[(uint32_t)ref - 1];
-    return object->kind == TA_OBJECT_ARRAY ? object->value.array : NULL;
+    const ta_object *slot = ta_object_at(state, ref, TA_OBJECT_ARRAY);
+    return slot ? slot->value.array : NULL;
 }
 
 static ta_key ta_index_key(double index)
@@ -1684,9 +1634,8 @@ static bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta
         *out = (ta_symbol){.description = ta_pack_value(TA_STRING, TA_SYMBOL_NAME_REFERENCE - ref).bits};
         return true;
     }
-    if (!(ref >= 1 && ref <= state->object_count) || (uint32_t)ref != ref) return false;
-    const ta_object *object = &state->objects[(uint32_t)ref - 1];
-    if (object->kind != TA_OBJECT_SYMBOL) return false;
+    const ta_object *object = ta_object_at(state, ref, TA_OBJECT_SYMBOL);
+    if (!object) return false;
     *out = object->value.symbol;
     return true;
 }
@@ -1702,9 +1651,8 @@ static bool ta_user_function(const ta_tinyscript_module *module, double referenc
  * fresh closure objects, including distinct evaluations of the same arrow. */
 static ta_closure *ta_closure_at(const ta_tinyscript_invocation *state, double ref)
 {
-    if (!(ref <= -1 && -ref <= state->object_count)) return NULL;
-    const ta_object *obj = &state->objects[(uint32_t)(-ref) - 1];
-    return obj->kind == TA_OBJECT_CLOSURE ? obj->value.closure : NULL;
+    const ta_object *slot = ta_object_at(state, -ref, TA_OBJECT_CLOSURE);
+    return slot ? slot->value.closure : NULL;
 }
 
 static uint32_t ta_function_target(const ta_tinyscript_invocation *state, double ref)
@@ -1716,9 +1664,7 @@ static uint32_t ta_function_target(const ta_tinyscript_invocation *state, double
 
 static ta_object *ta_cell_at(ta_tinyscript_invocation *state, double ref)
 {
-    if (!(ref >= 1 && ref <= state->object_count)) return NULL;
-    ta_object *obj = &state->objects[(uint32_t)ref - 1];
-    return obj->kind == TA_OBJECT_CELL ? obj : NULL;
+    return ta_object_at(state, ref, TA_OBJECT_CELL);
 }
 
 static bool ta_closure_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
@@ -2162,7 +2108,7 @@ static void ta_write_ascii_units(ta_writer *out, ta_bytes text)
 
 /* A native toString returns three contiguous text fragments. Retain the
  * receiver until the enclosing conversion writes the UTF-16 result once. */
-enum { TA_OBJECT_TAG_TEXT = 13 };
+
 typedef enum { TA_HINT_STRING, TA_HINT_NUMBER, TA_HINT_DEFAULT } ta_primitive_hint;
 
 static ta_key ta_protocol_key(int id)
@@ -2384,7 +2330,7 @@ static bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrin
     }
     if (ta_map_get(state->symbols, &pair.key, &pair.value)) return ta_push(state, (double)pair.value);
     if (!ta_store_object(state, object)) return false;
-    pair.value = state->object_count;
+    pair.value = (uint32_t)state->values[state->value_count - 1].number;
     return ta_map_put(state->symbols, &pair, &state->managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
@@ -2785,7 +2731,7 @@ static bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto)
 {
     ta_record *obj = ta_allocate(&state->managed, sizeof *obj, _Alignof(ta_record));
     if (!obj) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *obj = (ta_record){.prototype = proto, .properties = {.mapped = true}, .identity = state->object_count + 1};
+    *obj = (ta_record){.prototype = proto, .properties = {.mapped = true}};
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD, .value.record = obj});
 }
 
@@ -3602,6 +3548,22 @@ static void ta_branch(ta_tinyscript_invocation *invocation, ta_frame *frame,
     frame->position = operation->target;
 }
 
+static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch, ta_tinyscript_collection *result);
+
+/* At this boundary all guest operands still live in the frame and value
+ * stack. The free gap between payloads and handles provides planner space.
+ * A large live set can exhaust this scratch. Defer the next attempt so a
+ * nearly full heap can continue executing allocation-free guest code. */
+static void ta_collect_under_pressure(ta_tinyscript_invocation *state)
+{
+    size_t gap = state->managed.capacity - state->managed.used;
+    ta_buffer scratch = {state->managed.data + state->managed.used, gap, 0};
+    ta_tinyscript_collection result;
+    ta_collect_paused(state, scratch, &result);
+    gap = state->managed.capacity - state->managed.used;
+    state->collect_below = gap / 2;
+}
+
 static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const ta_instruction *operation)
 {
     switch (operation->opcode) {
@@ -3719,6 +3681,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
             }
             if (callee < invocation->module->import_count) {
+                if (invocation->managed.capacity - invocation->managed.used < invocation->collect_below)
+                    ta_collect_under_pressure(invocation);
                 uint32_t intrinsic = invocation->module->imports[callee];
                 if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
                     intrinsic == TA_INTRINSIC_BIGINT_NONZERO || intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ||
@@ -3947,6 +3911,47 @@ static uint64_t ta_run_blocks(ta_tinyscript_invocation *state, ta_frame *frame, 
     }
     frame->position = pc;
     return budget - remaining;
+}
+
+static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch, ta_tinyscript_collection *result)
+{
+    ta_heap heap = {.payload = state->managed, .end = state->objects, .count = state->object_count,
+        .free_head = state->free_head, .root = state->root, .symbols = state->symbols};
+    ta_heap_trace trace;
+    if (!ta_heap_begin(&trace, heap, scratch)) return false;
+    for (uint32_t i = 0; i < state->frame_count; ++i) {
+        const ta_frame *frame = &state->frames[i];
+        for (uint32_t j = 0; j < frame->function->local_count; ++j) ta_heap_root(&trace, frame->locals[j]);
+    }
+    for (uint32_t i = 0; i < state->value_count; ++i) ta_heap_root(&trace, state->values[i]);
+    if (state->status == TA_TINYSCRIPT_DONE && state->effect.has_result)
+        ta_heap_root(&trace, (ta_binary64){.bits = state->result_bits});
+    if (!ta_heap_compact(&trace)) return false;
+    state->managed = trace.heap.payload;
+    state->object_count = trace.heap.count;
+    state->free_head = trace.heap.free_head;
+    state->root = trace.heap.root;
+    state->symbols = trace.heap.symbols;
+    ta_invalidate_fields(state);
+    *result = (ta_tinyscript_collection){
+        .before_bytes = heap.payload.used + heap.count * sizeof(ta_object),
+        .after_bytes = state->managed.used + state->object_count * sizeof(ta_object),
+        .live_handles = trace.count};
+    return true;
+}
+
+ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_invocation *state, ta_tinyscript_buffer scratch,
+                                           ta_tinyscript_collection *result)
+{
+    if (!state || !scratch.data || !result ||
+        (state->status != TA_TINYSCRIPT_YIELD && state->status != TA_TINYSCRIPT_EFFECT &&
+         state->status != TA_TINYSCRIPT_SUSPENDED && state->status != TA_TINYSCRIPT_DONE))
+        return TA_TINYSCRIPT_INVALID;
+    uintptr_t start = (uintptr_t)scratch.data;
+    if (scratch.capacity > UINTPTR_MAX - start ||
+        (start < (uintptr_t)state->objects && (uintptr_t)state < start + scratch.capacity))
+        return TA_TINYSCRIPT_INVALID;
+    return ta_collect_paused(state, scratch, result) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
 }
 
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,

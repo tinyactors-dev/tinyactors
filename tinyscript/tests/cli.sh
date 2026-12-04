@@ -65,6 +65,7 @@ test "$(grep '^func ' "$scratch/constant-number.txt")" = 'func 0 main'
 test "$("$binary" run "$scratch/build/constant-number.wasm")" = 125
 test "$("$binary" run tests/numbers.js)" = 0
 test "$("$binary" run tests/control.js)" = 0
+test "$("$binary" run tests/heap.ts)" = 45
 test "$("$binary" run tests/sets.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/maps.ts
 test "$("$binary" run "$scratch/build/maps.wasm")" = 0

@@ -120,6 +120,17 @@ ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *mod
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,
                                               ta_tinyscript_buffer *storage,
                                               ta_tinyscript_value *value);
+typedef struct {
+    size_t before_bytes, after_bytes; /* Payload plus handle slots. */
+    uint32_t live_handles;
+} ta_tinyscript_collection;
+
+/* Collect between execution slices, including while parked on an effect or
+ * yield. Use separate exclusive scratch for this call. LIMIT leaves the
+ * invocation intact. Pending CBOR bytes stay valid until reply. */
+ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_invocation *invocation,
+                                          ta_tinyscript_buffer scratch,
+                                          ta_tinyscript_collection *result);
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome);
 typedef enum {

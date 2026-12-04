@@ -1,0 +1,84 @@
+#ifndef TA_TINYSCRIPT_HEAP_H
+#define TA_TINYSCRIPT_HEAP_H
+
+#include "bigint.h"
+#include "collection.h"
+
+enum { TA_OBJECT_TAG_TEXT = 13 };
+
+typedef struct {
+    ta_buffer *storage;
+    size_t length;
+} ta_string_prefix;
+
+typedef struct {
+    ta_ordered_table elements;
+    uint32_t length;
+} ta_array;
+
+typedef struct {
+    ta_table_cursor table;
+    uint64_t current;
+    double receiver;
+    uint32_t index;
+    uint8_t source, mode;
+    bool done;
+} ta_iterator;
+
+typedef struct { uint64_t value; bool done; } ta_iteration_result;
+
+typedef struct ta_record {
+    struct ta_record *prototype;
+    ta_ordered_table properties;
+    uint32_t identity;
+} ta_record;
+
+typedef struct { uint64_t description; bool registered; } ta_symbol;
+
+typedef struct {
+    uint32_t function, capacity, count;
+    uint32_t cells[];
+} ta_closure;
+
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_FREE } ta_object_kind;
+
+typedef struct {
+    ta_object_kind kind;
+    union {
+        const ta_bigint *bigint;
+        ta_string_prefix string;
+        ta_ordered_table *table;
+        ta_array *array;
+        ta_iterator *iterator;
+        ta_iteration_result result;
+        ta_symbol symbol;
+        ta_record *record;
+        ta_closure *closure;
+        uint64_t cell;
+        uint32_t next_free;
+    } value;
+} ta_object;
+
+/* Handles count down from end, starting at one. Only the occupied payload
+ * prefix moves. No collector operation calls guest code. */
+typedef struct {
+    ta_arena payload;
+    ta_object *end;
+    uint32_t count, free_head;
+    ta_record *root;
+    ta_ordered_table *symbols;
+} ta_heap;
+
+typedef struct {
+    ta_heap heap;
+    ta_arena scratch;
+    uint8_t *marked;
+    uint32_t *live;
+    uint32_t count;
+} ta_heap_trace;
+
+bool ta_heap_begin(ta_heap_trace *trace, ta_heap heap, ta_buffer scratch);
+void ta_heap_root(ta_heap_trace *trace, ta_binary64 word);
+bool ta_heap_compact(ta_heap_trace *trace);
+
+#endif
