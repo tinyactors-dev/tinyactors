@@ -372,6 +372,26 @@ static int structured_slots(regions memory)
             ta_equal((ta_bytes){deep,sizeof deep}, (ta_bytes){copy,nested.length}), "512 nested CBOR arrays use bounded caller scratch");
 }
 
+static int module_binding_roots(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/realm.ts");
+    ta_tinyscript_invocation *realm, *other;
+    ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
+    ta_tinyscript_collection before, after;
+    ta_tinyscript_outcome out;
+    return check(module && ta_tinyscript_open_realm(module, first, 0, &realm) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_open_realm(module, second, 0, &other) == TA_TINYSCRIPT_OK &&
+                 run_export(realm, "remember", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+                 run_export(other, "recall", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == -1 &&
+                 ta_tinyscript_collect(realm, second, &before) == TA_TINYSCRIPT_OK &&
+                 run_export(realm, "recall", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&
+                 run_export(realm, "forget", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+                 ta_tinyscript_collect(realm, second, &after) == TA_TINYSCRIPT_OK &&
+                 after.live_handles < before.live_handles &&
+                 run_export(realm, "recall", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == -1,
+                 "module binding roots a private object graph across collection and releases it on assignment");
+}
+
 static int retained_realm(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/realm.ts");
@@ -977,7 +997,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !indirect_calls(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

@@ -135,7 +135,19 @@ typedef struct {
     ta_bytes code;
 } ta_function;
 
+typedef struct ta_module_binding {
+    struct ta_module_binding *next;
+    ta_bytes name;
+    ta_token literal;
+    uint64_t bits;
+    uint32_t source, index;
+    uint8_t type;
+    bool writable, exported;
+} ta_module_binding;
+
 typedef struct {
+    const ta_module_binding *bindings;
+    uint32_t binding_count;
     const ta_function *functions;
     uint32_t count;
     uint32_t entry_source;

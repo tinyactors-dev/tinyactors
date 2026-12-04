@@ -22,7 +22,11 @@ tinyscript/build/tinyscript help
 A directory defaults to `index.ts` then `index.js`. Both file and directory
 entry points load explicit relative named imports on demand. A specifier
 must start with `./`, include its `.js` or `.ts` extension, and use ordinary
-path segments. Export a
+path segments. Named imports can also refer to a live module binding. A
+module can declare a primitive literal or an uninitialized variable and assign
+objects, closures, or other values to its mutable bindings later. Calls within
+one realm share those values, including across garbage collection. General
+initializer expressions and top-level evaluation are still pending. Export a
 `main()` function for a numerical program or a `main(args: string[])` function
 for command-line arguments. The equivalent JavaScript convention is
 `main(args)`. In this profile the arguments can be joined using a literal
