@@ -37,5 +37,30 @@ export function main() {
   if (guest.name !== "again") return 23;
   if (reflect(Math,"PI",{value:0}) || !reflect(Math,"PI",{value:Math.PI})) return 24;
   if (reflect(globalThis,"Infinity",{enumerable:true})) return 25;
+  const array = [1,2,3,4,5];
+  if (!reflect(array,2,{configurable:false, writable:false})) return 26;
+  if (!describe(array,2).enumerable || describe(array,2).writable || array[2] !== 3) return 27;
+  if (reflect(array,"length",{value:1,writable:false}) || array.length !== 3 ||
+      Object.hasOwn(array,3) || Object.hasOwn(array,4) || describe(array,"length").writable) return 28;
+  if (reflect(array,3,{value:9}) || !reflect(array,"length",{value:"3"}) ||
+      reflect(array,"length",{value:2}) || reflect(array,"length",{writable:true})) return 29;
+  try { array[2] = 8; return 30; } catch (e) { if (e.name !== "TypeError") return 31; }
+  try { array.push(4); return 32; } catch (e) { if (e.name !== "TypeError") return 33; }
+  try { array.pop(); return 34; } catch (e) { if (e.name !== "TypeError") return 35; }
+  try { reflect(array,"length",{value:3.5}); return 36; } catch (e) { if (e.name !== "RangeError") return 37; }
+  const sparse = [];
+  if (!reflect(sparse,1000000000,{value:3,configurable:true}) || sparse.length !== 1000000001) return 38;
+  if (!reflect(sparse,"length",{value:"1"}) || sparse.length !== 1 || Object.hasOwn(sparse,1000000000)) return 39;
+  const last = ["a","b"];
+  define(last,"length",{writable:false});
+  try { last.pop(); return 40; } catch (e) { if (e.name !== "TypeError") return 41; }
+  if (last.length !== 2 || Object.hasOwn(last,1)) return 42;
+  if (!reflect(last,1,{value:"b"}) || reflect(last,2,{value:"c"})) return 43;
+  const parent = {};
+  define(parent,1,{value:"inherited"});
+  const child = [];
+  Object.setPrototypeOf(child,parent);
+  try {child[1] = "own"; return 44;} catch(e) { if (e.name !== "TypeError") return 45; }
+  if (Object.hasOwn(child,1) || child[1] !== "inherited") return 46;
   return 0;
 }
