@@ -58,3 +58,7 @@ export function rmSync(path, options) {
 export function unlinkSync(path) {
     request("fs.rm", [String(path), false]);
 }
+
+export function mkdtempSync(prefix) {
+    return request("fs.mkdtemp", [String(prefix)]);
+}
