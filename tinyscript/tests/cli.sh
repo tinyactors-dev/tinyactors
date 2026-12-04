@@ -193,14 +193,14 @@ grep -q trap "$scratch/prototype-error"
 echo 'export function main(){ return { __proto__:null, "__pr\u006fto__": null }; }' > "$scratch/duplicate-proto.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-proto.js" > "$scratch/duplicate-result" 2>&1; then exit 1; fi
 grep -q -e 'duplicate object literal prototype' -e 'syntax' "$scratch/duplicate-result"
-for js in 'Reflect.apply(()=>0,null,null)' 'Reflect.apply(()=>0,null,"abc")' ; do
+for js in 'Reflect.apply(()=>0,null,null)' 'Reflect.apply(()=>0,null,"abc")' 'Reflect.apply(()=>0,null,{length:1n})'; do
     echo "export function main(){ try { $js; return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}" > "$scratch/invalid-list.js"
     test "$("$binary" run "$scratch/invalid-list.js")" = 0
 done
 echo 'export function main(){ return Reflect.apply(()=>1,null,Array(17)); }' > "$scratch/oversized-list.js"
 if "$binary" run "$scratch/oversized-list.js" > "$scratch/limit" 2>&1; then exit 1; fi
 grep -q 'limit' "$scratch/limit"
-for js in 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,{length:1n})' 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' '/x/.test(Symbol())'; do
+for js in 'Reflect.apply(3,null,[])' 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' '/x/.test(Symbol())'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
