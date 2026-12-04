@@ -50,7 +50,7 @@ build/%.o: src/%.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
 build/compiler.o: build/instructions.inc build/array-visitors.inc
-build/wasm.o build/emit.o build/wire.o build/string.o: build/instructions.inc
+build/wasm.o build/scalar.o build/emit.o build/wire.o build/string.o: build/instructions.inc
 build/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	$(AR) rcs $@ $^
 

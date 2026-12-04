@@ -103,7 +103,7 @@
             <xs:attribute name="extension"/>
           </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
-        <xs:element name="instructions"><xs:complexType><xs:sequence><xs:element name="instruction" maxOccurs="unbounded"><xs:complexType><xs:attribute name="code" type="xs:unsignedByte" use="required"/><xs:attribute name="name" use="required"/><xs:attribute name="operand" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="none"/><xs:enumeration value="index"/><xs:enumeration value="signed"/><xs:enumeration value="signed64"/><xs:enumeration value="double"/><xs:enumeration value="block"/><xs:enumeration value="memory"/><xs:enumeration value="indirect"/></xs:restriction></xs:simpleType></xs:attribute></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="instructions"><xs:complexType><xs:sequence><xs:element name="instruction" maxOccurs="unbounded"><xs:complexType><xs:attribute name="code" type="xs:unsignedByte" use="required"/><xs:attribute name="name" use="required"/><xs:attribute name="operand" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="none"/><xs:enumeration value="index"/><xs:enumeration value="signed"/><xs:enumeration value="signed64"/><xs:enumeration value="single"/><xs:enumeration value="double"/><xs:enumeration value="block"/><xs:enumeration value="memory"/><xs:enumeration value="indirect"/></xs:restriction></xs:simpleType></xs:attribute></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
       </xs:sequence>
       <xs:attribute name="version" type="xs:string" use="required"/>
     </xs:complexType>
