@@ -83,6 +83,7 @@ test "$("$binary" run tests/classes.js)" = 0
 test "$("$binary" run tests/derived-classes.js)" = 0
 test "$("$binary" run tests/reflect-construct.js)" = 0
 test "$("$binary" run tests/reflect-properties.js)" = 0
+test "$("$binary" run tests/reflect-set.js)" = 0
 test "$("$binary" run tests/delete.js)" = 0
 for name in 'field' '((field))' 'undefined'; do
     echo "export function main(){ return delete $name; }" > "$scratch/invalid-delete.js"

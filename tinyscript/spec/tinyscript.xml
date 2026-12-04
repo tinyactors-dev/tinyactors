@@ -431,6 +431,7 @@
     <member path="Reflect.ownKeys" static-length="1" status="partial" evidence="tests/reflect-properties.js">Enumerates own string and symbol keys, including non-enumerable properties. Rejects primitive targets. Callable through a detached reference. Exotic property enumeration follows the corresponding object implementation.</member>
     <member path="Reflect.get" static-length="2" status="partial" evidence="tests/reflect-properties.js">Reads inherited and own data, numeric indices and symbols. Built-in prototype, RegExp and collection size accessors use the optional receiver. Guest-defined accessors and Proxy traps remain open.</member>
     <member path="Reflect.deleteProperty" static-length="2" status="partial" evidence="tests/delete.js">Deletes a configurable own field and returns false for non-configurable fields. Inherited properties and array lengths survive element deletion. Unmaterialized exotic own properties and Proxy traps remain open.</member>
+    <member path="Reflect.set" static-length="3" status="partial" evidence="tests/reflect-set.js">Ordinary data and array writes honor existing descriptors, extensibility and the optional receiver. Read-only data returns false. The inherited __proto__ setter receives the explicit receiver. Guest accessors, Proxy traps and remaining exotic property stores are open.</member>
     <member path="Reflect.has" static-length="2" status="partial" evidence="tests/reflect-properties.js">Tests indexed, named and symbol properties along the ordinary or array prototype chain. Rejects primitive targets. Proxy traps remain open.</member>
     <member path="Reflect.getPrototypeOf" static-length="1" status="partial" evidence="tests/reflect-properties.js">Returns the current ordinary or array prototype, including null. Rejects primitive targets. Complete intrinsic prototype families and Proxy traps remain open.</member>
     <member path="Reflect.setPrototypeOf" static-length="2" status="partial" evidence="tests/reflect-properties.js">Changes ordinary or array prototype links and returns false for a cycle or the immutable Object.prototype. Primitive targets and invalid parent types throw. Exotic prototype families and Proxy traps remain open.</member>
@@ -946,6 +947,7 @@
     <entry id="143" name="STATIC_OBJECT_DEFINEPROPERTY"/>
     <entry id="144" name="STATIC_REFLECT_DEFINEPROPERTY"/>
     <entry id="145" name="PROTO_FUNCTION_BIND"/>
+    <entry id="146" name="STATIC_REFLECT_SET"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
