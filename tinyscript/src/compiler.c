@@ -39,8 +39,13 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 if (token.kind != TA_WORD || !ta_is(source->tokens[at + 1], "(") ||
                     (at > function->body && ta_is(source->tokens[at - 1], "."))) continue;
                 uint32_t target = ta_callable(program, function->source, token.text);
-                if (target != UINT32_MAX && (program->functions[target].infer_result || program->functions[target].inferred_parameters) &&
-                    program->functions[target].code.data == NULL && !active[target]) {
+                const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
+                /* An annotated scalar result can still widen to a tagged
+                 * value when the body returns one, so compile it before a
+                 * caller commits to the annotation. */
+                if (callee && (callee->infer_result || callee->inferred_parameters ||
+                               (callee->result_type != TA_DYNAMIC && callee->result_type != TA_VOID)) &&
+                    callee->code.data == NULL && !active[target]) {
                     dependency = target;
                     break;
                 }
