@@ -3475,16 +3475,23 @@ static uint32_t ta_regex_word(const uint8_t *p)
 
 enum { TA_REGEX_SOURCE_GETTER = 1, TA_REGEX_FLAGS_GETTER };
 
-static bool ta_read_getter(ta_tinyscript_invocation *state, const ta_record *receiver, uint64_t *bits)
+static bool ta_parent_of(ta_tinyscript_invocation *, ta_binary64, ta_binary64 *);
+
+static bool ta_read_getter(ta_tinyscript_invocation *state, ta_binary64 receiver, uint64_t *bits)
 {
-    if (*bits == ta_tag_prefix(0)) { *bits = receiver->prototype.bits; return true; }
+    if (*bits == ta_tag_prefix(0)) {
+        ta_binary64 parent;
+        if (!ta_parent_of(state, receiver, &parent)) return false;
+        *bits = parent.bits;
+        return true;
+    }
     bool source = *bits == (ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER);
     if (!source && *bits != (ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER)) return true;
-    if (receiver->identity == state->regexp_prototype) {
+    if (receiver.bits == ta_pack_value(TA_RECORD, state->regexp_prototype).bits) {
         *bits = ta_pack_value(TA_STRING, source ? TA_FIELD_EMPTY_REGEX : INT32_MIN).bits;
         return true;
     }
-    const ta_object *entry = ta_object_at(state, receiver->identity, TA_OBJECT_RECORD);
+    const ta_object *entry = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD);
     if (!entry || !entry->value.ordinary.regexp)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
     uint32_t descriptor = entry->value.ordinary.regexp;
@@ -3506,7 +3513,7 @@ static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
             const ta_map_pair *field = &record->fields[i];
             if (field->key.type == TA_STRING && field->key.value == read->name) {
                 read->value = field->value;
-                return ta_read_getter(state, record, &read->value);
+                return ta_read_getter(state, ta_record_ref(record), &read->value);
             }
         }
     }
@@ -3514,7 +3521,7 @@ static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
     if (!ta_property_key(state, ta_pack_value(TA_STRING, read->name), &key)) return false;
     read->value = ta_tag_prefix(TA_VOID);
     ta_record_lookup(state, record, &key, &read->value);
-    if (!ta_read_getter(state, record, &read->value)) return false;
+    if (!ta_read_getter(state, ta_record_ref(record), &read->value)) return false;
     /* An inherited array element or virtual length may change through a
      * typed array write. Cache only the receiver's own descriptors. */
     if (ta_own_key(record, &key)) *cached = *read;
@@ -3649,7 +3656,7 @@ static bool ta_readonly_property(const ta_tinyscript_invocation *state, ta_binar
 {
     bool fixed_global = key->type == TA_NUMBER ? (key->value != key->value || key->value == ta_binary64_infinity()) :
         key->type == TA_STRING && ta_equal(key->tail, ta_type_name_units(TA_NAME_UNDEFINED));
-    if (!state->host_globals && !state->math_object && !state->string_prototype && !(state->global_object && fixed_global)) return false;
+    if (!state->host_globals && !state->math_object && !state->string_prototype && !state->regexp_prototype && !(state->global_object && fixed_global)) return false;
     ta_binary64 holder;
     uint64_t value;
     if (!ta_chain_lookup(state, receiver, key, &value, &holder) || ta_tag_kind(holder.bits) != TA_RECORD || !(uint32_t)holder.bits)
@@ -3776,7 +3783,7 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
         } else {
             bool found = ta_record_lookup(state, record, &pair.key, &value.bits);
             if (has) return ta_push(state, found);
-            if (!has && !ta_read_getter(state, record, &value.bits)) return false;
+            if (!ta_read_getter(state, receiver, &value.bits)) return false;
         }
         return ta_push_slot(state, value);
     }
@@ -3796,7 +3803,7 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     } else {
         bool found = ta_array_lookup(state, array, &pair.key, &value.bits);
         if (has) return ta_push(state, found);
-        if (found && value.bits == ta_tag_prefix(0) && !ta_parent_of(state, receiver, &value)) return false;
+        if (found && !ta_read_getter(state, receiver, &value.bits)) return false;
         if (!found && intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD &&
             ta_ancestor(state, ta_pack_value(TA_ARRAY, state->array_prototype), receiver)) value.bits = ta_tag_prefix(0);
     }
@@ -5054,8 +5061,11 @@ static bool ta_regexp_prototype(ta_tinyscript_invocation *state)
     ta_record *proto = ta_record_at(state, ta_pop(state));
     if (!ta_hidden_field(state, proto, ta_native_key(TA_NATIVE_PROTO_REGEXP_TEST), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_TEST)) ||
         !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SEARCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH))) return false;
-    if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_REGEX_SOURCE), (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER}) ||
-        !ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_REGEX_FLAGS), (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER})) return false;
+    ta_key source = ta_fixed_key(TA_FIELD_REGEX_SOURCE), flags = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
+    source.read_only = true;
+    flags.read_only = true;
+    if (!ta_hidden_field(state, proto, source, (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER}) ||
+        !ta_hidden_field(state, proto, flags, (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER})) return false;
     state->regexp_prototype = proto->identity;
     return ta_push(state, proto->identity);
 }
