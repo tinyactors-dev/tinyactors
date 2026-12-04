@@ -80,6 +80,13 @@ strings. Strings may use decimal, binary, octal or hexadecimal notation.
 even. Invalid integer conversions currently trap. The core has no catchable
 RangeError or SyntaxError objects yet.
 
+A decimal literal and the same decimal supplied to `Number(text)` use one
+binary64 rounding routine. It handles subnormals, signed zero, midpoint ties
+and overflow with fixed working storage. Source literals accept numeric
+separators. A numeric string accepts surrounding ECMAScript whitespace and
+requires the entire string to match. A call such as `Number("1.25e2")`
+compiles to a single numeric constant.
+
 A Set stores mixed JS values. Equal strings and BigInts share an entry,
 all NaN values share an entry, and two separately allocated sets have
 distinct identities. Construction, size, add, has, delete and clear are

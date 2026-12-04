@@ -3,6 +3,7 @@
 #include "wire.h"
 #include "bigint.h"
 #include "collection.h"
+#include "number.h"
 
 enum {
     TA_MAX_TYPES = TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS,
@@ -1739,6 +1740,14 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_set_instruction(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_BIGINT_FROM_NUMBER && intrinsic <= TA_INTRINSIC_BIGINT_TO_NUMBER)
                     return ta_convert_bigint(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_STRING_TO_NUMBER) {
+                    ta_string_view text;
+                    if (!ta_string_view_at(invocation, ta_pop(invocation), &text))
+                        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                    double value;
+                    if (!ta_parse_number(text.units, TA_NUMBER_STRING, &value)) value = ta_binary64_nan();
+                    return ta_push(invocation, value);
+                }
                 return ta_effect(invocation, intrinsic);
             }
             if (!ta_start_frame(invocation, &invocation->module->functions[operation->argument])) {

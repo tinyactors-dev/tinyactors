@@ -1,0 +1,22 @@
+#ifndef TA_TINYSCRIPT_NUMBER_H
+#define TA_TINYSCRIPT_NUMBER_H
+
+#include "internal.h"
+
+typedef enum { TA_NUMBER_SOURCE, TA_NUMBER_STRING } ta_number_syntax;
+
+/* Input is an unsigned ASCII source literal or a complete UTF-16LE string. */
+bool ta_parse_number(ta_bytes text, ta_number_syntax syntax, double *out);
+bool ta_js_space(uint32_t unit);
+
+typedef struct {
+    uint32_t width;
+    uint64_t significand;
+    bool guard;
+    bool sticky;
+    bool negative;
+} ta_rounded_integer;
+
+double ta_round_integer(ta_rounded_integer input);
+
+#endif
