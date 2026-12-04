@@ -21,6 +21,7 @@ enum {
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
+    TA_RECORD = 11, /* Ordinary object with an identity and prototype. */
     TA_SYMBOL = 10, /* Positive invocation handle or negative well-known ID. */
     TA_ITERATOR = 8,
     TA_ITER_RESULT = 9,
@@ -56,7 +57,7 @@ static inline bool ta_collection_type(uint8_t kind)
 
 static inline bool ta_object_type(uint8_t kind)
 {
-    return kind == TA_ARRAY || kind == TA_ITERATOR || kind == TA_ITER_RESULT || ta_collection_type(kind);
+    return kind == TA_RECORD || kind == TA_ARRAY || kind == TA_ITERATOR || kind == TA_ITER_RESULT || ta_collection_type(kind);
 }
 
 static inline uint8_t ta_wasm_type(uint8_t type)
@@ -159,6 +160,7 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request);
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
 
 typedef struct { uint32_t transitions; uint32_t accepting; } ta_regex_table;
+bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_string_decode(ta_bytes literal, ta_buffer *units);
 bool ta_string_utf8(ta_bytes units, ta_buffer *output);
 bool ta_compile_regex(ta_bytes pattern, ta_buffer *data, ta_regex_table *table);

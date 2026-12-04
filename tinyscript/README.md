@@ -92,6 +92,12 @@ preserves all decimal digits of a BigInt. Arrays use comma-separated conversion,
 including holes, nested arrays, and cyclic references. Dynamic `+` selects
 string concatenation or numeric addition after evaluating both operands.
 
+Create dictionary objects with `Object.create(null)`, or pass another ordinary
+object to inherit its properties. Dot and bracket access, `in`, `Object.hasOwn`,
+`Object.getPrototypeOf`, and `Object.setPrototypeOf` operate on the same live
+objects. Strings and Symbols are distinct property keys. Array indices also
+accept their canonical string spellings.
+
 Each invocation has an isolated Symbol registry. `Symbol("job")` creates a
 fresh identity, while `Symbol.for("job")` retrieves the same identity throughout
 the invocation. Maps and Sets accept both as keys. Standard well-known symbols

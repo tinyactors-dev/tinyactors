@@ -74,6 +74,29 @@ static void ta_write_unit(ta_writer *out, uint32_t unit)
     ta_write_byte(out, (uint8_t)(unit >> 8));
 }
 
+static void ta_write_point(ta_writer *out, uint32_t point)
+{
+    if (point >= 0x10000) {
+        point -= 0x10000;
+        ta_write_unit(out, 0xd800 + (point >> 10));
+        point = 0xdc00 + (point & 0x3ff);
+    }
+    ta_write_unit(out, point);
+}
+
+bool ta_identifier_string(ta_bytes text, ta_buffer *units)
+{
+    ta_writer writer = {units, false};
+    for (size_t pos = 0; pos < text.length;) {
+        uint32_t point;
+        if (!ta_source_point(text, &pos, &point)) return false;
+        if (point == '\\' && (pos == text.length || text.data[pos++] != 'u' || !ta_hex_escape(text, &pos, 'u', &point))) return false;
+        ta_write_point(&writer, point);
+        if (writer.failed) return false;
+    }
+    return true;
+}
+
 bool ta_string_decode(ta_bytes literal, ta_buffer *units)
 {
     if (literal.length < 2 || (literal.data[0] != '\'' && literal.data[0] != '"') ||
@@ -109,12 +132,7 @@ bool ta_string_decode(ta_bytes literal, ta_buffer *units)
                     if (point >= '1' && point <= '9') return false;
             }
         }
-        if (point >= 0x10000) {
-            point -= 0x10000;
-            ta_write_unit(&out, 0xd800 + (point >> 10));
-            point = 0xdc00 + (point & 0x3ff);
-        }
-        ta_write_unit(&out, point);
+        ta_write_point(&out, point);
         if (out.failed) return false;
     }
     return true;
