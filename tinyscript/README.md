@@ -44,7 +44,8 @@ ordinary call whose return value becomes the value of the `yield` expression.
 
 Inside a protected generator region the image calls `yield_guarded(value)`.
 The host returns the numeric resume payload and `resume_kind()` supplies 0
-for next, 1 for return or 2 for throw. The WASM instructions route that
+for next, 1 for return or 2 for throw. Repeated reads return the same kind
+until the next resumption. The WASM instructions route that
 completion through catch and finally. Each protected region keeps its own
 pending kind and value in locals, including across nested yields and host
 requests. The terminal import `generator_complete(value, kind)` exits the

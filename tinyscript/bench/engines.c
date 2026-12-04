@@ -26,6 +26,65 @@ static double seconds(void)
     return (double)time.tv_sec + (double)time.tv_nsec / 1e9;
 }
 
+enum { CLOSE_AT_YIELD = 10000 };
+
+static ta_tinyscript_resume_request generator_input(uint32_t count, uint64_t request)
+{
+    if (count > CLOSE_AT_YIELD + 1u) exit(1);
+    if (count == CLOSE_AT_YIELD)
+        return (ta_tinyscript_resume_request){TA_TINYSCRIPT_RETURN, request, 73};
+    return (ta_tinyscript_resume_request){TA_TINYSCRIPT_NEXT, request, (double)(count % 7u + 1u)};
+}
+
+static double collect_tinyscript(ta_tinyscript_invocation *invocation, ta_tinyscript_outcome outcome)
+{
+    uint32_t count = 0;
+    double sum = 0;
+    ta_tinyscript_status status = TA_TINYSCRIPT_SUSPENDED;
+    while (status == TA_TINYSCRIPT_SUSPENDED) {
+        sum += outcome.number;
+        ta_tinyscript_resume_request input = generator_input(++count, outcome.request);
+        if (ta_tinyscript_resume(invocation, &input) != TA_TINYSCRIPT_OK) exit(1);
+        status = ta_tinyscript_run(invocation, UINT64_C(100000000), &outcome);
+    }
+    if (count != CLOSE_AT_YIELD + 1u || status != TA_TINYSCRIPT_DONE || !outcome.has_result) exit(1);
+    return sum + outcome.number;
+}
+
+static double collect_quickjs(JSContext *context, JSValue generator)
+{
+    JSValue next = JS_GetPropertyStr(context, generator, "next");
+    JSValue close = JS_GetPropertyStr(context, generator, "return");
+    JSAtom done_key = JS_NewAtom(context, "done");
+    JSAtom value_key = JS_NewAtom(context, "value");
+    JSValue result = JS_Call(context, next, generator, 0, NULL);
+    uint32_t count = 0;
+    double sum = 0;
+    for (;;) {
+        if (JS_IsException(result)) exit(1);
+        JSValue done = JS_GetProperty(context, result, done_key);
+        JSValue value = JS_GetProperty(context, result, value_key);
+        int finished = JS_ToBool(context, done);
+        double number;
+        if (finished < 0 || JS_ToFloat64(context, &number, value) < 0) exit(1);
+        JS_FreeValue(context, done);
+        JS_FreeValue(context, value);
+        JS_FreeValue(context, result);
+        sum += number;
+        if (finished) break;
+        ta_tinyscript_resume_request input = generator_input(++count, 0);
+        JSValue arg = JS_NewFloat64(context, input.number);
+        result = JS_Call(context, input.kind == TA_TINYSCRIPT_RETURN ? close : next, generator, 1, &arg);
+        JS_FreeValue(context, arg);
+    }
+    if (count != CLOSE_AT_YIELD + 1u) exit(1);
+    JS_FreeAtom(context, done_key);
+    JS_FreeAtom(context, value_key);
+    JS_FreeValue(context, next);
+    JS_FreeValue(context, close);
+    return sum;
+}
+
 __attribute__((noinline)) static double run_tinyscript(tinyscript *engine)
 {
     static const uint8_t main_name[] = "main";
@@ -35,8 +94,9 @@ __attribute__((noinline)) static double run_tinyscript(tinyscript *engine)
     ta_tinyscript_invocation *invocation;
     if (ta_tinyscript_invoke(engine->module, &request, &invocation) != TA_TINYSCRIPT_OK) exit(1);
     ta_tinyscript_outcome outcome;
-    if (ta_tinyscript_run(invocation, UINT64_C(100000000), &outcome) != TA_TINYSCRIPT_DONE ||
-        !outcome.has_result) exit(1);
+    ta_tinyscript_status status = ta_tinyscript_run(invocation, UINT64_C(100000000), &outcome);
+    if (status == TA_TINYSCRIPT_SUSPENDED) return collect_tinyscript(invocation, outcome);
+    if (status != TA_TINYSCRIPT_DONE || !outcome.has_result) exit(1);
     return outcome.number;
 }
 
@@ -44,7 +104,9 @@ __attribute__((noinline)) static double run_quickjs(quickjs *engine)
 {
     double value;
     JSValue result = JS_Call(engine->context, engine->function, JS_UNDEFINED, 0, NULL);
-    if (JS_IsException(result) || JS_ToFloat64(engine->context, &value, result) < 0) exit(1);
+    if (JS_IsException(result)) exit(1);
+    if (JS_IsObject(result)) value = collect_quickjs(engine->context, result);
+    else if (JS_ToFloat64(engine->context, &value, result) < 0) exit(1);
     JS_FreeValue(engine->context, result);
     return value;
 }
