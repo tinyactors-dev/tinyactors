@@ -69,6 +69,26 @@ broken.each do |site|
 end
 puts "website: the build refuses #{broken.size} sites, each with its message (#{broken.map { |site| site.dirname.basename }.join(', ')})"
 
+# 2'. A post's drawings (test/drawing/): written into the page as images
+#     named by their descriptions, each one's ids and references prefixed,
+#     so two drawings with the same ids keep their own.
+Dir.mktmpdir('website-drawing') do |dir|
+  out, ok = Website.capture('sxml', 'transform', "--result-directory=#{dir}", Website::STYLESHEET, Website::ROOT.join('test/drawing/site.xml'))
+  html = Pathname.new(dir).join('news/sketch/index.html')
+  if !ok || !html.file? then failures << "test/drawing: the build failed:\n#{out}"
+  else
+    page = html.read
+    roots = page.scan(/<svg\b[^>]*>/)
+    failures << "test/drawing: #{roots.size} drawings in the page, not 2" unless roots.size == 2
+    labels = roots.map { |root| root[/\baria-labelledby="([^"]+)"/, 1] }
+    failures << 'test/drawing: a drawing is not an image named by its description' unless roots.all? { |root| root.include?('role="img"') } && labels.all? { |label| label && page.include?(%(id="#{label}">)) }
+    failures << 'test/drawing: a drawing keeps its width and height' if roots.any? { |root| root.match?(/\s(width|height)=/) }
+    labels.compact.each do |label|
+      failures << "test/drawing: #{label}'s marker is not its own" unless page.include?(%(id="#{label}-arrow")) && page.include?(%(marker-end="url(##{label}-arrow)"))
+    end
+  end
+end
+
 # 3. The build, and its internal links.
 Website.build!
 pages = Website::SITE.glob('**/*.html').to_h { |file| [file, file.read] }

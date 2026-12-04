@@ -21,7 +21,7 @@ letters and digits, words joined by one hyphen):
 | File | What |
 |---|---|
 | `website/content/news/NAME.xml` | the post. The build reads every `*.xml` there (site.xml's `<posts src="news/"/>`); nothing lists it. |
-| `website/content/images/news/NAME/IMAGE.png` (`.jpg`, `.webp`) | its images, served at `/assets/images/news/NAME/IMAGE.png`. `IMAGE` is `[a-z0-9-]+`; the extension is `png`, `jpg` (a JPEG uploaded as `.jpeg` is saved as `.jpg`) or `webp`, lowercase. |
+| `website/content/images/news/NAME/IMAGE.png` (`.jpg`, `.webp`, `.svg`) | its images, served at `/assets/images/news/NAME/IMAGE.png`. `IMAGE` is `[a-z0-9-]+`; the extension is `png`, `jpg` (a JPEG uploaded as `.jpeg` is saved as `.jpg`), `webp` or `svg` (a drawing, written into the page), lowercase. |
 | `website/content/images/LOGIN.jpg` (`.png`, `.webp`) | the author's portrait, below. |
 | `website/published-urls.txt` | gains the line `/news/NAME/` when the post is first published (append only; `mise run test` fails without it). |
 
@@ -230,6 +230,31 @@ has a copy button. A post's code is shown, not run; `src`, `file`,
   refused. One line, plain text.
 - `<caption>` is optional, inline text (below); shown under the image.
 - An image inside a paragraph's text is refused.
+
+**Drawings.** `![ALT](IMAGE.svg)`, alone in its paragraph, is a drawing,
+written into the page rather than linked, so it takes the site's colors
+in the light and the dark theme and its fonts:
+
+```xml
+<figure src="../images/news/NAME/IMAGE.svg">
+  <description>ALT</description>
+</figure>
+```
+
+- The alt text is the drawing's description, shown under it and its
+  accessible name, so a drawing has no caption of its own.
+- The drawing holds only shapes, text, patterns and markers (`svg`, `g`,
+  `defs`, `title`, `desc`, `pattern`, `marker`, `clipPath`, `path`,
+  `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`,
+  `tspan`) and their geometry and text attributes: no script, style,
+  link, image or `foreignObject`. Its colors and font families are the
+  page's `figure__*` classes (`figure__ink`, `figure__accent-chip`,
+  `figure__mono`, ... in `style/site.css`); `fill` and `stroke` may say
+  only `none` or `url(#id)`. The support server refuses any other at its
+  upload, and the build stops on it, naming the file.
+- Its ids may repeat another drawing's: the page prefixes each
+  drawing's ids and the references to them.
+- At most 512 KB. A share or mood image is a picture, never a drawing.
 
 **Lists.** One `<item><text>…</text></item>` per item, its text inline
 (below). No nested lists, no paragraphs or code inside an item.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A post with two drawings whose ids are the same: the page holds both,
+     each id and reference prefixed, the root an image named by its description. -->
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://www.tinyactors.dev">
+  <name>t</name>
+  <tagline>A test site.</tagline>
+  <nav><link to="news">News</link></nav>
+  <pages><page src="pages/news.xml"/><page src="pages/sketch.xml"/></pages>
+  <footer><links><link href="https://example.com">Example</link></links></footer>
+</site>

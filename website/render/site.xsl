@@ -960,6 +960,85 @@
        accessible name. -->
   <xsl:template match="s:figure">
     <xsl:variable name="id" select="'figure-' || generate-id()"/>
+    <xsl:choose>
+      <xsl:when test="starts-with(@src, '../images/news/')">
+        <xsl:apply-templates select="." mode="post-figure"><xsl:with-param name="id" select="$id"/></xsl:apply-templates>
+      </xsl:when>
+      <xsl:otherwise><xsl:apply-templates select="." mode="site-figure"><xsl:with-param name="id" select="$id"/></xsl:apply-templates></xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
+
+  <!-- A post's drawing (uploaded with the post): written into the page
+       through an allow-list. Its elements, attributes and class names are
+       the drawing vocabulary of the schema's `figure`; anything else stops
+       the build, naming the file. Its ids and the references to them take
+       the figure's id as a prefix, so two drawings of one page keep
+       their own markers and patterns. -->
+  <xsl:variable name="f:svg-elements" select="('svg', 'g', 'defs', 'title', 'desc', 'pattern', 'marker', 'clipPath', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan')"/>
+  <xsl:variable name="f:svg-attributes" select="('id', 'class', 'viewBox', 'preserveAspectRatio', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'd', 'points', 'transform', 'dx', 'dy', 'patternUnits', 'patternContentUnits', 'patternTransform', 'clipPathUnits', 'markerWidth', 'markerHeight', 'markerUnits', 'refX', 'refY', 'orient', 'marker-start', 'marker-mid', 'marker-end', 'clip-path', 'fill', 'stroke', 'text-anchor', 'dominant-baseline', 'font-size', 'font-weight', 'font-style', 'letter-spacing', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill-opacity', 'stroke-opacity')"/>
+
+  <xsl:template match="s:figure" mode="post-figure">
+    <xsl:param name="id"/>
+    <xsl:variable name="file" select="resolve-uri(@src, base-uri(.))"/>
+    <figure class="figure figure--drawing">
+      <div class="figure__scroll" tabindex="0">
+        <xsl:apply-templates select="document($file)/*" mode="post-svg">
+          <xsl:with-param name="prefix" select="$id || '-'" tunnel="yes"/>
+          <xsl:with-param name="file" select="@src" tunnel="yes"/>
+          <xsl:with-param name="label" select="$id" tunnel="yes"/>
+        </xsl:apply-templates>
+      </div>
+      <figcaption class="figure__caption" id="{$id}"><xsl:apply-templates select="s:description/node()"/></figcaption>
+    </figure>
+  </xsl:template>
+
+  <xsl:template match="*" mode="post-svg">
+    <xsl:param name="file" tunnel="yes"/>
+    <xsl:param name="label" tunnel="yes"/>
+    <xsl:if test="namespace-uri() != 'http://www.w3.org/2000/svg' or not(local-name() = $f:svg-elements)">
+      <xsl:message terminate="yes">site: {$file}: the element &lt;{name()}&gt; is not one a post's drawing may hold ({string-join($f:svg-elements, ', ')})</xsl:message>
+    </xsl:if>
+    <xsl:element name="{local-name()}" namespace="http://www.w3.org/2000/svg">
+      <xsl:if test="not(parent::*)">
+        <xsl:attribute name="role">img</xsl:attribute>
+        <xsl:attribute name="aria-labelledby" select="$label"/>
+      </xsl:if>
+      <xsl:apply-templates select="@* except (if (parent::*) then () else (@width, @height))" mode="post-svg"/>
+      <xsl:apply-templates select="node()" mode="post-svg"/>
+    </xsl:element>
+  </xsl:template>
+
+  <xsl:template match="@*" mode="post-svg">
+    <xsl:param name="prefix" tunnel="yes"/>
+    <xsl:param name="file" tunnel="yes"/>
+    <xsl:variable name="value" select="string(.)"/>
+    <xsl:choose>
+      <xsl:when test="namespace-uri() != '' or not(local-name() = $f:svg-attributes)">
+        <xsl:message terminate="yes">site: {$file}: the attribute {name()} on &lt;{name(..)}&gt; is not one a post's drawing may hold</xsl:message>
+      </xsl:when>
+      <xsl:when test="local-name() = 'class' and (some $c in tokenize($value) satisfies not(matches($c, '^figure__[a-z0-9-]+$')))">
+        <xsl:message terminate="yes">site: {$file}: the class "{$value}" on &lt;{name(..)}&gt;: a drawing's classes are figure__* (its colors come from the page)</xsl:message>
+      </xsl:when>
+      <xsl:when test="local-name() = ('fill', 'stroke') and not(matches($value, '^(none|url\(#[A-Za-z0-9_-]+\))$'))">
+        <xsl:message terminate="yes">site: {$file}: {name()}="{$value}" on &lt;{name(..)}&gt;: a drawing's colors are its figure__* classes; fill and stroke may say only none or url(#id)</xsl:message>
+      </xsl:when>
+      <xsl:when test="local-name() = ('marker-start', 'marker-mid', 'marker-end', 'clip-path') and not(matches($value, '^(none|url\(#[A-Za-z0-9_-]+\))$'))">
+        <xsl:message terminate="yes">site: {$file}: {name()}="{$value}" on &lt;{name(..)}&gt; names no element of the drawing</xsl:message>
+      </xsl:when>
+      <xsl:when test="local-name() = 'id'">
+        <xsl:attribute name="id" select="$prefix || $value"/>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:attribute name="{local-name()}" select="replace($value, 'url\(#', 'url(#' || $prefix)"/>
+      </xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
+
+  <xsl:template match="text()" mode="post-svg"><xsl:value-of select="."/></xsl:template>
+  <xsl:template match="comment() | processing-instruction()" mode="post-svg"/>
+
+  <xsl:template match="s:figure" mode="site-figure">
+    <xsl:param name="id"/>
     <figure class="figure">
       <div class="figure__scroll" tabindex="0">
         <xsl:for-each select="document(resolve-uri(@src, base-uri(.)))/*">

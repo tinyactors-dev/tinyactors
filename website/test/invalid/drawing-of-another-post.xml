@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A post's drawing is its own, from content/images/news/<its name>/. expect: cvc-assertion: element 'Q{https://www.tinyactors.dev/ns/site}page' breaks the assertion '(: a post's drawing is from its own directory -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="t" path="/news/t/"><title>T</title><description>A test page.</description><purpose kind="news" for="a"/><hero><headline>T</headline><lede>Lede.</lede><author src="../images/dhamidi.jpg" href="https://github.com/dhamidi">Dario Hamidi</author><published>2026-12-04</published></hero><section id="s"><heading>S</heading><figure src="../images/news/other/flow.svg"><description>A flow.</description></figure></section></page>

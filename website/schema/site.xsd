@@ -559,6 +559,7 @@
       <xs:assert test="(: every page but the 404 declares its purpose :) exists(purpose) or @path = '/404'"/>
       <xs:assert test="(: a section's kind differs from its page's :) every $kind in section/@kind satisfies $kind != string(purpose/@kind)"/>
       <xs:assert test="(: an image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(.//image) or (hero/published and (every $i in .//image satisfies matches($i/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$')))"/>
+      <xs:assert test="(: a post's drawing is from its own directory, content/images/news/&lt;slug&gt;/ :) every $f in .//figure[starts-with(@src, '../images/news/')] satisfies (hero/published and matches($f/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.svg$'))"/>
       <xs:assert test="(: a post's share image is one of the images it shows, or says what it shows :) not(share) or share/@src = .//image/@src or normalize-space(share/@alt) != ''"/>
       <xs:assert test="(: a mood image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(mood) or (hero/published and matches(mood/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$'))"/>
     </xs:complexType>
@@ -876,13 +877,18 @@
       `figure__text` and `figure__muted`, never a color of their own.
       `description` says what the drawing shows, for a reader who cannot
       see it and for the page's Markdown; it is shown under the drawing.
+      A post's drawing is a file of the post's own directory,
+      content/images/news/NAME/, uploaded with the post: the page holds
+      only what the drawing vocabulary allows (shapes, text, patterns,
+      markers; no script, style, link or color of its own), and the build
+      stops on anything else, naming the file.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="description" type="inline"/>
       </xs:sequence>
       <xs:attribute name="src" type="path" use="required"/>
-      <xs:assert test="(: a drawing from content/images :) matches(@src, '^\.\./images/[a-z0-9-]+\.svg$')"/>
+      <xs:assert test="(: a drawing from content/images, or a post's from its own directory :) matches(@src, '^\.\./images/([a-z0-9-]+|news/[a-z0-9-]+/[a-z0-9-]+)\.svg$')"/>
     </xs:complexType>
   </xs:element>
 

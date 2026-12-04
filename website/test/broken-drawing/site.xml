@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A post's drawing is written into its page, so it holds only the
+     drawing vocabulary: a script in it stops the build. expect: the element <script> is not one a post's drawing may hold -->
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://www.tinyactors.dev">
+  <name>t</name>
+  <tagline>A test site.</tagline>
+  <nav><link to="news">News</link></nav>
+  <pages><page src="pages/news.xml"/><page src="pages/sketch.xml"/></pages>
+  <footer><links><link href="https://example.com">Example</link></links></footer>
+</site>

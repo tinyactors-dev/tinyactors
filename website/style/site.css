@@ -588,6 +588,35 @@ ta-tabs { display: block; }
 .figure__note { fill: var(--accent-fg); font-size: 10px; }
 .figure__dashed { stroke-dasharray: 6 4; }
 .figure__head { fill: var(--fg-3); }
+/* A post's drawing (a drafting sheet): its frame is its own, its colors
+   the page's, so it reads in both themes. Sizes and weights are the
+   drawing's attributes; these classes set only colors and families. */
+.figure--drawing .figure__scroll { border: 0; padding: 0; background: none; }
+.figure--drawing .figure__scroll > svg { min-width: 640px; }
+.figure__paper { fill: var(--surface-1); }
+.figure__grid-minor { fill: none; stroke: var(--border-1); stroke-width: .6; }
+.figure__grid-major { fill: none; stroke: var(--border-2); stroke-width: .8; }
+.figure__rule { fill: none; stroke: var(--fg-1); }
+.figure__hatch { stroke: var(--fg-3); }
+.figure__accent-hatch { stroke: var(--accent); opacity: .55; }
+.figure__chip { fill: var(--surface-2); stroke: var(--fg-1); }
+.figure__paper-chip { fill: var(--surface-1); stroke: var(--fg-1); }
+.figure__accent-chip { fill: var(--accent-subtle); stroke: var(--accent); }
+.figure__waiting-chip { fill: var(--state-waiting-bg); stroke: var(--state-waiting); }
+.figure__pin { fill: var(--fg-1); }
+.figure__accent-pin, .figure__accent-head { fill: var(--accent); }
+.figure__waiting-pin { fill: var(--state-waiting); }
+.figure__trace { fill: none; stroke: var(--fg-2); }
+.figure__accent-trace, .figure__accent-outline { fill: none; stroke: var(--accent); }
+.figure__waiting-outline { fill: none; stroke: var(--state-waiting); }
+.figure__ink { fill: var(--fg-1); }
+.figure__ink-2 { fill: var(--fg-2); }
+.figure__ink-3 { fill: var(--fg-3); }
+.figure__accent-ink { fill: var(--accent-fg); }
+.figure__waiting-ink { fill: var(--state-waiting); }
+.figure__mono { font-family: var(--font-mono); }
+.figure__sans { font-family: var(--font-sans); }
+.figure__serif { font-family: var(--font-display); }
 
 .table { margin: 0; display: grid; gap: var(--space-2); }
 .table__scroll { overflow-x: auto; border: 1px solid var(--border-1); border-radius: var(--radius-2); background: var(--surface-1); }
