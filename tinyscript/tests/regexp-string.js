@@ -1,0 +1,32 @@
+// RegExp's string methods on the backtracking engine, and String's methods that reach them.
+function same(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
+
+export function main() {
+    const prices = /\$(\d+)/;
+    if (!same('a $3 b $14'.match(prices), ['$3', '3']) || 'a $3'.match(prices).index !== 2) return 1;
+    if (!same('a $3 b $14'.match(/\$\d+/g), ['$3', '$14']) || 'abc'.match(/x/g) !== null || 'abc'.match(/x/) !== null) return 2;
+    if (!same('ab'.match(/(?:)/g), ['', '', '']) || !same('🍏🍏'.match(/(?:)/gu).length, 3) || '🍏'.match(/(?:)/g).length !== 3) return 3;
+    const words = /\w+/g;
+    words.lastIndex = 3;
+    if (!same(words[Symbol.match]('ab cd'), ['ab', 'cd']) || words.lastIndex !== 0) return 4;
+    const sticky = /a/gy;
+    if (!same('aab'.match(sticky), ['a', 'a']) || !same('baa'.match(sticky), null)) return 5;
+
+    const term = /b/g;
+    term.lastIndex = 2;
+    if ('abc'.search(term) !== 1 || term.lastIndex !== 2 || 'abc'.search(/x/) !== -1) return 6;
+    if (RegExp.prototype[Symbol.search].call(/c/y, 'abc') !== -1) return 7;
+
+    const counter = /o/g;
+    if (!RegExp.prototype.test.call(counter, 'foo') || counter.lastIndex !== 2) return 8;
+    if (!counter.test('foo') || counter.lastIndex !== 3 || counter.test('foo') || counter.lastIndex !== 0) return 9;
+    try { RegExp.prototype.test.call(1, 'a'); return 10; } catch (e) { if (!(e instanceof TypeError)) return 11; }
+    try { RegExp.prototype[Symbol.match].call({}, 'a'); return 12; } catch (e) { if (!(e instanceof TypeError)) return 13; }
+
+    try { 'abc'.includes(/b/); return 14; } catch (e) { if (!(e instanceof TypeError)) return 15; }
+    try { 'abc'.startsWith(/a/); return 16; } catch (e) { if (!(e instanceof TypeError)) return 17; }
+    const plain = /b/;
+    plain[Symbol.match] = false;
+    if (!'a/b/c'.includes(plain)) return 18;
+    return 0;
+}

@@ -548,8 +548,8 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
 uint32_t ta_regex_word(const uint8_t *p);
 bool ta_regexp_prototype(ta_tinyscript_executor *state);
 bool ta_regexp_object(ta_tinyscript_executor *state);
-/* A RegExp method: exec, toString or compile, by native id. */
-typedef struct { uint32_t id; ta_binary64 receiver, argument; } ta_regexp_call;
+/* A RegExp method by native id, and String.prototype.search; second is a method's second argument. */
+typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_regexp_call;
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);
 
 /* builtin-symbol.c */

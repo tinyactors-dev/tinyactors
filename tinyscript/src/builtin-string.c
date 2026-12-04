@@ -211,12 +211,18 @@ static bool ta_string_search(ta_tinyscript_executor *state, uint32_t method)
         const ta_record *record = ta_record_at(state, ta_unpack_scalar(needle));
         if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ta_key key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
-        uint64_t match;
-        if (ta_record_lookup(state, record, &key, &match)) {
+        /* IsRegExp (7.2.6): a defined Symbol.match by its truth, else whether it is a RegExp. */
+        uint64_t match = ta_tag_prefix(TA_VOID);
+        bool regexp;
+        if (ta_record_lookup(state, record, &key, &match) && ta_tag_kind(match) != TA_VOID) {
             if (!ta_push_slot(state, (ta_binary64){.bits = match}) ||
                 !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
-            if (ta_pop(state) != 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            regexp = ta_pop(state) != 0;
+        } else {
+            const ta_object *entry = ta_object_at(state, ta_unpack_scalar(needle), TA_OBJECT_RECORD);
+            regexp = entry && entry->kind == TA_OBJECT_RECORD && entry->value.ordinary.regexp;
         }
+        if (regexp) return ta_language_error(state, TA_ERROR_TYPEERROR, "The search string must not be a regular expression");
     }
     if (ta_tag_kind(needle.bits) == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_value_string(state, needle)) return false;
@@ -435,18 +441,23 @@ bool ta_string_operation(ta_tinyscript_executor *invocation, uint32_t intrinsic)
 }
 
 /* String patterns: split, replace, replaceAll, match and matchAll take a string pattern here. An
- * object pattern's Symbol method is a guest call, which native code cannot make: such a pattern,
- * and a callable replacement, end the invocation with UNSUPPORTED until the compiled protocol
- * calls them. A primitive pattern's Symbol method is never read (ECMA-262, 22.1.3.19 step 2). */
-static bool ta_pattern_protocol(ta_tinyscript_executor *state, ta_binary64 pattern, int symbol)
+ * object pattern's Symbol method is a guest call, which native code cannot make, unless it is
+ * RegExp's own (builtin, by native id: found is set and the caller runs it). Any other method, and a
+ * callable replacement, end the invocation with UNSUPPORTED until the compiled protocol calls them.
+ * A primitive pattern's Symbol method is never read (ECMA-262, 22.1.3.19 step 2). */
+typedef struct { ta_binary64 pattern; int symbol; uint32_t builtin; bool found; } ta_pattern_method;
+
+static bool ta_pattern_protocol(ta_tinyscript_executor *state, ta_pattern_method *method)
 {
-    if (!ta_object_type(ta_tag_kind(pattern.bits))) return true;
-    ta_key key = ta_protocol_key(symbol);
-    uint64_t method;
-    if (!ta_chain_lookup(state, pattern, &key, &method, NULL)) return true;
-    uint8_t kind = ta_tag_kind(method);
+    method->found = false;
+    if (!ta_object_type(ta_tag_kind(method->pattern.bits))) return true;
+    ta_key key = ta_protocol_key(method->symbol);
+    uint64_t value;
+    if (!ta_chain_lookup(state, method->pattern, &key, &value, NULL)) return true;
+    uint8_t kind = ta_tag_kind(value);
     if (kind == TA_VOID || kind == TA_NULL) return true;
-    return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    method->found = method->builtin && value == ta_pack_value(TA_NATIVE, method->builtin).bits;
+    return method->found || ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
 }
 
 /* Whether an ordinary object has a callable Symbol.toPrimitive, toString or valueOf: without one,
@@ -546,7 +557,8 @@ static bool ta_split_text(ta_tinyscript_executor *state, const ta_split_input *i
 static bool ta_string_split(ta_tinyscript_executor *state, const ta_text_arguments *call)
 {
     ta_binary64 separator = call->first, limit = call->second;
-    if (!ta_pattern_protocol(state, separator, TA_WELL_KNOWN_SPLIT) || !ta_text_argument(state, call->receiver)) return false;
+    if (!ta_pattern_protocol(state, &(ta_pattern_method){separator, TA_WELL_KNOWN_SPLIT, 0, false}) ||
+        !ta_text_argument(state, call->receiver)) return false;
     double text = ta_pop(state), number;
     uint32_t count = UINT32_MAX;
     if (ta_tag_kind(limit.bits) != TA_VOID) {
@@ -614,8 +626,8 @@ static void ta_replace_into(const ta_replace_plan *plan, ta_writer *out)
  * pattern and a string replacement. */
 static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
 {
-    if (all && !ta_pattern_protocol(state, call->first, TA_WELL_KNOWN_MATCH)) return false;
-    if (!ta_pattern_protocol(state, call->first, TA_WELL_KNOWN_REPLACE)) return false;
+    if (all && !ta_pattern_protocol(state, &(ta_pattern_method){call->first, TA_WELL_KNOWN_MATCH, 0, false})) return false;
+    if (!ta_pattern_protocol(state, &(ta_pattern_method){call->first, TA_WELL_KNOWN_REPLACE, 0, false})) return false;
     if (!ta_text_argument(state, call->receiver) || !ta_text_argument(state, call->first)) return false;
     if (ta_callable(call->second)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (!ta_text_argument(state, call->second)) return false;
@@ -633,11 +645,15 @@ static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_argum
     return ta_end_text(state, &builder);
 }
 
-/* String.prototype.match and matchAll (ECMA-262, 22.1.3.13 and 22.1.3.14): a string pattern is
- * made a RegExp, which is p2-regexp's. */
+/* String.prototype.match and matchAll (ECMA-262, 22.1.3.13 and 22.1.3.14): RegExp's @@match runs; a
+ * string pattern needs a RegExp made at run time. */
 static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
 {
-    if (!ta_pattern_protocol(state, call->first, all ? TA_WELL_KNOWN_MATCHALL : TA_WELL_KNOWN_MATCH)) return false;
+    ta_pattern_method method = {call->first, all ? TA_WELL_KNOWN_MATCHALL : TA_WELL_KNOWN_MATCH,
+                                all ? 0 : TA_NATIVE_PROTO_REGEXP_MATCH, false};
+    if (!ta_pattern_protocol(state, &method)) return false;
+    if (method.found)
+        return ta_regexp_method(state, &(ta_regexp_call){method.builtin, call->first, call->receiver, ta_pack_value(TA_VOID, 0)});
     if (!ta_text_argument(state, call->receiver)) return false;
     return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
 }
