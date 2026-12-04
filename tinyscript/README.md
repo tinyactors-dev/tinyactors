@@ -74,6 +74,12 @@ using the same magnitude encoding. BigInt-enabled
 images add private imports and export their literal memory so another
 WASM host can supply equivalent operations.
 
+`BigInt(value)` accepts finite integral Numbers, booleans, BigInts and integer
+strings. Strings may use decimal, binary, octal or hexadecimal notation.
+`Number(bigint)` rounds directly to the nearest binary64 value with ties to
+even. Invalid integer conversions currently trap. The core has no catchable
+RangeError or SyntaxError objects yet.
+
 A Set stores mixed JS values. Equal strings and BigInts share an entry,
 all NaN values share an entry, and two separately allocated sets have
 distinct identities. Construction, size, add, has, delete and clear are

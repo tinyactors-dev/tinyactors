@@ -128,10 +128,10 @@
     <feature name="AsyncGeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncIterator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Atomics" area="built-in" status="planned">Build on shared memory with explicit scheduling and replay of interleavings. Blocking and wake ordering need a host scheduling contract.</feature>
-    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, unary minus and comparisons are implemented. Console output preserves exact values. Constructors, division, shifts, bitwise operations, exponentiation, mixed comparisons and managed export values are in scope.</feature>
+    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. Invalid conversions currently trap. Catchable error objects, division, shifts, bitwise operations, exponentiation and mixed comparisons remain open.</feature>
     <feature name="BigInt64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="BigUint64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Boolean" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Boolean" area="built-in" status="partial">Boolean(value) performs truth conversion on executable values. Boxed Boolean objects and their prototypes remain open.</feature>
     <feature name="DataView" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Date" area="built-in" status="partial">Date.now requests an epoch timestamp from the embedder. Date objects and calendar arithmetic are planned.</feature>
     <feature name="DisposableStack" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -155,7 +155,7 @@
     <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
-    <feature name="Number" area="built-in" status="partial">Finite decimal literals in the documented exact input range and IEEE-754 arithmetic. All standard numeric constants and the four noncoercing Number predicates are implemented. The Number constructor, parsing and prototype methods remain open.</feature>
+    <feature name="Number" area="built-in" status="partial">Decimal literals in the documented input range, binary/octal/hexadecimal integer literals rounded to binary64, and IEEE-754 arithmetic. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null and undefined. Decimal string conversion, boxed Number objects, parsing methods and prototype methods remain open.</feature>
     <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Promise" area="built-in" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
     <feature name="Proxy" area="built-in" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
@@ -342,6 +342,9 @@
     <review owner="RegExp"/>
     <review owner="Set"/>
     <review owner="String"/>
+    <member path="BigInt.BigInt" status="partial" evidence="tests/conversions.js">Callable conversion from integral Numbers, integer strings, booleans and BigInts. Invalid inputs trap.</member>
+    <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes correctly rounded binary64 results from BigInt.</member>
+    <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
     <member path="RegExp.test" status="partial" evidence="examples/order-id/index.ts">An anchored literal can test the first CLI argument through a compiled automaton.</member>
     <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
@@ -510,6 +513,8 @@
     <signature name="string-index-to-number" arguments="i32 f64" result="f64" extension="string"/>
     <signature name="string-index-to-unit" arguments="i32 f64" result="i32" extension="string"/>
     <signature name="set-key-to-i32" arguments="i32 f64 i32" result="i32" extension="set"/>
+    <signature name="number-to-handle" arguments="f64" result="i32" extension="conversion"/>
+    <signature name="handle-to-number" arguments="i32" result="f64" extension="conversion"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -543,6 +548,9 @@
     <intrinsic id="28" name="set_clear" type="i32-to-void" extension="set"/>
     <intrinsic id="29" name="set_from_set" type="i32-to-i32" extension="set"/>
     <intrinsic id="30" name="set_from_string" type="i32-to-i32" extension="set"/>
+    <intrinsic id="31" name="bigint_from_number" type="number-to-handle" extension="conversion"/>
+    <intrinsic id="32" name="bigint_from_string" type="i32-to-i32" extension="conversion"/>
+    <intrinsic id="33" name="bigint_to_number" type="handle-to-number" extension="conversion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
