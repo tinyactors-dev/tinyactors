@@ -1302,6 +1302,17 @@ static bool ta_emit_instanceof(ta_reader *reader, ta_body *body)
     return !body->writer.failed;
 }
 
+/* Both operands are tagged, in source order. The result remains tagged for
+ * the assignment expression and for the write that consumes it. */
+static void ta_compound_value(ta_body *body, uint8_t opcode)
+{
+    if (opcode == TA_OP_F64_ADD) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ADD);
+    else {
+        ta_integer(&body->writer, opcode);
+        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ARITHMETIC);
+    }
+}
+
 static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
@@ -1313,6 +1324,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             return true;
         }
         ta_box_value(body, expression->types[operator.base]);
+        if (operator.opcode) ta_compound_value(body, operator.opcode);
         ta_call_intrinsic(body, operator.function == TA_INTRINSIC_PROPERTY_WRITE ? TA_INTRINSIC_PROPERTY_WRITE : TA_INTRINSIC_ARRAY_WRITE);
         expression->types[operator.base] = TA_DYNAMIC;
         return true;
@@ -3775,6 +3787,28 @@ static bool ta_duplicate_receiver(ta_reader *reader, ta_body *body)
     return true;
 }
 
+static bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
+
+/* Keep the evaluated reference below its old value while evaluating the
+ * right-hand side. Shared scratch slots hold no state across that evaluation,
+ * so nested member assignments and calls can reuse them. */
+static bool ta_read_for_write(ta_reader *reader, ta_body *body)
+{
+    if (!ta_argument_locals(reader, body, 2)) return false;
+    uint32_t receiver = body->argument_slots[0], key = body->argument_slots[1];
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, key);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, receiver);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, key);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, key);
+    ta_box_value(body, TA_VOID);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
+    ta_box_value(body, TA_VOID);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, key);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    return true;
+}
+
 /* The receiver stays below this element on the WASM stack. Each comma
  * commits one element, including an elision. A closing bracket commits
  * only a present element, so a trailing comma adds no hole. */
@@ -3786,9 +3820,12 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
         if (!close || expr->wants_operand || expr->depth != marker.base + 1)
             return ta_error(reader, "expected property key");
         uint8_t key = expr->types[expr->depth - 1];
+        ta_token follow = reader->position + 1 < reader->source->count ? reader->source->tokens[reader->position + 1] : (ta_token){0};
         bool construct = expr->count > 1 && expr->operators[expr->count - 2].kind == TA_NEW_TARGET;
-        bool call = !construct && reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
-        bool indexed = !call && marker.value_type == TA_ARRAY && key == TA_NUMBER;
+        bool call = !construct && ta_is(follow, "(");
+        uint8_t opcode = 0;
+        bool assignment = ta_assignment_opcode(follow, &opcode);
+        bool indexed = !call && !opcode && marker.value_type == TA_ARRAY && key == TA_NUMBER;
         if (!indexed) {
             size_t previous = body->writer.output->length;
             if (!ta_box_prior_arm(body, marker.code_start, marker.value_type)) return ta_error(reader, "property access exceeds workspace");
@@ -3808,8 +3845,9 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
             reader->position += 2;
             return true;
         }
-        if (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")) {
-            expr->operators[expr->count - 1] = (ta_operator){.kind = TA_ARRAY_WRITE, .base = marker.base,
+        if (assignment) {
+            if (opcode && !ta_read_for_write(reader, body)) return false;
+            expr->operators[expr->count - 1] = (ta_operator){.kind = TA_ARRAY_WRITE, .base = marker.base, .opcode = opcode,
                 .function = indexed ? TA_INTRINSIC_ARRAY_WRITE : TA_INTRINSIC_PROPERTY_WRITE};
             expr->depth = marker.base;
             expr->wants_operand = true;
@@ -4125,7 +4163,10 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 }
             }
             bool builtin_object = ta_collection_type(receiver) || ta_weak_collection_type(receiver) || receiver == TA_WEAK_REF;
-            bool next_call = !new_target && reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
+            ta_token follow = reader->position + 1 < reader->source->count ? reader->source->tokens[reader->position + 1] : (ta_token){0};
+            bool next_call = !new_target && ta_is(follow, "(");
+            uint8_t opcode = 0;
+            bool assignment = ta_assignment_opcode(follow, &opcode);
             if (receiver == TA_STRING && next_call) {
                 unsigned method = 0;
                 for (unsigned i = 0; i < sizeof ta_builtin_members / sizeof ta_builtin_members[0]; ++i) {
@@ -4150,7 +4191,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")));
             bool builtin_field = builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size"));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_NUMBER || receiver == TA_BIGINT || array_field || string_field || (builtin_field && !next_call) ||
+            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_NUMBER || receiver == TA_BIGINT || array_field || string_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITER_RESULT || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
@@ -4158,7 +4199,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
                 bool call = next_call;
-                if (!call && !ta_is(ta_peek(reader), "=")) {
+                if (!call && !assignment) {
                     if (receiver != TA_RECORD && receiver != TA_DYNAMIC) ta_box_value(body, receiver);
                     if (!ta_emit_string(reader, body, field)) return 0;
                     int32_t slot = receiver == TA_DYNAMIC && expression.shape && expression.shape_field == reader->position - 1 ?
@@ -4181,8 +4222,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                         .base = --expression.depth, .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
                     expression.wants_operand = true;
                 } else {
-                    ++reader->position; /* Assignment after a named field. */
-                    expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE,
+                    ++reader->position;
+                    if (opcode && !ta_read_for_write(reader, body)) return 0;
+                    expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE, .opcode = opcode,
                         .function = TA_INTRINSIC_PROPERTY_WRITE, .base = --expression.depth};
                     expression.wants_operand = true;
                 }
@@ -4815,11 +4857,7 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
     }
     if (binding->cell || binding->type == TA_DYNAMIC || readonly) {
         ta_box_value(body, type);
-        if (opcode == TA_OP_F64_ADD) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ADD);
-        else if (opcode) {
-            ta_integer(&body->writer, opcode);
-            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ARITHMETIC);
-        }
+        if (opcode) ta_compound_value(body, opcode);
         if (readonly) {
             /* A simple assignment evaluates its RHS before SetMutableBinding
              * observes a local TDZ. A compound assignment has already read it.
