@@ -24,6 +24,12 @@ static const uint32_t TA_NO_TARGET = UINT32_MAX;
 static const uint32_t TA_TABLE_TARGET = UINT32_MAX - 1;
 
 typedef struct {
+    ta_bytes bytes;
+    size_t position;
+    bool failed;
+} ta_input;
+
+typedef struct {
     const uint8_t *arguments; /* Borrow the standard WASM signature bytes. */
     uint8_t count;
     uint8_t result;
@@ -48,7 +54,11 @@ typedef struct {
 enum {
     TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN, TA_REG_INTRINSIC_BINDING, TA_REG_CALL_UNARY, TA_REG_VALUE_ADD
 };
+typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
+typedef struct { ta_operand_reference left; ta_operand_reference right; uint8_t opcode; ta_operand_reference third; } ta_numeric_operation;
 typedef struct { uint8_t opcode, left, right, destination; } ta_register_op;
+
+enum { TA_BLOCK_OPERATIONS = 48, TA_BLOCK_INSTRUCTIONS = 128 };
 
 typedef struct {
     uint32_t next;
@@ -216,9 +226,14 @@ typedef struct { ta_binary64 receiver, name; } ta_property_query;
 
 
 /* wasm.c */
+uint8_t ta_byte(ta_input *input);
+uint32_t ta_unsigned(ta_input *input);
+ta_bytes ta_slice(ta_input *input, size_t count);
+ta_bytes ta_read_name(ta_input *input);
 bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
 bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double reference, ta_string_view *view);
 bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic);
+uint32_t ta_shape_find(const ta_record_shape *shape, const ta_key *key);
 bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value);
 bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_arena *arena, bool define);
 bool ta_chain_lookup(const ta_tinyscript_invocation *state, ta_binary64 object,
@@ -228,6 +243,7 @@ bool ta_array_number_span(ta_tinyscript_invocation *state);
 bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 uint32_t ta_function_target(const ta_tinyscript_invocation *state, double ref);
 bool ta_closure_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
+void ta_string_key_units(ta_key *key, ta_bytes units);
 bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key);
 bool ta_string_iter_element(ta_tinyscript_invocation *state);
 bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it);
@@ -323,6 +339,13 @@ double ta_extremum(uint8_t opcode, double left, double right);
 double ta_integer_value(uint32_t bits);
 uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right);
 uint32_t ta_integer_count(uint8_t opcode, uint32_t bits);
+
+/* prepare.c */
+uint32_t ta_return_table(const ta_prepared_function *fn);
+void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena);
+bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena);
+bool ta_finish_abi(ta_tinyscript_module *module);
+bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);
 
 /* Small helpers the run loop and the built-ins inline. */
 
