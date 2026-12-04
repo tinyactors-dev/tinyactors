@@ -1,6 +1,6 @@
 /* Built-in RegExp: the prototype, objects over their image descriptors, and the native kernels that
  * run the backtracking engine (d-regexp-engine): exec, test, the flag getters, toString, @@search,
- * @@match and @@replace. */
+ * @@match, @@replace and @@split. */
 #include "builtin.h"
 #include "regexp.h"
 
@@ -40,7 +40,8 @@ bool ta_regexp_prototype(ta_tinyscript_executor *state)
         if (!ta_hidden_field(state, proto, ta_native_key(methods[index]), ta_pack_value(TA_NATIVE, methods[index]))) return false;
     if (!ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SEARCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH)) ||
         !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_MATCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCH)) ||
-        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_REPLACE), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_REPLACE))) return false;
+        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_REPLACE), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_REPLACE)) ||
+        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SPLIT), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SPLIT))) return false;
     ta_key source = ta_fixed_key(TA_FIELD_REGEX_SOURCE), flags = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
     source.read_only = true;
     flags.read_only = true;
@@ -152,20 +153,34 @@ typedef struct {
     double input;
 } ta_regexp_found;
 
-/* The capture of a group, pushed: its substring of the input, or undefined. */
-static bool ta_regexp_capture(ta_tinyscript_executor *state, const ta_regexp_found *found, uint32_t group)
+/* A string's units from start to end. */
+typedef struct {
+    double input;
+    uint32_t start, end;
+} ta_regexp_range;
+
+/* The range's text, pushed as a string. */
+static bool ta_regexp_substring(ta_tinyscript_executor *state, const ta_regexp_range *range)
 {
-    uint32_t start = found->slots[2 * group], end = found->slots[2 * group + 1];
-    if (start == TA_REGEXP_UNSET || end == TA_REGEXP_UNSET) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    double input = range->input;
+    uint32_t start = range->start, end = range->end;
     ta_string_view view;
-    if (!ta_string_view_at(state, found->input, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_string_view_at(state, input, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (end <= start) return ta_push_slot(state, ta_pack_value(TA_STRING, INT32_MIN));
-    if (!start && end == view.units.length / 2) return ta_push_slot(state, ta_pack_value(TA_STRING, found->input));
+    if (!start && end == view.units.length / 2) return ta_push_slot(state, ta_pack_value(TA_STRING, input));
     ta_tinyscript_value value = {.kind = TA_TINYSCRIPT_STRING_VALUE,
         .bytes = {view.units.data + 2 * (size_t)start, 2 * (size_t)(end - start)}};
     ta_tinyscript_status status = ta_import_concrete_value(state, TA_STRING, &value);
     if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+/* The capture of a group, pushed: its substring of the input, or undefined. */
+static bool ta_regexp_capture(ta_tinyscript_executor *state, const ta_regexp_found *found, uint32_t group)
+{
+    uint32_t start = found->slots[2 * group], end = found->slots[2 * group + 1];
+    if (start == TA_REGEXP_UNSET || end == TA_REGEXP_UNSET) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    return ta_regexp_substring(state, &(ta_regexp_range){found->input, start, end});
 }
 
 /* The index pair [start, end] of a group, pushed, or undefined. */
@@ -630,6 +645,135 @@ static bool ta_regexp_replace(ta_tinyscript_executor *state, const ta_regexp_cal
     return ta_push_slot(state, result);
 }
 
+/* A property of an object or function for SpeciesConstructor, undefined when absent; a getter would
+ * be a guest call: UNSUPPORTED. */
+static bool ta_regexp_species_field(ta_tinyscript_executor *state, ta_binary64 *object, const ta_key *key)
+{
+    ta_binary64 holder = *object;
+    if (!ta_function_properties(state, &holder)) return false;
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, holder, key, &raw, NULL);
+    if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    object->bits = raw;
+    return true;
+}
+
+/* SpeciesConstructor(R, %RegExp%) (7.3.22) when it answers %RegExp%: no constructor, or one whose
+ * @@species is undefined or null. Another species is a guest constructor: UNSUPPORTED. */
+static bool ta_regexp_species(ta_tinyscript_executor *state, ta_binary64 regexp)
+{
+    ta_binary64 constructor = regexp;
+    ta_key name = ta_fixed_key(TA_FIELD_CONSTRUCTOR), species = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
+    if (!ta_regexp_species_field(state, &constructor, &name)) return false;
+    uint8_t kind = ta_tag_kind(constructor.bits);
+    if (kind == TA_VOID) return true;
+    if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp species constructor is not an object");
+    if (!ta_regexp_species_field(state, &constructor, &species)) return false;
+    kind = ta_tag_kind(constructor.bits);
+    return kind == TA_VOID || kind == TA_NULL || ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+}
+
+/* The splitter of @@split: R's program run sticky at each position, the pieces counted, or put into
+ * the array on top of the stack once it exists. */
+typedef struct {
+    ta_regexp_engine engine;
+    double input;
+    uint32_t limit, count;
+    bool full_unicode, fill;
+} ta_regexp_splitter;
+
+/* The value on top when filling, else nothing: counted, or put into the array below it. */
+static void ta_regexp_split_put(ta_tinyscript_executor *state, ta_regexp_splitter *splitter)
+{
+    if (splitter->fill) {
+        uint64_t value = ta_pop_slot(state).bits;
+        ta_regexp_array_at(state, 0)->elements.values[splitter->count] = value;
+    }
+    ++splitter->count;
+}
+
+/* One piece, the range's text. */
+static bool ta_regexp_split_piece(ta_tinyscript_executor *state, ta_regexp_splitter *splitter, const ta_regexp_range *range)
+{
+    if (splitter->fill && !ta_regexp_substring(state, range)) return false;
+    ta_regexp_split_put(state, splitter);
+    return true;
+}
+
+/* 22.2.6.14 steps 13 to 25 over the engine, which needs no lastIndex: the splitter is this
+ * operation's own object, so its Set and Get are not observable. */
+static bool ta_regexp_split_pass(ta_tinyscript_executor *state, ta_regexp_splitter *splitter)
+{
+    ta_string_view view;
+    if (!ta_string_view_at(state, splitter->input, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t size = (uint32_t)(view.units.length / 2), previous = 0, position = 0;
+    bool matched;
+    splitter->count = 0;
+    if (!size) {
+        if (!ta_regexp_try(state, &(ta_regexp_attempt){&splitter->engine, splitter->input, 0, true}, &matched)) return false;
+        return matched || ta_regexp_split_piece(state, splitter, &(ta_regexp_range){splitter->input, 0, 0});
+    }
+    while (position < size) {
+        if (!ta_regexp_try(state, &(ta_regexp_attempt){&splitter->engine, splitter->input, position, true}, &matched)) return false;
+        uint32_t end = matched ? splitter->engine.slots[1] : 0;
+        if (end > size) end = size;
+        if (!matched || end == previous) {
+            if (!ta_string_view_at(state, splitter->input, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            position = ta_regexp_advance(view.units, position, splitter->full_unicode);
+            continue;
+        }
+        if (!ta_regexp_split_piece(state, splitter, &(ta_regexp_range){splitter->input, previous, position})) return false;
+        if (splitter->count == splitter->limit) return true;
+        previous = end;
+        ta_regexp_found found = {splitter->engine.program, splitter->engine.slots, splitter->input};
+        for (uint32_t group = 1; group < found.program.captures; ++group) {
+            if (splitter->fill && !ta_regexp_capture(state, &found, group)) return false;
+            ta_regexp_split_put(state, splitter);
+            if (splitter->count == splitter->limit) return true;
+        }
+        position = previous;
+    }
+    return ta_regexp_split_piece(state, splitter, &(ta_regexp_range){splitter->input, previous, size});
+}
+
+/* RegExp.prototype[@@split] (22.2.6.14). The splitter it constructs is %RegExp% over R's source with
+ * R's flags and y; its program is R's when those flags compile alike (g, d and y do not change it).
+ * Other flags need a program made at run time: UNSUPPORTED. */
+static bool ta_regexp_split(ta_tinyscript_executor *state, const ta_regexp_call *call)
+{
+    ta_binary64 regexp = call->receiver;
+    uint32_t flags;
+    if (!ta_regexp_receiver(state, regexp) || !ta_regexp_input(state, call->argument) ||
+        !ta_regexp_species(state, regexp) || !ta_regexp_flags(state, regexp, &flags)) return false;
+    /* Construct(%RegExp%, [R, flags + y]): IsRegExp(R) reads @@match, then the flags are parsed. */
+    ta_binary64 match = regexp;
+    ta_key match_key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
+    uint32_t descriptor = ta_regexp_descriptor(state, regexp);
+    if (!ta_regexp_species_field(state, &match, &match_key)) return false;
+    if (!descriptor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if ((flags & (TA_REGEX_FLAGS_IRREGULAR | TA_REGEX_FLAGS_NULLISH)) ||
+        (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) == (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS))
+        return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid regular expression flags");
+    ta_regexp_splitter splitter = {.input = ta_unpack_scalar(*ta_peek(state, 0)), .limit = UINT32_MAX,
+                                   .full_unicode = (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0};
+    if (!ta_regexp_load(state, descriptor, &splitter.engine)) return false;
+    uint32_t compiled = TA_REGEXP_IGNORE_CASE | TA_REGEXP_MULTILINE | TA_REGEXP_DOT_ALL | TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS;
+    if ((flags & compiled) != (splitter.engine.flags & compiled)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (ta_tag_kind(call->second.bits) != TA_VOID) {
+        double number;
+        if (!ta_require_number(state, call->second, &number)) return false;
+        splitter.limit = ta_number_word(number);
+    }
+    if (splitter.limit && !ta_regexp_split_pass(state, &splitter)) return false;
+    uint32_t count = splitter.limit ? splitter.count : 0;
+    if (!ta_regexp_array(state, count)) return false;
+    splitter.fill = true;
+    if (count && !ta_regexp_split_pass(state, &splitter)) return false;
+    ta_binary64 result = ta_pop_slot(state);
+    ta_drop(state, 1);
+    return ta_push_slot(state, result);
+}
+
 /* String.prototype.search (22.1.3.22): an object's @@search, when it is RegExp's; a string pattern
  * needs a RegExp made at run time. */
 static bool ta_regexp_string_search(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 pattern)
@@ -655,6 +799,7 @@ bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call)
         case TA_NATIVE_PROTO_REGEXP_SEARCH: return ta_regexp_search(state, call->receiver, call->argument);
         case TA_NATIVE_PROTO_REGEXP_MATCH: return ta_regexp_match_method(state, call->receiver, call->argument);
         case TA_NATIVE_PROTO_REGEXP_REPLACE: return ta_regexp_replace(state, call);
+        case TA_NATIVE_PROTO_REGEXP_SPLIT: return ta_regexp_split(state, call);
         case TA_NATIVE_PROTO_STRING_SEARCH: return ta_regexp_string_search(state, call->receiver, call->argument);
         case TA_NATIVE_PROTO_REGEXP_TOSTRING: return ta_regexp_to_string(state, call->receiver);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* compile */
