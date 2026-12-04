@@ -11,6 +11,7 @@ typedef struct { uint8_t *data; size_t capacity; size_t used; } ta_arena;
 typedef struct { ta_buffer *output; bool failed; } ta_writer;
 
 enum {
+    TA_BITWISE_NOT = 0xfb, /* ECMAScript unary complement. */
     TA_NUMERIC_REMAINDER = 0xff, /* No floating-point remainder instruction in WASM. */
     TA_NUMBER = 0x7c,
     TA_F32 = 0x7d,

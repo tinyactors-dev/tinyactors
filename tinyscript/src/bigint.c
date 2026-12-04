@@ -1,5 +1,6 @@
 #include "bigint.h"
 #include "number.h"
+#include "instructions.inc"
 
 static ta_bigint *ta_bigint_allocate(ta_arena *arena, uint32_t capacity)
 {
@@ -46,6 +47,89 @@ const ta_bigint *ta_bigint_narrow(ta_arena *arena, const ta_bigint *value, uint6
             carry = magnitude >> 32;
         }
         result->limbs[count - 1] &= mask;
+    }
+    ta_bigint_trim(result);
+    return result;
+}
+
+/* The heap stores sign and magnitude. Bitwise operations consume and produce
+ * infinite two's-complement words, converting at the boundary as they go. */
+static uint32_t ta_complement_word(uint32_t word, bool negative, uint32_t *carry)
+{
+    if (!negative) return word;
+    uint64_t converted = (uint64_t)~word + *carry;
+    *carry = (uint32_t)(converted >> 32);
+    return (uint32_t)converted;
+}
+
+static const ta_bigint *ta_bigint_shift(ta_arena *arena, const ta_bigint *value, const ta_bigint *amount, bool left)
+{
+    if (!value->count || !amount->count) return value;
+    if (amount->negative) left = !left;
+    uint32_t bits = amount->count == 1 ? amount->limbs[0] : UINT32_MAX;
+    uint32_t words = bits / 32, part = bits % 32;
+    if (left && words > TA_BIGINT_LIMBS - value->count) return NULL;
+    if (!left && words >= value->count) {
+        ta_bigint *end = ta_bigint_allocate(arena, value->negative ? 1 : 0);
+        if (end && value->negative) { end->negative = true; end->count = 1; end->limbs[0] = 1; }
+        return end;
+    }
+    uint32_t count = left ? value->count + words : value->count - words;
+    bool high = left && part && (value->limbs[value->count - 1] >> (32 - part));
+    if (high && count == TA_BIGINT_LIMBS) return NULL;
+    bool can_round_up = !left && !part && value->negative;
+    ta_bigint *result = ta_bigint_allocate(arena, count + (high || can_round_up ? 1 : 0));
+    if (!result) return NULL;
+    result->negative = value->negative;
+    result->count = count;
+    if (left) {
+        uint32_t carry = 0;
+        for (uint32_t i = 0; i < value->count; ++i) {
+            uint64_t next = ((uint64_t)value->limbs[i] << part) | carry;
+            result->limbs[words + i] = (uint32_t)next;
+            carry = (uint32_t)(next >> 32);
+        }
+        if (carry) result->limbs[result->count++] = carry;
+    } else {
+        /* Negative right shift rounds toward minus infinity. Account for
+         * every discarded bit before forming the magnitude of the result. */
+        bool lost = part && (value->limbs[words] << (32 - part)) != 0;
+        for (uint32_t i = 0; value->negative && !lost && i < words; ++i) lost = value->limbs[i] != 0;
+        uint64_t carry = value->negative && lost;
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t word = value->limbs[words + i] >> part;
+            if (part && i + 1 < count) word |= value->limbs[words + i + 1] << (32 - part);
+            uint64_t rounded = word + carry;
+            result->limbs[i] = (uint32_t)rounded;
+            carry = rounded >> 32;
+        }
+        if (carry) result->limbs[result->count++] = 1;
+    }
+    ta_bigint_trim(result);
+    return result;
+}
+
+const ta_bigint *ta_bigint_bits(ta_arena *arena, const ta_bigint *left, const ta_bigint *right, uint8_t opcode)
+{
+    if (opcode == TA_OP_I32_SHL || opcode == TA_OP_I32_SHR_S)
+        return ta_bigint_shift(arena, left, right, opcode == TA_OP_I32_SHL);
+    uint32_t count = left->count > right->count ? left->count : right->count;
+    bool sign = opcode == TA_BITWISE_NOT ? !left->negative : opcode == TA_OP_I32_AND ? left->negative && right->negative :
+                opcode == TA_OP_I32_OR ? left->negative || right->negative : left->negative != right->negative;
+    ta_bigint *result = ta_bigint_allocate(arena, count + (sign ? 1 : 0));
+    if (!result) return NULL;
+    uint32_t ca = 1, cb = 1, cr = 1;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t a = ta_complement_word(i < left->count ? left->limbs[i] : 0, left->negative, &ca);
+        uint32_t b = ta_complement_word(i < right->count ? right->limbs[i] : 0, right->negative, &cb);
+        uint32_t out = opcode == TA_BITWISE_NOT ? ~a : opcode == TA_OP_I32_AND ? a & b : opcode == TA_OP_I32_OR ? a | b : a ^ b;
+        result->limbs[i] = ta_complement_word(out, sign, &cr);
+    }
+    result->negative = sign;
+    result->count = count;
+    if (sign && cr) {
+        if (count == TA_BIGINT_LIMBS) return NULL;
+        result->limbs[result->count++] = 1;
     }
     ta_bigint_trim(result);
     return result;

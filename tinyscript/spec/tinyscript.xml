@@ -134,7 +134,7 @@
     <feature name="AsyncGeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncIterator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Atomics" area="built-in" status="planned">Build on shared memory with explicit scheduling and replay of interleavings. Blocking and wake ordering need a host scheduling contract.</feature>
-    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, division, remainder, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. The fixed-width asIntN and asUintN methods truncate after ToIndex and ToBigInt coercion. Invalid conversions currently trap. Catchable error objects, shifts, bitwise operations and exponentiation remain open. Relational operators compare mixed Number, BigInt and string operands.</feature>
+    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, division, remainder, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. The fixed-width asIntN and asUintN methods truncate after ToIndex and ToBigInt coercion. Invalid conversions currently trap. Signed shifts and bitwise operations work on arbitrary-width integers within the configured limb capacity. Catchable error objects and exponentiation remain open. Relational operators compare mixed Number, BigInt and string operands.</feature>
     <feature name="BigInt64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="BigUint64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Boolean" area="built-in" status="partial">Boolean(value) performs truth conversion on executable values. Boxed Boolean objects and their prototypes remain open.</feature>
@@ -254,13 +254,13 @@
     <feature name="Addition_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Array_initializer" area="operators" status="partial">Nested literals, elisions and trailing commas are executable. Spread requires iterator dispatch.</feature>
     <feature name="Assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Bitwise_AND" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Bitwise_AND_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Bitwise_NOT" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Bitwise_OR" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Bitwise_OR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Bitwise_XOR" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Bitwise_XOR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Bitwise_AND" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Bitwise_AND_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
+    <feature name="Bitwise_NOT" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Bitwise_OR" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Bitwise_OR_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
+    <feature name="Bitwise_XOR" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Bitwise_XOR_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
     <feature name="Comma_operator" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Conditional_operator" area="operators" status="partial">Conditional expressions evaluate the test once and execute the selected branch. Nested choices associate right. Matching branches retain their native representation. A mixed pair returns a tagged i64 word.</feature>
     <feature name="Decrement" area="operators" status="partial">Local and captured bindings support prefix and postfix forms. Postfix returns the previous numeric value, including BigInt and signed zero. Property references remain planned.</feature>
@@ -276,8 +276,8 @@
     <feature name="Grouping" area="operators" status="partial">Parenthesized expressions in the scalar profile.</feature>
     <feature name="Increment" area="operators" status="partial">Local and captured bindings support prefix and postfix forms. Postfix returns the previous numeric value, including BigInt and signed zero. Property references remain planned.</feature>
     <feature name="Inequality" area="operators" status="partial">Abstract equality supports primitive coercion, exact mixed BigInt comparisons, object identity, and supported object-to-primitive conversions.</feature>
-    <feature name="Left_shift" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Left_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Left_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Left_shift_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
     <feature name="Less_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Less_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Logical_AND" area="operators" status="partial">Short-circuits and returns the selected operand across the executable value types, including combinations with different runtime types.</feature>
@@ -295,8 +295,8 @@
     <feature name="Property_accessors" area="operators" status="partial">Dot and computed access read and write ordinary record data. Computed keys preserve symbol identity and normalize string and number spellings. Arrays retain their indexed and length behavior.</feature>
     <feature name="Remainder" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
     <feature name="Remainder_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
-    <feature name="Right_shift" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Right_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Right_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Right_shift_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
     <feature name="Spread_syntax" area="operators" status="planned">Array and argument spreads consume iterators. Object spread enumerates own keys, including Symbols, reads enumerable values and creates own data properties.</feature>
     <feature name="Strict_equality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Strict_inequality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -304,8 +304,8 @@
     <feature name="Subtraction_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Unary_negation" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Unary_plus" area="operators" status="partial">Converts Number, boolean and undefined to Number. Unary plus on BigInt is diagnosed during compilation.</feature>
-    <feature name="Unsigned_right_shift" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Unsigned_right_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Unsigned_right_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Unsigned_right_shift_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
     <feature name="async_function" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="async_function*" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="await" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -594,7 +594,7 @@
     <module path="src/json.c" layer="runtime" needs="src/json.h src/common.c">Scan the JSON grammar and unescape strings into caller storage.</module>
     <module path="src/number.h" layer="runtime" needs="src/internal.h">Numeric source and UTF-16 conversion interface.</module>
     <module path="src/number.c" layer="runtime" needs="src/number.h">Freestanding, correctly rounded binary64 conversion with bounded integer workspace.</module>
-    <module path="src/bigint.c" layer="runtime" needs="src/bigint.h src/number.h src/number.c src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
+    <module path="src/bigint.c" layer="runtime" needs="build/instructions.inc src/bigint.h src/number.h src/number.c src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
     <module path="src/bigint.h" layer="runtime" needs="src/internal.h">Private immutable BigInt contracts shared by the compiler and interpreter.</module>
     <module path="src/wire.c" layer="runtime" needs="src/wire.h build/instructions.inc src/common.c">Bounded CBOR encoding and decoding for the host message protocol.</module>
     <module path="src/wire.h" layer="runtime" needs="src/internal.h">Internal typed records for the host message codec.</module>
@@ -894,6 +894,8 @@
     <intrinsic id="153" name="string_trim_end" member="String.trimEnd" result-kind="string" type="i32-to-i32" extension="string"/>
     <intrinsic id="154" name="string_is_well_formed" member="String.isWellFormed" result-kind="boolean" type="i32-to-i32" extension="string"/>
     <intrinsic id="155" name="string_to_well_formed" member="String.toWellFormed" result-kind="string" type="i32-to-i32" extension="string"/>
+    <intrinsic id="156" name="number_int32" type="number-to-handle" extension="conversion"/>
+    <intrinsic id="157" name="value_bit_not" type="tagged-to-tagged" extension="arithmetic"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

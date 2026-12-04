@@ -675,11 +675,13 @@ enum { TA_ABSTRACT_EQ = 0xfc, TA_ABSTRACT_NE = 0xfd, TA_IN_ARRAY = 0xfe };
 static bool ta_binary(ta_token token, ta_operator *operator)
 {
     static const struct { const char *text; uint8_t opcode; uint8_t precedence; } choices[] = {
-        {"*", TA_OP_F64_MUL, 6}, {"/", TA_OP_F64_DIV, 6}, {"%", TA_NUMERIC_REMAINDER, 6},
-        {"+", TA_OP_F64_ADD, 5}, {"-", TA_OP_F64_SUB, 5},
-        {"<", TA_OP_F64_LT, 4}, {"<=", TA_OP_F64_LE, 4},
-        {">", TA_OP_F64_GT, 4}, {">=", TA_OP_F64_GE, 4},
-        {"in", TA_IN_ARRAY, 4}, {"==", TA_ABSTRACT_EQ, 3}, {"!=", TA_ABSTRACT_NE, 3}, {"===", TA_OP_F64_EQ, 3}, {"!==", TA_OP_F64_NE, 3},
+        {"*", TA_OP_F64_MUL, 10}, {"/", TA_OP_F64_DIV, 10}, {"%", TA_NUMERIC_REMAINDER, 10},
+        {"+", TA_OP_F64_ADD, 9}, {"-", TA_OP_F64_SUB, 9},
+        {"<", TA_OP_F64_LT, 8}, {"<=", TA_OP_F64_LE, 8},
+        {">", TA_OP_F64_GT, 8}, {">=", TA_OP_F64_GE, 8},
+        {"in", TA_IN_ARRAY, 8}, {"==", TA_ABSTRACT_EQ, 7}, {"!=", TA_ABSTRACT_NE, 7}, {"===", TA_OP_F64_EQ, 7}, {"!==", TA_OP_F64_NE, 7},
+        {"&", TA_OP_I32_AND, 5}, {"^", TA_OP_I32_XOR, 4}, {"|", TA_OP_I32_OR, 3},
+        {"<<", TA_OP_I32_SHL, 8}, {">>", TA_OP_I32_SHR_S, 8}, {">>>", TA_OP_I32_SHR_U, 8},
     };
     if (ta_is(token, "??")) {
         *operator = (ta_operator){.kind = TA_NULLISH, .precedence = 1};
@@ -767,6 +769,42 @@ static bool ta_box_prior_arm(ta_body *body, size_t position, uint8_t type)
     size_t end = body->writer.output->length;
     ta_box_value(body, type);
     return ta_insert_conversion(body, position, end);
+}
+
+static bool ta_bitwise_operator(uint8_t opcode)
+{
+    return opcode >= TA_OP_I32_AND && opcode <= TA_OP_I32_SHR_U;
+}
+
+static uint8_t ta_emit_bits(ta_body *body, uint8_t opcode, uint8_t left, uint8_t right, size_t right_start)
+{
+    bool unary = opcode == TA_BITWISE_NOT;
+    if (left == TA_NUMBER && (unary || right == TA_NUMBER)) {
+        size_t end = body->writer.output->length;
+        ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_INT32);
+        if (!unary && !ta_insert_conversion(body, right_start, end)) return 0;
+        if (unary) ta_integer(&body->writer, UINT32_MAX);
+        else ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_INT32);
+        ta_write_byte(&body->writer, unary ? TA_OP_I32_XOR : opcode);
+        ta_write_byte(&body->writer, opcode == TA_OP_I32_SHR_U ? TA_OP_F64_CONVERT_I32_U : TA_OP_F64_CONVERT_I32_S);
+        return TA_NUMBER;
+    }
+    if (unary) {
+        ta_box_value(body, left);
+        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_BIT_NOT);
+    } else {
+        if (!ta_box_prior_arm(body, right_start, left)) return 0;
+        ta_box_value(body, right);
+        ta_integer(&body->writer, opcode);
+        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ARITHMETIC);
+    }
+    if (left == TA_BIGINT || (!unary && right == TA_BIGINT)) {
+        ta_write_byte(&body->writer, TA_OP_I32_WRAP_I64);
+        return TA_BIGINT;
+    }
+    if (left == TA_DYNAMIC || (!unary && right == TA_DYNAMIC)) return TA_DYNAMIC;
+    ta_write_byte(&body->writer, TA_OP_F64_REINTERPRET_I64);
+    return TA_NUMBER;
 }
 
 static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
@@ -1017,6 +1055,15 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
     uint32_t operands = operator.kind == TA_BINARY ? 2 : 1;
     uint8_t input = TA_NUMBER;
     if (expression->depth < operands) return ta_error(reader, "missing operand");
+    if ((operator.kind == TA_BINARY && ta_bitwise_operator(operator.opcode)) ||
+        (operator.kind == TA_UNARY && operator.opcode == TA_BITWISE_NOT)) {
+        uint8_t *left = &expression->types[expression->depth - operands];
+        uint8_t result = ta_emit_bits(body, operator.opcode, *left, expression->types[expression->depth - 1], operator.code_start);
+        if (!result) return ta_error(reader, "bitwise expression exceeds workspace");
+        *left = result;
+        expression->depth -= operands - 1;
+        return true;
+    }
     if (operator.kind == TA_TYPEOF) {
         uint8_t *top = &expression->types[expression->depth - 1];
         if (*top == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TYPEOF);
@@ -1810,7 +1857,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     }
     if (ta_take(reader, "typeof")) {
         if (ta_typeof_reference(reader, body, expression)) return true;
-        expression->operators[expression->count++] = (ta_operator){.kind = TA_TYPEOF, .precedence = 7};
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_TYPEOF, .precedence = 11};
         return true;
     }
     ta_token constructor = token;
@@ -1894,12 +1941,12 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             ++body->labels;
         }
         expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION};
-    } else if (ta_is(token, "-") || ta_is(token, "!") || ta_is(token, "+") || ta_is(token, "void") || ta_is(token, "(")) {
+    } else if (ta_is(token, "-") || ta_is(token, "~") || ta_is(token, "!") || ta_is(token, "+") || ta_is(token, "void") || ta_is(token, "(")) {
         expression->operators[expression->count++] = (ta_operator){
             .kind = ta_is(token, "(") ? TA_GROUP : ta_is(token, "void") ? TA_VOID_EXPRESSION :
                 ta_is(token, "+") ? TA_NUMERIC_PLUS : TA_UNARY,
-            .opcode = ta_is(token, "!") ? TA_OP_I32_EQZ : TA_OP_F64_NEG,
-            .precedence = 7, .base = expression->depth,
+            .opcode = ta_is(token, "!") ? TA_OP_I32_EQZ : ta_is(token, "~") ? TA_BITWISE_NOT : TA_OP_F64_NEG,
+            .precedence = 11, .base = expression->depth,
         };
     } else if (token.kind == TA_LITERAL_REGEX) {
         return ta_match_argument(reader, body, expression);
@@ -3695,6 +3742,7 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
         if (binding->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_READ);
     }
+    size_t right_start = body->writer.output->length;
     uint8_t type = ta_compile_expression(reader, body);
     if (type == 0) return false;
     if (late_read) {
@@ -3718,6 +3766,12 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
         }
         if (binding->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
         else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, binding->slot);
+        return ta_end_statement(reader);
+    }
+    if (ta_bitwise_operator(opcode)) {
+        if (ta_emit_bits(body, opcode, binding->type, type, right_start) != binding->type)
+            return ta_error(reader, "bitwise assignment type mismatch");
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, binding->slot);
         return ta_end_statement(reader);
     }
     if (type != binding->type || (opcode != 0 && type != TA_NUMBER && type != TA_BIGINT &&
@@ -3802,6 +3856,12 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         if (ta_is(next, "-=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_SUB});
         if (ta_is(next, "*=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_MUL});
         if (ta_is(next, "%=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_NUMERIC_REMAINDER});
+        if (ta_is(next, "&=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_AND});
+        if (ta_is(next, "|=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_OR});
+        if (ta_is(next, "^=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_XOR});
+        if (ta_is(next, "<<=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_SHL});
+        if (ta_is(next, ">>=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_SHR_S});
+        if (ta_is(next, ">>>=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_SHR_U});
         if (ta_is(next, "/=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_DIV});
     }
     if (reader->position + 1 < reader->source->count) {
