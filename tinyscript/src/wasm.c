@@ -46,7 +46,7 @@ typedef struct {
 } ta_instruction;
 
 enum {
-    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32
+    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN
 };
 typedef enum { TA_CONSTANT, TA_LOCAL, TA_TEMPORARY } ta_operand_kind;
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
@@ -73,6 +73,7 @@ typedef struct {
     const ta_type *type;
     ta_handler *handlers;
     uint32_t handler_count;
+    uint32_t return_table; /* PC of a verified constant-return br_table, or zero. */
     const uint8_t *source_signature; /* result followed by parameter types */
     ta_bytes name;
     uint32_t name_offset;
@@ -810,7 +811,7 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     if (opcode == TA_OP_I64_REINTERPRET_F64 || opcode == TA_OP_F64_REINTERPRET_I64 ||
         opcode == TA_OP_F64_CONVERT_I32_S) return builder->operand_count > 0;
     bool integral = opcode >= TA_OP_F64_CEIL && opcode <= TA_OP_F64_NEAREST;
-    bool unary = integral || opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
+    bool unary = integral || opcode == TA_REG_LOOKUP_RETURN || opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
     bool binary = opcode == TA_OP_I32_MUL || opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
         (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
         opcode == TA_REG_REMAINDER || opcode == TA_REG_CASE_INDEX || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ;
@@ -826,6 +827,10 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     if (opcode == TA_REG_ARRAY_READ || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ) builder->guarded = true;
     ta_operand_reference right = builder->operands[--builder->operand_count];
     ta_operand_reference left = unary ? right : builder->operands[--builder->operand_count];
+    if (opcode == TA_REG_LOOKUP_RETURN) {
+        right = (ta_operand_reference){.kind = TA_CONSTANT, .constant = operation->argument};
+        builder->guarded = true; /* Preserve the ordinary call-frame limit. */
+    }
     /* Number(list[i]) can check the loaded lane in the same operation.
      * On a different type the original WASM performs full JS conversion. */
     if (opcode == TA_REG_TO_NUMBER && left.kind == TA_TEMPORARY &&
@@ -974,9 +979,13 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         }
         ta_region_builder expression = {0};
         uint32_t end = pc;
-        uint32_t skipped = 0;
+        uint32_t skipped = 0, called = 0;
         while (end < fn->count && end - pc < TA_REGION_INSTRUCTIONS) {
-            if (ta_region_operand(&expression, &fn->instructions[end])) ++end;
+            if (ta_region_operand(&expression, &fn->instructions[end])) {
+                if (fn->instructions[end].register_opcode == TA_REG_LOOKUP_RETURN)
+                    called += fn->instructions[end].block_end;
+                ++end;
+            }
             else {
                 ta_choice_cost choice = ta_region_choice(&expression, fn, end);
                 if (!choice.taken) break;
@@ -998,7 +1007,7 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         if (!jump_store && !branch && !discard && terminal->opcode != TA_OP_LOCAL_SET) break;
         uint8_t result;
         if (!ta_register_expression(pool, block, &expression, &result)) return false;
-        block->cost += end - pc + 1 - skipped;
+        block->cost += end - pc + 1 - skipped + called;
         pc = end + 1;
         if (table) {
             block->condition = result;
@@ -1032,6 +1041,36 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
     block->linear_end = pc;
     block->next = pc;
     return block->cost != 0;
+}
+
+/* A function whose every reachable path simply selects and returns a
+ * literal can supply a value directly to its caller's register expression.
+ * Retain the original table and instructions for debugging and short fuel
+ * slices. No code or constants are duplicated in the prepared module. */
+static uint32_t ta_return_table(const ta_prepared_function *fn)
+{
+    if (fn->type->count != 1) return 0;
+    const ta_instruction *ops = fn->instructions;
+    uint32_t pc = 0;
+    while (pc < fn->count && ops[pc].opcode == TA_OP_BLOCK) ++pc;
+    if (pc >= fn->count || ops[pc].opcode != TA_OP_LOCAL_GET || ops[pc].argument != 0) return 0;
+    ++pc;
+    if (fn->type->arguments[0] == TA_NUMBER) {
+        if (fn->count - pc < 2 || ops[pc].opcode != TA_OP_I32_CONST ||
+            ops[pc + 1].register_opcode != TA_REG_CASE_INDEX) return 0;
+        pc += 2;
+    } else if (fn->type->arguments[0] != TA_BOOLEAN) return 0;
+    if (pc >= fn->count || pc >= TA_BLOCK_INSTRUCTIONS || ops[pc].opcode != TA_OP_BR_TABLE ||
+        ops[pc].carries_value) return 0;
+    for (uint32_t i = 0; i <= ops[pc].argument; ++i) {
+        uint32_t target = ops[pc].jumps[i].target;
+        if (target >= fn->count - 1 || ops[target + 1].opcode != TA_OP_RETURN) return 0;
+        uint8_t op = ops[target].opcode;
+        if (!((op == TA_OP_F64_CONST && fn->type->result == TA_NUMBER) ||
+              (op == TA_OP_I32_CONST && fn->type->result == TA_BOOLEAN) ||
+              (op == TA_OP_I64_CONST && fn->type->result == TA_I64))) return 0;
+    }
+    return pc;
 }
 
 static void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
@@ -1407,8 +1446,19 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
         result->diagnostic = (ta_tinyscript_diagnostic){"invalid or unsupported WebAssembly image", 0, (uint32_t)image.position};
         return TA_TINYSCRIPT_INVALID;
     }
-    for (uint32_t index = module->import_count; index < module->function_count; ++index)
-        ta_prepare_regions(&module->functions[index], &arena);
+    for (uint32_t i = module->import_count; i < module->function_count; ++i)
+        module->functions[i].return_table = ta_return_table(&module->functions[i]);
+    for (uint32_t i = module->import_count; i < module->function_count; ++i) {
+        ta_prepared_function *fn = &module->functions[i];
+        for (uint32_t j = 0; j < fn->count; ++j) {
+            ta_instruction *op = &fn->instructions[j];
+            if (op->opcode == TA_OP_CALL && module->functions[op->argument].return_table) {
+                op->register_opcode = TA_REG_LOOKUP_RETURN;
+                op->block_end = module->functions[op->argument].return_table + 3;
+            }
+        }
+        ta_prepare_regions(fn, &arena);
+    }
     result->module = module;
     return TA_TINYSCRIPT_OK;
 }
@@ -8867,6 +8917,17 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
             case TA_REG_TO_INT32: registers[op.destination].number = ta_integer_value(ta_number_word(left)); continue;
             case TA_OP_I32_CLZ: registers[op.destination].number = ta_integer_count(op.opcode, ta_integer_bits(left)); continue;
             case TA_OP_I32_MUL: registers[op.destination].number = ta_integer_value(ta_integer_bits(left) * ta_integer_bits(right)); continue;
+            case TA_REG_LOOKUP_RETURN: {
+                if (state->frame_count == TA_FRAME_DEPTH) return false;
+                const ta_prepared_function *fn = &state->module->functions[(uint32_t)right];
+                const ta_instruction *table = &fn->instructions[fn->return_table];
+                double key = fn->type->arguments[0] == TA_NUMBER ?
+                    ta_number_case_index(left, table[-2].number) : left;
+                uint32_t index = ta_integer_bits(key);
+                uint32_t target = table->jumps[index < table->argument ? index : table->argument].target;
+                registers[op.destination].bits = fn->instructions[target].bits;
+                continue;
+            }
             case TA_REG_CASE_INDEX: registers[op.destination].number = ta_number_case_index(left, right); continue;
             case TA_REG_REMAINDER: registers[op.destination].number = ta_number_remainder(left, right); continue;
             case TA_REG_BOX_NUMBER: registers[op.destination] = ta_pack_value(TA_NUMBER, left); continue;
