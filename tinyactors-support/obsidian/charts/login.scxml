@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Who the plugin is signed in as, at tinyactors-support: OAuth 2.1 with PKCE
+  (docs/adr/0023-news-published-from-obsidian.md, decision 8).
+
+  One actor, `login`, lives as long as the plugin runs. It is spawned with
+  what is on this device: whether tokens are in Obsidian's secret storage,
+  whom they were for, and how long the access token has left. The tokens
+  themselves never reach it: the oauth processor holds them, as the
+  support server's gateway hands its actors only hashes. Its I/O
+  processors (src/login.js):
+
+    oauth     begin                         a PKCE verifier and a state, kept by the
+                                            processor; answers `begun` {state, challenge}
+              exchange {code, state}        POST /token with the code and the verifier;
+                                            answers `response` {status, error, expiresIn}
+                                            and keeps the tokens when there are some
+              refresh                       POST /token with the refresh token: the same
+              whoami                        the whoami tool over MCP; answers `response`
+                                            {status, login, maintainerOf}
+              forget                        notification: the tokens deleted
+    obsidian  open {url}                    the browser, at the authorization page
+              report {state, login, message}  notification, for the settings and notices
+
+  Obsidian hands the authorization's answer back as `callback` {code, state,
+  error} (obsidian://tinyactors-news, the protocol handler): it counts only
+  for the sign-in this actor started, by its state.
+
+  A request that needs a token and got a 401 asks this actor for a fresh
+  one (`token.stale`, through actor.ask) and waits. The actor refreshes one
+  at a time, whoever asks: the server rotates the refresh token on each use
+  and revokes the grant when an old one comes back, so two refreshes at
+  once would sign the user out. Each asker gets `token.fresh`,
+  `unreachable` (try later) or `signed-out`.
+-->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="login" initial="session">
+
+  <datamodel>
+    <!-- given at spawn -->
+    <data id="server" expr="'https://mcp.tinyactors.dev'"/>
+    <data id="clientID" expr="'https://mcp.tinyactors.dev/obsidian/client.json'"/>
+    <data id="redirectURI" expr="'https://mcp.tinyactors.dev/obsidian/callback'"/>
+    <data id="hasTokens" expr="false"/>
+    <data id="login" expr="''"/>
+    <data id="expiresIn" expr="-1"/>
+    <data id="requestTimeout" expr="60 * 1000"/>
+    <data id="signInTimeout" expr="15 * 60 * 1000"/>
+    <!-- the actor's own -->
+    <data id="state" expr="null"/>
+    <data id="request" expr="null"/>
+    <data id="waiting" expr="[]"/>
+    <data id="maintainerOf" expr="[]"/>
+    <data id="failures" expr="0"/>
+    <data id="refusals" expr="0"/>
+    <data id="origin" expr="null"/>
+    <data id="message" expr="''"/>
+  </datamodel>
+
+  <script>
+    // The authorization request (RFC 6749 4.1.1, with PKCE's S256, RFC 7636).
+    function authorizeURL(challenge, state) {
+      var query = {
+        response_type: 'code', client_id: clientID, redirect_uri: redirectURI,
+        code_challenge: challenge, code_challenge_method: 'S256', state: state
+      };
+      return server.replace(/\/+$/, '') + '/authorize?' + Object.keys(query).map(function (key) {
+        return key + '=' + encodeURIComponent(query[key]);
+      }).join('&amp;');
+    }
+    // Refresh a minute before the access token expires; at once when it
+    // already has (or will within the minute). -1: not known (a token
+    // from before a restart): the first 401 asks.
+    function refreshDelay(expiresIn) {
+      return Math.max(expiresIn - 60 * 1000, 0);
+    }
+    // The token endpoint said no to the grant itself: the user signs in again.
+    function refused(data) {
+      return data.status === 400 || data.status === 401;
+    }
+    // A refresh that failed for want of a network waits longer each time.
+    function retryDelay(failures) {
+      return Math.min(30 * 1000 * Math.pow(2, failures - 1), 30 * 60 * 1000);
+    }
+    function why(data) {
+      return (data &amp;&amp; (data.error_description || data.error)) || ('HTTP ' + (data &amp;&amp; data.status));
+    }
+  </script>
+
+  <state id="session" initial="starting">
+    <!-- Asked for a fresh token where there is none: signed out. The
+         signed-in states take it themselves. -->
+    <transition event="token.stale">
+      <send targetexpr="_event.origin" event="signed-out"/>
+    </transition>
+    <!-- A callback nobody is waiting for: an old browser tab, or a second
+         tap on the link. -->
+    <transition event="callback"/>
+
+    <state id="starting">
+      <transition cond="hasTokens" target="signed-in"/>
+      <transition target="signed-out"/>
+    </state>
+
+    <state id="signed-out">
+      <onentry>
+        <assign location="login" expr="''"/>
+        <assign location="maintainerOf" expr="[]"/>
+        <send type="obsidian" event="report">
+          <param name="state" expr="'signed-out'"/>
+          <param name="message" expr="message"/>
+        </send>
+        <assign location="message" expr="''"/>
+      </onentry>
+      <transition event="sign-in" target="beginning"/>
+      <transition event="sign-out"/>
+    </state>
+
+    <!-- A sign-in: the verifier made, the browser opened, the callback awaited. -->
+    <state id="signing-in" initial="beginning">
+      <onentry>
+        <send event="sign-in.timeout" id="sign-in-timeout" delayexpr="signInTimeout + 'ms'"/>
+      </onentry>
+      <onexit>
+        <cancel sendid="sign-in-timeout"/>
+      </onexit>
+      <transition event="sign-in.timeout" target="signed-out">
+        <assign location="message" expr="'the sign-in was not finished in time; sign in again'"/>
+      </transition>
+      <transition event="sign-in" target="beginning"/>
+      <transition event="cancel" target="signed-out"/>
+      <transition event="error.communication" cond="_event.sendid === request" target="signed-out">
+        <assign location="message" expr="'could not reach ' + server"/>
+      </transition>
+
+      <state id="beginning">
+        <onentry>
+          <send type="oauth" event="begin" idlocation="request"/>
+        </onentry>
+        <transition event="begun" cond="_event.sendid === request" target="authorizing">
+          <assign location="state" expr="_event.data.state"/>
+          <send type="obsidian" event="open">
+            <param name="url" expr="authorizeURL(_event.data.challenge, _event.data.state)"/>
+          </send>
+        </transition>
+      </state>
+
+      <state id="authorizing">
+        <onentry>
+          <send type="obsidian" event="report">
+            <param name="state" expr="'signing-in'"/>
+            <param name="message" expr="'finish signing in with GitHub in the browser'"/>
+          </send>
+        </onentry>
+        <transition event="callback" cond="_event.data.state === state &amp;&amp; !!_event.data.error" target="signed-out">
+          <assign location="message" expr="'GitHub or the server said no: ' + (_event.data.error_description || _event.data.error)"/>
+        </transition>
+        <transition event="callback" cond="_event.data.state === state &amp;&amp; !!_event.data.code" target="exchanging">
+          <send type="oauth" event="exchange" idlocation="request">
+            <param name="code" expr="_event.data.code"/>
+            <param name="state" expr="state"/>
+          </send>
+        </transition>
+      </state>
+
+      <state id="exchanging">
+        <onentry>
+          <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+        </onentry>
+        <onexit>
+          <cancel sendid="request-timeout"/>
+        </onexit>
+        <transition event="response" cond="_event.sendid === request &amp;&amp; _event.data.status === 200" target="signed-in">
+          <assign location="expiresIn" expr="_event.data.expiresIn"/>
+        </transition>
+        <transition event="response" cond="_event.sendid === request" target="signed-out">
+          <assign location="message" expr="'the server did not take the sign-in: ' + why(_event.data)"/>
+        </transition>
+        <transition event="request.timeout" target="signed-out">
+          <assign location="message" expr="'the server took too long to answer'"/>
+        </transition>
+      </state>
+    </state>
+
+    <state id="signed-in" initial="identifying">
+      <onentry>
+        <assign location="failures" expr="0"/>
+      </onentry>
+      <transition event="sign-out" target="signing-out"/>
+      <transition event="sign-in" target="beginning"/>
+      <transition event="refresh.due" target="refreshing"/>
+
+      <!-- Who the tokens stand for: the whoami tool. -->
+      <state id="identifying">
+        <onentry>
+          <send type="oauth" event="whoami" idlocation="request"/>
+          <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+        </onentry>
+        <onexit>
+          <cancel sendid="request-timeout"/>
+        </onexit>
+        <transition event="response" cond="_event.sendid === request &amp;&amp; _event.data.status === 200" target="ready">
+          <assign location="refusals" expr="0"/>
+          <assign location="login" expr="_event.data.login"/>
+          <assign location="maintainerOf" expr="_event.data.maintainerOf || []"/>
+        </transition>
+        <!-- A token the server does not know: refreshed once; a second
+             refusal right after a refresh is the server's, not the token's. -->
+        <transition event="response" cond="_event.sendid === request &amp;&amp; _event.data.status === 401 &amp;&amp; refusals === 0" target="refreshing">
+          <assign location="refusals" expr="1"/>
+        </transition>
+        <!-- Offline, or the server is down: still signed in, as last seen. -->
+        <transition event="response" cond="_event.sendid === request" target="ready"/>
+        <transition event="error.communication" cond="_event.sendid === request" target="ready"/>
+        <transition event="request.timeout" target="ready"/>
+        <transition event="token.stale" target="refreshing">
+          <script>waiting.push(_event.origin);</script>
+        </transition>
+      </state>
+
+      <state id="ready">
+        <onentry>
+          <if cond="expiresIn &gt;= 0">
+            <send event="refresh.due" id="refresh-due" delayexpr="refreshDelay(expiresIn) + 'ms'"/>
+          </if>
+          <send type="obsidian" event="report">
+            <param name="state" expr="'signed-in'"/>
+            <param name="login" expr="login"/>
+            <param name="maintainerOf" expr="maintainerOf"/>
+          </send>
+        </onentry>
+        <onexit>
+          <cancel sendid="refresh-due"/>
+        </onexit>
+        <transition event="token.stale" target="refreshing">
+          <script>waiting.push(_event.origin);</script>
+        </transition>
+      </state>
+
+      <!-- One refresh at a time; everyone who asks meanwhile waits for it. -->
+      <state id="refreshing">
+        <onentry>
+          <send type="oauth" event="refresh" idlocation="request"/>
+          <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+        </onentry>
+        <onexit>
+          <cancel sendid="request-timeout"/>
+        </onexit>
+        <transition event="token.stale">
+          <script>waiting.push(_event.origin);</script>
+        </transition>
+        <transition event="response" cond="_event.sendid === request &amp;&amp; _event.data.status === 200" target="identifying">
+          <assign location="expiresIn" expr="_event.data.expiresIn"/>
+          <assign location="failures" expr="0"/>
+          <foreach array="waiting" item="origin">
+            <send targetexpr="origin" event="token.fresh"/>
+          </foreach>
+          <assign location="waiting" expr="[]"/>
+        </transition>
+        <transition event="response" cond="_event.sendid === request &amp;&amp; refused(_event.data)" target="signing-out">
+          <assign location="message" expr="'the sign-in ended (' + why(_event.data) + '); sign in again'"/>
+        </transition>
+        <transition event="response" cond="_event.sendid === request" target="ready">
+          <assign location="failures" expr="failures + 1"/>
+          <assign location="expiresIn" expr="retryDelay(failures) + 60 * 1000"/>
+          <foreach array="waiting" item="origin">
+            <send targetexpr="origin" event="unreachable"/>
+          </foreach>
+          <assign location="waiting" expr="[]"/>
+        </transition>
+        <transition event="error.communication request.timeout" cond="_event.name === 'request.timeout' || _event.sendid === request" target="ready">
+          <assign location="failures" expr="failures + 1"/>
+          <assign location="expiresIn" expr="retryDelay(failures) + 60 * 1000"/>
+          <foreach array="waiting" item="origin">
+            <send targetexpr="origin" event="unreachable"/>
+          </foreach>
+          <assign location="waiting" expr="[]"/>
+        </transition>
+      </state>
+    </state>
+
+    <!-- The tokens deleted here; whoever waits is told. -->
+    <state id="signing-out">
+      <onentry>
+        <send type="oauth" event="forget"/>
+        <foreach array="waiting" item="origin">
+          <send targetexpr="origin" event="signed-out"/>
+        </foreach>
+        <assign location="waiting" expr="[]"/>
+        <assign location="expiresIn" expr="-1"/>
+      </onentry>
+      <transition target="signed-out"/>
+    </state>
+  </state>
+
+</scxml>

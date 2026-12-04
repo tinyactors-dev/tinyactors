@@ -68,19 +68,19 @@ export function vault(paths) {
 }
 
 // src/main.js under Node: every class the plugin extends is a stub.
-export function loadPlugin() {
+export function loadPlugin(path = "../src/main.js") {
   class Stub {}
   const fake = {
     Plugin: Stub, PluginSettingTab: Stub, Modal: Stub, Setting: Stub, Notice: Stub, SuggestModal: Stub,
     FuzzySuggestModal: Stub, ItemView: Stub, SecretComponent: Stub, TFile: Stub,
-    requestUrl: null, parseYaml: parse, stringifyYaml: dump, debounce: (fn) => fn
+    parseYaml: parse, stringifyYaml: dump, debounce: (fn) => fn
   };
   const load = Module._load;
   Module._load = function (request, ...rest) {
     return request === "obsidian" ? fake : load.call(this, request, ...rest);
   };
   try {
-    return require("../src/main.js");
+    return require(path);
   } finally {
     Module._load = load;
   }

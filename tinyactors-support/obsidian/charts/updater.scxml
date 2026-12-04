@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The plugin keeping itself up to date with the server, and going back when
+  asked: https://mcp.tinyactors.dev/obsidian/latest.json names the release the
+  support server's deploy built (obsidian/build.mjs), and /obsidian/files/<sha256>
+  serves each of its files. Copied from dariohamidi.com's plugin.
+
+  One actor, `updater`, lives as long as the plugin runs. It is spawned with
+  what is on disk: the installed release (its version and files) and the
+  settings. Everything it does to the world goes through I/O processors,
+  Obsidian among them:
+
+    site     the server: latest            answers `release` {release}
+    store    the plugin's own folder: versions/<version>/ holds each release
+             it has kept, the folder itself the one installed
+             stage {version, name, sha256}  answers `staged`, or `corrupt` when the
+                                           bytes do not match their hash
+             release {version}             a kept release; answers `release`
+             install {version}             answers `installed`
+             prune {current, keep}         notification
+    plugin   quiet                         answers `quiet` or `busy`: are publications
+                                           on their way?
+             load-charts {version}         answers `charts-loaded`, or `charts-refused`
+             reload                        the plugin is unloaded and loaded again;
+                                           this actor ends with it
+             remember {skip}               notification: kept in the plugin's data
+             report {state, message, ...}  notification, for the settings and notices
+
+  A release whose code is the installed code (main.js, tinyactors.wasm,
+  manifest.json and styles.css all the same) changes only charts. Charts
+  are data, so those are installed while the plugin runs, and publications
+  on their way finish on the chart they started with. Anything else is
+  installed when no publication is on its way, and then the plugin reloads.
+
+  Going back is by hand: `switch` to a kept version installs it the same
+  way, and remembers the version it left as `skip`, so the next check does
+  not bring it straight back. A release newer than that one clears it.
+
+  Every request has a timeout and an answer counts only for the request in
+  flight, recognised by its sendid.
+-->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="updater" initial="idle">
+
+  <datamodel>
+    <!-- given at spawn -->
+    <data id="current" expr="''"/>
+    <data id="server" expr="'mcp.tinyactors.dev'"/>
+    <data id="installed" expr="({})"/>
+    <data id="skip" expr="null"/>
+    <data id="auto" expr="true"/>
+    <data id="firstCheck" expr="10 * 1000"/>
+    <data id="interval" expr="6 * 60 * 60 * 1000"/>
+    <data id="keep" expr="3"/>
+    <data id="requestTimeout" expr="60 * 1000"/>
+    <!-- the actor's own -->
+    <data id="checked" expr="false"/>
+    <data id="force" expr="false"/>
+    <data id="target" expr="null"/>
+    <data id="leaving" expr="null"/>
+    <data id="names" expr="[]"/>
+    <data id="index" expr="0"/>
+    <data id="attempts" expr="0"/>
+    <data id="request" expr="null"/>
+    <data id="problem" expr="''"/>
+  </datamodel>
+
+  <script>
+    // The files that make up the code, as opposed to the charts.
+    function codeFiles(files) {
+      return Object.keys(files).filter(function (name) { return !/\.scxml$/.test(name) &amp;&amp; name !== 'release.json'; });
+    }
+    function sameCode(a, b) {
+      var names = codeFiles(a).concat(codeFiles(b));
+      return names.every(function (name) { return a[name] &amp;&amp; b[name] &amp;&amp; a[name].sha256 === b[name].sha256; });
+    }
+    // 5s, 10s, 20s, 40s between attempts at one file, then give up until
+    // the next check.
+    function backoff(attempts) {
+      return 5000 * Math.pow(2, attempts - 1);
+    }
+    function describe(release) {
+      return release.version + (release.message ? ' (' + release.message + ')' : '');
+    }
+  </script>
+
+  <!-- Waiting for the next check, or for the user. -->
+  <state id="idle">
+    <onentry>
+      <if cond="auto">
+        <send event="check.due" id="check-due" delayexpr="(checked ? interval : firstCheck) + 'ms'"/>
+      </if>
+      <assign location="force" expr="false"/>
+      <assign location="target" expr="null"/>
+      <assign location="leaving" expr="null"/>
+    </onentry>
+    <onexit>
+      <cancel sendid="check-due"/>
+    </onexit>
+    <transition event="check.due" target="checking"/>
+    <transition event="check" target="checking">
+      <assign location="force" expr="!!(_event.data &amp;&amp; _event.data.force)"/>
+    </transition>
+    <transition event="switch" target="finding">
+      <assign location="leaving" expr="current"/>
+      <assign location="target" expr="({ version: _event.data.version })"/>
+    </transition>
+    <transition event="set-auto" target="idle">
+      <assign location="auto" expr="!!_event.data.auto"/>
+    </transition>
+  </state>
+
+  <!-- What does the server have? -->
+  <state id="checking">
+    <onentry>
+      <assign location="checked" expr="true"/>
+      <send type="site" event="latest" idlocation="request"/>
+      <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+      <send type="plugin" event="report"><param name="state" expr="'checking'"/></send>
+    </onentry>
+    <onexit>
+      <cancel sendid="request-timeout"/>
+    </onexit>
+    <transition event="release" cond="_event.sendid === request &amp;&amp; _event.data.release.version === current" target="idle">
+      <send type="plugin" event="report">
+        <param name="state" expr="'up-to-date'"/>
+        <param name="version" expr="current"/>
+      </send>
+    </transition>
+    <transition event="release" cond="_event.sendid === request &amp;&amp; _event.data.release.version === skip &amp;&amp; !force" target="idle">
+      <send type="plugin" event="report">
+        <param name="state" expr="'skipping'"/>
+        <param name="version" expr="skip"/>
+        <param name="message" expr="'staying on ' + current + ': ' + skip + ' is the version you went back from'"/>
+      </send>
+    </transition>
+    <transition event="release" cond="_event.sendid === request" target="staging">
+      <assign location="target" expr="_event.data.release"/>
+    </transition>
+    <transition event="error.communication" cond="_event.sendid === request" target="idle">
+      <send type="plugin" event="report">
+        <param name="state" expr="'unreachable'"/>
+        <param name="message" expr="'could not reach ' + server + ' to check for an update'"/>
+      </send>
+    </transition>
+    <transition event="request.timeout" target="idle">
+      <send type="plugin" event="report">
+        <param name="state" expr="'unreachable'"/>
+        <param name="message" expr="server + ' took too long to answer'"/>
+      </send>
+    </transition>
+  </state>
+
+  <!-- Going back: the kept release, read from its folder. -->
+  <state id="finding">
+    <onentry>
+      <send type="store" event="release" idlocation="request">
+        <param name="version" expr="target.version"/>
+      </send>
+      <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+    </onentry>
+    <onexit>
+      <cancel sendid="request-timeout"/>
+    </onexit>
+    <transition event="release" cond="_event.sendid === request" target="staging">
+      <assign location="target" expr="_event.data.release"/>
+    </transition>
+    <transition event="error.communication" cond="_event.sendid === request" target="idle">
+      <send type="plugin" event="report">
+        <param name="state" expr="'failed'"/>
+        <param name="message" expr="'version ' + target.version + ' is not kept on this device'"/>
+      </send>
+    </transition>
+    <transition event="request.timeout" target="idle"/>
+  </state>
+
+  <!-- Every file of the release in versions/<version>/, checked against its
+       hash: downloaded, or copied from a release that has the same file. -->
+  <state id="staging" initial="staging-file">
+    <onentry>
+      <assign location="names" expr="Object.keys(target.files).sort()"/>
+      <assign location="index" expr="0"/>
+      <assign location="attempts" expr="0"/>
+      <send type="plugin" event="report">
+        <param name="state" expr="'downloading'"/>
+        <param name="version" expr="target.version"/>
+      </send>
+    </onentry>
+
+    <state id="staging-file">
+      <onentry>
+        <send type="store" event="stage" idlocation="request">
+          <param name="version" expr="target.version"/>
+          <param name="name" expr="names[index]"/>
+          <param name="sha256" expr="target.files[names[index]].sha256"/>
+        </send>
+        <send event="request.timeout" id="request-timeout" delayexpr="(requestTimeout * 2) + 'ms'"/>
+      </onentry>
+      <onexit>
+        <cancel sendid="request-timeout"/>
+      </onexit>
+      <transition event="staged" cond="_event.sendid === request &amp;&amp; index + 1 &gt;= names.length" target="deciding"/>
+      <transition event="staged" cond="_event.sendid === request" target="staging-file">
+        <assign location="index" expr="index + 1"/>
+        <assign location="attempts" expr="0"/>
+      </transition>
+      <transition event="corrupt" cond="_event.sendid === request" target="staging-retry">
+        <assign location="problem" expr="names[index] + ' did not match its hash'"/>
+      </transition>
+      <transition event="error.communication" cond="_event.sendid === request" target="staging-retry">
+        <assign location="problem" expr="'could not download ' + names[index]"/>
+      </transition>
+      <transition event="request.timeout" target="staging-retry">
+        <assign location="problem" expr="'downloading ' + names[index] + ' took too long'"/>
+      </transition>
+    </state>
+
+    <state id="staging-retry">
+      <onentry>
+        <assign location="attempts" expr="attempts + 1"/>
+        <send event="retry" id="retry" delayexpr="backoff(attempts) + 'ms'"/>
+      </onentry>
+      <onexit>
+        <cancel sendid="retry"/>
+      </onexit>
+      <transition event="retry" cond="attempts &gt;= 4" target="idle">
+        <send type="plugin" event="report">
+          <param name="state" expr="'failed'"/>
+          <param name="version" expr="target.version"/>
+          <param name="message" expr="problem + '; trying again at the next check'"/>
+        </send>
+      </transition>
+      <transition event="retry" target="staging-file"/>
+    </state>
+  </state>
+
+  <!-- Charts only, or code? -->
+  <state id="deciding">
+    <transition cond="sameCode(target.files, installed)" target="loading-charts"/>
+    <transition target="waiting-for-quiet"/>
+  </state>
+
+  <!-- The new charts, compiled and taken by the running plugin before any
+       file of the installed plugin changes: a chart that does not compile
+       changes nothing. -->
+  <state id="loading-charts">
+    <onentry>
+      <send type="plugin" event="load-charts" idlocation="request">
+        <param name="version" expr="target.version"/>
+      </send>
+      <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+    </onentry>
+    <onexit>
+      <cancel sendid="request-timeout"/>
+    </onexit>
+    <transition event="charts-loaded" cond="_event.sendid === request" target="installing"/>
+    <transition event="charts-refused" cond="_event.sendid === request" target="idle">
+      <send type="plugin" event="report">
+        <param name="state" expr="'failed'"/>
+        <param name="version" expr="target.version"/>
+        <param name="message" expr="'its charts do not load here: ' + _event.data.message"/>
+      </send>
+    </transition>
+    <transition event="request.timeout" target="idle"/>
+  </state>
+
+  <!-- A code update replaces the plugin under every publication on its way:
+       wait until there are none. -->
+  <state id="waiting-for-quiet">
+    <onentry>
+      <send type="plugin" event="quiet" idlocation="request"/>
+    </onentry>
+    <state id="asking">
+      <transition event="quiet" cond="_event.sendid === request" target="installing"/>
+      <transition event="busy" cond="_event.sendid === request" target="holding"/>
+    </state>
+    <state id="holding">
+      <onentry>
+        <send event="ask-again" id="ask-again" delay="60s"/>
+        <send type="plugin" event="report">
+          <param name="state" expr="'waiting'"/>
+          <param name="version" expr="target.version"/>
+          <param name="message" expr="'installing once nothing is being published'"/>
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="ask-again"/>
+      </onexit>
+      <transition event="ask-again" target="waiting-for-quiet"/>
+    </state>
+  </state>
+
+  <state id="installing">
+    <onentry>
+      <send type="store" event="install" idlocation="request">
+        <param name="version" expr="target.version"/>
+      </send>
+      <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+    </onentry>
+    <onexit>
+      <cancel sendid="request-timeout"/>
+    </onexit>
+    <transition event="installed" cond="_event.sendid === request" target="installed">
+      <if cond="leaving !== null">
+        <assign location="skip" expr="leaving"/>
+      <elseif cond="force || target.version !== skip"/>
+        <assign location="skip" expr="null"/>
+      </if>
+      <send type="plugin" event="remember">
+        <param name="skip" expr="skip"/>
+      </send>
+      <send type="store" event="prune">
+        <param name="current" expr="target.version"/>
+        <param name="keep" expr="keep"/>
+      </send>
+    </transition>
+    <transition event="error.communication" cond="_event.sendid === request" target="idle">
+      <send type="plugin" event="report">
+        <param name="state" expr="'failed'"/>
+        <param name="version" expr="target.version"/>
+        <param name="message" expr="'could not write the new files into the plugin folder'"/>
+      </send>
+    </transition>
+    <transition event="request.timeout" target="idle"/>
+  </state>
+
+  <state id="installed">
+    <transition cond="sameCode(target.files, installed)" target="idle">
+      <assign location="current" expr="target.version"/>
+      <assign location="installed" expr="target.files"/>
+      <send type="plugin" event="report">
+        <param name="state" expr="'updated'"/>
+        <param name="version" expr="current"/>
+        <param name="message" expr="describe(target)"/>
+        <param name="reloaded" expr="false"/>
+      </send>
+    </transition>
+    <transition target="reloading">
+      <assign location="current" expr="target.version"/>
+      <assign location="installed" expr="target.files"/>
+      <send type="plugin" event="report">
+        <param name="state" expr="'updated'"/>
+        <param name="version" expr="current"/>
+        <param name="message" expr="describe(target)"/>
+        <param name="reloaded" expr="true"/>
+      </send>
+    </transition>
+  </state>
+
+  <!-- The plugin is reloaded, and this actor with it. If it is still here
+       after a while, the reload did not happen: the new code runs from the
+       next start of Obsidian. -->
+  <state id="reloading">
+    <onentry>
+      <send type="plugin" event="reload"/>
+      <send event="reload.timeout" id="reload-timeout" delay="30s"/>
+    </onentry>
+    <onexit>
+      <cancel sendid="reload-timeout"/>
+    </onexit>
+    <transition event="reload.timeout" target="idle">
+      <send type="plugin" event="report">
+        <param name="state" expr="'restart'"/>
+        <param name="version" expr="current"/>
+        <param name="message" expr="'restart Obsidian to use it'"/>
+      </send>
+    </transition>
+  </state>
+
+</scxml>

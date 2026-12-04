@@ -8,7 +8,7 @@
 // give up); this file does what a chart cannot -- the requests, the
 // progress messages, remembering what was in flight -- and nothing else.
 // It has no Obsidian in it: the plugin hands it the news API's client
-// (src/core.js, over requestUrl and the login actor's token), the bytes of
+// (src/core.js, over Obsidian's HTTP request and the login actor's token), the bytes of
 // the WebAssembly module and the chart's text; test/ hands it a simulated
 // network and a SimulatedClock.
 

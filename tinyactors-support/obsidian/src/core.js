@@ -7,7 +7,7 @@
 // the login actor's token and asks that actor for a fresh one on a 401.
 //
 // main.js gives these Obsidian's parts (the metadata cache's links, its
-// YAML, requestUrl); test/ gives them stand-ins and runs them under plain
+// YAML, its HTTP request); test/ gives them stand-ins and runs them under plain
 // Node.
 
 // The server's rules, restated so a bad note fails in the vault, before any
@@ -319,7 +319,7 @@ function parseJSON(text) {
 
 /**
  * The news API (ADR 0023, decision 6) over `request`, which behaves like
- * Obsidian's requestUrl with throw: false ({url, method, body, contentType,
+ * Obsidian's HTTP request function with throw: false ({url, method, body, contentType,
  * headers} -> {status, text, arrayBuffer}).
  *
  *   token()    the access token now, or "" when signed out
@@ -399,7 +399,7 @@ function imagesOf(post, { site, slug }) {
   const list = (post && post.images) || [];
   return list.map((image) => {
     const name = typeof image === "string" ? image : image.name;
-    const url = (image && image.url) || `${String(site).replace(/\/+$/, "")}/images/news/${slug}/${encodeURIComponent(name)}`;
+    const url = (image && image.url) || `${String(site).replace(/\/+$/, "")}/assets/images/news/${slug}/${encodeURIComponent(name)}`;
     return { name, url };
   });
 }

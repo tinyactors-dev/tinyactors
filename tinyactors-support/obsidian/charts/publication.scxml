@@ -88,9 +88,10 @@
       if (step === 'images') return images[index] + ' (' + (index + 1) + '/' + images.length + ')';
       return { draft: 'the draft', publish: 'the publish', watching: 'the website build' }[step];
     }
-    // The server's problems, as lines: each {line, message} or a string.
+    // The server's problems, as lines: each {line, message} or a string;
+    // a failed build's are its failure's.
     function problemsOf(body) {
-      var list = (body &amp;&amp; body.problems) || [];
+      var list = (body &amp;&amp; body.problems &amp;&amp; body.problems.length ? body.problems : body &amp;&amp; body.failure &amp;&amp; body.failure.problems) || [];
       return list.map(function (p) {
         if (typeof p === 'string') return p;
         return (p.line ? 'line ' + p.line + ': ' : '') + (p.message || JSON.stringify(p));
@@ -99,7 +100,7 @@
     function reason(data) {
       var body = data.body;
       if (data.status === 401) return 'not signed in: run "Sign in" and publish again';
-      return (body &amp;&amp; (body.message || body.error_description || body.error)) || ('HTTP ' + data.status);
+      return (body &amp;&amp; (body.reason || body.message || body.error_description || body.error)) || ('HTTP ' + data.status);
     }
     // What the post's state says about our revision.
     function live(body) {
