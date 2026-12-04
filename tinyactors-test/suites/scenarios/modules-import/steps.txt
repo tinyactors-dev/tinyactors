@@ -1,0 +1,4 @@
+# A module importing another: the import resolves in the image, among the
+# modules its charts declare, with no file read at run time.
+image judge
+spawn j judge

@@ -1,0 +1,5 @@
+# A portable module (a chart-level <script src="pricing.mjs">, ADR 0022)
+# is stored in the image and loaded by QuickJS at attach; the chart's
+# condition calls it. pricing.mjs is sent as a document, as a src reads it.
+image judge
+spawn j judge

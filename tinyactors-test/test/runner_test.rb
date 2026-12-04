@@ -232,9 +232,34 @@ class RunnerTest < Minitest::Test
     assert_raises(Scenarios::Error) { Scenarios.expected(path) }
   end
 
+  def test_an_expect_line_may_name_the_languages_it_is_for
+    scenario('a', 'pass')
+    path = File.join(@directory, 'scenarios/a/steps.txt')
+    File.write(path, "expect compile\nexpect pass on ecmascript xpath\nimage judge\n")
+    assert_equal 'compile', Scenarios.expected(path, 'python')
+    assert_equal 'pass', Scenarios.expected(path, 'ecmascript')
+    assert_equal 'pass', Scenarios.expected(path, 'xpath')
+    File.write(path, "expect fail on python\nimage judge\n")
+    assert_equal 'pass', Scenarios.expected(path, 'ecmascript')
+    assert_equal 'fail', Scenarios.expected(path, 'python')
+    ["expect pass on\n", "expect pass at python\n", "expect pass on python\nexpect fail on python\n",
+     "expect pass\nexpect fail\n"].each do |text|
+      File.write(path, text)
+      assert_raises(Scenarios::Error, text) { Scenarios.expected(path, 'python') }
+    end
+  end
+
+  def test_a_scenario_sends_its_other_files_as_they_are
+    scenario('a', 'pass')
+    File.write(File.join(@directory, 'scenarios/a/pricing.mjs'), 'export const rate = 1;')
+    found = Scenarios.all(File.join(@directory, 'scenarios')).first
+    assert_equal %w[judge], found.documents
+    assert_equal %w[pricing.mjs], found.files
+  end
+
   def test_the_suite_has_a_canary_for_each_outcome_but_pass
     expected = Scenarios.all.map(&:expected)
-    assert_equal %w[compile fail timeout], (expected - ['pass']).sort
+    assert_equal %w[compile fail timeout], (expected - ['pass']).uniq.sort
   end
 
   def test_a_crash_fails_its_case_and_the_next_one_runs

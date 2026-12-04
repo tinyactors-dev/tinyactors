@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- A portable module in the image, called from a condition: the chart
+names datamodel="ecmascript" itself (a portable chart runs on QuickJS in
+every host, whatever the run's datamodel), declares pricing.mjs with a
+chart-level <script src>, and calls its functions in cond. -->
+<scxml initial="s0" datamodel="ecmascript" version="1.0" name="judge"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <script src="pricing.mjs"/>
+
+  <state id="s0">
+    <transition cond="pricing.valid(40) &amp;&amp; !pricing.valid(-1)" conf:targetpass=""/>
+    <transition conf:targetfail=""/>
+  </state>
+
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

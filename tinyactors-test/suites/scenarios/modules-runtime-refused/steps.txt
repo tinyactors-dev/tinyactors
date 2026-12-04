@@ -1,0 +1,10 @@
+# A .mjs src declares a portable module, which only "ecmascript" (QuickJS)
+# loads: a chart of a runtime datamodel that declares one is refused when
+# its image is added (ADR 0022, decision 14), the outcome compile. The
+# refusal's text (the chart, the line, the host's modules) is each
+# binding's test.
+expect compile
+expect pass on ecmascript
+
+image judge
+spawn j judge

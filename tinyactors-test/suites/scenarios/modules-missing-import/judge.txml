@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!-- pricing.mjs imports ./gone.mjs, which no chart of the image declares:
+the image is refused when it is added (its chart cannot attach), so the
+outcome is compile (steps.txt: expect compile). -->
+<scxml initial="s0" datamodel="ecmascript" version="1.0" name="judge"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <script src="pricing.mjs"/>
+
+  <state id="s0">
+    <transition conf:targetpass=""/>
+  </state>
+
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

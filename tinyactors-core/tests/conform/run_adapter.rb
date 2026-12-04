@@ -397,12 +397,15 @@ class Outcome < Base
   end
 
   # The image of documents named: their files, compiled by the server;
-  # false when they do not compile.
+  # false when they do not compile (-32005) or the host refuses the image,
+  # a chart that cannot attach (-32007, TA_ERROR_UNSUPPORTED of
+  # ta_host_add_image): the outcome compile (driver.md, "The outcome").
   def compile(names)
     @server.call('run.addImage', 'files' => names)['segment']
   rescue ServerError => e
-    $stderr.write("run-conform: a document does not compile: #{e.message}\n")
-    raise unless e.code == -32_005
+    raise unless [-32_005, -32_007].include?(e.code)
+
+    $stderr.write("run-conform: a document does not compile or attach: #{e.message}\n")
 
     @outcome ||= 'compile'
     false

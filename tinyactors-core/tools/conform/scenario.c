@@ -204,7 +204,10 @@ static int step_image(scenario *run, const scenario_step *step) {
     uint32_t segment;
     ta_status status = ta_host_add_image(run->host, &(ta_host_image_input){image.bytes, NULL}, &segment); /* the host copies it */
     conform_image_free(&image);
-    return status == TA_OK || refused(run, "ta_host_add_image refused an image");
+    if (status == TA_OK) return 1;
+    fprintf(stderr, "ta-conform: ta_host_add_image refused an image: %s\n", ta_status_name(status));
+    run->outcome = "compile"; /* a chart that cannot attach (driver.md, "The outcome") */
+    return 0;
 }
 
 static int step_spawn(scenario *run, const scenario_step *step) {

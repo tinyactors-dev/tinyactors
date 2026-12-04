@@ -273,6 +273,10 @@ class Refused(Exception):
     """A step the host refused: the scenario fails (driver.md)."""
 
 
+class Unattached(Exception):
+    """An image the host refused to add: the outcome compile (driver.md)."""
+
+
 class Scenario:
     """scenario.run in the scenario environment (driver.md): a host of its
     own on a simulated clock, the steps' calls, the loop until idle after
@@ -319,8 +323,8 @@ class Scenario:
                     self.step(self.host, step)
                     if self.outcome is None:
                         self.host.run_until_idle()
-                except tinyactors.CompileError as error:
-                    print("conform: a document does not compile: %s" % error, file=sys.stderr)
+                except (tinyactors.CompileError, Unattached) as error:
+                    print("conform: a document does not compile or attach: %s" % error, file=sys.stderr)
                     self.outcome = "compile"
                 except (Refused, tinyactors.TinyactorsError, MemoryError) as error:
                     print("conform: the step %r was refused: %r" % (step, error), file=sys.stderr)
@@ -337,7 +341,12 @@ class Scenario:
             missing = [name for name in step["image"] if name not in named]
             if missing:
                 raise Refused("image names documents the call does not have: %r" % missing)
-            compile_image(host, [named[name] for name in step["image"]], self.documents)
+            try:
+                compile_image(host, [named[name] for name in step["image"]], self.documents)
+            except tinyactors.CompileError:
+                raise
+            except tinyactors.TinyactorsError as error:  # a chart that cannot attach (driver.md, "The outcome")
+                raise Unattached(str(error)) from error
         elif "spawn" in step:
             self.aliases[step["spawn"]] = host.spawn(step["chart"], name=step["spawn"],
                                                      params=self.value(step.get("params"))).id

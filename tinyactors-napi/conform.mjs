@@ -364,6 +364,8 @@ class Adapter {
 
 // A step the host refused: the scenario fails (driver.md).
 class Refused extends Error {}
+// An image the host refused to add: the outcome compile (driver.md).
+class Unattached extends Error {}
 
 // The first Outcome log decides (driver.md, "The scenario environment").
 class Judge {
@@ -419,8 +421,8 @@ class Scenario {
           await this.step(this.host, step);
           if (this.judge.outcome === undefined) await this.host.idle();
         } catch (error) {
-          if (error instanceof CompileError) {
-            process.stderr.write(`conform: a document does not compile: ${error.message}\n`);
+          if (error instanceof CompileError || error instanceof Unattached) {
+            process.stderr.write(`conform: a document does not compile or attach: ${error.message}\n`);
             this.judge.outcome ??= 'compile';
           } else {
             process.stderr.write(`conform: the step ${JSON.stringify(step, (_, v) => (typeof v === 'bigint' ? `${v}` : v))} was refused: ${error?.stack ?? error}\n`);
@@ -440,7 +442,13 @@ class Scenario {
       const named = new Map(this.documents.map((document) => [document.name, document]));
       const missing = step.image.filter((name) => !named.has(name));
       if (missing.length > 0) throw new Refused(`image names documents the call does not have: ${missing.join(', ')}`);
-      compileImage(host, step.image.map((name) => named.get(name)), this.documents);
+      try {
+        compileImage(host, step.image.map((name) => named.get(name)), this.documents);
+      } catch (error) {
+        // A chart that cannot attach is the outcome compile (driver.md, "The outcome").
+        if (error instanceof TinyactorsError && !(error instanceof CompileError)) throw new Unattached(error.message);
+        throw error;
+      }
     } else if ('spawn' in step) {
       this.aliases.set(step.spawn, host.spawn(step.chart, { name: step.spawn, params: this.value(step.params) }));
     } else if ('send' in step) {

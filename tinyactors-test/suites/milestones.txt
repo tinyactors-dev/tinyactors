@@ -33,3 +33,8 @@ M4 scenarios hibernate migrate snapshot
 
 # M5, examples and release: the whole suite, nothing it adds.
 M5
+
+# M6, portable modules (ADR 0022): a chart's .mjs modules in the image,
+# called, importing each other, shared by the image's sessions, a missing
+# import refused, and a runtime datamodel refusing a declaration.
+M6 scenarios modules-call modules-import modules-shared modules-missing-import modules-runtime-refused

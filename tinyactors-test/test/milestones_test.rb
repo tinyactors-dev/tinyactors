@@ -48,12 +48,13 @@ class MilestonesTest < Minitest::Test
 
   def test_the_suites_file_places_every_case_once_it_is_reached
     assert_empty Milestones.problems(Milestones::FILE, protocol: Runner::PROTOCOL, scenarios: Scenarios::ROOT)
-    assert_equal %w[M1 M2 M3 M4 M5], Milestones.names
+    assert_equal %w[M1 M2 M3 M4 M5 M6], Milestones.names
     m1 = Milestones.select('M1')
     assert_equal %w[protocol scenarios], m1.suites
     assert_equal %w[requests config values], m1.protocol
     assert_equal %w[basics parallel-history send-errors outcome-compile outcome-fail outcome-timeout], m1.scenarios
     assert_includes Milestones.select('M2').suites, 'w3c'
+    assert_includes Milestones.select('M6').scenarios, 'modules-runtime-refused'
   end
 
   def test_a_case_in_no_milestone_and_a_name_not_in_the_suite

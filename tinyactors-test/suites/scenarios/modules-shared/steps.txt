@@ -1,0 +1,12 @@
+# One image, one chart spawned twice: both sessions call one instance of
+# receipts.mjs, so the second gets 2. In quickjs's isolated realm every
+# session is a context of its own, which evaluates the image's modules
+# again, so they share no module state there: the scenario needs the
+# shared realm, quickjs's default, which a runtime datamodel's run uses for
+# its portable charts. That a restore starts a module over (its state is
+# never stored) is core's test (tests/unit/test_modules.c).
+realm shared
+
+image counter
+spawn a counter {"expected": 1}
+spawn b counter {"expected": 2}

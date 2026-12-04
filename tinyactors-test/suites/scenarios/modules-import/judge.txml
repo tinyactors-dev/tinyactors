@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- A module that imports another: pricing.mjs imports its rate from
+./tax.mjs, which the image holds because the chart declares it too. -->
+<scxml initial="s0" datamodel="ecmascript" version="1.0" name="judge"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <script src="pricing.mjs"/>
+  <script src="tax.mjs"/>
+
+  <state id="s0">
+    <transition cond="pricing.due(100) === 125 &amp;&amp; tax.rate === 0.25" conf:targetpass=""/>
+    <transition conf:targetfail=""/>
+  </state>
+
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

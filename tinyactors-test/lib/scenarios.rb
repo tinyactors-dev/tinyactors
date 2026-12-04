@@ -19,10 +19,21 @@ module Scenarios
     # The documents' names, as steps.txt and <invoke src> use them.
     def documents = Dir[directory.join('*.txml').to_s].sort.map { |path| File.basename(path, '.txml') }
 
+    # The files a `src` reads that are not charts (a portable module,
+    # `*.mjs`): every file but the documents and steps.txt, sent as they are.
+    def files
+      Dir[directory.join('*').to_s].sort.map { |path| File.basename(path) }
+                                   .reject { |name| name.end_with?('.txml') || name == 'steps.txt' }
+    end
+
     def steps = Scenarios.steps(directory.join('steps.txt'))
 
-    # The outcome it must end in: its `expect` line's, else pass.
-    def expected = Scenarios.expected(directory.join('steps.txt'))
+    # The outcome it must end in, in `language`: its `expect` line's, else pass.
+    def expected(language = nil) = Scenarios.expected(directory.join('steps.txt'), language)
+
+    # The quickjs realm it needs, its `realm` line's ("shared" or
+    # "isolated"), or nil when it runs in either.
+    def realm = Scenarios.realm(directory.join('steps.txt'))
   end
 
   module_function
@@ -42,7 +53,7 @@ module Scenarios
       next if line.strip.empty? || line.lstrip.start_with?('#')
 
       where = "#{path}:#{index + 1}"
-      next if line.start_with?('expect ')
+      next if line.start_with?('expect ', 'realm ')
 
       if line.start_with?(' ', "\t")
         raise Error, "#{where}: an indented line belongs to send-many" unless steps.last&.key?('sendMany')
@@ -58,20 +69,43 @@ module Scenarios
     steps
   end
 
-  # The outcome a steps.txt expects: a line `expect <outcome>`, at most
-  # one, else pass. The canaries (outcome-fail, outcome-timeout,
-  # outcome-compile) expect the others, so a runner or an adapter that
-  # answers pass for everything fails them.
-  def expected(path)
+  # The outcome a steps.txt expects in `language` (the chart language of
+  # the run): the line `expect <outcome> on <language>…` that names it,
+  # else the line `expect <outcome>`, else pass. At most one line without
+  # `on`, and a language on one line at most. The canaries
+  # (outcome-fail, outcome-timeout, outcome-compile) expect the others, so
+  # a runner or an adapter that answers pass for everything fails them.
+  def expected(path, language = nil)
     lines = File.readlines(path, chomp: true).each_with_index.select { |line, _| line.start_with?('expect ') }
-    return 'pass' if lines.empty?
-    raise Error, "#{path}:#{lines[1].last + 1}: one expect line at most" if lines.size > 1
+    outcomes = {}
+    lines.each do |line, index|
+      outcome, on, *languages = line.delete_prefix('expect ').split
+      where = "#{path}:#{index + 1}"
+      raise Error, "#{where}: expect #{OUTCOMES.join('|')} [on <language>…]" unless OUTCOMES.include?(outcome)
+      raise Error, "#{where}: expect <outcome> on <language>…" if on && (on != 'on' || languages.empty?)
+
+      (on ? languages : [nil]).each do |each|
+        raise Error, "#{where}: one expect line at most#{each ? " for #{each}" : ''}" if outcomes.key?(each)
+
+        outcomes[each] = outcome
+      end
+    end
+    outcomes.fetch(language) { outcomes.fetch(nil, 'pass') }
+  end
+
+  REALMS = %w[shared isolated].freeze
+
+  # The realm a steps.txt's line `realm <realm>` names, at most one, else nil.
+  def realm(path)
+    lines = File.readlines(path, chomp: true).each_with_index.select { |line, _| line.start_with?('realm ') }
+    raise Error, "#{path}:#{lines[1].last + 1}: one realm line at most" if lines.size > 1
+    return nil if lines.empty?
 
     line, index = lines.first
-    outcome = line.delete_prefix('expect ').strip
-    raise Error, "#{path}:#{index + 1}: expect #{OUTCOMES.join('|')}" unless OUTCOMES.include?(outcome)
+    realm = line.delete_prefix('realm ').strip
+    raise Error, "#{path}:#{index + 1}: realm #{REALMS.join('|')}" unless REALMS.include?(realm)
 
-    outcome
+    realm
   end
 
   def step(line, where)

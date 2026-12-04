@@ -29,6 +29,11 @@ A directory with:
   that are not expressions (`event`, `target`, `delay`, `src`, `id`,
   `name`) are plain SCXML, as in the W3C tests. So a language with a W3C
   stylesheet runs every scenario.
+- **other files** a `src` reads that are not charts (a portable module,
+  `pricing.mjs`): sent with the documents as they are, under their names.
+  A portable chart names `datamodel="ecmascript"` itself instead of
+  `conf:datamodel`, and is written in ECMAScript: QuickJS runs it in every
+  host, whatever the run's datamodel (the `modules-*` scenarios).
 - **`steps.txt`**: the host operations, one per line, in order. After each
   the implementation runs the host until it is idle (`docs/driver.md`, "The
   scenario environment").
@@ -44,6 +49,8 @@ A directory with:
 | `snapshot <name>`, `restore <name>` | the whole host to a blob, and back (a restart) |
 | `migrate [wake] [timeout <ms>]` | actors on older versions move to the current one |
 | `expect <outcome>` | not a step: the outcome the scenario must end in, `fail`, `timeout` or `compile` (default `pass`); at most one |
+| `expect <outcome> on <language>…` | not a step: the outcome in those chart languages (`ecmascript`, `python`), over the line without `on`; a language on one line at most |
+| `realm shared\|isolated` | not a step: the quickjs realm the scenario needs; a quickjs run in the other realm skips it (`modules-shared`: an isolated session evaluates the image's modules again) |
 
 `<params>` and `<data>` are CBOR diagnostic notation (JSON is a subset of
 it). A text `"@alias"` in them stands for that actor's address. Lines

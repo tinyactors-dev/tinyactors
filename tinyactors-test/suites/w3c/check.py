@@ -17,6 +17,10 @@ files name (tests that cannot be translated, with their reasons):
 The W3C suite is converted for ECMAScript only (it runs on quickjs, never
 on a runtime datamodel): for another language <w3c-dir> is "-", none.
 
+A scenario document that names datamodel="ecmascript" itself (a portable
+chart, which QuickJS runs in every host) is in that language whatever the
+stylesheet: its conf: notation is checked, not its expressions.
+
 Usage: uv run --with saxonche suites/w3c/check.py <language> <stylesheet>
            <w3c-dir>|- <scenarios-dir> <setups-dir> [--skip <file>]...
 """
@@ -153,6 +157,8 @@ def main(argv):
         if check is None:
             continue
         datamodel = root.get("datamodel")
+        if datamodel == "ecmascript" and name.startswith("scenario "):
+            continue
         if datamodel == "null":
             null.append(name)
         elif datamodel != language:

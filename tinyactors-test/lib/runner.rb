@@ -268,10 +268,15 @@ class Runner
       next if @only && !@only.scenarios.include?(scenario.name)
 
       run_case('scenarios', scenario.name) do
+        if scenario.realm && @datamodel == 'quickjs' && scenario.realm != (@realm || 'shared')
+          raise Skipped, "needs the #{scenario.realm} realm"
+        end
+
         documents = scenario.documents.map do |name|
           { 'name' => "#{name}.scxml", 'text' => directory.join(scenario.name, "#{name}.scxml").read }
         end
-        expected = scenario.expected
+        documents += scenario.files.map { |name| { 'name' => name, 'text' => scenario.directory.join(name).read } }
+        expected = scenario.expected(language)
         outcome!(call('scenario.run', with_datamodel('documents' => documents, 'steps' => scenario.steps)), expected)
       end
     end

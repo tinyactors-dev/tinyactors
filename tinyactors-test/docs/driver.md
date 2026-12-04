@@ -52,7 +52,7 @@ Every method names the core calls behind it; header references are to
 
 | Method | Params | Result | Core |
 |---|---|---|---|
-| `scenario.run` | `documents`: array of `{"name", "text"}`, SCXML; `steps` (below); `datamodel` (`"quickjs"`, the default, or a runtime datamodel the implementation offers: `"node"`, `"browser"`, `"python"`); `realm` (`"shared"` or `"isolated"`, quickjs only) | `outcome`: `"pass"`, `"fail"`, `"compile"` or `"timeout"` | a host of its own in the scenario environment (below): `ta_host_create`, then each step's calls, each followed by the loop until idle |
+| `scenario.run` | `documents`: array of `{"name", "text"}`, SCXML, and the files a `src` reads that are not charts (a portable module, `.mjs`); `steps` (below); `datamodel` (`"quickjs"`, the default, or a runtime datamodel the implementation offers: `"node"`, `"browser"`, `"python"`); `realm` (`"shared"` or `"isolated"`, quickjs only) | `outcome`: `"pass"`, `"fail"`, `"compile"` or `"timeout"` | a host of its own in the scenario environment (below): `ta_host_create`, then each step's calls, each followed by the loop until idle |
 | `w3c.run` | `documents`: the test's start document first, then its dependencies: charts (`.scxml`) and the files a `src` reads (`.txt`); `datamodel`, `realm` | `outcome`, as `scenario.run` | one W3C IRP test in the W3C environment (below); the runner sends it on quickjs (and `ta-conform`'s `test`), never on a runtime datamodel |
 | `host.create` | `config` (bytes); `datamodel`, `realm` | `status`; `datamodel`: the vtable's `name` (`datamodel.h`); `error` (bytes) when refused | `ta_host_create` (`host.h`) with `environment->error` set; quickjs: `ta_datamodel_ecmascript_new` with `realm` (`datamodel_ecmascript.h`); a runtime datamodel: the implementation's own vtable, or -32602 `range` when it has none |
 | `host.free` | — | `{}` | `ta_host_free` |
@@ -200,7 +200,10 @@ What the world does around a scenario, and nothing more (`ta-conform`:
   `pass` or anything else (`fail`), from any session, and the scenario
   stops there, as for a W3C test (`conform_outcome`, `conform.c`).
   Other logs, `DONE` and `ERROR` are ignored.
-- **The outcome** is `compile` when a document does not compile, and
+- **The outcome** is `compile` when a document does not compile or the
+  host refuses its image (`ta_host_add_image`: a chart that cannot attach,
+  such as a module whose import the image lacks, or a portable module
+  declared by a chart of a runtime datamodel), and
   `timeout` when the steps are done, the host is idle and no `Outcome` was
   logged.
 

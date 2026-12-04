@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- A chart in the run's own language that declares a portable module
+(<script src="pricing.mjs">). In ECMAScript (quickjs) it loads and the
+chart passes at once; a runtime datamodel ("node", "browser", "python")
+refuses the declaration when the image is added, so the outcome is
+compile (steps.txt). -->
+<scxml initial="s0" conf:datamodel="" version="1.0" name="judge"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <script src="pricing.mjs"/>
+
+  <state id="s0">
+    <transition conf:targetpass=""/>
+  </state>
+
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

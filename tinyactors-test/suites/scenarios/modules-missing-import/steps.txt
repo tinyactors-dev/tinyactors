@@ -1,0 +1,8 @@
+# A missing import refuses the image at ta_host_add_image (the compiler
+# stores modules by their src and follows no import): the outcome is
+# compile (docs/driver.md, "The outcome"). The refusal's text, naming the
+# file, is core's test.
+expect compile
+
+image judge
+spawn j judge
