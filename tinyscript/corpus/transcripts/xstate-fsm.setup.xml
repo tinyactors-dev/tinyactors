@@ -1,6 +1,8 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-fsm.setup">
   <description>c-xstate: packages/core/test/fsm.setup.test.ts</description>
-  <program root="../programs/" entry="xstate-fsm.setup.js" runner="vitest"/>
+  <program root="../programs/" entry="xstate-fsm.setup.js" runner="vitest">
+    <import specifier="../upstream/c-xstate/packages/core/src/fsm/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate-fsm.development.esm.js"/>
+  </program>
   <stdout>✓ xstate/fsm setup &gt; uses schemas for typed events and correlated state snapshots
 ✓ xstate/fsm setup &gt; requires context when entering a state with a different schema
 ✓ xstate/fsm setup &gt; combines root context with a partial state context schema

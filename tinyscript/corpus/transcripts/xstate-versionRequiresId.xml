@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-versionRequiresId">
   <description>c-xstate: packages/core/test/versionRequiresId.test.ts</description>
   <program root="../programs/" entry="xstate-versionRequiresId.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ versioned machines require an id &gt; throws when a machine declares a version without an id
 ✓ versioned machines require an id &gt; throws for setup machines

@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-setup">
   <description>c-xstate: packages/core/test/setup.test.ts</description>
   <program root="../programs/" entry="xstate-setup.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ setup &gt; exposes schemas
 ✓ setup &gt; exposes extended schemas

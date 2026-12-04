@@ -13,8 +13,8 @@
    of the program's own project under corpus/upstream/PROJECT/, of another
    pinned project it depends on (@statelyai/agent on xstate), of a
    vendored dependency under corpus/vendor/NAME@VERSION/ that the selection
-   lists, a shim of tests/lib/, or the corpus's own corpus/lib/ and
-   corpus/programs/ (vitest's globals); a specifier that resolves to no
+   lists, a shim of tests/lib/ (vitest's globals too), or the corpus's own
+   corpus/programs/; a specifier that resolves to no
    file, or to a file elsewhere, fails the program. :)
 
 import module namespace graph = "urn:tinyscript:corpus:graph" at "corpus/tools/graph.xqm";
@@ -35,8 +35,7 @@ declare function local:place($path as xs:string, $project as xs:string) as xs:st
   else if (starts-with($path, resolve-uri('upstream/', $corpus))) then 'project'
   else if (some $vendor in $vendored satisfies starts-with($path, $vendor)) then 'vendor'
   else if (starts-with($path, resolve-uri('tests/lib/', $base))) then 'shim'
-  else if (starts-with($path, resolve-uri('lib/', $corpus)) or
-           starts-with($path, resolve-uri('programs/', $corpus))) then 'corpus'
+  else if (starts-with($path, resolve-uri('programs/', $corpus))) then 'corpus'
   else ()
 };
 
@@ -49,7 +48,9 @@ declare function local:check($program as element(program)) as element() {
     let $document := doc($transcript)
     let $element := $document/t:transcript/t:program
     let $imports := map:merge((
-      $element/t:import ! map:entry(string(@specifier), resolve-uri(@to, base-uri($document))),
+      $element/t:import ! map:entry(
+        if (matches(@specifier, '^\.\.?/')) then resolve-uri(@specifier, base-uri($document)) else string(@specifier),
+        resolve-uri(@to, base-uri($document))),
       graph:defaults($base)), {'duplicates': 'use-first'})
     let $root := resolve-uri(replace($element/@root, '([^/])$', '$1/'), base-uri($document))
     let $modules := graph:walk(resolve-uri($element/@entry, $root), $imports)

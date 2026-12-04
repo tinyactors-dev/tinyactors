@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-typeSchemas">
   <description>c-xstate: packages/core/test/typeSchemas.test.ts</description>
   <program root="../programs/" entry="xstate-typeSchemas.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ type-only schemas (`types`) &gt; infers context and events without a runtime schema library
 ✓ type-only schemas (`types`) &gt; preserves optional payload fields declared via types()

@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-machineOutput.types">
   <description>c-xstate: packages/core/test/machineOutput.types.test.ts</description>
   <program root="../programs/" entry="xstate-machineOutput.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ machine output type inference &gt; accepts machines created from never configs in generic consumers
 ✓ machine output type inference &gt; infers the output type from the config output mapper

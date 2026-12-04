@@ -1,6 +1,8 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-fsm-entrypoint">
   <description>c-xstate: packages/core/test/fsm-entrypoint.test.ts</description>
-  <program root="../programs/" entry="xstate-fsm-entrypoint.js" runner="vitest"/>
+  <program root="../programs/" entry="xstate-fsm-entrypoint.js" runner="vitest">
+    <import specifier="../upstream/c-xstate/packages/core/src/fsm/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate-fsm.development.esm.js"/>
+  </program>
   <stdout>✓ xstate/fsm &gt; exports only the pure FSM API
 ✓ xstate/fsm &gt; creates and transitions a machine
 

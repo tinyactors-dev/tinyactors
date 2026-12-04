@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-matchesStateId">
   <description>c-xstate: packages/core/test/matchesStateId.test.ts</description>
   <program root="../programs/" entry="xstate-matchesStateId.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ snapshot.matches('#id') &gt; is true while the state node with that id is active
 ✓ snapshot.matches('#id') &gt; checks each region of a parallel state

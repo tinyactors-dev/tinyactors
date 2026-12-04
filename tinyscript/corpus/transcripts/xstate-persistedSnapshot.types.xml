@@ -1,7 +1,8 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-persistedSnapshot.types">
   <description>c-xstate: packages/core/test/persistedSnapshot.types.test.ts</description>
   <program root="../programs/" entry="xstate-persistedSnapshot.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/persist/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate-persist.development.esm.js"/>
   </program>
   <stdout>✓ persisted snapshot round-trip types &gt; should round-trip getPersistedSnapshot into createActor without a cast
 ✓ persisted snapshot round-trip types &gt; should round-trip a versioned machine snapshot without a cast

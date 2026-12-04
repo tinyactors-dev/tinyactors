@@ -3,6 +3,16 @@
    sxml xquery --allow-file-access --param=transcript=T.xml --param=output=T.cbor \
      tests/transcripts/compile.xq
 
+   The erasure covers the TypeScript the corpus's programs are written in:
+   annotations, overload and method signatures, declare fields and
+   declarations, definite assignments, non-null assertions, this
+   parameters, type-only imports and specifiers (and imports used only as
+   types), enums, parameter properties, runtime namespaces, and an arrow
+   function's return type that spans lines (moved after =>). Type-only
+   import and export statements are not followed, and a trailing slash
+   before an added /index is dropped. Tinyscript's text is the file as
+   written.
+
    Run from the tinyscript directory: the schema and the default import map
    are found relative to it. The transcript is validated first; then its
    program's module graph is read, every module named flat (m0-main.ts,
@@ -38,9 +48,18 @@ declare variable $program := $document/transcript/program;
 declare variable $library := resolve-uri('tests/lib/', static-base-uri());
 declare variable $host-library := resolve-uri('host.js', $library);
 
-(: The import map: the transcript's entries first, then the defaults. :)
+(: The import map: the transcript's entries first, then the defaults. As in
+   a browser's import map, a specifier that is a relative path is resolved
+   against the transcript and stands for that file: a module any importer
+   reaches there is the entry's file instead (a library's source replaced
+   by its published JavaScript). :)
+declare function local:key($specifier as xs:string) as xs:string {
+  if (starts-with($specifier, './') or starts-with($specifier, '../')) then resolve-uri($specifier, $base)
+  else $specifier
+};
+
 declare variable $imports as map(*) := map:merge((
-  $program/import ! map:entry(string(@specifier), resolve-uri(@to, $base)),
+  $program/import ! map:entry(local:key(@specifier), resolve-uri(@to, $base)),
   map:entry('vitest', resolve-uri('vitest.js', $library)),
   map:entry('tinyscript:test', resolve-uri('vitest.js', $library)),
   map:entry('node:path', resolve-uri('node-path.js', $library)),
@@ -70,7 +89,8 @@ declare function local:tree($path as xs:string) as element() {
 };
 
 declare function local:sources($tree as element()) as element()* {
-  $tree//(*:import_statement | *:export_statement)/*:string[@field = 'source']
+  $tree//(*:import_statement | *:export_statement)[not(matches(., '^(import|export)\s+type\s'))]/
+    *:string[@field = 'source']
 };
 
 declare function local:specifier($source as element()) as xs:string {
@@ -83,7 +103,7 @@ declare function local:file($uri as xs:string) as xs:string? {
   (
     $uri,
     if (ends-with($uri, '.js')) then replace($uri, '\.js$', '.ts') else (),
-    $uri || '.ts', $uri || '.js', $uri || '/index.ts', $uri || '/index.js'
+    $uri || '.ts', $uri || '.js', replace($uri, '/$', '') || '/index.ts', replace($uri, '/$', '') || '/index.js'
   )[unparsed-text-available(.)][1]
 };
 
@@ -97,8 +117,9 @@ declare function local:resolve($specifier as xs:string, $from as xs:string) as x
                       ' at ' || $imports($specifier))
   else if (starts-with($specifier, './') or starts-with($specifier, '../')) then
     let $file := local:file(resolve-uri($specifier, $from))
-    return if (exists($file)) then $file
-           else error(xs:QName('local:import'), $from || ': cannot resolve ' || $specifier)
+    return if (empty($file)) then error(xs:QName('local:import'), $from || ': cannot resolve ' || $specifier)
+           else if (map:contains($imports, $file)) then local:file($imports($file))
+           else $file
   else error(xs:QName('local:import'), $from || ': ' || $specifier ||
              ' is not in the import map; add <import specifier="' || $specifier || '" to="..."/>')
 };
@@ -133,10 +154,12 @@ declare function local:blank($text as xs:string) as xs:string {
 declare variable $erased := ('type_annotation', 'type_predicate_annotation', 'type_parameters',
   'type_arguments', 'interface_declaration', 'type_alias_declaration', 'ambient_declaration',
   'implements_clause', 'accessibility_modifier', 'abstract_method_signature', 'override_modifier',
-  'asserts_annotation', 'omitting_type_annotation', 'opting_type_annotation', 'index_signature');
+  'asserts_annotation', 'omitting_type_annotation', 'opting_type_annotation', 'index_signature',
+  'function_signature', 'method_signature');
 
 declare variable $modifiers := ('public_field_definition', 'optional_parameter', 'method_definition',
-  'abstract_class_declaration', 'property_signature', 'method_signature');
+  'abstract_class_declaration', 'property_signature', 'method_signature', 'variable_declarator',
+  'required_parameter');
 
 declare function local:emit($node as node(), $from as xs:string, $erase as xs:boolean) as xs:string {
   typeswitch ($node)
@@ -148,26 +171,155 @@ declare function local:emit($node as node(), $from as xs:string, $erase as xs:bo
       let $name := local-name($node)
       return
         if ($name = 'string' and $node/@field = 'source' and
-            $node/parent::*[local-name() = ('import_statement', 'export_statement')]) then
+            $node/parent::*[local-name() = ('import_statement', 'export_statement')]
+              [not(matches(., '^(import|export)\s+type\s'))]) then
           let $target := local:resolve(local:specifier($node), $from)
           return if (empty($target)) then string($node)
                  else '"./' || local:name($target) || '"'
         else if (not($erase)) then local:children($node, $from, $erase)
         else if ($name = $erased) then local:blank(string($node))
+        else if ($name = 'enum_declaration') then local:enum($node)
+        else if ($name = 'arrow_function' and contains($node/*[@field = 'return_type'], '&#10;')) then
+          (: No line break may come before =>: the return type's lines move after it. :)
+          let $type := $node/*[@field = 'return_type']
+          let $lines := string-length(replace($type, '[^\n]', ''))
+          return string-join($node/node() ! (
+            if (. is $type) then replace(local:blank(string(.)), '\n', '')
+            else if (self::text() and contains(., '=>') and . >> $type) then
+              replace(string(.), '=>', '=>' || string-join((1 to $lines) ! '&#10;'))
+            else local:emit(., $from, $erase)))
+        else if ($name = 'public_field_definition' and matches($node, '^(@\S+\s+)*declare\s')) then
+          local:blank(string($node))
+        else if ($name = 'internal_module' or ($name = 'export_statement' and $node/*:internal_module)) then
+          local:namespace($node, $from)
+        else if ($name = 'import_statement' and $node/*:import_clause and local:language($from) = 'typescript' and
+                 not(matches($node, '^import\s+type\s'))) then local:import($node, $from)
+        else if ($name = 'statement_block' and $node/parent::*:method_definition[*[@field = 'name'] = 'constructor'] and
+                 local:parameter-properties($node) ne '') then local:constructor-body($node, $from, $erase)
         else if ($name = 'import_statement' and matches($node, '^import\s+type\s')) then
           local:blank(string($node))
         else if ($name = 'export_statement' and (matches($node, '^export\s+type\s') or
-                 $node/*[local-name() = ('type_alias_declaration', 'interface_declaration')])) then
+                 $node/*[local-name() = ('type_alias_declaration', 'interface_declaration', 'function_signature', 'ambient_declaration')])) then
           local:blank(string($node))
-        else if ($name = 'named_imports' and $node/*:import_specifier[matches(., '^type\s')]) then
-          '{' || string-join($node/*:import_specifier[not(matches(., '^type\s'))] !
+        else if ($name = ('named_imports', 'export_clause') and
+                 $node/(*:import_specifier | *:export_specifier)[matches(., '^type\s')]) then
+          '{' || string-join($node/(*:import_specifier | *:export_specifier)[not(matches(., '^type\s'))] !
                              local:children(., $from, $erase), ', ') || '}' ||
           string-join(tokenize(string($node), '\n')[position() > 1] ! '&#10;')
-        else if ($name = ('as_expression', 'satisfies_expression')) then
+        else if ($name = 'formal_parameters' and $node/*:required_parameter[*:this]) then
+          string-join($node/node() ! (
+            if (self::*:required_parameter[*:this]) then local:blank(string(.))
+            else if (self::text() and preceding-sibling::*[1][self::*:required_parameter[*:this]])
+            then replace(string(.), ',', ' ')
+            else local:emit(., $from, $erase)))
+        else if ($name = ('as_expression', 'satisfies_expression', 'non_null_expression')) then
           local:emit($node/*[1], $from, $erase) ||
           local:blank(string-join($node/*[1]/following-sibling::node() ! string(.)))
         else local:children($node, $from, $erase)
     default return string($node)
+};
+
+(: A TypeScript enum as the JavaScript TypeScript emits for it, on the
+   enum's first line, its other lines kept empty: numeric members map both
+   ways, string members one way, a member without a value is the one before
+   it plus one (0 for the first). :)
+declare function local:enum($node as element()) as xs:string {
+  let $name := string($node/*[@field = 'name'])
+  let $members := $node/*:enum_body/*
+  let $keys := $members ! (
+    let $key := if (self::*:enum_assignment) then *[@field = 'name'] else .
+    return if ($key/self::*:string) then string-join($key/*:string_fragment) else string($key))
+  let $object := $name || '["'
+  return 'var ' || $name || ' = {};' || string-join(
+    for $member at $index in $members
+    let $key := '"' || $keys[$index] || '"'
+    let $value := $member/self::*:enum_assignment/*[@field = 'value']
+    return
+      if ($value/self::*:string or $value/self::*:template_string) then
+        ' ' || $name || '[' || $key || '] = ' || string($value) || ';'
+      else
+        ' ' || $name || '[' || $name || '[' || $key || '] = ' ||
+        (if (exists($value)) then string($value)
+         else if ($index = 1) then '0'
+         else $object || $keys[$index - 1] || '"] + 1') || '] = ' || $key || ';') ||
+  string-join(tokenize(string($node), '\n')[position() > 1] ! '&#10;')
+};
+
+(: A constructor's parameter properties, as the assignments TypeScript
+   emits for them: `this.name = name;` each. :)
+declare function local:parameter-properties($block as element()) as xs:string {
+  string-join($block/../*:formal_parameters/(*:required_parameter | *:optional_parameter)[
+      *:accessibility_modifier or text()[matches(., '\b(readonly|override)\b')]] !
+    (' this.' || *[@field = 'pattern'] || ' = ' || *[@field = 'pattern'] || ';'))
+};
+
+(: A constructor's body with its parameter properties assigned: after the
+   super call in a derived class, else first, on the line they start. :)
+declare function local:constructor-body($block as element(), $from as xs:string, $erase as xs:boolean)
+    as xs:string {
+  let $assignments := local:parameter-properties($block)
+  let $super := $block/*:expression_statement[*:call_expression/*:super][1]
+  return string-join($block/node() ! (
+    if (. is $super) then local:emit(., $from, $erase) || $assignments
+    else if (empty($super) and . is $block/node()[1]) then
+      replace(local:emit(., $from, $erase), '^\{', '{' || $assignments)
+    else local:emit(., $from, $erase)))
+};
+
+declare variable $type-contexts := ('type_annotation', 'type_alias_declaration', 'interface_declaration',
+  'type_arguments', 'type_parameters', 'type_query', 'nested_type_identifier', 'ambient_declaration',
+  'implements_clause', 'import_statement');
+
+(: Which of the names a module imports it uses as values: TypeScript
+   elides an import whose bindings appear in type positions only. :)
+declare function local:values($node as element(), $names as xs:string*) as xs:string* {
+  distinct-values(root($node)//(*:identifier | *:shorthand_property_identifier)[. = $names][
+    not(ancestor::*[local-name() = $type-contexts])][
+    not(ancestor::*:export_statement[matches(text()[1], '^export\s+type\s')])][
+    not(ancestor::*:export_specifier[matches(text()[1], '^type\s')])] ! string(.))
+};
+
+(: An import of a TypeScript module with the bindings used only as types
+   removed, as TypeScript emits it: the whole import when none is left. :)
+declare function local:import($node as element(), $from as xs:string) as xs:string {
+  let $clause := $node/*:import_clause
+  let $named := $clause/*:named_imports/*:import_specifier[not(matches(., '^type\s'))]
+  let $values := local:values($node, ($named ! (*[@field = 'alias'], *[@field = 'name'])[1],
+    $clause/*:identifier, $clause/*:namespace_import/*:identifier) ! string(.))
+  let $kept := $named[(*[@field = 'alias'], *[@field = 'name'])[1] = $values]
+  let $default := $clause/*:identifier[. = $values]
+  let $namespace := $clause/*:namespace_import[*:identifier = $values]
+  let $lines := string-join(tokenize(string($node), '\n')[position() > 1] ! '&#10;')
+  return
+    if (empty(($kept, $default, $namespace))) then local:blank(string($node))
+    else 'import ' || string-join(($default ! string(.), $namespace ! string(.),
+      if (exists($kept)) then '{' || string-join($kept ! string(.), ', ') || '}' else ()), ', ') ||
+      ' from ' || local:emit($node/*:string[@field = 'source'], $from, true()) || ';' || $lines
+};
+
+(: A runtime namespace (namespace N { ... }) as the JavaScript TypeScript
+   emits for it: a function called with the namespace's object, each
+   exported member assigned to it after its declaration. The object is the
+   function or class of the same name the module declares (declaration
+   merging), else a new one. Lines are kept. :)
+declare function local:namespace($node as element(), $from as xs:string) as xs:string {
+  let $module := $node/descendant-or-self::*:internal_module[1]
+  let $name := string($module/*[@field = 'name'])
+  let $exported := exists($node/self::*:export_statement)
+  let $merged := root($node)//(*:function_declaration | *:class_declaration)[string(*[@field = 'name']) = $name]
+  let $body := $module/*[@field = 'body']
+  return (if (exists($merged)) then '' else (if ($exported) then 'export ' else '') || 'var ' || $name || ' = {}; ') ||
+    '(function (' || $name || ') ' ||
+    string-join($body/node() ! (
+      if (self::*:export_statement[*[@field = 'declaration']]) then
+        let $declaration := *[@field = 'declaration']
+        let $names := if ($declaration/*[@field = 'name']) then string($declaration/*[@field = 'name'])
+                      else $declaration//*:variable_declarator/*[@field = 'name'][self::*:identifier] ! string(.)
+        return local:blank(substring-before(string(.), string($declaration))) ||
+          local:emit($declaration, $from, true()) ||
+          string-join($names ! (' ' || $name || '.' || . || ' = ' || . || ';'))
+      else local:emit(., $from, true()))) ||
+    ')(' || $name || ');'
 };
 
 declare function local:modifiers($text as xs:string) as xs:string {

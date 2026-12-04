@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-invalid">
   <description>c-xstate: packages/core/test/invalid.test.ts</description>
   <program root="../programs/" entry="xstate-invalid.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ invalid or resolved states &gt; should resolve a String state
 ✓ invalid or resolved states &gt; should resolve transitions from empty states
