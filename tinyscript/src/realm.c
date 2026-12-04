@@ -357,6 +357,8 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
     ta_tinyscript_executor *executor = ta_allocate(arena, sizeof *executor, _Alignof(ta_tinyscript_executor));
     if (executor) {
         executor->current = NULL;
+        executor->thrown.owner = NULL; /* no throw recorded yet: ta_unwind compares it */
+        executor->thrown.bits = 0;
         executor->allocator = (ta_tinyscript_allocator){0};
         executor->native.journal.pausable = executor->native.journal.replaying = false;
     }
