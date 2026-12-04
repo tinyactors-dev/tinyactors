@@ -131,6 +131,10 @@ typedef struct {
 ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_invocation *invocation,
                                           ta_tinyscript_buffer scratch,
                                           ta_tinyscript_collection *result);
+/* End the current JavaScript job after a generator yields or the entry
+ * returns or throws. Releases WeakRef keep-alives. Collection is separate.
+ * A fuel pause or a pending synchronous host call is still inside the job. */
+ta_tinyscript_status ta_tinyscript_end_job(ta_tinyscript_invocation *invocation);
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome);
 typedef enum {

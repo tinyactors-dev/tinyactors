@@ -23,6 +23,7 @@ enum {
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
     TA_FUNCTION = 14, /* Image-local function table identity. */
+    TA_WEAK_REF = 17,
     TA_WEAK_MAP = 15,
     TA_WEAK_SET = 16,
     TA_NATIVE = 12, /* Realm built-in function identity. */
@@ -69,7 +70,7 @@ static inline bool ta_collection_type(uint8_t kind)
 
 static inline bool ta_object_type(uint8_t kind)
 {
-    return kind == TA_FUNCTION || kind == TA_NATIVE || kind == TA_RECORD || kind == TA_ARRAY || kind == TA_ITERATOR || kind == TA_ITER_RESULT || ta_collection_type(kind) || ta_weak_collection_type(kind);
+    return kind == TA_WEAK_REF || kind == TA_FUNCTION || kind == TA_NATIVE || kind == TA_RECORD || kind == TA_ARRAY || kind == TA_ITERATOR || kind == TA_ITER_RESULT || ta_collection_type(kind) || ta_weak_collection_type(kind);
 }
 
 static inline uint8_t ta_wasm_type(uint8_t type)

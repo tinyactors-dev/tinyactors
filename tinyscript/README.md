@@ -219,8 +219,12 @@ synchronous.
 `WeakMap` and `WeakSet` accept objects and nonregistered symbols. A live
 weak map retains a value when its key is independently reachable. This
 also covers chains where a value leads to another key. Entries with dead
-keys disappear before the collector reuses their handles. Weak references
-and finalization remain in scope.
+keys disappear before the collector reuses their handles. Constructing a `WeakRef` or calling `deref()` keeps its
+target alive for the current JavaScript job. A host running several
+generator turns can call `ta_tinyscript_end_job` after a yield to release
+those targets. A later collection clears unreachable references. Fuel
+pauses and synchronous host replies stay within the current job.
+Finalization callbacks remain in scope.
 
 ## Query language coverage
 

@@ -241,6 +241,7 @@ static uint8_t ta_annotation_atom(ta_reader *reader)
     if (ta_take(reader, "bigint")) return TA_BIGINT;
     if (ta_take(reader, "Array")) return ta_collection_types(reader, false) ? TA_ARRAY : 0;
     if (ta_take(reader, "Set")) return ta_collection_types(reader, false) ? TA_SET : 0;
+    if (ta_take(reader, "WeakRef")) return ta_collection_types(reader, false) ? TA_WEAK_REF : 0;
     if (ta_take(reader, "WeakMap")) return ta_collection_types(reader, true) ? TA_WEAK_MAP : 0;
     if (ta_take(reader, "WeakSet")) return ta_collection_types(reader, false) ? TA_WEAK_SET : 0;
     if (ta_take(reader, "Map")) return ta_collection_types(reader, true) ? TA_MAP : 0;
@@ -772,7 +773,7 @@ static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
 {
     switch (input) {
         case TA_DYNAMIC: ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH); return true;
-        case TA_FUNCTION: case TA_NATIVE: case TA_RECORD: case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_WEAK_SET: case TA_WEAK_MAP: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
+        case TA_FUNCTION: case TA_NATIVE: case TA_RECORD: case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_WEAK_REF: case TA_WEAK_SET: case TA_WEAK_MAP: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
         case TA_STRING:
             ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
             return true;
@@ -1515,7 +1516,7 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.")) return false;
     unsigned atom = TA_NAME_UNDEFINED;
     if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
-        ta_is(name, "WeakMap") || ta_is(name, "WeakSet") || ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
+        ta_is(name, "WeakRef") || ta_is(name, "WeakMap") || ta_is(name, "WeakSet") || ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
         ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "Object") || ta_is(name, "Symbol") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
     else if (ta_is(name, "Reflect") || ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
     /* A later lexical declaration in this block or an enclosing block is
@@ -1668,6 +1669,21 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         return ta_array_factory(reader, body, expression);
     if (ta_take(reader, "new")) {
         ta_token name = ta_peek(reader);
+        if (ta_is(name, "WeakRef") && !ta_local(body, name.text) &&
+            ta_callable(body->program, reader->source_index, name.text) == UINT32_MAX) {
+            ++reader->position;
+            if (!ta_collection_types(reader, false)) return false;
+            if (ta_take(reader, "(")) {
+                expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
+                    .function = TA_INTRINSIC_WEAK_REF_NEW, .opcode = 1, .value_type = TA_WEAK_REF};
+            } else {
+                ta_box_value(body, TA_VOID);
+                ta_call_intrinsic(body, TA_INTRINSIC_WEAK_REF_NEW);
+                expression->types[expression->depth++] = TA_WEAK_REF;
+                expression->wants_operand = false;
+            }
+            return true;
+        }
         bool weak = ta_is(name, "WeakMap") || ta_is(name, "WeakSet");
         bool map = ta_is(name, "Map") || ta_is(name, "WeakMap");
         if ((!weak && !map && !ta_is(name, "Set")) || ta_local(body, name.text) != NULL ||
@@ -2973,6 +2989,13 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 }
                 ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_LENGTH);
                 expression.types[expression.depth - 1] = TA_NUMBER;
+                continue;
+            }
+            if (receiver == TA_WEAK_REF && ta_take(reader, "deref")) {
+                if (!ta_expect(reader, "(")) return 0;
+                expression.operators[expression.count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = --expression.depth,
+                    .function = TA_INTRINSIC_WEAK_REF_DEREF, .value_type = TA_DYNAMIC};
+                expression.wants_operand = true;
                 continue;
             }
             if (ta_collection_type(receiver) || ta_weak_collection_type(receiver)) {

@@ -92,7 +92,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         }
         case TA_OBJECT_RESULT: ta_mark_word(trace, object->value.result.value); break;
         case TA_OBJECT_SYMBOL: ta_mark_word(trace, object->value.symbol.description); break;
-        case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: break;
+        case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: break;
     }
 }
 
@@ -152,7 +152,7 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             return ta_span(p, c, sizeof *c + c->capacity * sizeof *c->cells, _Alignof(ta_closure), false);
         }
         case TA_OBJECT_ITERATOR: return ta_span(p, obj->value.iterator, sizeof(ta_iterator), _Alignof(ta_iterator), false);
-        case TA_OBJECT_RESULT: case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_FREE: return true;
+        case TA_OBJECT_RESULT: case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: return true;
     }
     return false;
 }
@@ -248,17 +248,8 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
                 if (key->tail.length) key->tail.data = ta_moved(p, key->tail.data);
             }
             break;
-        case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_RESULT: case TA_OBJECT_FREE: break;
+        case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_RESULT: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: break;
     }
-}
-
-/* Weak keys that live in the image (built-in symbols and functions) are
- * always reachable. All other eligible keys have stable invocation IDs. */
-static uint32_t ta_weak_id(const ta_key *key)
-{
-    if (key->type == TA_NATIVE || (key->type == TA_SYMBOL && key->value < 0)) return 0;
-    if (key->type == TA_FUNCTION) return key->value < 0 ? (uint32_t)-key->value : 0;
-    return (uint32_t)key->value;
 }
 
 typedef struct ta_ephemeron {
@@ -286,7 +277,7 @@ static bool ta_trace_reachable(ta_heap_trace *trace)
         for (uint32_t j = 0; j < table->used; ++j) {
             const ta_key *key = &table->entries[j].key;
             if (!key->type) continue;
-            uint32_t owner = ta_weak_id(key);
+            uint32_t owner = ta_weak_id(key->type, (int32_t)key->value);
             uint64_t value = table->values[j];
             if (!owner || trace->marked[owner - 1]) ta_mark_word(trace, value);
             else if (ta_tag_kind(value) != TA_NUMBER) {
@@ -315,7 +306,7 @@ static void ta_sweep_weak(const ta_heap_trace *trace, ta_ordered_table *table)
     for (uint32_t i = 0; i < table->used; ++i) {
         const ta_key *key = &table->entries[i].key;
         if (!key->type) continue;
-        uint32_t id = ta_weak_id(key);
+        uint32_t id = ta_weak_id(key->type, (int32_t)key->value);
         if (id && !trace->marked[id - 1]) ta_set_delete(table, key);
     }
 }
@@ -339,6 +330,11 @@ bool ta_heap_compact(ta_heap_trace *trace)
     for (uint32_t i = 0; i < trace->count; ++i) {
         ta_object *object = heap->end - trace->live[i];
         if (object->kind == TA_OBJECT_TABLE && object->value.table->weak) ta_sweep_weak(trace, object->value.table);
+        if (object->kind == TA_OBJECT_WEAK_REF) {
+            uint64_t target = object->value.weak_target;
+            uint32_t id = ta_weak_id(ta_tag_kind(target), (int32_t)(uint32_t)target);
+            if (id && !trace->marked[id - 1]) object->value.weak_target = ta_tag_prefix(TA_VOID);
+        }
     }
     for (size_t i = 0; i < p.count; ++i) {
         const ta_heap_range *r = &p.ranges[i];
