@@ -74,6 +74,8 @@ test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
 "$binary" compile --out "$scratch/build/" tests/array-methods.ts
 test "$("$binary" run "$scratch/build/array-methods.wasm")" = 0
 test "$("$binary" run tests/for-of.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/iterators.ts
+test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
 for invalid in '-1' '0.5' 'NaN' 'Infinity' '4294967296'; do
     echo "export function main() { const a = []; a.length = $invalid; return 0; }" > "$scratch/length.js"
     "$binary" compile --out "$scratch/build/" "$scratch/length.js"

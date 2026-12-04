@@ -93,7 +93,10 @@ distinct identities. Construction, size, add, has, delete and clear are
 available. Set references can pass between guest functions and stay within
 one invocation. Construction accepts another Set, an array, or the Unicode code points of a string.
 A Map can consume an array of entries and stores tagged keys and values.
-User-defined iterables and live iterators are still open.
+`keys()`, `values()`, and `entries()` return live iterators for arrays, Sets
+and Maps. Deleting and reinserting a Map key moves it to the end of the
+iteration. Breaking from a loop leaves the built-in iterator available for
+the next call to `next()`. User-defined iterator hooks remain open.
 
 Nested array literals preserve holes and identity. Numeric indexed reads,
 writes, and membership work across dense and sparse arrays. For example,

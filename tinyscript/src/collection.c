@@ -35,17 +35,19 @@ static bool ta_set_allocate(ta_ordered_table *set, uint32_t capacity, ta_arena *
 {
     size_t available = arena->capacity - arena->used;
     size_t entry_bytes = sizeof *set->entries + sizeof *set->buckets + (set->mapped ? sizeof *set->values : 0);
+    if (set->ordinals) entry_bytes += sizeof *set->ordinals;
     if (capacity > available / entry_bytes) return false;
     size_t before = arena->used;
     ta_key_entry *entries = ta_allocate(arena, (size_t)capacity * sizeof *entries, _Alignof(ta_key_entry));
     uint32_t *buckets = ta_allocate(arena, (size_t)capacity * sizeof *buckets, _Alignof(uint32_t));
     uint64_t *values = set->mapped ? ta_allocate(arena, (size_t)capacity * sizeof *values, _Alignof(uint64_t)) : NULL;
-    if (entries == NULL || buckets == NULL || (set->mapped && values == NULL)) {
+    uint64_t *ordinals = set->ordinals ? ta_allocate(arena, (size_t)capacity * sizeof *ordinals, _Alignof(uint64_t)) : NULL;
+    if (entries == NULL || buckets == NULL || (set->mapped && values == NULL) || (set->ordinals && !ordinals)) {
         arena->used = before;
         return false;
     }
     ta_zero(buckets, (size_t)capacity * sizeof *buckets);
-    *set = (ta_ordered_table){.entries = entries, .buckets = buckets, .capacity = capacity, .mapped = set->mapped, .values = values};
+    *set = (ta_ordered_table){.ordinals = ordinals, .last_ordinal = set->last_ordinal, .entries = entries, .buckets = buckets, .capacity = capacity, .mapped = set->mapped, .values = values};
     return true;
 }
 
@@ -92,6 +94,7 @@ static bool ta_reserve_key(ta_ordered_table *set, ta_arena *arena)
     for (uint32_t i = 0; i < old.used; ++i)
         if (old.entries[i].key.type != 0) {
             if (set->mapped) set->values[set->used] = old.values[i];
+            if (set->ordinals) set->ordinals[set->used] = old.ordinals[i];
             ta_link_key(set, old.entries[i]);
         }
     return true;
@@ -105,6 +108,10 @@ static uint32_t ta_key_slot(ta_ordered_table *set, const ta_key *key, ta_arena *
     uint32_t slot = ta_key_find(set, key, hash);
     if (slot != 0) return slot;
     if (set->used == set->capacity && !ta_reserve_key(set, arena)) return 0;
+    if (set->ordinals) {
+        if (set->last_ordinal == UINT64_MAX) return 0;
+        set->ordinals[set->used] = ++set->last_ordinal;
+    }
     ta_link_key(set, (ta_key_entry){.key = *key, .hash = hash});
     return set->used;
 }
@@ -139,6 +146,41 @@ static bool ta_map_materialize(ta_ordered_table *map, ta_arena *arena)
     }
     *map = next;
     return true;
+}
+
+bool ta_table_observe(ta_ordered_table *table, ta_arena *arena)
+{
+    if (table->ordinals) return true;
+    if (table->dense && !ta_map_materialize(table, arena)) return false;
+    if (!table->capacity && !ta_set_allocate(table, 8, arena)) return false;
+    if (table->capacity > (arena->capacity - arena->used) / sizeof *table->ordinals) return false;
+    table->ordinals = ta_allocate(arena, (size_t)table->capacity * sizeof *table->ordinals, _Alignof(uint64_t));
+    if (!table->ordinals) return false;
+    for (uint32_t i = 0; i < table->used; ++i) table->ordinals[i] = (uint64_t)i + 1;
+    table->last_ordinal = table->used;
+    return true;
+}
+
+/* Insertions always receive a new ordinal, even after clear or delete.
+ * A cursor normally advances by slot. After compaction it recovers the
+ * first surviving insertion after its last yield with a binary search. */
+uint32_t ta_table_advance(const ta_ordered_table *table, ta_table_cursor *cursor)
+{
+    uint32_t slot = cursor->hint;
+    if (slot > table->used || (slot && table->ordinals[slot - 1] != cursor->after)) {
+        uint32_t low = 0, high = table->used;
+        while (low < high) {
+            uint32_t mid = low + (high - low) / 2;
+            if (table->ordinals[mid] <= cursor->after) low = mid + 1;
+            else high = mid;
+        }
+        slot = low;
+    }
+    while (slot < table->used && !table->entries[slot].key.type) ++slot;
+    if (slot == table->used) return 0;
+    cursor->hint = slot + 1;
+    cursor->after = table->ordinals[slot];
+    return slot + 1;
 }
 
 static bool ta_dense_append(ta_ordered_table *map, uint64_t value, ta_arena *arena)
