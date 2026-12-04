@@ -20,6 +20,16 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
     double ref = ta_unpack_scalar(source);
     if (mode == TA_ITER_PROTOCOL) {
         if (kind != TA_STRING && kind != TA_ARRAY && kind != TA_ITERATOR && !ta_collection_type(kind)) return ta_push(state, 0);
+        /* An array's @@iterator may be its own or a replaced Array.prototype's: GetIterator then
+         * calls it, so only %Array.prototype.values% takes the built-in iterator. */
+        if (kind == TA_ARRAY) {
+            const ta_array *array = ta_array_at(state, ref);
+            ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
+            uint64_t method = ta_tag_prefix(TA_VOID);
+            if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_array_lookup(state, array, &key, &method);
+            if (method != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits) return ta_push(state, 0);
+        }
         mode = TA_ITER_DEFAULT;
     }
     bool empty = mode == TA_ITER_OPTIONAL && (kind == TA_VOID || kind == TA_NULL);

@@ -97,6 +97,15 @@ recurse 10
 paid 42
 o7-5 2 true yes two 21
 0'
+# The combinators call an array's own or replaced @@iterator (p2-async).
+test "$("$binary" run tests/promise-iterables.js)" = 'for-of a-1 a-2
+all rejected true
+allSettled rejected true
+any rejected true
+race rejected true
+own iterator 40
+replaced patched
+restored 40,15'
 # A built-in's refusal carries its reason too.
 echo 'export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }' > "$scratch/collection.js"
 if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

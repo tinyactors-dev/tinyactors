@@ -4640,7 +4640,6 @@ built-ins/Promise/allSettledKeyed/resolves-empty-object.js
 built-ins/Promise/allSettledKeyed/result-property-descriptors.js
 built-ins/Promise/allSettledKeyed/symbol-keys.js
 built-ins/Promise/any/ctx-non-ctor.js
-built-ins/Promise/any/iter-arg-is-poisoned.js
 built-ins/Promise/any/resolve-throws-iterator-return-is-not-callable.js
 built-ins/Promise/any/resolve-throws-iterator-return-null-or-undefined.js
 built-ins/Promise/get-prototype-abrupt.js
@@ -27249,7 +27248,6 @@ language/statements/for-in/cptn-expr-abrupt-empty.js
 language/statements/for-in/cptn-expr-itr.js
 language/statements/for-in/cptn-expr-skip-itr.js
 language/statements/for-in/cptn-expr-zero-itr.js
-language/statements/for-in/decl-async-fun.js
 language/statements/for-in/decl-async-gen.js
 language/statements/for-in/decl-const.js
 language/statements/for-in/decl-let.js
