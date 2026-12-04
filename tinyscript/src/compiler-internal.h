@@ -438,4 +438,13 @@ ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);
 bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *source, ta_function *entry);
 uint32_t ta_frame_local(ta_function *fn, uint8_t type);
 
+/* lower-protocol.c */
+bool ta_build_descriptor_driver(ta_program *program);
+bool ta_build_own_value_driver(ta_program *program);
+bool ta_build_iterable_driver(ta_program *program);
+bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program);
+bool ta_build_dispatch(ta_compilation *compilation, ta_program *program);
+bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
+                              ta_tinyscript_compiler *scanner, uint32_t source);
+
 #endif
