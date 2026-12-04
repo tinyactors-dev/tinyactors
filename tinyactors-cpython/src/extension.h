@@ -56,6 +56,9 @@ typedef struct ta_python_module_state {
     PyObject *host_config;    /* support.host_config: Host(...)'s config and I/O processors */
     PyObject *host_actors;    /* support.actors: host.actors() */
     PyObject *datamodels_of;  /* support.datamodels_of: Host(..., datamodels=) checked, in order */
+    PyObject *modules_of;     /* support.modules_of: Host(..., modules=) checked, the functions taken */
+    PyObject *chart_refusal;  /* support.ChartRefusal: attach's refusal of a chart, its text core's */
+    PyObject *view_type;      /* a module function's first parameter: the session for the call */
 } ta_python_module_state;
 
 /* The state of the module that defined `type` (a method's defining class,
@@ -144,6 +147,7 @@ typedef struct ta_python_datamodel {
     PyObject *failure;          /* "Type: message" of the exception the last entry failed with, NULL
                                    when it did not; forgotten when the next entry starts */
     uint32_t failure_reason;    /* its TA_DATAMODEL_FAILURE_* */
+    PyObject *modules;          /* the host's modules: name -> {function name: function} (modules_of) */
     PyObject *origintypes;      /* the session's I/O processors' types (system variables, the same for
                                    every session of the host), by an event's origintype_id; NULL until
                                    the first create */
@@ -249,6 +253,7 @@ struct ta_python_host {
     ta_status fault;                   /* the last faulted run's status */
     uint32_t depth;                    /* API calls in progress on the stack */
     int turning;                       /* a turn is running: no second one */
+    int calling;                       /* a module function is running: every call into the host refused */
     int batch;                         /* a batch of effects is taken and not yet acked: an output taken
                                           now joins it; else it opens a batch of its own, acked at once */
     int closing;                       /* close() asked during a turn */

@@ -393,6 +393,40 @@ the sources. It refuses a file by raising
 `ResolveError(message, line=None, column=None)`, which the compiler
 reports at that line and column.
 
+**Logic in host modules.** A host gets the Python its charts call with
+`modules=`: `Host(..., modules={"pricing": pricing})`, where a module is
+any object (a Python module, a class, a `SimpleNamespace`) whose public
+attributes that are plain functions are its functions, taken once when
+the host is made. An `async def` or a generator is refused with
+`TypeError`: a chart waits for nothing. A chart calls
+`pricing.total(order)`, and the function runs as
+`pricing.total(session, order)`:
+
+```python
+# pricing.py
+def total(session, items):
+    return sum(item["price"] for item in items) - session.discount
+```
+
+```xml
+<assign location="total" expr="pricing.total(items)"/>
+```
+
+`session` is the evaluating session for the call: `session.discount`
+reads a variable the chart declares, `session.discount = 5` writes one,
+`session.In("open")` is `In()`; `_event` and the system variables are
+passed as arguments instead. Values cross by copy both ways, as between
+actors, and the view refuses every use once the function returned
+(`StaleError`). A module function does not call its host (`StateError`,
+the evaluation's `error.execution`); an awaitable it returns, a module
+the host lacks and a module used as a value (`map(pricing.price, ...)`)
+are the evaluation's `error.execution`. A `<data>` id that is a
+module's name refuses the chart when its image is added. Every chart of
+the host sees every module, and nothing of a module is in a blob, a
+migration or a snapshot. A call costs about 200 ns more than the same
+expression written inline (386 against 185 ns an evaluation, x86_64
+Linux, 4 CPUs, CPython 3.13, 2026-12-04).
+
 **Values do not leak between actors.** What crosses to another actor
 (`<send>` data, `<donedata>`, invoke params, data from the application)
 is copied through the value table (below, "Values"), so actors share no
@@ -1222,7 +1256,7 @@ how to use it.
 | `compile_dir(path, *, resolver=None) -> Compiled` | compiles every `*.scxml` under a directory, its `src` files read from under it |
 | `compile_charts(sources, resolver=None) -> Compiled` | compiles `(name, text)` pairs into one image; raises `CompileError` |
 | `Compiled.image`, `.diagnostics`, `.close()` | the image's bytes, copied at the first read; the warnings and notes; a context manager |
-| `Host(charts, *, system, io_processors, config, clock, store, resident, log, telemetry, services, transport, on_done, on_error, on_handler_error, migrated, migration_done, datamodels)` | a host running the images, with its processors and handlers and the datamodels it registers (`{"ecmascript": {}}` without `datamodels`); a context manager for `with` and `async with` |
+| `Host(charts, *, system, io_processors, config, clock, store, resident, log, telemetry, services, transport, on_done, on_error, on_handler_error, migrated, migration_done, datamodels, modules)` | a host running the images, with its processors and handlers, the datamodels it registers (`{"ecmascript": {}}` without `datamodels`) and the modules its `"python"` charts call; a context manager for `with` and `async with` |
 | `system` | the host's system id |
 | `spawn(chart, name=None, params=None, traceparent=None) -> Actor` | starts an actor of a chart (a name, or a `ChartRef`) |
 | `actor(session, name or address) -> Actor`, `await actors(chart=None)` | a live actor; the live actors |

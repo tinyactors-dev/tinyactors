@@ -281,7 +281,7 @@ static const char ta_python_doc_compiled_close[] =
     "a fallback.";
 
 static const char ta_python_doc_host[] =
-    "Host(charts, *, system, io_processors=None, config=None, clock=None, log=None, telemetry=None, services=None, transport=None, on_done=None, on_error=None, on_handler_error=None, migrated=None, migration_done=None, store=None, resident=None, datamodels=None)\n"
+    "Host(charts, *, system, io_processors=None, config=None, clock=None, log=None, telemetry=None, services=None, transport=None, on_done=None, on_error=None, on_handler_error=None, migrated=None, migration_done=None, store=None, resident=None, datamodels=None, modules=None)\n"
     "--\n"
     "\n"
     "A host: the object that holds actors and runs their charts, many actor\n"
@@ -336,6 +336,14 @@ static const char ta_python_doc_host[] =
     "  register is refused when its image is added, naming both. Name\n"
     "  \"python\" for charts whose code is Python, trusted code that runs in\n"
     "  this interpreter. An unknown name or option is a TypeError.\n"
+    "- modules: {name: module}, the logic \"python\" charts call: a module\n"
+    "  is any object (a Python module, a class, a SimpleNamespace) whose\n"
+    "  public attributes that are plain functions are its functions, taken\n"
+    "  once here; an async def or a generator is a TypeError. A chart calls\n"
+    "  pricing.total(order), which runs pricing.total(session, order) with\n"
+    "  a SessionView of the evaluating session first: it reads and writes\n"
+    "  the variables the chart declares and offers In(). Values cross by\n"
+    "  copy both ways; a function does not call the host.\n"
     "\n"
     "Handlers get no host: each view and record has `.host`. A plain\n"
     "function handler gets a thin view, valid until the batch is\n"
@@ -644,14 +652,14 @@ static const char ta_python_doc_host_snapshot[] =
     "Part of operating a host (the README's \"Operating a host\").";
 
 static const char ta_python_doc_host_restore[] =
-    "restore(snapshot, charts, *, system, io_processors=None, config=None, clock=None, log=None, telemetry=None, services=None, transport=None, on_done=None, on_error=None, on_handler_error=None, migrated=None, migration_done=None, store=None, resident=None, datamodels=None)\n"
+    "restore(snapshot, charts, *, system, io_processors=None, config=None, clock=None, log=None, telemetry=None, services=None, transport=None, on_done=None, on_error=None, on_handler_error=None, migrated=None, migration_done=None, store=None, resident=None, datamodels=None, modules=None)\n"
     "--\n"
     "\n"
     "A new Host running a snapshot of Host.snapshot.\n"
     "\n"
     "Pass what Host() takes: the system the snapshot was taken with (its\n"
     "id must match), its config, its datamodels (each whose state the\n"
-    "snapshot holds), and the handlers. `charts` are the images\n"
+    "snapshot holds), its modules, and the handlers. `charts` are the images\n"
     "you run now: those the snapshot holds already are kept, the others\n"
     "are added as new versions (Host.migrate moves actors to them). Its clock goes on from the snapshot's\n"
     "time. At its first run each invocation of a service that was running\n"
@@ -1242,6 +1250,19 @@ static const char ta_python_doc_event_data[] =
 static const char ta_python_doc_event_raw[] =
     "The message as the I/O processor read it (an HTTP request, say), or\n"
     "None: for a chart that needs more than the event's data.";
+
+static const char ta_python_doc_session_view[] =
+    "The session a module function gets first, for the call: what a\n"
+    "\"python\" chart's pricing.total(order) gives pricing.total(session,\n"
+    "order).\n"
+    "\n"
+    "session.name reads the variable `name` the chart declares (a <data> id\n"
+    "or a <foreach> name) and session.name = value writes it, a copy each\n"
+    "way, as values cross between an actor and the application;\n"
+    "session.In(state) is In(). _event and the system variables are not\n"
+    "read through it: the chart passes them as arguments. Once the function\n"
+    "returns the view refuses every use (StaleError): keep values, not the\n"
+    "view.";
 
 static const char ta_python_doc_in[] =
     "In(state, /)\n"

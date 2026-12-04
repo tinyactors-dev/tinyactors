@@ -99,6 +99,7 @@ void ta_python_datamodel_free(ta_python_datamodel *datamodel) {
     Py_CLEAR(datamodel->output);
     Py_CLEAR(datamodel->failure);
     Py_CLEAR(datamodel->origintypes);
+    Py_CLEAR(datamodel->modules);
     if (datamodel->wire.pointer) {
         const ta_allocator *allocator = &datamodel->host->allocator;
         allocator->free(allocator->context, datamodel->wire.pointer, datamodel->wire.capacity);
@@ -113,6 +114,7 @@ int ta_python_datamodel_traverse(ta_python_datamodel *datamodel, visitproc visit
     Py_VISIT(datamodel->output);
     Py_VISIT(datamodel->failure);
     Py_VISIT(datamodel->origintypes);
+    Py_VISIT(datamodel->modules);
     return datamodel->state ? ta_python_rows_traverse(datamodel, visit, arg) : 0;
 }
 
@@ -239,6 +241,29 @@ static ta_status ta_python_string_out(ta_python_datamodel *datamodel, PyObject *
 
 /* ---- the vtable's entries ---------------------------------------------------------------- */
 
+/* Why attach refused a chart, into core's error buffer (datamodel.h:
+ * UTF-8 from the start, `length` what it needed): the exception's text,
+ * read by core once chart_attach returns. TA_ERROR_UNSUPPORTED, or
+ * TA_ERROR_NO_MEMORY for a MemoryError. */
+static ta_status ta_python_chart_refused(ta_buffer *error) {
+    PyObject *raised = PyErr_GetRaisedException();
+    if (raised && PyErr_GivenExceptionMatches(raised, PyExc_MemoryError)) {
+        Py_DECREF(raised);
+        return TA_ERROR_NO_MEMORY;
+    }
+    PyObject *text = raised ? PyObject_Str(raised) : NULL;
+    ta_string_view view = {"", 0};
+    if (!text || ta_python_text(text, &view) < 0) PyErr_Clear();
+    if (error) {
+        size_t written = view.length < error->capacity ? view.length : error->capacity;
+        if (written) memcpy(error->pointer, view.pointer, written);
+        error->length = view.length;
+    }
+    Py_XDECREF(text);
+    Py_XDECREF(raised);
+    return TA_ERROR_UNSUPPORTED;
+}
+
 static ta_status ta_python_chart_attach(void *self, const ta_datamodel_chart *chart, void **context) {
     ta_python_datamodel *datamodel = self;
     ta_python_chart_row made = {NULL, NULL, NULL, NULL, 0, 0, 0, 0};
@@ -246,8 +271,7 @@ static ta_status ta_python_chart_attach(void *self, const ta_datamodel_chart *ch
         ta_python_drop(datamodel, made.chart);
         ta_python_drop(datamodel, made.functions);
         ta_python_drop(datamodel, made.data);
-        PyErr_Clear(); /* a chart this datamodel cannot run: the image is refused */
-        return TA_ERROR_INVALID;
+        return ta_python_chart_refused(chart->error); /* a chart this datamodel cannot run: the image is refused */
     }
     uint64_t handle = 0;
     ta_python_chart_row *row = ta_table_add(&datamodel->charts, &handle);

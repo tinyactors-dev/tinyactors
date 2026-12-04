@@ -198,6 +198,19 @@ int ta_python_enter(ta_python_host *host, ta_python_call *call) {
         PyErr_SetString(host->state->error, "a Host is called only from the thread that made it");
         return -1;
     }
+    if (host->calling) { /* a module function a chart called: the host is in a run */
+        PyObject *arguments = Py_BuildValue("(s)", "a module function does not call its host: it runs inside an "
+                                                   "evaluation of the chart that called it");
+        PyObject *keywords = arguments ? Py_BuildValue("{s:s}", "status", "TA_ERROR_STATE") : NULL;
+        PyObject *error = keywords ? ta_python_error_new(host->state, arguments, keywords) : NULL;
+        Py_XDECREF(arguments);
+        Py_XDECREF(keywords);
+        if (error) {
+            PyErr_SetObject((PyObject *)Py_TYPE(error), error);
+            Py_DECREF(error);
+        }
+        return -1;
+    }
     call->host = host;
     call->mark = ta_growable_arena_position(&host->arena);
     host->depth++;
@@ -663,6 +676,7 @@ typedef struct ta_python_options {
     PyObject *charts, *config, *handlers, *log, *clock, *telemetry, *store, *resident, *migrated, *services, *migration_done,
         *transport, *on_done, *on_error, *on_handler_error;
     PyObject *datamodels; /* support.datamodels_of's tuple: what the host registers, in order */
+    PyObject *modules;    /* support.modules_of's dict: the host's modules' functions by name */
     const ta_bytes *pack; /* NULL: Host(...); Host.restore: the snapshot's pack */
 } ta_python_options;
 
@@ -671,17 +685,17 @@ static PyObject *ta_python_host_build(PyTypeObject *type, const ta_python_option
 static PyObject *ta_python_host_parse(PyTypeObject *type, const ta_python_build *build) {
     static char *const names[] = {"charts", "system", "io_processors", "config", "clock", "log", "telemetry",
                                   "services", "transport", "on_done", "on_error", "on_handler_error", "migrated",
-                                  "migration_done", "store", "resident", "datamodels", NULL};
+                                  "migration_done", "store", "resident", "datamodels", "modules", NULL};
     PyObject *system = NULL, *processors = Py_None, *given = Py_None;
-    PyObject *datamodels = Py_None;
+    PyObject *datamodels = Py_None, *modules = Py_None;
     ta_python_options options = {NULL, NULL, NULL, Py_None, Py_None, Py_None, Py_None, Py_None, Py_None, Py_None,
-                                 Py_None, Py_None, Py_None, Py_None, Py_None, NULL, build->pack};
+                                 Py_None, Py_None, Py_None, Py_None, Py_None, NULL, NULL, build->pack};
     if (!PyArg_ParseTupleAndKeywords(build->arguments, build->keywords,
-                                     build->pack ? "O|$OOOOOOOOOOOOOOOO:restore" : "O|$OOOOOOOOOOOOOOOO:Host", names,
+                                     build->pack ? "O|$OOOOOOOOOOOOOOOOO:restore" : "O|$OOOOOOOOOOOOOOOOO:Host", names,
                                      &options.charts, &system, &processors, &given, &options.clock, &options.log,
                                      &options.telemetry, &options.services, &options.transport, &options.on_done,
                                      &options.on_error, &options.on_handler_error, &options.migrated,
-                                     &options.migration_done, &options.store, &options.resident, &datamodels))
+                                     &options.migration_done, &options.store, &options.resident, &datamodels, &modules))
         return NULL;
     if (!system) {
         PyErr_SetString(PyExc_TypeError, build->pack ? "restore() needs system=, the system id"
@@ -690,10 +704,11 @@ static PyObject *ta_python_host_parse(PyTypeObject *type, const ta_python_build 
     }
     ta_python_module_state *state = ta_python_state_of_type(type);
     options.datamodels = state ? PyObject_CallFunctionObjArgs(state->datamodels_of, datamodels, NULL) : NULL;
-    if (!options.datamodels) return NULL;
-    PyObject *made = PyObject_CallFunctionObjArgs(state->host_config, system, processors, given, NULL);
+    options.modules = options.datamodels ? PyObject_CallFunctionObjArgs(state->modules_of, modules, NULL) : NULL;
+    PyObject *made = options.modules ? PyObject_CallFunctionObjArgs(state->host_config, system, processors, given, NULL) : NULL;
     if (!made) {
-        Py_DECREF(options.datamodels);
+        Py_XDECREF(options.datamodels);
+        Py_XDECREF(options.modules);
         return NULL;
     }
     PyObject *host = NULL;
@@ -704,6 +719,7 @@ static PyObject *ta_python_host_parse(PyTypeObject *type, const ta_python_build 
     } else PyErr_SetString(PyExc_SystemError, "host_config gave no (config, handlers)");
     Py_DECREF(made);
     Py_DECREF(options.datamodels);
+    Py_DECREF(options.modules);
     return host;
 }
 
@@ -837,6 +853,7 @@ static PyObject *ta_python_host_build(PyTypeObject *type, const ta_python_option
     ta_table_init(&host->asks, &asks);
     if (!host->waiters || !host->ending_tasks || !host->done || !host->asked || !host->services || !host->invocations ||
         ta_python_datamodel_init(&host->python, host) < 0) goto fail;
+    host->python.modules = Py_NewRef(options->modules);
     if (ta_python_host_datamodels(host, options->datamodels) < 0) goto fail;
 
     ta_bytes cbor;

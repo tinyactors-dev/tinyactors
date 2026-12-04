@@ -4,6 +4,7 @@
 #include "docs.h"
 
 int ta_python_event_init_type(PyObject *module, ta_python_module_state *state);
+int ta_python_view_init_type(PyObject *module, ta_python_module_state *state);
 
 /* The MCP tool catalog of the core this module was built with
  * (tinyactors-core/mcp/tools.json, embedded by the build). */
@@ -54,7 +55,7 @@ ta_python_module_state *ta_python_state_of_type(PyTypeObject *type) {
     apply(migrated_type) apply(invocation_type)                                                                \
     apply(event_type) apply(support) apply(error) apply(compile_error) apply(resolve_error) apply(diagnostic)    \
     apply(builtins) apply(attach) apply(check_file) apply(settlers) apply(event_kinds) apply(event_key) apply(time_ns) apply(coroutine_function) \
-    apply(actor_type) apply(host_config) apply(host_actors) apply(datamodels_of)
+    apply(actor_type) apply(host_config) apply(host_actors) apply(datamodels_of) apply(modules_of) apply(chart_refusal) apply(view_type)
 
 static int ta_python_module_traverse(PyObject *module, visitproc visit, void *arg) {
     ta_python_module_state *state = PyModule_GetState(module);
@@ -89,7 +90,7 @@ static int ta_python_module_exec(PyObject *module) {
         ta_python_value_types_init(module) < 0 || ta_python_support_init(module, state) < 0 ||
         ta_python_host_init_type(module, state) < 0 || ta_python_clock_init_type(module, state) < 0 ||
         ta_python_compile_init_type(module, state) < 0 || ta_python_snapshot_init_type(module, state) < 0 || ta_python_effects_init_types(module, state) < 0 ||
-        ta_python_event_init_type(module, state) < 0)
+        ta_python_event_init_type(module, state) < 0 || ta_python_view_init_type(module, state) < 0)
         return -1;
     return 0;
 }

@@ -181,6 +181,47 @@ def datamodels_of(datamodels):
     return tuple(made)
 
 
+# The host's modules (Host(..., modules=)): what a "python" chart calls.
+def modules_of(modules):
+    """The host's modules as {name: {function name: function}}: each
+    module's public attributes that are plain functions, taken once. A name
+    a chart could not call by (not a Python name, a leading _, a builtin
+    the charts have, In) and an async def or a generator are TypeErrors."""
+    if modules is None:
+        return {}
+    if type(modules) is not dict:
+        raise TypeError("modules is a dict of name -> module, such as {\"pricing\": pricing}")
+    import inspect
+    import keyword
+    import types
+    made = {}
+    for name, module in modules.items():
+        if type(name) is not str or not name.isidentifier() or keyword.iskeyword(name) or name.startswith("_"):
+            raise TypeError("the module name %r is not a name a chart calls a module by "
+                            "(a Python name with no leading _)" % (name,))
+        if name in BUILTINS or name == "In":
+            raise TypeError("the module name %r is a name charts have already (a builtin or In)" % name)
+        functions = {}
+        for attribute in dir(module):
+            if attribute.startswith("_"):
+                continue
+            value = getattr(module, attribute, None)
+            if not isinstance(value, types.FunctionType):
+                continue
+            if inspect.iscoroutinefunction(value) or inspect.isgeneratorfunction(value) or inspect.isasyncgenfunction(value):
+                raise TypeError("%s.%s is an async def or a generator: a module's functions are plain "
+                                "functions, which return before the chart goes on" % (name, attribute))
+            functions[attribute] = value
+        made[name] = functions
+    return made
+
+
+class ChartRefusal(Exception):
+    """attach refuses a chart: its text is what chart_attach writes into
+    core's error buffer, so adding the image raises UnsupportedError with
+    it."""
+
+
 # ---- actors ------------------------------------------------------------------
 
 class Actor:
@@ -539,6 +580,9 @@ SYSTEM = ("_sessionid", "_name", "_ioprocessors")
 # The hidden parameter every compiled function takes: the session.
 SESSION = "_ta_s"
 VALUE = "_ta_v"
+# The C function a module call is rewritten to: _ta_call(session, module,
+# function, *arguments) (expressions.c).
+CALL = "_ta_call"
 
 _EXPRESSIONS = (ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare,
                 ast.IfExp, ast.Subscript, ast.Slice, ast.ListComp, ast.SetComp, ast.DictComp,
@@ -561,10 +605,11 @@ class Rewrite:
     becomes `_ta_s.tries < 3`. A refusal is a SyntaxError at the node,
     with the document's line (`line` is where the source starts)."""
 
-    def __init__(self, names, file, line):
+    def __init__(self, names, file, line, modules=()):
         self.names = names  # the session's: <data> ids, _event, methods
         self.file = file
         self.line = line
+        self.modules = modules  # the host's modules' names
         self.system = set()  # the system variables the source reads
         self.methods = set()  # the chart's methods: names, not locations
 
@@ -580,14 +625,41 @@ class Rewrite:
     def session(self, node, name, context):
         return ast.copy_location(ast.Attribute(ast.copy_location(ast.Name(SESSION, ast.Load()), node), name, context), node)
 
+    # a name that is no variable, system variable, builtin or In: what
+    # `name.f(...)` calls a module by (a module the host lacks is the
+    # call's error.execution, naming it)
+    def module(self, name, local):
+        return (name not in local and name not in self.names and name not in SYSTEM and name != "In"
+                and name not in BUILTINS and not name.startswith("_"))
+
+    # pricing.total(order) -> _ta_call(_ta_s, "pricing", "total", order)
+    def module_call(self, node, local):
+        function = node.func.attr
+        if function.startswith("_"):
+            self.refuse(node.func, "%s.%s is not a function a chart may call: a module's functions have no leading _"
+                        % (node.func.value.id, function))
+        arguments = [ast.copy_location(ast.Name(SESSION, ast.Load()), node),
+                     ast.copy_location(ast.Constant(node.func.value.id), node),
+                     ast.copy_location(ast.Constant(function), node)]
+        arguments += [self.expression(argument, local) for argument in node.args]
+        for keyword in node.keywords:
+            self.check(keyword)
+            keyword.value = self.expression(keyword.value, local)
+        return ast.copy_location(ast.Call(ast.copy_location(ast.Name(CALL, ast.Load()), node), arguments, node.keywords), node)
+
     # expressions, in the scope `local` (names bound in a def or comprehension)
     def expression(self, node, local):
         self.check(node)
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
+                and self.module(node.func.value.id, local)):
+            return self.module_call(node, local)
         if isinstance(node, ast.Name):
             if node.id in local:
                 return node
             if node.id.startswith("_ta_"):
                 self.refuse(node, "the name %s is reserved" % node.id)
+            if node.id in self.modules:
+                self.refuse(node, "the module %s is called, %s.f(...), never used as a value" % (node.id, node.id))
             if node.id in self.names or node.id in SYSTEM:
                 if node.id in SYSTEM:
                     self.system.add(node.id)
@@ -640,6 +712,8 @@ class Rewrite:
                 return node
             if node.id in SYSTEM or node.id == "_event":
                 self.refuse(node, "the system variable %s is read-only" % node.id)
+            if node.id in self.modules:
+                self.refuse(node, "%s is the host's module, which a chart does not assign" % node.id)
             if node.id in self.names and not node.id in self.methods:
                 return self.session(node, node.id, ast.Store())
             if in_def and not node.id.startswith("_ta_"):
@@ -778,7 +852,7 @@ def _declared_by(body, names):
     return names
 
 
-def attach(name, data, expressions, namespace, file):
+def attach(name, data, expressions, namespace, file, modules):
     """A chart's class and its compiled expressions. `data` holds the
     <data> ids, `expressions` (kind, source, line) per expression id.
     Returns (class, functions, system, variables): functions[e] is a
@@ -789,9 +863,11 @@ def attach(name, data, expressions, namespace, file):
     variables: the <data> ids, then the names a <foreach> item or index
     or a <script> outside its defs binds, which the chart declares too
     (SCXML 4.6, and as a module's top level does)."""
+    modules = modules or {}
     for identifier in data:
         if not identifier.isidentifier() or identifier.startswith("_"):
-            raise SyntaxError("the <data> id %r is not a Python name the chart may declare" % identifier)
+            raise ChartRefusal("chart `%s` (%s) declares <data id=\"%s\">, which is not a Python name a chart may "
+                               "declare" % (name, file, identifier))
     methods = {}
     scripts = []
     for index, (kind, source, line) in enumerate(expressions):
@@ -814,20 +890,24 @@ def attach(name, data, expressions, namespace, file):
     declared = {identifier for identifier in declared - set(data) - set(methods)
                 if not identifier.startswith("_")}
     variables = tuple(data) + tuple(sorted(declared))
+    for variable in variables:
+        if variable in modules:
+            raise ChartRefusal("chart `%s` (%s) declares `%s`, the name of the host's module `%s`: rename the "
+                               "variable or the module" % (name, file, variable, variable))
     names = set(variables) | {"_event"} | set(methods)
     system = set()
     compiled_methods = {}
     for method_name, node in methods.items():
         if method_name in variables or method_name in SYSTEM or method_name.startswith("_"):
             raise SyntaxError("the def %s has the name of a variable" % method_name)
-        rewrite = Rewrite(names, file, 1)
+        rewrite = Rewrite(names, file, 1, modules)
         rewrite.methods = set(methods)
         compiled_methods[method_name] = _function_from_def(rewrite.method(node), namespace, file)
         system |= rewrite.system
     functions = []
     script_trees = dict(scripts)
     for index, (kind, source, line) in enumerate(expressions):
-        rewrite = Rewrite(names, file, 1 if kind in SCRIPTS else line)
+        rewrite = Rewrite(names, file, 1 if kind in SCRIPTS else line, modules)
         rewrite.methods = set(methods)
         try:
             if kind in SCRIPTS:
@@ -853,7 +933,7 @@ def attach(name, data, expressions, namespace, file):
         except Exception as error:  # refused, or not compiled: error.execution when evaluated
             functions.append(error)
     slots = variables + ("_event", "_ta_sys")
-    body = {"__slots__": slots, "__module__": "tinyactors.charts"}
+    body = {"__slots__": slots, "__module__": "tinyactors.charts", "_ta_declared": frozenset(variables)}
     body["_sessionid"] = property(lambda session: session._ta_sys[0])
     body["_name"] = property(lambda session: session._ta_sys[1])
     body["_ioprocessors"] = property(lambda session: session._ta_sys[2])
