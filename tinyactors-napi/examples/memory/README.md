@@ -80,6 +80,27 @@ million). 4,000,000 was not run: it does not fit in the machine's 8 GiB. The oth
 columns are the same on node and bun, and vary by at most a byte
 between counts from 100,000 up.
 
+A second run the same day on the same machine raised quickjs's heap to
+6 GiB (`--quickjs-memory-limit 6442450944`) for the `"ecmascript"` rows
+at a million and two million, and every row fit. The process column of
+that run:
+
+| runtime, row | 1,000,000 | 2,000,000 |
+|---|---|---|
+| node, actor, started | 1100 B | 1098 B |
+| node, actor, after an event | 1698 B | 1696 B |
+| node, actor, hibernated | 93 B | 87 B |
+| node, message waiting | 309 B | 307 B |
+| node, delayed send pending | 358 B | 356 B |
+| bun, actor, started | 1101 B | 1100 B |
+| bun, actor, after an event | 1706 B | 1704 B |
+| bun, actor, hibernated | 97 B | 89 B |
+| bun, message waiting | 317 B | 310 B |
+| bun, delayed send pending | 362 B | 358 B |
+
+Its other columns are the first run's, and an actor after an event
+accounts for 1372 B: core 196 B and quickjs 1176 B.
+
 ## What the columns mean
 
 Each column but process comes from a count that is exact: the core's
@@ -187,6 +208,17 @@ nothing else running (2026-12-04; ta-bench on exe.dev: AMD EPYC 9554P,
 for runtime in node bun; do
   $runtime examples/memory/main.mjs --counts 10000,100000,1000000,2000000 \
     --csv examples/memory/results/2026-12-04.csv
+done
+```
+
+[`results/2026-12-04-quickjs-6gib.csv`](results/2026-12-04-quickjs-6gib.csv)
+holds the second run, with quickjs's heap at 6 GiB, on the same machine:
+
+```sh
+for runtime in node bun; do
+  $runtime examples/memory/main.mjs --datamodel ecmascript \
+    --counts 1000000,2000000 --quickjs-memory-limit 6442450944 \
+    --csv examples/memory/results/2026-12-04-quickjs-6gib.csv
 done
 ```
 

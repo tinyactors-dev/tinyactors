@@ -122,7 +122,7 @@ host.close();
     <table src="../../../tinyactors-napi/docs/guide/capacity.md" section="What an actor costs" index="1">
       <caption>What the process holds more for each thing, at a million. Measured 2026-12-04 on ta-bench at exe.dev, an AMD EPYC 9554P with 2 CPUs and 8 GiB, Linux 6.12.115; Node.js 22.23.5 and Bun 1.4.1, <code>@tinyactors/node</code> 0.5.0. A counter chart with one <code>&lt;data&gt;</code>, messages of <code>{"text": "hello"}</code>, tracing on, quickjs's heap at its default 1 GiB; the hibernated column keeps at most 1000 actors resident and the rest in a store.</caption>
     </table>
-    <p>On Node.js a started actor takes 526 B of the process at a million, and a hibernated one 119 B. On <code>"ecmascript"</code>, a million actors after an event did not fit in quickjs's default 1 GiB heap.</p>
+    <p>On Node.js a started actor takes 526 B of the process at a million, and a hibernated one 119 B. On <code>"ecmascript"</code>, a million actors after an event did not fit in quickjs's default 1 GiB heap. With the heap raised to 6 GiB, a second run on the same machine fit: 1698 B per actor after an event on Node.js, 1706 B on Bun.</p>
     <p>The core's region and quickjs's heap account for part of it, the same on Node.js and Bun. On the <code>"node"</code> datamodel most of the rest is the JavaScript engine's heap.</p>
     <table src="../../../tinyactors-napi/docs/guide/capacity.md" section="What an actor costs" index="2">
       <caption>What the core's reservation, the host's other allocations and quickjs's heap account for, at a million, the same run.</caption>
@@ -138,7 +138,7 @@ host.close();
       <item><term>A hibernated actor</term><text>uses 81 B of records in the region, and its blob is in your store: 154 B on the <code>"node"</code> datamodel and 184 B on <code>"ecmascript"</code>, for this chart.</text></item>
       <item><term>A message</term><text>costs 106 B in the region (57 B with tracing off) and its data in the datamodel.</text></item>
       <item><term>A delayed send</term><text>holds its message until it falls due: 151 B in the region (102 B with tracing off).</text></item>
-      <item><term>On quickjs</term><text>the engine keeps every actor's variables in its own heap, bounded by <code>datamodels.ecmascript.memoryLimit</code>, 1 GiB unless the host sets another. A million resident actors after an event need about 1.2 GB of it, more than the run above allowed: raise the limit for such a population (<link to="guide-quickjs" section="the-limits">the quickjs sandbox</link>).</text></item>
+      <item><term>On quickjs</term><text>the engine keeps every actor's variables in its own heap, bounded by <code>datamodels.ecmascript.memoryLimit</code>, 1 GiB unless the host sets another. A million resident actors after an event need about 1.2 GB of it, more than the default allows: raise the limit for such a population (<link to="guide-quickjs" section="the-limits">the quickjs sandbox</link>).</text></item>
     </list>
     <p>What a <code>node</code> chart's scripts declare adds nothing per actor: a script's declarations are its run's own (<link to="guide-charts" section="scripts">Writing charts</link>).</p>
   </section>

@@ -172,7 +172,13 @@ engine's heap, which only the process column sees.
 
 The cells marked failed are quickjs's heap at its default 1 GiB: a
 million actors after an event need about 1.2 GB of it (1372 B each are
-accounted at 100,000, 1177 B of them quickjs's). The fixed costs of a
+accounted at 100,000, 1177 B of them quickjs's). A second run the same
+day on the same machine, with the heap raised to 6 GiB
+(`datamodels.ecmascript.memoryLimit`), fit: an actor after an event accounts for
+1372 B (1176 B of them quickjs's) at a million and at two million, and
+the process holds 1698 B more for it on node and 1706 B on bun at a
+million, 1696 B and 1704 B at two million. Size quickjs's heap for the
+population: about 1.2 KB an actor of this chart after an event. The fixed costs of a
 host and of the engine spread over the population, so an actor costs
 less of the process in a larger one. Node on the `"node"` datamodel:
 
@@ -203,7 +209,7 @@ part, is in
 - **quickjs** keeps every actor's variables in its own heap, bounded by
   `datamodels.ecmascript.memoryLimit`, 1 GiB unless the host sets
   another. A million resident actors after an event need about 1.2 GB
-  of it, more than the run above allowed: raise `memoryLimit` for such a
+  of it, more than the default allows: raise `memoryLimit` for such a
   population ([the quickjs sandbox](quickjs.md#the-limits)).
 
 What a `"node"` chart's scripts declare adds nothing per actor: a
