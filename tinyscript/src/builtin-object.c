@@ -9,9 +9,13 @@ bool ta_borrowed_tag(ta_tinyscript_executor *state, ta_binary64 receiver)
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *storage = (ta_buffer){arena->data + arena->used, arena->capacity - arena->used, 0};
     ta_writer writer = {storage, false};
-    if (!ta_write_object_tag(state, receiver, &writer)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (;;) {
+        if (!ta_write_object_tag(state, receiver, &writer)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!writer.failed || !ta_heap_room_grow(arena, storage)) break;
+        writer.failed = false;
+    }
     if (writer.failed || storage->length / 2 > INT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    arena->used += storage->length;
+    ta_heap_room_keep(arena, storage);
     storage->capacity = storage->length;
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}})) return false;
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));

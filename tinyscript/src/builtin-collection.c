@@ -117,13 +117,21 @@ static bool ta_array_into_table(ta_tinyscript_executor *state, ta_ordered_table 
     /* Borrow scratch space at the far end of the invocation arena. */
     ta_arena *arena = ta_heap_arena(state);
     size_t capacity = arena->capacity;
-    if (inherited > UINT32_MAX - own || own + inherited > (capacity - arena->used) / sizeof(uint32_t))
+    if (inherited > UINT32_MAX - own || own + inherited > ta_arena_room(arena) / sizeof(uint32_t))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    uintptr_t end = (uintptr_t)(arena->data + capacity - (own + inherited) * sizeof(uint32_t));
-    end -= end % _Alignof(uint32_t);
-    if (end < (uintptr_t)(arena->data + arena->used)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    uint32_t *indices = (uint32_t *)end;
-    arena->capacity = end - (uintptr_t)arena->data;
+    size_t bytes = (own + inherited) * sizeof(uint32_t);
+    uint32_t *indices;
+    bool at_top = bytes + _Alignof(uint32_t) <= capacity - arena->used;
+    if (at_top) {
+        uintptr_t end = (uintptr_t)(arena->data + capacity - bytes);
+        end -= end % _Alignof(uint32_t);
+        indices = (uint32_t *)end;
+        arena->capacity = end - (uintptr_t)arena->data;
+    } else {
+        /* Beyond the gap: from the overflow path, kept until the next collection. */
+        indices = ta_allocate(arena, bytes, _Alignof(uint32_t));
+        if (!indices) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
     uint32_t count = inherited ? (uint32_t)ta_inherited_array_indices(state, array, first, indices) : 0;
     if (!elements->dense) for (uint32_t i = 0; i < elements->used; ++i) {
         const ta_key *key = &elements->entries[i].key;
@@ -146,7 +154,7 @@ static bool ta_array_into_table(ta_tinyscript_executor *state, ta_ordered_table 
         next = index + 1;
     }
     if (ok && next < array->length) ok = ta_table_consume(state, table, hole);
-    arena->capacity = capacity;
+    if (at_top) arena->capacity = capacity;
     return ok;
 }
 

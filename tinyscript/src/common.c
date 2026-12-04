@@ -21,6 +21,21 @@ void *ta_allocate(ta_arena *arena, size_t count, size_t alignment)
     return ta_allocate_beyond(arena, count);
 }
 
+bool ta_heap_room_grow(ta_arena *arena, ta_buffer *room)
+{
+    if (!arena->spill || room->capacity > SIZE_MAX / 4) return false;
+    size_t bytes = room->capacity * 2 > 4096 ? room->capacity * 2 : 4096;
+    uint8_t *data = ta_spill_allocate(arena, bytes, 8);
+    if (!data) return false;
+    *room = (ta_buffer){data, bytes, 0};
+    return true;
+}
+
+void ta_heap_room_keep(ta_arena *arena, const ta_buffer *room)
+{
+    if (room->data == arena->data + arena->used) arena->used += room->length;
+}
+
 void ta_copy(void *destination, const void *source, size_t length)
 {
     uint8_t *output = destination;

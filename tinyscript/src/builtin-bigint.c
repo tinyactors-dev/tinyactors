@@ -77,8 +77,8 @@ bool ta_bigint_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 re
     ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *storage = (ta_buffer){ta_heap_arena(state)->data + ta_heap_arena(state)->used, ta_heap_arena(state)->capacity - ta_heap_arena(state)->used, 0};
-    if (!ta_bigint_format(ta_bigint_at(state, ta_unpack_scalar(receiver)), radix, storage, true))
-        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    while (!ta_bigint_format(ta_bigint_at(state, ta_unpack_scalar(receiver)), radix, storage, true))
+        if (!ta_heap_room_grow(ta_heap_arena(state), storage)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_finish_string(state, storage, before) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 
