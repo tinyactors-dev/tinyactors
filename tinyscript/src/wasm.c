@@ -5364,6 +5364,30 @@ static bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrins
     return true;
 }
 
+/* SetFunctionName consumes the evaluated property key once. In particular
+ * a computed Symbol with no description yields an empty function name. */
+static bool ta_name_new_function(ta_tinyscript_invocation *state, ta_binary64 function, ta_binary64 key)
+{
+    if (!ta_function_properties(state, &function)) return false;
+    ta_binary64 name = key;
+    if (ta_tag_kind(key.bits) == TA_SYMBOL) {
+        ta_symbol symbol;
+        if (!ta_read_symbol(state, ta_unpack_scalar(key), &symbol)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        name = ta_pack_value(TA_STRING, (double)INT32_MIN);
+        if (ta_tag_kind(symbol.description) != TA_VOID) {
+            uint32_t first = state->value_count;
+            if (!ta_push(state, (double)INT32_MIN + 1 + '[') ||
+                !ta_push(state, ta_unpack_scalar((ta_binary64){.bits = symbol.description})) ||
+                !ta_push(state, (double)INT32_MIN + 1 + ']') || !ta_join_text_parts(state, first)) return false;
+            name = state->values[--state->value_count];
+        }
+    } else if (ta_tag_kind(key.bits) != TA_STRING) {
+        if (!ta_value_string(state, key)) return false;
+        name = ta_pack_value(TA_STRING, ta_pop(state));
+    }
+    return ta_hidden_field(state, ta_record_at(state, (uint32_t)function.bits), ta_fixed_key(TA_FIELD_NAME), name);
+}
+
 static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_OBJECT_ROOT || intrinsic == TA_INTRINSIC_OBJECT_LITERAL || intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD) {
@@ -5395,6 +5419,7 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
             if (!ta_change_parent(state, ta_record_ref(record), value)) return false;
         } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     } else {
+        if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, name)) return false;
         ta_map_pair pair = {.value = value.bits};
         if (!ta_property_key(state, name, &pair.key)) return false;
         if (!ta_put_data_field(state, record, &pair)) return false;
@@ -7830,7 +7855,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_MATH_ORIGINAL) return ta_math_original(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
-                if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED || intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_SHAPE_READ || intrinsic == TA_INTRINSIC_OBJECT_READ_FIELD || intrinsic == TA_INTRINSIC_VALUE_READ_FIELD) {
                     bool hinted = intrinsic == TA_INTRINSIC_SHAPE_READ;

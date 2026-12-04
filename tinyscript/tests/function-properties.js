@@ -17,7 +17,7 @@ export function main() {
     if (Object.hasOwn(arr,"prototype") || Object.hasOwn(obj.method,"prototype") || arr.length !== 1) return 7;
     try { a.length = 99; return 8; } catch (e) { if (e.name !== "TypeError") return 9; }
     try { a.name = "new"; return 10; } catch (e) { if (e.name !== "TypeError") return 11; }
-    return 0;
+    return names();
 }
 
 export function retained() {
@@ -31,3 +31,22 @@ export function surviving(proto) {
            top.tag === "static" ? 1 : 0;
 }
 export function staticOnly() { return top.tag === "static" ? 1 : 0; }
+export function names() {
+    const arrow = (x => x);
+    let binding;
+    binding = function () {return binding;};
+    const original = binding;
+    binding = 4;
+    if (arrow.name !== "arrow" || original.name !== "binding" || original() !== 4) return 1;
+    const obj = {entry: ()=>0, listen(){}, "sp ace": function(){}, 123(){}};
+    if (obj.entry.name !== "entry" || obj.listen.name !== "listen" || obj["sp ace"].name !== "sp ace" || obj[123].name !== "123") return 2;
+    const symbol = Symbol("connected"), empty = Symbol(""), noDescription = Symbol();
+    let calls = 0;
+    function next() { ++calls; return symbol; }
+    const dynamic = {[next()](x){ return x; }, [empty]: (function(){}), [noDescription]: x=>x, ["other"]:function Explicit(){}};
+    if (calls !== 1 || dynamic[symbol].name !== "[connected]" || dynamic[empty].name !== "[]" ||
+        dynamic[noDescription].name !== "" || dynamic.other.name !== "Explicit") return 3;
+    const anonymous = true ? (()=>1) : (()=>0);
+    obj.field = function(){};
+    return anonymous.name === "" && obj.field.name === "" ? 0 : 4;
+}

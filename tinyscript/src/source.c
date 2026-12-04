@@ -233,6 +233,51 @@ static bool ta_typescript_source(const ta_tinyscript_source *source)
     return n >= 3 && ta_equal((ta_bytes){source->name.data + n - 3, 3}, ta_text(".ts"));
 }
 
+/* Use the owning syntax node to distinguish named evaluation from an
+ * anonymous function nested in a conditional, comma expression or call. */
+static uint32_t ta_inferred_name(tinyparse_tree_cursor_storage storage, const tinyparse_tree *tree,
+                                 const ta_tokens *tokens, bool method)
+{
+    tinyparse_tree_cursor *cur = (tinyparse_tree_cursor *)&storage;
+    const char *key;
+    if (method) {
+        /* The caller stands on the formal parameters. Method names precede
+         * these, including computed names evaluated in the enclosing scope. */
+        while (tinyparse_tree_cursor_goto_previous_sibling(cur)) {
+            tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cur));
+            if (!ta_trivia((ta_bytes){kind.pointer, kind.length})) break;
+        }
+        key = "name";
+    } else for (;;) {
+        tinyparse_string field = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_field(cur));
+        ta_bytes role = {field.pointer, field.length};
+        if (!tinyparse_tree_cursor_goto_parent(cur)) return 0;
+        tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cur));
+        ta_bytes owner = {kind.pointer, kind.length};
+        if (ta_equal(owner, ta_text("parenthesized_expression"))) continue;
+        if (ta_equal(owner, ta_text("variable_declarator")) && ta_equal(role, ta_text("value"))) key = "name";
+        else if (ta_equal(owner, ta_text("pair")) && ta_equal(role, ta_text("value"))) key = "key";
+        else if (ta_equal(owner, ta_text("assignment_expression")) && ta_equal(role, ta_text("right"))) key = "left";
+        else return 0;
+        break;
+    }
+    ta_bytes field = ta_text(key);
+    if (!tinyparse_tree_cursor_goto_first_child_by_field(cur, (tinyparse_string){field.data, (uint32_t)field.length})) return 0;
+    uint32_t begin = tinyparse_tree_cursor_start_byte(cur), end = tinyparse_tree_cursor_end_byte(cur);
+    uint32_t lo = 0, hi = tokens->count;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (tokens->tokens[mid].offset < begin) lo = mid + 1;
+        else hi = mid;
+    }
+    if (lo == tokens->count) return 0;
+    const ta_token *token = tokens->tokens + lo;
+    if (method || ta_equal(field, ta_text("key"))) {
+        if (ta_equal(token->text, ta_text("[")) || token->kind == TA_LITERAL_NUMBER) return UINT32_MAX;
+    }
+    return token->source_end == end && (token->kind == TA_WORD || token->kind == TA_LITERAL_STRING) ? lo + 1 : 0;
+}
+
 static bool ta_scan_one(ta_scan_operation operation)
 {
     ta_compilation *compilation = operation.compilation;
@@ -254,7 +299,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     uint8_t lexical = TA_LEXICAL_NONE;
     uint32_t declarator_end = 0, statement_end = 0, case_colon = 0;
     uint8_t try_clauses = 0;
-    uint32_t depth = 0, function_end = 0;
+    uint32_t depth = 0, function_end = 0, inferred_name = 0;
     uint8_t form = TA_FORM_NONE, type_fact = TA_TS_NONE;
     uint32_t type_start = 0, type_end = 0;
     bool has_types = false;
@@ -303,6 +348,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (tinyparse_tree_cursor_goto_parent(owner)) {
                 tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
                 if (ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text("method_definition"))) {
+                    inferred_name = ta_inferred_name(storage, tree, output, true);
                     form = TA_FORM_METHOD;
                     function_end = tinyparse_tree_cursor_end_byte(owner);
                 }
@@ -380,6 +426,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             } while (tinyparse_tree_cursor_goto_next_sibling(child));
         }
         if (node) {
+            inferred_name = node == TA_FORM_DECLARATION ? 0 : ta_inferred_name(storage, tree, output, false);
             form = node;
             function_end = tinyparse_tree_cursor_end_byte(cursor);
         }
@@ -397,7 +444,7 @@ static bool ta_scan_one(ta_scan_operation operation)
                 .kind = ta_name_terminal(name) ? TA_WORD : ta_token_kind(name, bytes),
                 .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
-                .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
+                .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
             if (type_fact && start == type_start) {
                 has_types = has_types || type_fact == TA_TS_DECLARATION;
                 token->type_fact = type_fact;
@@ -428,7 +475,7 @@ static bool ta_scan_one(ta_scan_operation operation)
                 }
             }
             form = TA_FORM_NONE;
-            function_end = 0;
+            function_end = inferred_name = 0;
             ++output->count;
         }
         while (!tinyparse_tree_cursor_goto_next_sibling(cursor)) {

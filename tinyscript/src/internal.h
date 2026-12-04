@@ -107,6 +107,7 @@ typedef struct {
     uint32_t declarator_end; /* Exclusive end of a parsed variable declarator. */
     uint32_t type_end; /* Exclusive end of a TypeScript node starting at this token. */
     uint8_t type_fact;
+    uint32_t inferred_name; /* One-based token index; UINT32_MAX means a runtime key. */
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
     uint8_t lexical; /* Kind on the first token of each lexical declarator. */
@@ -169,7 +170,7 @@ typedef struct {
     bool generator;
     bool script;
     uint8_t callable_kind, source_arity;
-    uint32_t name_offset;
+    uint32_t name_offset, inferred_name;
     ta_bytes code;
 } ta_function;
 

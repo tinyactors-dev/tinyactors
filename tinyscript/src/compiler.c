@@ -824,6 +824,7 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
 static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
 {
     ta_token head = ta_peek(reader);
+    fn->source.inferred_name = head.inferred_name;
     fn->arrow = head.form == TA_FORM_ARROW;
     fn->source.callable_kind = fn->arrow || head.form == TA_FORM_METHOD ? TA_JS_CALLABLE : TA_JS_CONSTRUCTOR;
     fn->declaration = head.form == TA_FORM_DECLARATION;
@@ -3907,7 +3908,19 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
     return true;
 }
 
-enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };
+enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_NAMED_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };
+
+static bool ta_needs_key_name(const ta_reader *reader, const ta_body *body)
+{
+    uint32_t i = reader->position;
+    while (i < reader->source->count) {
+        ta_token token = reader->source->tokens[i++];
+        if (token.closure)
+            return token.inferred_name == UINT32_MAX && !body->program->closures[token.closure - 1]->source.name.length;
+        if (!ta_is(token, "(")) break;
+    }
+    return false;
+}
 
 /* The object and key stay on the WASM stack while the value is evaluated.
  * Reusing an expression marker for each member bounds workspace by nesting. */
@@ -3960,7 +3973,7 @@ static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *exp
     }
     if (proto && marker->saved_slot) return ta_error(reader, "duplicate object literal prototype");
     if (proto) marker->saved_slot = 1;
-    marker->opcode = proto ? TA_LITERAL_PROTO : TA_LITERAL_VALUE;
+    marker->opcode = proto ? TA_LITERAL_PROTO : ta_needs_key_name(reader, body) ? TA_LITERAL_NAMED_VALUE : TA_LITERAL_VALUE;
     return true;
 }
 
@@ -3973,10 +3986,11 @@ static bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression
     if (marker->opcode == TA_COMPUTED_NAME) {
         if (!ta_expect(reader, "]") || (ta_peek(reader).form != TA_FORM_METHOD && !ta_expect(reader, ":"))) return false;
         if (ta_object_type(type) || type == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_NAME);
-        marker->opcode = TA_LITERAL_VALUE;
+        marker->opcode = ta_needs_key_name(reader, body) ? TA_LITERAL_NAMED_VALUE : TA_LITERAL_VALUE;
     } else {
         uint8_t init = !marker->has_object ? TA_INTRINSIC_OBJECT_FROM_FIELD :
             marker->opcode == TA_LITERAL_PROTO ? TA_INTRINSIC_OBJECT_LITERAL_PROTO : TA_INTRINSIC_OBJECT_DEFINE;
+        if (marker->opcode == TA_LITERAL_NAMED_VALUE) init = TA_INTRINSIC_OBJECT_DEFINE_NAMED;
         if (marker->opcode == TA_LITERAL_SPREAD) init = TA_INTRINSIC_OBJECT_SPREAD;
         ta_call_intrinsic(body, init);
         marker->has_object = true;
@@ -6214,8 +6228,10 @@ static bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_func
 {
     entry->callable_kind = source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
     entry->source_arity = (uint8_t)source->parameter_count;
-    return ta_intern_string(reader, body, (ta_token){.kind = TA_WORD, .text = source->name},
-                            &entry->name_offset, NULL);
+    ta_token name = {.kind = TA_WORD, .text = source->name};
+    if (!name.text.length && source->inferred_name && source->inferred_name != UINT32_MAX)
+        name = body->program->sources[source->source].tokens[source->inferred_name - 1];
+    return ta_intern_string(reader, body, name, &entry->name_offset, NULL);
 }
 
 static uint32_t ta_frame_local(ta_function *fn, uint8_t type)
