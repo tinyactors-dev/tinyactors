@@ -533,3 +533,16 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
     }
     return !input.failed && input.position == input.bytes.length;
 }
+
+ta_bytes ta_module_data(const ta_tinyscript_invocation *state)
+{
+    return state->module->data;
+}
+
+/* The slot names a guest function (ta_guest_function_reference, ta_function_target). */
+ta_guest_function ta_module_function(const ta_tinyscript_invocation *state, uint32_t slot)
+{
+    const ta_prepared_function *function = &state->module->functions[state->module->tables[0].slots[slot] - 1];
+    return (ta_guest_function){.callable_kind = function->callable_kind, .source_arity = function->source_arity,
+        .name_offset = function->name_offset};
+}

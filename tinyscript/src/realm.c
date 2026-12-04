@@ -52,7 +52,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
     state->hot.objects = (ta_object *)(end - padding);
     state->collect_below = module->explicit_abi ? state->hot.managed.capacity / 2 : 0;
     for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) state->hot.image_keys[i].name = -1;
-    state->input = input.data ? input : ta_text("undefined");
+    state->input = input.data ? input : (ta_bytes){(const uint8_t *)"undefined", sizeof "undefined" - 1};
     state->workspace_end = (uint8_t *)state->hot.objects;
     if (!ta_grow_memory(state, module->pages)) return TA_TINYSCRIPT_LIMIT;
     if (module->memory_writable) {
@@ -941,4 +941,14 @@ ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *invocation,
             TA_TINYSCRIPT_DONE : TA_TINYSCRIPT_THROWN;
     }
     return TA_TINYSCRIPT_OK;
+}
+
+/* Keeps a weak target alive until the end of the current job (WeakRef's KeepDuringJob). */
+void ta_keep_alive(ta_tinyscript_invocation *state, ta_binary64 target)
+{
+    uint32_t id = ta_weak_id(ta_tag_kind(target.bits), (int32_t)(uint32_t)target.bits);
+    if (id && !state->hot.objects[-(ptrdiff_t)id].kept_next) {
+        state->hot.objects[-(ptrdiff_t)id].kept_next = state->kept_head ? state->kept_head : UINT32_MAX;
+        state->kept_head = id;
+    }
 }

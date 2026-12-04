@@ -664,3 +664,37 @@ bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
     ta_invalidate_fields(state);
     return ta_push(state, ref);
 }
+
+ta_ordered_table *ta_symbol_registry(ta_tinyscript_invocation *state)
+{
+    if (!state->symbols) {
+        state->symbols = ta_allocate(&state->hot.managed, sizeof *state->symbols, _Alignof(ta_ordered_table));
+        if (!state->symbols) {
+            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            return NULL;
+        }
+        *state->symbols = (ta_ordered_table){.mapped = true};
+    }
+    return state->symbols;
+}
+
+bool *ta_native_nonextensible(ta_tinyscript_invocation *state, uint32_t native)
+{
+    return &state->native_nonextensible[native];
+}
+
+/* The layout of { value, done }, made once and kept until a collection forgets it. */
+const ta_record_shape *ta_iterator_result_layout(ta_tinyscript_invocation *state)
+{
+    if (!state->iterator_result_layout) {
+        ta_key value = ta_fixed_key(TA_FIELD_VALUE), done = ta_fixed_key(TA_FIELD_DONE);
+        const ta_record_shape *shape = ta_extend_shape(state, NULL, &value);
+        if (shape) shape = ta_extend_shape(state, shape, &done);
+        if (!shape) {
+            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            return NULL;
+        }
+        state->iterator_result_layout = shape->identity;
+    }
+    return ta_handle_slot(state, state->iterator_result_layout)->value.shape;
+}

@@ -292,14 +292,12 @@ typedef struct { ta_own_source own; ta_property_order order; } ta_json_object_me
 typedef struct { uint8_t callable_kind, source_arity; uint32_t name_offset; } ta_guest_function;
 
 /* The heap and the image (object.c, prepare.c, realm.c). */
-ta_record *ta_writable_record(ta_tinyscript_invocation *state, double ref);
-ta_array *ta_writable_array(ta_tinyscript_invocation *state, double ref);
 ta_ordered_table *ta_symbol_registry(ta_tinyscript_invocation *state);
 bool *ta_native_nonextensible(ta_tinyscript_invocation *state, uint32_t native);
 const ta_record_shape *ta_iterator_result_layout(ta_tinyscript_invocation *state);
 void ta_keep_alive(ta_tinyscript_invocation *state, ta_binary64 target);
-ta_bytes ta_image_data(const ta_tinyscript_invocation *state);
-ta_guest_function ta_image_function(const ta_tinyscript_invocation *state, uint32_t slot);
+ta_bytes ta_module_data(const ta_tinyscript_invocation *state);
+ta_guest_function ta_module_function(const ta_tinyscript_invocation *state, uint32_t slot);
 ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_invocation *state, uint8_t expected,
                                             const ta_tinyscript_value *value);
 
@@ -357,6 +355,7 @@ bool ta_readonly_property(const ta_tinyscript_invocation *state, ta_binary64 rec
 bool ta_property_access_plan(ta_tinyscript_invocation *state, uint32_t intrinsic,
                                     const ta_binary64 *actual, ta_accessor_call *call);
 bool ta_get_primitive_prototype(ta_tinyscript_invocation *state, uint8_t owner);
+bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrinsic);
 
 /* own-property.c */
 bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_own_source *source);
@@ -697,6 +696,18 @@ static inline ta_array *ta_array_at(const ta_tinyscript_invocation *state, doubl
 {
     const ta_object *slot = ta_object_at(state, ref, TA_OBJECT_ARRAY);
     return slot ? slot->value.array : NULL;
+}
+
+/* A record or array to change: today the payload itself. Under copy on write an intrinsic of the
+ * image's read-only heap is first copied into the session's heap, which may fail with LIMIT. */
+static inline ta_record *ta_writable_record(ta_tinyscript_invocation *state, double ref)
+{
+    return ta_record_at(state, ref);
+}
+
+static inline ta_array *ta_writable_array(ta_tinyscript_invocation *state, double ref)
+{
+    return ta_array_at(state, ref);
 }
 
 static inline ta_key ta_index_key(double index)
