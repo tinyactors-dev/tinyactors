@@ -1,0 +1,1209 @@
+import {
+  setup,
+  type AnyActorLogic,
+  type AnyStateMachine,
+  type AnySetupConfig,
+  type AsyncActorLogic,
+  type EventObject,
+  type MachineContext,
+  type MetaObject,
+  type NonReducibleUnknown,
+  type SetupReturnFromConfig,
+  type SetupStateSchema,
+} from "xstate";
+import type {
+  AgentEventSchemaInputMap,
+  EventUnion,
+  InferInput,
+  InferOutput,
+  NormalizedEventSchemas,
+  StandardSchemaV1,
+  WithAgentInputSchema,
+} from "./types.js";
+import {
+  builtinTextActors,
+  createTextLogic,
+  ACT_ACTOR,
+  DECIDE_ACTOR,
+  type AgentModelMap,
+  type AgentModelRef,
+  type BuiltinAgentActors,
+  type TextLogic,
+  type TextLogicConfig,
+} from "./text-logic.js";
+import { createDecideActor } from "./decision.js";
+import { createActActor } from "./act.js";
+import { AgentError } from "./errors.js";
+import { isPlainObject } from "./internal/is-record.js";
+import { AGENT_USAGE_EVENT_TYPE, type AgentUsageEvent } from "./usage.js";
+import type { AgentInteractionMeta } from "./interaction.js";
+import { getAgentExecutionOptions, setAgentExecutionOptions } from "./internal/registry.js";
+import type { AgentSchemas } from "./events.js";
+import {
+  setupAgentFromConfig,
+  type AgentWorkflowConfig,
+  type FromConfigOptions,
+  type FromConfigResult,
+} from "./workflow-config.js";
+
+// ─── setupAgent ───
+
+// Narrows T to TConstraint, falling back to TConstraint itself when T doesn't already satisfy it (keeps xstate's setup() constraints happy).
+type Constrain<T, TConstraint> = T extends TConstraint ? T : TConstraint;
+
+// A context schema's validated output type, constrained to MachineContext.
+type ContextOf<TContextSchema extends StandardSchemaV1> = Constrain<
+  InferOutput<TContextSchema>,
+  MachineContext
+>;
+// An event schema map's discriminated event union, constrained to EventObject.
+type EventsOf<TEventSchemas extends AgentEventSchemaInputMap> = Constrain<
+  EventUnion<TEventSchemas>,
+  EventObject
+>;
+/**
+ * The first argument a guard or delay source receives. `context` and `event`
+ * come from the agent's own schemas, so an inline source is contextually typed
+ * and an annotated one stays assignable. XState's remaining fields (`self`,
+ * `parent`, `value`, `children`, `stateNode`) are deliberately not modeled:
+ * `setupAgent` only forwards these sources to `setup()`, which types them for
+ * real where the machine is built.
+ */
+type AgentSourceArgs<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+> = {
+  context: ContextOf<TContextSchema>;
+  event: EventsOf<TEventSchemas>;
+};
+
+/** Guard sources for `setupAgent({ guards })`, typed against the agent's own context and events. */
+type AgentGuardSources<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+> = Record<
+  string,
+  (args: AgentSourceArgs<TContextSchema, TEventSchemas>, ...params: any[]) => boolean
+>;
+
+/** Delay sources for `setupAgent({ delays })`, typed the same way as {@link AgentGuardSources}. */
+type AgentDelaySources<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+> = Record<string, number | ((args: AgentSourceArgs<TContextSchema, TEventSchemas>) => number)>;
+
+// Identity mapping over an actor map, preserving each entry's AsyncActorLogic input/output types.
+type SetupActors<TActors extends { [K in keyof TActors]: AnyActorLogic }> = {
+  [K in keyof TActors]: TActors[K] extends AsyncActorLogic<infer TOutput, infer TInput>
+    ? AsyncActorLogic<TOutput, TInput>
+    : TActors[K];
+};
+type AgentSetupActors<
+  TActors extends { [K in keyof TActors]: AnyActorLogic },
+  TEvent extends string = string,
+  TModel extends string = string,
+> = TActors & BuiltinAgentActors<TEvent, TModel>;
+
+/**
+ * The default `meta` type of an agent machine: the interaction descriptor
+ * `getInteraction` reads, keyed by the machine's own event types (the
+ * reserved `@agent.*` events excluded). A machine that declares `meta`
+ * replaces this default.
+ */
+export type AgentDefaultMeta<TEventSchemas extends AgentEventSchemaInputMap> = AgentInteractionMeta<
+  Exclude<keyof TEventSchemas & string, typeof AGENT_USAGE_EVENT_TYPE>
+>;
+
+/**
+ * A machine's full schema set — context, event payloads, machine input/
+ * output, and state/transition meta — as returned by {@link createAgentSchemas}
+ * and retained on `setupAgent(...)`'s `result.schemas` for runtime
+ * validation (e.g. by `getAcceptedEvents` to attach event payload schemas). Unlike
+ * `AgentSchemaConfig` (the input to `createAgentSchemas`), every field here
+ * is required — `events`/`input`/`output`/`meta` default to empty/unknown
+ * schemas when not supplied.
+ */
+export interface AgentSchemaPack<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>> = StandardSchemaV1<
+    Record<string, unknown>
+  >,
+  TEventSchemas extends AgentEventSchemaInputMap = AgentEventSchemaInputMap,
+  TInputSchema extends StandardSchemaV1 = StandardSchemaV1<NonReducibleUnknown>,
+  TOutputSchema extends StandardSchemaV1 = StandardSchemaV1<NonReducibleUnknown>,
+  TMetaSchema extends StandardSchemaV1 = StandardSchemaV1<AgentDefaultMeta<TEventSchemas>>,
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = Record<string, StandardSchemaV1>,
+> {
+  context: TContextSchema;
+  events: NormalizedEventSchemas<TEventSchemas>;
+  input: TInputSchema;
+  output: TOutputSchema;
+  meta: TMetaSchema;
+  /** Schemas for events the machine emits (`enq.emit(...)`), keyed by event type — they type `enq.emit` in the machine and the `on` handlers of {@link createAgentRuntime}. Optional: omitted means emitted events stay untyped. */
+  emitted?: TEmittedSchemas;
+}
+
+// Input to createAgentSchemas: only `context` is required, everything else defaults.
+type AgentSchemaConfig<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+  TInputSchema extends StandardSchemaV1,
+  TOutputSchema extends StandardSchemaV1,
+  TMetaSchema extends StandardSchemaV1,
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = Record<string, StandardSchemaV1>,
+> = {
+  context: TContextSchema;
+  events?: TEventSchemas;
+  input?: TInputSchema;
+  output?: TOutputSchema;
+  meta?: TMetaSchema;
+  emitted?: TEmittedSchemas;
+};
+
+// Schema behind the `{}` event shorthand. Besides validating, it exposes the
+// Standard Schema JSON Schema extension (`~standard.jsonSchema.input`) so model
+// adapters that convert event schemas to tool definitions (e.g. the AI SDK's
+// `asSchema`) get an empty object instead of refusing the vendor.
+const emptyEventSchema = {
+  "~standard": {
+    version: 1,
+    vendor: "statelyai-agent",
+    validate(value: unknown) {
+      return value !== null && typeof value === "object" && Object.keys(value).length === 0
+        ? { value: {} }
+        : { issues: [{ message: "Expected an empty event payload" }] };
+    },
+    jsonSchema: {
+      input: () => ({ type: "object", properties: {}, additionalProperties: false }),
+    },
+  },
+} as StandardSchemaV1<Record<string, never>>;
+
+/**
+ * The payload of the reserved `'@agent.usage'` event — {@link AgentUsageEvent}
+ * without its `type`. It is what a machine's `'@agent.usage'` handler receives
+ * alongside `type`, since event schemas describe payloads only.
+ */
+export type AgentUsageEventPayload = Omit<AgentUsageEvent, "type">;
+
+const USAGE_TOKEN_FIELDS = [
+  "inputTokens",
+  "outputTokens",
+  "totalTokens",
+  "reasoningTokens",
+  "cachedInputTokens",
+] as const;
+const USAGE_ATTRIBUTION_FIELDS = ["id", "src", "model", "name"] as const;
+const USAGE_KINDS = ["text", "decision"] as const;
+
+/**
+ * Standard Schema for the reserved `'@agent.usage'` payload. Hand-rolled (no
+ * validation-library dependency in core) and deliberately permissive about
+ * unknown fields, so a newer runtime adding an attribution field cannot fail
+ * an older machine's validation.
+ */
+const agentUsageEventSchema: StandardSchemaV1<AgentUsageEventPayload> = {
+  "~standard": {
+    version: 1,
+    vendor: "statelyai-agent",
+    validate(value: unknown) {
+      const issues: Array<{ message: string; path?: unknown[] }> = [];
+      if (!value || typeof value !== "object") {
+        return { issues: [{ message: "Expected an '@agent.usage' payload object" }] };
+      }
+      const event = value as Record<string, unknown>;
+      const usage = event.usage;
+      if (!usage || typeof usage !== "object") {
+        issues.push({ message: "Expected 'usage' to be an object", path: ["usage"] });
+      } else {
+        for (const field of USAGE_TOKEN_FIELDS) {
+          const token = (usage as Record<string, unknown>)[field];
+          if (token !== undefined && (typeof token !== "number" || !Number.isFinite(token))) {
+            issues.push({ message: `Expected a finite number`, path: ["usage", field] });
+          }
+        }
+      }
+      if (event.kind !== undefined && !USAGE_KINDS.some((kind) => kind === event.kind)) {
+        issues.push({ message: `Expected one of ${USAGE_KINDS.join(", ")}`, path: ["kind"] });
+      }
+      for (const field of USAGE_ATTRIBUTION_FIELDS) {
+        if (event[field] !== undefined && typeof event[field] !== "string") {
+          issues.push({ message: "Expected a string", path: [field] });
+        }
+      }
+      return issues.length > 0 ? { issues } : { value: event as AgentUsageEventPayload };
+    },
+  },
+};
+
+/**
+ * An authored event schema map with the reserved `'@agent.usage'` entry added —
+ * every agent machine's event union includes it, so `on: { '@agent.usage': … }`
+ * is typed (and autocompletes) without the machine declaring anything.
+ * Idempotent: re-applying it to an already-registered map is a no-op.
+ */
+export type WithAgentEvents<T extends AgentEventSchemaInputMap> = Omit<
+  T,
+  typeof AGENT_USAGE_EVENT_TYPE
+> & {
+  [AGENT_USAGE_EVENT_TYPE]: StandardSchemaV1<AgentUsageEventPayload>;
+};
+
+/** @deprecated Use {@link WithAgentEvents}. */
+export type WithAgentUsageEvent<T extends AgentEventSchemaInputMap> = WithAgentEvents<T>;
+
+/**
+ * Adds the reserved `'@agent.usage'` schema to an authored event map. A
+ * user-declared entry under that key is rejected: the `@agent.*` namespace
+ * belongs to the library (same rule as the reserved `agent.*` actor keys), and
+ * a custom payload schema would silently disagree with what the runtime
+ * delivers.
+ */
+function withAgentUsageEventSchema<T extends AgentEventSchemaInputMap>(
+  events: T | undefined,
+): WithAgentEvents<T> {
+  const declared = events?.[AGENT_USAGE_EVENT_TYPE];
+  if (declared !== undefined && declared !== agentUsageEventSchema) {
+    throw new Error(
+      `setupAgent: event type '${AGENT_USAGE_EVENT_TYPE}' is in the reserved '@agent.' ` +
+        `namespace and cannot be declared in 'events' — setupAgent registers it for you with ` +
+        `the usage payload schema. Remove it from 'events'; to receive it, declare a ` +
+        `transition instead: on: { '${AGENT_USAGE_EVENT_TYPE}': … }.`,
+    );
+  }
+  return {
+    ...events,
+    [AGENT_USAGE_EVENT_TYPE]: agentUsageEventSchema,
+  } as WithAgentEvents<T>;
+}
+
+function normalizeEventSchemas<T extends AgentEventSchemaInputMap>(
+  events: T,
+): NormalizedEventSchemas<T> {
+  return Object.fromEntries(
+    Object.entries(events).map(([type, schema]) => {
+      if (schema && typeof schema === "object" && "~standard" in schema) return [type, schema];
+      // `{}` is the shorthand for an event with no payload; anything else
+      // without `~standard` is a schema this package cannot read.
+      if (!(isPlainObject(schema) && Object.keys(schema).length === 0)) {
+        assertStandardSchema(schema, `events.${type}`);
+      }
+      return [type, emptyEventSchema];
+    }),
+  ) as NormalizedEventSchemas<T>;
+}
+
+/**
+ * Throws for a declared schema without the Standard Schema `~standard`
+ * property. Such a schema would otherwise be skipped, so values it should
+ * reject would pass unchecked. Zod 3.23 and earlier are the usual cause.
+ */
+function assertStandardSchema(schema: unknown, where: string): void {
+  if (
+    schema === undefined ||
+    (typeof schema === "object" && schema !== null && "~standard" in schema)
+  ) {
+    return;
+  }
+  throw new AgentError(
+    "invalid-schema",
+    `setupAgent: '${where}' is not a Standard Schema (it has no '~standard' property), so it cannot be used to validate. ` +
+      `Use zod 4 or zod 3.24 and later, Valibot, ArkType, or any other Standard Schema library; zod 3.23 and earlier do not implement it.`,
+  );
+}
+
+// State-level `schemas` (`states.<key>.schemas.context`, …), at any depth.
+function assertStateSchemasAreStandard(
+  states: Record<string, SetupStateSchema> | undefined,
+  path: readonly string[] = [],
+): void {
+  for (const [key, state] of Object.entries(states ?? {})) {
+    const statePath = [...path, key];
+    for (const [name, schema] of Object.entries(state?.schemas ?? {})) {
+      assertStandardSchema(schema, `states.${statePath.join(".states.")}.schemas.${name}`);
+    }
+    assertStateSchemasAreStandard(state?.states, statePath);
+  }
+}
+
+/**
+ * Builds a machine's {@link AgentSchemaPack} from a partial schema
+ * declaration — only `context` is required; `events`/`input`/`output`/`meta`
+ * default to empty/unknown schemas when omitted. Pass the result as
+ * `setupAgent({ schemas })`'s `schemas` (or spread the individual fields
+ * directly into `setupAgent({ context, events, ... })` — both forms are
+ * accepted).
+ */
+export function createAgentSchemas<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap = {},
+  TInputSchema extends StandardSchemaV1 = StandardSchemaV1<NonReducibleUnknown>,
+  TOutputSchema extends StandardSchemaV1 = StandardSchemaV1<NonReducibleUnknown>,
+  TMetaSchema extends StandardSchemaV1 = StandardSchemaV1<AgentDefaultMeta<TEventSchemas>>,
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = {},
+>(
+  schemas: AgentSchemaConfig<
+    TContextSchema,
+    TEventSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TEmittedSchemas
+  >,
+): AgentSchemaPack<
+  TContextSchema,
+  WithAgentUsageEvent<TEventSchemas>,
+  TInputSchema,
+  TOutputSchema,
+  TMetaSchema,
+  TEmittedSchemas
+> {
+  return {
+    context: schemas.context,
+    events: normalizeEventSchemas(
+      withAgentUsageEventSchema(schemas.events),
+    ) as NormalizedEventSchemas<WithAgentUsageEvent<TEventSchemas>>,
+    input: schemas.input as TInputSchema,
+    output: schemas.output as TOutputSchema,
+    meta: schemas.meta as TMetaSchema,
+    emitted: schemas.emitted as TEmittedSchemas,
+  };
+}
+
+// Maps request keys to their input/output schema pair — the shape `setupAgent({ requests })` and `AgentRequestInput` are keyed by.
+//
+// This indirection looks removable (why not infer the request map directly
+// from the config?) but is load-bearing: `AgentRequestInput` anchors inference
+// on `schemas: TRequestSchemas[K]`, which is what gives the `({ input }) =>`
+// resolvers (`prompt`, `system`, `model`, …) their parameter types. Inferring
+// a `Record<string, TextLogicConfig>` straight from the literal instead
+// makes every resolver's `input` an implicit `any`.
+export type AgentRequestSchemaMap = Record<
+  string,
+  {
+    input?: StandardSchemaV1;
+    output?: StandardSchemaV1;
+  }
+>;
+
+// Resolves a request entry's (optional) schema slot to the declared schema, or
+// to `TFallback` when the entry omits it. Reads the slot by INDEXED ACCESS
+// (`TRequestSchemas[K]["output"]`) rather than by `extends { output?: infer S }`:
+// the entry types here come from reverse-mapped-type inference on the
+// `requests` literal, and a shape test against one of those resolves as if the
+// omitted-in-some-entries slot were absent everywhere (every request then types
+// as the fallback). Tuples keep an optional slot (`Schema | undefined`) from
+// distributing into a union of "the schema" and "the fallback".
+type ResolvedRequestSchema<TSchema, TFallback> = [NonNullable<TSchema>] extends [never]
+  ? TFallback
+  : [NonNullable<TSchema>] extends [StandardSchemaV1]
+    ? NonNullable<TSchema>
+    : TFallback;
+
+// A request entry's input schema, defaulting to the no-input schema (the
+// request takes no invoke `input`) when the entry declares none.
+type RequestInputSchema<TSchemas extends { input?: StandardSchemaV1 }> = ResolvedRequestSchema<
+  TSchemas["input"],
+  StandardSchemaV1<undefined>
+>;
+
+// A request entry's output schema, defaulting to a string schema (a plain
+// text request) when the entry declares none.
+type RequestOutputSchema<TSchemas extends { output?: StandardSchemaV1 }> = ResolvedRequestSchema<
+  TSchemas["output"],
+  StandardSchemaV1<string>
+>;
+
+// The full `setupAgent({ requests })` map: one entry per schema-map entry, each
+// carrying its own schemas. An entry's config is identical to a standalone
+// `createTextLogic(...)` config (`mode` included): a request entry lowers to
+// exactly that, with `name` defaulted from the map key.
+export type AgentRequestInput<
+  TRequestSchemas extends AgentRequestSchemaMap,
+  TModel extends string = string,
+> = {
+  [K in keyof TRequestSchemas]: Omit<
+    TextLogicConfig<
+      RequestInputSchema<TRequestSchemas[K]>,
+      RequestOutputSchema<TRequestSchemas[K]>,
+      Record<string, unknown>,
+      TModel
+    >,
+    "schemas"
+  > & {
+    // Required (even when empty: `schemas: {}`), unlike a standalone
+    // `createTextLogic` config's optional `schemas`. An entry that omits the
+    // key entirely defeats the reverse-mapped-type inference this map relies
+    // on, silently typing EVERY request's input/output as `unknown`; keeping
+    // it required turns that into a compile error instead.
+    schemas: TRequestSchemas[K];
+  };
+};
+
+// The TextLogic actors createRequestActors builds from an AgentRequestInput — one per request key.
+type RequestActors<TRequestSchemas extends AgentRequestSchemaMap> = {
+  [K in keyof TRequestSchemas]: TextLogic<
+    RequestInputSchema<TRequestSchemas[K]>,
+    RequestOutputSchema<TRequestSchemas[K]>
+  >;
+};
+
+// User-declared `actors` merged with the TextLogic actors generated from `requests`.
+type AgentAllActors<
+  TActors extends { [K in keyof TActors]: AnyActorLogic },
+  TRequestSchemas extends AgentRequestSchemaMap,
+> = TActors & RequestActors<TRequestSchemas>;
+
+// The `events` schemas handed to xstate's setup: the machine's declared events
+// PLUS the reserved `'@agent.usage'` entry, which every agent machine gets by
+// default so its handler is typed without being declared. The map is therefore
+// never empty — which also sidesteps the xstate-alpha behavior where a
+// present-but-empty `events: {}` makes `InferEvents<{}>` → `never`, setting the
+// machine's `TEvent` (and, cascading, its `context`) to `never`.
+type AgentSetupEventsSchema<TEventSchemas extends AgentEventSchemaInputMap> = {
+  events: NormalizedEventSchemas<WithAgentUsageEvent<TEventSchemas>>;
+};
+
+// Same omit-when-empty routing as AgentSetupEventsSchema, for `emitted`
+// schemas: only a non-empty declared map reaches xstate's setup schemas, so
+// an agent that emits nothing keeps xstate's AnyEventObject default.
+type AgentSetupEmittedSchema<TEmittedSchemas extends Record<string, StandardSchemaV1>> = [
+  keyof TEmittedSchemas,
+] extends [never]
+  ? {}
+  : { emitted: TEmittedSchemas };
+
+// NOTE: this is a *plain object* config type, NOT `SetupConfig<...>`.
+//
+// `SetupConfig<TSchemas, ...>` declares `schemas?: TSchemas & SetupSchemas`.
+// When `TSchemas.events` (a concrete `{ GO: … }` map) is intersected with
+// `SetupSchemas['events']` (`Record<string, StandardSchemaV1> | undefined`),
+// the event map gains a string index signature (`{ GO: … } & Record<string,
+// StandardSchemaV1>`). xstate's `InferEvents` has a `string extends keyof O`
+// branch that then collapses every event to bare `{ type: K }`, discarding
+// the schema-derived payload. Feeding `SetupReturnFromConfig` a plain object
+// (no `& SetupSchemas` intersection) keeps `keyof events` as the literal key
+// union, so payloads survive and `on:` transition fns narrow correctly.
+// (Repro: a state's `({ event }) => event.n` lost `n` under the old alias.)
+/**
+ * The input schema as handed to xstate's `setup(...)`, with the machine's input
+ * type branded by the schema it came from.
+ *
+ * XState resolves `schemas.input` to a single type used both by
+ * `createActor`'s `input` option and by the `context: ({ input })` factory —
+ * and it never validates, so a schema default reads as a required field at the
+ * call site while being absent at runtime. The runtime validates the input
+ * (filling defaults) and reads this brand back through `AgentInputFrom` to
+ * accept the schema's looser *input* side, while the factory keeps seeing the
+ * validated *output* side.
+ *
+ * Only object-shaped input is branded: with no declared input schema the
+ * resolved type is xstate's `NonReducibleUnknown` (a union including `null`),
+ * and intersecting a brand into that collapses members to `never`.
+ */
+type BrandedInputSchema<TInputSchema extends StandardSchemaV1> =
+  InferOutput<TInputSchema> extends Record<string, unknown>
+    ? StandardSchemaV1<
+        InferInput<TInputSchema>,
+        InferOutput<TInputSchema> & WithAgentInputSchema<TInputSchema>
+      >
+    : TInputSchema;
+
+/** Action sources for `setupAgent({ actions })`. */
+type AgentActionSources = NonNullable<AnySetupConfig["actions"]>;
+
+type AgentSetupXStateConfig<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+  TActors extends { [K in keyof TActors]: AnyActorLogic },
+  TRequestSchemas extends AgentRequestSchemaMap,
+  TInputSchema extends StandardSchemaV1,
+  TOutputSchema extends StandardSchemaV1,
+  TMetaSchema extends StandardSchemaV1,
+  TModels extends AgentModelMap,
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = {},
+  TStateSchemas extends Record<string, SetupStateSchema> = Record<string, SetupStateSchema>,
+  TActions extends AgentActionSources = AgentActionSources,
+> = {
+  schemas: {
+    context: TContextSchema;
+    input: BrandedInputSchema<TInputSchema>;
+    output: TOutputSchema;
+    meta: TMetaSchema;
+  } & AgentSetupEventsSchema<TEventSchemas> &
+    AgentSetupEmittedSchema<TEmittedSchemas>;
+  // Per-state schemas (xstate `setup({ states })`): narrows `context` inside
+  // the declared states (invoke inputs, transition fns, final outputs).
+  states?: TStateSchemas;
+  actors: SetupActors<
+    AgentSetupActors<
+      AgentAllActors<TActors, TRequestSchemas>,
+      // Framework-reserved event types are never model-facing, so they stay
+      // out of the `allowedEvents` candidate union the decide builtin types.
+      Exclude<keyof TEventSchemas & string, typeof AGENT_USAGE_EVENT_TYPE>,
+      AgentModelRef<TModels>
+    >
+  >;
+  actions?: TActions;
+  guards?: NonNullable<AnySetupConfig["guards"]>;
+  delays?: NonNullable<AnySetupConfig["delays"]>;
+};
+
+// The public `setupAgent(config)` parameter type: schemas (packed or loose) plus models/actors/requests/actions/guards/delays.
+type SetupAgentBaseConfig<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+  TActors extends { [K in keyof TActors]: AnyActorLogic },
+  TInputSchema extends StandardSchemaV1,
+  TOutputSchema extends StandardSchemaV1,
+  TMetaSchema extends StandardSchemaV1,
+  TRequestSchemas extends AgentRequestSchemaMap,
+  TModels extends AgentModelMap,
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = {},
+  TStateSchemas extends Record<string, SetupStateSchema> = Record<string, SetupStateSchema>,
+  TActions extends AgentActionSources = AgentActionSources,
+> = (
+  | {
+      schemas: AgentSchemaPack<
+        TContextSchema,
+        TEventSchemas,
+        TInputSchema,
+        TOutputSchema,
+        TMetaSchema,
+        TEmittedSchemas
+      >;
+    }
+  | AgentSchemaConfig<
+      TContextSchema,
+      TEventSchemas,
+      TInputSchema,
+      TOutputSchema,
+      TMetaSchema,
+      TEmittedSchemas
+    >
+) & {
+  models?: TModels;
+  actors?: TActors;
+  /**
+   * Per-state schemas, mirroring xstate's `setup({ states })`: narrow
+   * `context` inside a state (invoke `input`, transition fns, final `output`)
+   * — e.g. mark a field non-null in states only reachable after it is set.
+   * Use xstate's native `{ schemas: { context } }` form with a complete
+   * context schema.
+   */
+  states?: TStateSchemas;
+  requests?: AgentRequestInput<TRequestSchemas, AgentModelRef<TModels>>;
+  actions?: TActions;
+  guards?: AgentGuardSources<TContextSchema, TEventSchemas>;
+  delays?: AgentDelaySources<TContextSchema, TEventSchemas>;
+};
+
+// The raw xstate `setup(...)` result type for an agent config, before setupAgent's own extensions (schemas/models/requests, plus the wrapped createMachine) are added.
+type SetupAgentXStateResult<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+  TActors extends { [K in keyof TActors]: AnyActorLogic },
+  TRequestSchemas extends AgentRequestSchemaMap,
+  TInputSchema extends StandardSchemaV1,
+  TOutputSchema extends StandardSchemaV1,
+  TMetaSchema extends StandardSchemaV1,
+  TModels extends AgentModelMap,
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = {},
+  TStateSchemas extends Record<string, SetupStateSchema> = Record<string, SetupStateSchema>,
+  TActions extends AgentActionSources = AgentActionSources,
+> = SetupReturnFromConfig<
+  AgentSetupXStateConfig<
+    TContextSchema,
+    TEventSchemas,
+    TActors,
+    TRequestSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TModels,
+    TEmittedSchemas,
+    TStateSchemas,
+    TActions
+  >
+>;
+
+/**
+ * The object returned by {@link setupAgent}: an xstate `setup(...)` result
+ * (`createMachine`, `assign`, …) extended with `schemas` (the resolved
+ * {@link AgentSchemaPack}), `models`, and `requests` (the built request
+ * actors). Machines created here are registered so
+ * `createAgentRuntime` can resolve their schemas/actors
+ * without re-passing them each call.
+ */
+export type SetupAgentResult<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+  TActors extends { [K in keyof TActors]: AnyActorLogic },
+  TRequestSchemas extends AgentRequestSchemaMap,
+  TInputSchema extends StandardSchemaV1,
+  TOutputSchema extends StandardSchemaV1,
+  TMetaSchema extends StandardSchemaV1,
+  TModels extends AgentModelMap,
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = {},
+  TStateSchemas extends Record<string, SetupStateSchema> = Record<string, SetupStateSchema>,
+  TActions extends AgentActionSources = AgentActionSources,
+> = Omit<
+  SetupAgentXStateResult<
+    TContextSchema,
+    TEventSchemas,
+    TActors,
+    TRequestSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TModels,
+    TEmittedSchemas,
+    TStateSchemas,
+    TActions
+  >,
+  "createMachine"
+> & {
+  /**
+   * Creates the agent machine — XState's own `createMachine`, plus: the
+   * machine is registered so {@link createAgentRuntime} can resolve
+   * its schemas/actors without re-passing them, and a single final state's
+   * `output` is copied to the machine root when the root declares none.
+   */
+  createMachine: SetupAgentXStateResult<
+    TContextSchema,
+    TEventSchemas,
+    TActors,
+    TRequestSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TModels,
+    TEmittedSchemas,
+    TStateSchemas,
+    TActions
+  >["createMachine"];
+  /** The retained schema pack ({@link AgentSchemaPack}) for host-side validation and tooling. Its `events` include the reserved `'@agent.usage'` entry setupAgent registers by default. */
+  schemas: AgentSchemaPack<
+    TContextSchema,
+    WithAgentUsageEvent<TEventSchemas>,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TEmittedSchemas
+  >;
+  /** The `models` registry passed to `setupAgent(...)`, if any (used to type-narrow `AgentModelRef`). */
+  readonly models: TModels;
+  /** The {@link TextLogic} actors built from `setupAgent({ requests })`, keyed the same way. */
+  readonly requests: RequestActors<TRequestSchemas>;
+};
+
+/**
+ * Schema-first `setup(...)` for agent machines — the standard entry point
+ * for authoring a machine (the blueprint) that this library then runs (via
+ * {@link createAgentRuntime}) against host-supplied model/decision
+ * executors. Context, events, machine input, machine output, and
+ * state/transition meta are all standard schemas — no `{} as Type` casts —
+ * and are retained on `result.schemas` for runtime validation. Also
+ * registers the `agent.generateText`/`agent.streamText`/
+ * `agent.decide` builtin actors and lowers `requests`/`actors` into the
+ * machine's actor sources. The result is the xstate `setup(...)` object with
+ * a wrapped `result.createMachine(...)` plus `result.schemas`/`models`/
+ * `requests` attached. Also has a
+ * `setupAgent.fromConfig(...)` namespace member for building a machine from
+ * a serializable {@link AgentWorkflowConfig} instead of this TS API.
+ *
+ * @example
+ * ```ts
+ * const schemas = createAgentSchemas({
+ *   context: z.object({ topic: z.string(), joke: z.string().nullable() }),
+ *   input: z.object({ topic: z.string() }),
+ *   output: z.object({ joke: z.string() }),
+ * });
+ *
+ * const agent = setupAgent({
+ *   schemas,
+ *   actors: { tellJoke },
+ * });
+ *
+ * const jokeMachine = agent.createMachine({
+ *   context: ({ input }) => ({ topic: input.topic, joke: null }),
+ *   initial: 'telling',
+ *   states: {
+ *     telling: {
+ *       invoke: {
+ *         id: 'joke',
+ *         src: 'tellJoke',
+ *         input: ({ context }) => ({ topic: context.topic }),
+ *         onDone: ({ output }) => ({ target: 'done', context: { joke: output } }),
+ *       },
+ *     },
+ *     done: { type: 'final', output: ({ context }) => ({ joke: context.joke ?? '' }) },
+ *   },
+ * });
+ * ```
+ */
+export function setupAgent<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+  TActors extends { [K in keyof TActors]: AnyActorLogic },
+  TRequestSchemas extends AgentRequestSchemaMap = {},
+  TInputSchema extends StandardSchemaV1 = StandardSchemaV1<NonReducibleUnknown>,
+  TOutputSchema extends StandardSchemaV1 = StandardSchemaV1<NonReducibleUnknown>,
+  TMetaSchema extends StandardSchemaV1 = StandardSchemaV1<AgentDefaultMeta<TEventSchemas>>,
+  TModels extends AgentModelMap = {},
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = {},
+  const TStateSchemas extends Record<string, SetupStateSchema> = Record<string, SetupStateSchema>,
+  TActions extends AgentActionSources = AgentActionSources,
+>(
+  config: SetupAgentBaseConfig<
+    TContextSchema,
+    TEventSchemas,
+    TActors,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TRequestSchemas,
+    TModels,
+    TEmittedSchemas,
+    TStateSchemas,
+    TActions
+  >,
+): SetupAgentResult<
+  TContextSchema,
+  TEventSchemas,
+  TActors,
+  TRequestSchemas,
+  TInputSchema,
+  TOutputSchema,
+  TMetaSchema,
+  TModels,
+  TEmittedSchemas,
+  TStateSchemas,
+  TActions
+> {
+  const schemas = normalizeAgentSchemas<
+    TContextSchema,
+    TEventSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TEmittedSchemas
+  >(config);
+  for (const key of ["context", "input", "output", "meta"] as const) {
+    assertStandardSchema(schemas[key], key);
+  }
+  for (const [type, schema] of Object.entries(schemas.emitted ?? {})) {
+    assertStandardSchema(schema, `emitted.${type}`);
+  }
+  assertStateSchemasAreStandard(config.states);
+
+  // `requests` is optional; an omitted map is simply empty.
+  const requests = (config.requests ?? {}) as AgentRequestInput<
+    TRequestSchemas,
+    AgentModelRef<TModels>
+  >;
+  const requestActors = createRequestActors<TRequestSchemas, AgentModelRef<TModels>>(requests);
+  const actors = createAgentActors<TActors, TRequestSchemas, AgentModelRef<TModels>>(
+    config.actors,
+    requestActors,
+  );
+  for (const [name, request] of Object.entries(config.requests ?? {})) {
+    const source = request as { prompt?: unknown; messages?: unknown };
+    if (source.prompt === undefined && source.messages === undefined) {
+      throw new AgentError(
+        "invalid-request",
+        `setupAgent: request '${name}' has neither \`prompt\` nor \`messages\`, so every call to it fails. ` +
+          `A request whose executor builds its own model call still needs one: pass the conversation as ` +
+          `\`messages: ({ input }) => input.messages\` (or a \`prompt\`) and read it in the executor.`,
+      );
+    }
+    const requestSchemas = (request as { schemas?: { input?: unknown; output?: unknown } }).schemas;
+    assertStandardSchema(requestSchemas?.input, `requests.${name}.schemas.input`);
+    assertStandardSchema(requestSchemas?.output, `requests.${name}.schemas.output`);
+  }
+  // The plain-object config passed to xstate's setup(...) (see
+  // AgentSetupXStateConfig's note on why it's not SetupConfig<...>).
+  const setupConfig: AgentSetupXStateConfig<
+    TContextSchema,
+    TEventSchemas,
+    TActors,
+    TRequestSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TModels,
+    TEmittedSchemas,
+    TStateSchemas,
+    TActions
+  > = {
+    schemas: {
+      context: schemas.context,
+      events: schemas.events,
+      input: schemas.input,
+      output: schemas.output,
+      meta: schemas.meta,
+      // Runtime pass-through mirrors AgentSetupEmittedSchema: only a
+      // non-empty declared map reaches xstate's setup schemas.
+      ...(schemas.emitted && Object.keys(schemas.emitted).length > 0
+        ? { emitted: schemas.emitted }
+        : {}),
+      // The conditional AgentSetup*Schema keys can't be proven from a spread.
+    } as AgentSetupXStateConfig<
+      TContextSchema,
+      TEventSchemas,
+      TActors,
+      TRequestSchemas,
+      TInputSchema,
+      TOutputSchema,
+      TMetaSchema,
+      TModels,
+      TEmittedSchemas,
+      TStateSchemas,
+      TActions
+    >["schemas"],
+    ...(config.states ? { states: config.states } : {}),
+    // `createAgentActors` builds with a widened `string` event union; the setup
+    // config narrows it to the declared (non-reserved) event types.
+    actors: actors as never,
+    actions: config.actions,
+    // Typed against the agent's own schemas above; xstate re-types both slots
+    // against the machine it builds, so they cross the boundary uncast-checked.
+    guards: config.guards as never,
+    delays: config.delays as never,
+  };
+  const base = setup(setupConfig);
+  const createBaseMachine = base.createMachine.bind(base);
+  const models = (config.models ?? {}) as TModels;
+  const machineOptions = {
+    schemas,
+    actors,
+    models,
+  };
+
+  return Object.assign(base, {
+    createMachine(machineConfig: Parameters<typeof base.createMachine>[0]) {
+      assertStateSchemaKeysExist(
+        config.states,
+        (machineConfig as { states?: Record<string, any> } | undefined)?.states,
+      );
+      const machine = createBaseMachine(withRootOutputFromSingleFinal(machineConfig) as never);
+      setAgentExecutionOptions(machine, machineOptions);
+      return machine;
+    },
+    schemas,
+    models,
+    requests: requestActors,
+  }) as unknown as SetupAgentResult<
+    TContextSchema,
+    TEventSchemas,
+    TActors,
+    TRequestSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TModels,
+    TEmittedSchemas,
+    TStateSchemas,
+    TActions
+  >;
+}
+
+// Recursively collects every reached-final-state's `output` config in a machine config.
+function collectFinalStateOutputs(
+  states: Record<string, any> | undefined,
+  outputs: unknown[] = [],
+) {
+  for (const state of Object.values(states ?? {})) {
+    if (state?.type === "final" && state.output !== undefined) {
+      outputs.push(state.output);
+    }
+    collectFinalStateOutputs(state?.states, outputs);
+  }
+
+  return outputs;
+}
+
+// Sugar: when a machine config has no root `output` but exactly one final state declares one, promotes it to the root `output` (so `snapshot.output` is set without repeating the same output on every final state).
+function withRootOutputFromSingleFinal<TConfig>(config: TConfig): TConfig {
+  if (!config || typeof config !== "object" || "output" in config || !("states" in config)) {
+    return config;
+  }
+
+  const outputs = collectFinalStateOutputs((config as { states?: Record<string, any> }).states);
+
+  return outputs.length === 1 ? ({ ...config, output: outputs[0] } as TConfig) : config;
+}
+
+export namespace setupAgent {
+  /**
+   * Builds a state machine from a serializable {@link AgentWorkflowConfig}
+   * (JSON/YAML) instead of the TypeScript `setupAgent(...)` API — the same
+   * kind of machine a database, visual editor, or LLM could produce and hand
+   * back. Requires a `compileSchema` (see {@link FromConfigOptions}) since
+   * the library bundles no JSON Schema engine itself; bring Ajv,
+   * @cfworker/json-schema, or another compiler that returns Standard Schema.
+   *
+   * Returns the built `machine` plus the compiled `schemas` pack (context,
+   * events, input, output, meta, emitted) — a JSON-authored agent has no
+   * TypeScript types, so hosts need the runtime schemas for things like
+   * validating an inbound raw event with `parseAgentEvent`.
+   *
+   * @example
+   * ```ts
+   * const { machine, schemas } = setupAgent.fromConfig(workflowConfig, {
+   *   compileSchema,
+   * });
+   * const result = await runToQuiescence(
+   *   createAgentRuntime(machine, { executors: { generateText, decide } }),
+   *   { input: { ticket } },
+   * );
+   * const event = parseAgentEvent(result.snapshot, raw, { events: schemas.events });
+   * ```
+   */
+  export function fromConfig(
+    config: AgentWorkflowConfig,
+    options: FromConfigOptions,
+  ): FromConfigResult {
+    return setupAgentFromConfig(config, options);
+  }
+}
+
+/**
+ * The schema pack a machine was built with — `setupAgent(...).createMachine`
+ * and `setupAgent.fromConfig(...)` both register one, so hosts can read a
+ * machine's input/event schemas at runtime without knowing how it was
+ * authored. Returns `undefined` for machines not built by either (a plain
+ * xstate `createMachine`/`setup` machine).
+ *
+ * Registration also travels through `machine.provide(...)`: the pack is keyed
+ * on the machine's root `config`, which `.provide` shares by reference.
+ */
+export function getAgentSchemas(machine: AnyStateMachine): AgentSchemas | undefined {
+  return getAgentExecutionOptions(machine)?.schemas;
+}
+
+/** Builds one TextLogic actor per `setupAgent({ requests })` entry. @internal */
+export function createRequestActors<
+  TRequestSchemas extends AgentRequestSchemaMap,
+  TModel extends string = string,
+>(requests: AgentRequestInput<TRequestSchemas, TModel>): RequestActors<TRequestSchemas> {
+  return Object.fromEntries(
+    Object.entries(requests).map(([key, request]) => {
+      const logic = createTextLogic({
+        ...request,
+        // The request's key is its name — stamped onto every lowered
+        // AgentTextRequest so hosts/mocks can route without sniffing prompts.
+        name: key,
+        mode: request.mode ?? "generate",
+      } as TextLogicConfig<StandardSchemaV1, StandardSchemaV1>);
+
+      return [key, logic];
+    }),
+  ) as RequestActors<TRequestSchemas>;
+}
+
+// Accepts either form of setupAgent's schema config (`{ schemas: pack }` or a loose AgentSchemaConfig) and returns a resolved AgentSchemaPack.
+function normalizeAgentSchemas<
+  TContextSchema extends StandardSchemaV1<Record<string, unknown>>,
+  TEventSchemas extends AgentEventSchemaInputMap,
+  TInputSchema extends StandardSchemaV1,
+  TOutputSchema extends StandardSchemaV1,
+  TMetaSchema extends StandardSchemaV1,
+  TEmittedSchemas extends Record<string, StandardSchemaV1> = {},
+>(
+  config:
+    | {
+        schemas: AgentSchemaPack<
+          TContextSchema,
+          TEventSchemas,
+          TInputSchema,
+          TOutputSchema,
+          TMetaSchema,
+          TEmittedSchemas
+        >;
+      }
+    | AgentSchemaConfig<
+        TContextSchema,
+        TEventSchemas,
+        TInputSchema,
+        TOutputSchema,
+        TMetaSchema,
+        TEmittedSchemas
+      >,
+): AgentSchemaPack<
+  TContextSchema,
+  WithAgentUsageEvent<TEventSchemas>,
+  TInputSchema,
+  TOutputSchema,
+  TMetaSchema,
+  TEmittedSchemas
+> {
+  if ("schemas" in config && config.schemas) {
+    // A pack built by `createAgentSchemas` already carries the reserved
+    // `'@agent.usage'` entry; a hand-built one gets it here (and is rejected if
+    // it declares its own).
+    return {
+      ...config.schemas,
+      events: normalizeEventSchemas(
+        withAgentUsageEventSchema(config.schemas.events),
+      ) as NormalizedEventSchemas<WithAgentUsageEvent<TEventSchemas>>,
+    };
+  }
+  const loose = config as AgentSchemaConfig<
+    TContextSchema,
+    TEventSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TEmittedSchemas
+  >;
+  return createAgentSchemas<
+    TContextSchema,
+    TEventSchemas,
+    TInputSchema,
+    TOutputSchema,
+    TMetaSchema,
+    TEmittedSchemas
+  >({
+    ...loose,
+    context: loose.context,
+  });
+}
+
+/**
+ * Runtime guard: every key of the `setupAgent({ states })` schema map must
+ * name a real state node in the machine config. A typo'd key is otherwise a
+ * silent no-op — the narrowing simply never applies — so fail fast at
+ * `createMachine` time. Walks nested `states` maps in parallel with the
+ * machine config, since narrowing entries nest the same way.
+ */
+function assertStateSchemaKeysExist(
+  stateSchemas: Record<string, SetupStateSchema> | undefined,
+  machineStates: Record<string, any> | undefined,
+  path: readonly string[] = [],
+): void {
+  if (!stateSchemas) {
+    return;
+  }
+
+  for (const [key, stateSchema] of Object.entries(stateSchemas)) {
+    const machineState = machineStates?.[key];
+    if (!machineState || typeof machineState !== "object") {
+      const validKeys = Object.keys(machineStates ?? {});
+      const parent = path.length > 0 ? ` of state '${path.join(".")}'` : "";
+      throw new Error(
+        `setupAgent: 'states' key '${[...path, key].join(".")}' does not name a state in the ` +
+          `machine config, so its state schema would silently never apply. Valid child ` +
+          `states${parent}: ${validKeys.join(", ") || "(none)"}. Fix the key to match a state ` +
+          `in createMachine({ states }), or remove it from setupAgent({ states }).`,
+      );
+    }
+
+    if (
+      stateSchema &&
+      typeof stateSchema === "object" &&
+      "states" in stateSchema &&
+      stateSchema.states
+    ) {
+      assertStateSchemaKeysExist(
+        stateSchema.states as Record<string, SetupStateSchema>,
+        machineState.states as Record<string, any> | undefined,
+        [...path, key],
+      );
+    }
+  }
+}
+
+// The builtin `agent.*` actor keys — reserved so a user `actors`/
+// `requests` entry cannot silently clobber a builtin via spread order.
+const RESERVED_AGENT_ACTOR_KEYS = [
+  ...(Object.keys(builtinTextActors) as (keyof typeof builtinTextActors)[]),
+  DECIDE_ACTOR,
+  ACT_ACTOR,
+] satisfies readonly (keyof BuiltinAgentActors)[];
+
+/**
+ * The whole `agent.` actor-source namespace is reserved for the library, not
+ * just the shipped builtins: a key starting with this prefix is rejected at
+ * setup time so a future builtin can never collide with (or be shadowed by) a
+ * user source. Name your own sources without it.
+ */
+const RESERVED_AGENT_KEY_PREFIX = "agent.";
+
+/**
+ * Runtime guards over the user-supplied `actors`/`requests` keys, in one walk
+ * of both groups:
+ *
+ * 1. A key in the reserved `agent.` namespace is rejected — every key with
+ *    that prefix, not only today's builtins. Without this, the builtins-first
+ *    spread in {@link createAgentActors} lets such a key overwrite the builtin
+ *    (`agent.decide`, …) silently, and a builtin added later would start
+ *    colliding with user code. Deliberate override of a builtin is still
+ *    possible after the machine is created, via
+ *    `machine.provide({ actors: { 'agent.decide': ... } })`.
+ * 2. A key appearing in BOTH groups is almost certainly a mistake (whichever
+ *    spread applies last would silently win) — fail fast with a clear message
+ *    rather than let one implementation shadow another.
+ */
+function assertActorKeys(
+  actors: Record<string, unknown> | undefined,
+  requests: Record<string, unknown>,
+): void {
+  const seenIn = new Map<string, string>();
+  const groups: [string, Record<string, unknown> | undefined][] = [
+    ["actors", actors],
+    ["requests", requests],
+  ];
+
+  for (const [groupName, group] of groups) {
+    for (const key of Object.keys(group ?? {})) {
+      if (RESERVED_AGENT_ACTOR_KEYS.some((reserved) => reserved === key)) {
+        throw new Error(
+          `setupAgent: '${groupName}' key '${key}' is a reserved builtin agent actor and ` +
+            `cannot be redefined here (it would silently clobber the builtin). Reserved keys: ` +
+            `${RESERVED_AGENT_ACTOR_KEYS.join(", ")}. To deliberately override a builtin, do it ` +
+            `on the created machine instead: machine.provide({ actors: { '${key}': ... } }).`,
+        );
+      }
+      if (key.startsWith(RESERVED_AGENT_KEY_PREFIX)) {
+        throw new Error(
+          `setupAgent: '${groupName}' key '${key}' uses the reserved '` +
+            `${RESERVED_AGENT_KEY_PREFIX}' namespace, which belongs to the library (` +
+            `${RESERVED_AGENT_ACTOR_KEYS.join(", ")}, and anything added later). Rename it ` +
+            `without the '${RESERVED_AGENT_KEY_PREFIX}' prefix.`,
+        );
+      }
+      const existingGroup = seenIn.get(key);
+      if (existingGroup) {
+        throw new Error(
+          `setupAgent: key '${key}' is defined in both '${existingGroup}' and ` +
+            `'${groupName}'. Each actor source key must be unique across ` +
+            `'actors' and 'requests'.`,
+        );
+      }
+      seenIn.set(key, groupName);
+    }
+  }
+}
+
+// Merges the builtin `agent.*` actors with user `actors` and generated request actors, after checking for key collisions. Exported for workflow-config's fromConfig lowering. @internal
+export function createAgentActors<
+  TActors extends { [K in keyof TActors]: AnyActorLogic },
+  TRequestSchemas extends AgentRequestSchemaMap,
+  TModel extends string = string,
+>(
+  actors: TActors | undefined,
+  requestActors: RequestActors<TRequestSchemas>,
+): SetupActors<AgentSetupActors<AgentAllActors<TActors, TRequestSchemas>, string, TModel>> {
+  assertActorKeys(
+    actors as Record<string, unknown> | undefined,
+    requestActors as Record<string, unknown>,
+  );
+
+  return {
+    ...builtinTextActors,
+    [DECIDE_ACTOR]: createDecideActor(),
+    [ACT_ACTOR]: createActActor(),
+    ...actors,
+    ...requestActors,
+  } as SetupActors<AgentSetupActors<AgentAllActors<TActors, TRequestSchemas>, string, TModel>>;
+}
