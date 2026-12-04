@@ -443,7 +443,7 @@ the plan, so update both in one commit):
 
 | Packet | Status | What |
 |---|---|---|
-| p0-land | todo | Tinyscript follows the repository's rules on its branch |
+| p0-land | done (8ccad33a) | Tinyscript follows the repository's rules on its branch |
 | p0-plan | done (c1f3d9b2) | The plan is part of the checked specification |
 | p0-census | todo | Each feature carries its measured tier and frequency |
 | p0-corpus-upstream | todo | The pinned projects become corpus programs |
