@@ -100,14 +100,10 @@ static void ta_iterator_step(ta_body *body, const ta_pattern_frame *frame, uint3
     ta_index_instruction(w, TA_OP_LOCAL_SET, value);
 }
 
-/* The rest of the iterator's values, in a new array. */
-static bool ta_iterator_rest(ta_reader *reader, ta_body *body, const ta_pattern_frame *frame, uint32_t value)
+/* Append the iterator's remaining values to the array in the local list. */
+static void ta_iterator_drain(ta_body *body, const ta_pattern_frame *frame, uint32_t list)
 {
     ta_writer *w = &body->writer;
-    uint32_t list = ta_frame_local(body->function, TA_ARRAY);
-    if (list == UINT32_MAX) return ta_error(reader, "pattern exceeds local limit");
-    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, list);
     ta_empty_block(w, TA_OP_BLOCK);
     ta_empty_block(w, TA_OP_LOOP);
     ta_index_instruction(w, TA_OP_LOCAL_GET, frame->done);
@@ -126,6 +122,17 @@ static bool ta_iterator_rest(ta_reader *reader, ta_body *body, const ta_pattern_
     ta_index_instruction(w, TA_OP_BR, 0);
     ta_write_byte(w, TA_OP_END);
     ta_write_byte(w, TA_OP_END);
+}
+
+/* The rest of the iterator's values, in a new array. */
+static bool ta_iterator_rest(ta_reader *reader, ta_body *body, const ta_pattern_frame *frame, uint32_t value)
+{
+    ta_writer *w = &body->writer;
+    uint32_t list = ta_frame_local(body->function, TA_ARRAY);
+    if (list == UINT32_MAX) return ta_error(reader, "pattern exceeds local limit");
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, list);
+    ta_iterator_drain(body, frame, list);
     ta_index_instruction(w, TA_OP_LOCAL_GET, list);
     ta_box_value(body, TA_ARRAY);
     ta_index_instruction(w, TA_OP_LOCAL_SET, value);
@@ -147,6 +154,23 @@ static bool ta_open_array(ta_reader *reader, ta_body *body, ta_pattern_frame *fr
     ta_index_instruction(w, TA_OP_LOCAL_SET, frame->iterator);
     ta_read_protocol_property(body, frame->iterator, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_NEXT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, frame->next);
+    ta_integer(w, 0); /* A pattern in a loop opens a new iterator each time. */
+    ta_index_instruction(w, TA_OP_LOCAL_SET, frame->done);
+    return true;
+}
+
+/* A spread element (ECMA-262 13.2.4.1): the array and the value on the stack;
+ * the value's iterator appends each of its values, and the array stays. */
+bool ta_spread_elements(ta_reader *reader, ta_body *body)
+{
+    ta_pattern_frame frame = {0};
+    uint32_t list = ta_frame_local(body->function, TA_ARRAY);
+    if (list == UINT32_MAX || !ta_pattern_local(reader, body, &frame.source)) return ta_error(reader, "spread exceeds local limit");
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, frame.source);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, list);
+    if (!ta_open_array(reader, body, &frame)) return false;
+    ta_iterator_drain(body, &frame, list);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, list);
     return true;
 }
 

@@ -502,7 +502,7 @@ bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
                 .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
             expr->wants_operand = true;
             reader->position += 2;
-            return true;
+            return !ta_spread_arguments(reader) || ta_spread_call(reader, body, expr);
         }
         if (assignment) {
             ta_operator write = {.kind = TA_ARRAY_WRITE, .base = marker.base, .opcode = opcode,
@@ -529,8 +529,12 @@ bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
         if (!expr->wants_operand) {
             if (expr->depth != marker.base + 1) return ta_error(reader, "invalid array element");
             ta_box_value(body, expr->types[--expr->depth]);
-            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
-        } else if (!close) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_HOLE);
+            if (marker.opcode) { /* A spread element. */
+                expr->operators[expr->count - 1].opcode = 0;
+                if (!ta_spread_elements(reader, body)) return false;
+            } else ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        } else if (marker.opcode) return ta_error(reader, "expected a spread value");
+        else if (!close) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_HOLE);
         if (close) expr->types[expr->depth++] = TA_ARRAY;
     }
     if (close) --expr->count;

@@ -357,12 +357,75 @@ static bool ta_apply_callback(ta_reader *reader, ta_body *body, bool construct, 
     return true;
 }
 
+/* Whether the argument list that starts at the reader's position, after its "(",
+ * has a spread argument. */
+bool ta_spread_arguments(const ta_reader *reader)
+{
+    uint32_t depth = 0;
+    for (uint32_t i = reader->position; i < reader->source->count; ++i) {
+        ta_token token = reader->source->tokens[i];
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if (ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) {
+            if (!depth) return false;
+            --depth;
+        } else if (!depth && ta_is(token, "...")) return true;
+    }
+    return false;
+}
+
+/* A generic call or new whose arguments spread (ECMA-262 13.3.8.1): its callee and
+ * receiver, or its target, then an array that the arguments fill as an array
+ * literal's elements; the closing parenthesis calls as Reflect.apply or
+ * Reflect.construct does. */
+bool ta_spread_call(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    ta_operator *marker = &expression->operators[expression->count - 1];
+    bool construct = marker->kind == TA_CONSTRUCT_CALL;
+    if (construct) ta_write_byte(&body->writer, TA_OP_DROP); /* The target is its own newTarget. */
+    else if (marker->bare_call) ta_box_value(body, TA_VOID);
+    else { /* [receiver, callee] to [callee, receiver] */
+        uint32_t callee = ta_frame_local(body->function, TA_DYNAMIC), receiver = ta_frame_local(body->function, TA_DYNAMIC);
+        if (receiver == UINT32_MAX) return ta_error(reader, "call exceeds local limit");
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, callee);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
+    }
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+    *marker = (ta_operator){.kind = TA_ARRAY_LITERAL, .base = marker->base,
+        .function = construct ? TA_SPREAD_CONSTRUCT_LIST : TA_SPREAD_ARGUMENT_LIST};
+    expression->wants_operand = true;
+    return true;
+}
+
+static bool ta_close_spread_call(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    ta_operator marker = expression->operators[expression->count - 1];
+    if (!expression->wants_operand) {
+        if (expression->depth != marker.base + 1) return ta_error(reader, "invalid argument");
+        ta_box_value(body, expression->types[--expression->depth]);
+        if (marker.opcode) {
+            if (!ta_spread_elements(reader, body)) return false;
+        } else ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+    } else if (marker.opcode) return ta_error(reader, "expected a spread value");
+    ta_box_value(body, TA_ARRAY);
+    bool construct = marker.function == TA_SPREAD_CONSTRUCT_LIST;
+    if (construct) ta_box_value(body, TA_VOID); /* Reflect.construct's third operand, absent. */
+    if (!ta_apply_callback(reader, body, construct, construct ? 2 : 3)) return false;
+    --expression->count;
+    expression->types[expression->depth++] = TA_DYNAMIC;
+    expression->wants_operand = false;
+    ++reader->position;
+    return true;
+}
+
 bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
     if (expression->count == 0) return ta_error(reader, "unbalanced expression");
     ta_operator marker = expression->operators[expression->count - 1];
     if (marker.kind == TA_FUNCTION_CALL && !expression->wants_operand) ta_call_argument(body, expression, &marker);
+    if (marker.kind == TA_ARRAY_LITERAL && marker.function) return ta_close_spread_call(reader, body, expression);
     if (marker.kind == TA_ARRAY_LITERAL || marker.kind == TA_ARRAY_INDEX) return ta_error(reader, "expected closing bracket");
     if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
     if (marker.kind == TA_MATH_CALL && !expression->wants_operand) {
