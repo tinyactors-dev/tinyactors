@@ -731,6 +731,7 @@ static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_are
         uint32_t length = ta_unsigned(input);
         ta_input body = {ta_slice(input, length), 0, false};
         ta_validation state = {.module = module, .function = &module->functions[index]};
+        module->decoding_length = length;
         if (input->failed || !ta_decode_body(&body, &state, arena)) return false;
     }
     return true;
@@ -898,6 +899,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         uint32_t length = ta_unsigned(input);
         ta_input section = {ta_slice(input, length), 0, false};
         if (input->failed) return false;
+        module->decoding_length = length;
         if (kind == 0) {
             if (!ta_custom_section(&section, module)) return false;
             continue;
@@ -1078,6 +1080,14 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
     ta_zero(module, sizeof *module);
     ta_input image = {request->image, 0, false};
     if (!ta_decode_module(&image, module, &arena)) {
+        /* A byte decodes to at most one instruction: with less room left than that, the
+         * workspace ran out, and a larger one prepares the image. */
+        if (!module->refused_section.data &&
+            arena.capacity - arena.used < (module->decoding_length + 1) * sizeof(ta_instruction)) {
+            result->diagnostic = (ta_tinyscript_diagnostic){
+                "the prepare workspace is too small for this image", 0, (uint32_t)image.position};
+            return TA_TINYSCRIPT_LIMIT;
+        }
         result->diagnostic = (ta_tinyscript_diagnostic){ta_refusal(module, &arena), 0, (uint32_t)image.position};
         return TA_TINYSCRIPT_INVALID;
     }
@@ -1107,7 +1117,10 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
         }
         ta_prepare_regions(fn, &arena);
     }
-    if (!ta_build_image(module, &arena)) return TA_TINYSCRIPT_LIMIT;
+    if (!ta_build_image(module, &arena)) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0};
+        return TA_TINYSCRIPT_LIMIT;
+    }
     result->module = module;
     return TA_TINYSCRIPT_OK;
 }

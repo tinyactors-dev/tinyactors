@@ -213,7 +213,7 @@ static inline const ta_token *ta_after_record_type(const ta_tokens *source, cons
  * The ordinary lexical TDZ sentinel is ta_tag_prefix(0). */
 #define TA_UNBOUND_HOME (ta_tag_prefix(0) | UINT64_C(1))
 
-enum { TA_JS_CALLABLE = 1, TA_JS_GENERATOR, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
+enum { TA_JS_CALLABLE = 1, TA_JS_GENERATOR, TA_JS_ASYNC, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
 
 /* A formal parameter beyond a plain name: the one-based tokens of its pattern
  * and of its initializer, 0 for none. */
@@ -240,6 +240,7 @@ typedef struct {
     bool infer_result;
     bool arguments_main;
     bool generator;
+    bool async; /* An async function: a generator body the promise driver steps (27.7). */
     bool script;
     bool declarations_only; /* A script's declare entry: its declarations, none of its statements. */
     uint8_t callable_kind, source_arity;

@@ -78,6 +78,25 @@ all 1,2,3
 thenable 20
 still rejected: refund failed
 0'
+# async functions, arrows and methods, await in each position (p2-async).
+test "$("$binary" run tests/async.js)" = 'true true AsyncFunction false named 0 true
+new TypeError
+guard payment declined
+guard finally
+rejected initializer
+rejected TypeError bad card
+fallback
+caught then getter
+closed
+ada:1:2
+adopted
+thenable
+closed
+declined: limit 300
+recurse 10
+paid 42
+o7-5 2 true yes two 21
+0'
 # A built-in's refusal carries its reason too.
 echo 'export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }' > "$scratch/collection.js"
 if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

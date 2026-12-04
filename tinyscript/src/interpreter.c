@@ -174,6 +174,24 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
     return ta_generator_save(state, handle) && ta_generator_leave(state, ta_pack_value(TA_RECORD, handle));
 }
 
+/* async_start(callee): an async function's call (27.7.5.1). Its frame becomes a generator's, the
+ * driver's async mode takes the frame's place and steps it, and the call's result is the promise
+ * the driver returns. The generator never reaches guest code, so it has no prototype. */
+static bool ta_async_start(ta_tinyscript_executor *state)
+{
+    ta_drop(state, 1);
+    ta_generator_record *generator = ta_allocate(&state->hot.managed, sizeof *generator, _Alignof(ta_generator_record));
+    if (!generator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *generator = (ta_generator_record){.ordinary.prototype = ta_pack_value(TA_NULL, 0), .state = TA_GENERATOR_SUSPENDED_START};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
+            .value.ordinary = {.record = &generator->ordinary, .brand = TA_BRAND_GENERATOR}})) return false;
+    double handle = ta_pop(state);
+    if (!ta_generator_save(state, handle)) return false;
+    const ta_frame *frame = &state->frames[--state->frame_count];
+    state->hot.value_count = frame->value_base;
+    return ta_promise_async(state, ta_pack_value(TA_RECORD, handle), frame->truth_result);
+}
+
 /* The generator whose body runs in the top frame, from its handle operand. */
 static ta_generator_record *ta_running_generator(ta_tinyscript_executor *state, double handle)
 {
@@ -375,9 +393,9 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         return intrinsic == TA_INTRINSIC_GENERATOR_START ? ta_generator_start(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_RETURN ? ta_generator_return(invocation) : ta_generator_delegate(invocation);
-    } else if (intrinsic == TA_INTRINSIC_PROMISE_OPERATION) {
+    } else if (intrinsic - TA_INTRINSIC_PROMISE_OPERATION <= TA_INTRINSIC_ASYNC_START - TA_INTRINSIC_PROMISE_OPERATION) {
         --invocation->next_request;
-        return ta_promise_operation(invocation);
+        return intrinsic == TA_INTRINSIC_PROMISE_OPERATION ? ta_promise_operation(invocation) : ta_async_start(invocation);
     }
     /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
      * packed session's heap always needs (d-heap-sizing-small). */

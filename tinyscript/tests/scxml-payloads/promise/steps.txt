@@ -1,0 +1,9 @@
+# A chart that uses promises attaches and runs their reactions; a promise in
+# a send's data is refused at the send; the checkout, which no longer holds
+# one, hibernates and wakes with its values.
+image checkout
+spawn c checkout
+hibernate c
+advance 150
+hibernate c
+send c check

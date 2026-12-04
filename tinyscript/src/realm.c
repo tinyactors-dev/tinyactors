@@ -1102,6 +1102,8 @@ ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_binary64 v
                 frame->slots = frame->array->length;
                 ta_cbor_head(&writer, TA_CBOR_ARRAY, frame->slots);
             } else {
+                /* A promise's state is not data: the value table refuses it (d-session-values). */
+                if (ta_promise_is(realm, value)) return TA_TINYSCRIPT_UNSUPPORTED;
                 if (!ta_own_source_for(realm, value, &frame->fields)) return TA_TINYSCRIPT_INVALID;
                 frame->slots = frame->fields.named + frame->fields.slots;
                 uint32_t count = 0;

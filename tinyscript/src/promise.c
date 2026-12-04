@@ -9,13 +9,14 @@
 #include "runtime.h"
 
 enum ta_promise_operation {
-    TA_PROMISE_TAKE = 1, TA_PROMISE_QUEUE, TA_PROMISE_SLOTS, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR
+    TA_PROMISE_TAKE = 1, TA_PROMISE_QUEUE, TA_PROMISE_SLOTS, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR,
+    TA_PROMISE_RESUMER
 };
 
 enum ta_promise_mode {
     TA_PROMISE_RUN = 0, TA_PROMISE_CONSTRUCT, TA_PROMISE_THEN_MODE, TA_PROMISE_CATCH_MODE, TA_PROMISE_FINALLY_MODE,
     TA_PROMISE_RESOLVE_MODE, TA_PROMISE_REJECT_MODE, TA_PROMISE_WITH_RESOLVERS_MODE, TA_PROMISE_TRY_MODE,
-    TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE
+    TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE, TA_PROMISE_ASYNC_MODE
 };
 
 /* The driver's mode for each native from PROMISE_THEN on, in native-abi order. */
@@ -35,6 +36,11 @@ static const ta_promise_record *ta_promise_at(const ta_tinyscript_executor *stat
     const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
     return object && object->value.ordinary.brand == TA_BRAND_PROMISE ?
         (const ta_promise_record *)object->value.ordinary.record : NULL;
+}
+
+bool ta_promise_is(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    return ta_promise_at(state, value) != NULL;
 }
 
 /* Starts the driver in mode over (list, callback); its result is the call's (d-native-reentry). */
@@ -60,6 +66,15 @@ bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_ca
     unsigned mode = call->id == TA_NATIVE_GLOBAL_PROMISE ? TA_PROMISE_CONSTRUCT : ta_promise_modes[call->id - TA_NATIVE_PROMISE_THEN];
     if (!ta_promise_start(state, &(ta_promise_call){call->receiver, arguments, mode})) return false;
     state->frames[state->frame_count - 1].truth_result = call->truth_result;
+    return true;
+}
+
+/* An async function's call (27.7.5.1): its body, now the generator's, runs in the driver's async
+ * mode, whose result, the promise, is the call's. */
+bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool truth_result)
+{
+    if (!ta_promise_start(state, &(ta_promise_call){generator, ta_pack_value(TA_VOID, 0), TA_PROMISE_ASYNC_MODE})) return false;
+    state->frames[state->frame_count - 1].truth_result = truth_result;
     return true;
 }
 
@@ -134,6 +149,8 @@ bool ta_promise_operation(ta_tinyscript_executor *state)
         case TA_PROMISE_NEW: return ta_promise_new(state, first);
         case TA_PROMISE_INTRINSIC: return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE));
         case TA_PROMISE_IS_CONSTRUCTOR: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_promise_constructor(state, first)));
+        case TA_PROMISE_RESUMER: /* What resumes an async function's generator: next, or throw for a rejection. */
+            return ta_push_slot(state, ta_pack_value(TA_NATIVE, first.number == 0 ? TA_NATIVE_GENERATOR_NEXT : TA_NATIVE_GENERATOR_THROW));
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

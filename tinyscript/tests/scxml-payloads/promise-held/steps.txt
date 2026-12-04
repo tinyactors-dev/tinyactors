@@ -1,0 +1,7 @@
+# A session holding a promise is refused by the hibernation (the outcome is
+# fail, from the refused step); the actor is never stored.
+expect fail
+image checkout
+spawn c checkout
+hibernate c
+send c check

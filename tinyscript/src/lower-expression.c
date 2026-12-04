@@ -661,8 +661,12 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         ta_write_signed(&body->writer, ta_is(token, "true"));
         expression->types[expression->depth++] = ta_is(token, "null") ? TA_NULL : TA_BOOLEAN;
         expression->wants_operand = false;
+    } else if (ta_is(token, "await") && ta_async_body(body)) {
+        /* await (27.7.5.3): the generator's yield, which the promise driver answers when the
+         * awaited promise settles; a UnaryExpression. */
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION, .precedence = 11};
     } else if (ta_is(token, "yield")) {
-        if (!ta_generator_body(body) || (expression->count != 0 &&
+        if (!ta_generator_body(body) || ta_async_body(body) || (expression->count != 0 &&
             expression->operators[expression->count - 1].kind >= TA_UNARY &&
             expression->operators[expression->count - 1].kind != TA_ALTERNATE &&
             expression->operators[expression->count - 1].kind != TA_YIELD_EXPRESSION &&

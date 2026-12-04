@@ -2,6 +2,16 @@
  * captures and frame bindings. */
 #include "compiler-internal.h"
 
+/* async function, with no line break after async (15.8): an async function's head. */
+static bool ta_async_function(const ta_reader *reader)
+{
+    if (!ta_is(ta_peek(reader), "async") || reader->position + 1 >= reader->source->count ||
+        !ta_is(reader->source->tokens[reader->position + 1], "function")) return false;
+    ta_reader next = *reader;
+    ++next.position;
+    return !ta_line_break(&next);
+}
+
 /* export default: a function or class declaration exported as default, or
  * the binding "default" of an expression, which names an anonymous
  * function or class "default" (ECMA-262 16.2.3.7). The expression's span
@@ -113,7 +123,8 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
             continue;
         }
         uint32_t end_offset = ta_peek(&reader).statement_end;
-        if (!exported && !default_export && (end_offset || !ta_is(ta_peek(&reader), "function"))) {
+        bool async = ta_async_function(&reader);
+        if (!exported && !default_export && (end_offset || (!async && !ta_is(ta_peek(&reader), "function")))) {
             uint32_t first = reader.position;
             if (end_offset) {
                 do { ++reader.position; } while (reader.position < reader.source->count && ta_peek(&reader).offset < end_offset);
@@ -122,13 +133,18 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
             if (!ta_add_module_step(&reader, program, NULL, first, reader.position)) return false;
             continue;
         }
+        uint32_t head = reader.position;
+        reader.position += async;
         if (!ta_expect(&reader, "function")) return false;
         if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&reader, "functions exceed compilation workspace");
         ta_function *function = &program->functions[program->function_count];
         function->source = index;
-        function->text_start = reader.source->tokens[reader.position - 1].offset;
+        function->text_start = reader.source->tokens[head].offset;
         function->exported = exported;
         function->generator = ta_take(&reader, "*");
+        if (async && function->generator) return ta_error(&reader, "async generator functions are not supported yet");
+        function->async = async;
+        function->generator |= async;
         if (!ta_signature(&reader, function)) return false;
         function->text_end = reader.source->tokens[function->end].source_end;
         if (ta_equal(function->name, ta_text("console")) ||
@@ -141,7 +157,7 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
     return true;
 }
 
-/* A program that names Promise reads its own module of the promise driver, the guest library body
+/* A program that names Promise or async reads its own module of the promise driver, the guest library body
  * the promise natives start (d-library-bodies): a module, so its closures are inventoried as any.
  * It is read as JavaScript, whose parse takes about half the parser workspace TypeScript's does:
  * the generated text's TypeScript first line is replaced by this one, whose initializers keep the
@@ -154,7 +170,8 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
         if (!program->wanted[index]) continue;
         const ta_tokens *source = program->sources[index];
         for (uint32_t j = 0; j < source->count && !program->uses_promise; ++j)
-            if (source->tokens[j].identifier && ta_is(source->tokens[j], "Promise")) program->uses_promise = true;
+            if ((source->tokens[j].identifier && ta_is(source->tokens[j], "Promise")) || ta_is(source->tokens[j], "async"))
+                program->uses_promise = true;
     }
     if (!program->uses_promise) return true;
     if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return false;
@@ -169,8 +186,15 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
         return false;
     }
     ta_copy(text, ta_promise_header, header);
-    ta_copy(text + header, generated.data + line, generated.length - line);
-    compilation->sources[index] = (ta_tinyscript_source){ta_text("tinyscript:promise.js"), {text, length}};
+    length = header;
+    for (size_t at = line; at < generated.length; ++at) {
+        /* Without its indentation: a shorter text lets the parser's pool reuse the chunks it freed. */
+        if (generated.data[at] == ' ' && text[length - 1] == '\n') continue;
+        text[length++] = generated.data[at];
+    }
+    ta_bytes entry = compilation->sources[0].name;
+    bool typescript = entry.length >= 3 && ta_equal((ta_bytes){entry.data + entry.length - 3, 3}, ta_text(".ts"));
+    compilation->sources[index] = (ta_tinyscript_source){ta_text(typescript ? "tinyscript:promise.ts" : "tinyscript:promise.js"), {text, length}};
     program->promise_source = index + 1;
     ta_include_module(program, index);
     return ta_inventory_module(compilation, program, scanner, index);
@@ -272,12 +296,17 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
         if (!ta_is(reader->source->tokens[first], "*") && ta_is(reader->source->tokens[first + 1], "*"))
             return ta_error(reader, "async callback requires asynchronous execution"); /* async *, an async generator */
         fn->source.generator = ta_is(reader->source->tokens[first], "*");
+        fn->source.async = ta_is(reader->source->tokens[first], "async") && !ta_is(reader->source->tokens[first + 1], "(");
     }
-    if (ta_is(head, "async") && !ta_is(reader->source->tokens[reader->position + 1], "=>"))
-        return ta_error(reader, "async callback requires asynchronous execution");
+    if (ta_is(head, "async") && !ta_is(reader->source->tokens[reader->position + 1], "=>")) {
+        ++reader->position; /* async function, or an async arrow (15.8, 15.9) */
+        fn->source.async = true;
+    }
     if (!fn->arrow && head.form != TA_FORM_METHOD && head.form != TA_FORM_CLASS_CTOR && head.form != TA_FORM_DERIVED_CTOR && !ta_expect(reader, "function")) return false;
     if (!fn->arrow && head.form != TA_FORM_METHOD && head.form != TA_FORM_CLASS_CTOR && head.form != TA_FORM_DERIVED_CTOR)
         fn->source.generator = ta_take(reader, "*");
+    if (fn->source.async && fn->source.generator) return ta_error(reader, "async generator functions are not supported yet");
+    fn->source.generator |= fn->source.async;
     if (!fn->arrow && ta_peek(reader).type_fact != TA_TS_PARAMETERS &&
         !ta_is(ta_peek(reader), "(") && !ta_identifier(reader, &fn->source.name)) return false;
     ta_skip_type_span(reader, TA_TS_PARAMETERS);
