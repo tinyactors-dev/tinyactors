@@ -2,7 +2,17 @@
  * construction and optional chains. */
 #include "compiler-internal.h"
 
-/* Globals that are still pending in the profile have a distinct diagnostic.
+/* A planned global (d-planned-globals) is absent to feature detection: typeof
+ * reads the global object, which lacks it. Any other use is refused when it
+ * runs unless the program defined the name. Returns its index + 1, else 0. */
+static uint32_t ta_planned_global(ta_token name)
+{
+    for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
+        if (ta_is(name, ta_planned_globals[i])) return (uint32_t)i + 1;
+    return 0;
+}
+
+/* Implemented globals that are not yet realm values have a distinct diagnostic.
  * An arbitrary unbound identifier is valid source and can throw at runtime. */
 int ta_global_type(ta_token name)
 {
@@ -55,11 +65,18 @@ void ta_global_has(ta_body *body, uint32_t name)
     ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_HAS);
 }
 
+/* A planned global that the program has not defined is refused where it is
+ * used, naming the feature; any other absent name is a ReferenceError. */
 bool ta_require_reference(ta_reader *reader, ta_body *body, ta_token name)
 {
     ta_write_byte(&body->writer, TA_OP_I32_EQZ);
     ta_empty_block(&body->writer, TA_OP_IF);
-    if (!ta_reference_error(reader, body, name, false)) return false;
+    uint32_t planned = ta_planned_global(name);
+    if (planned) {
+        ta_integer(&body->writer, planned - 1);
+        ta_call_intrinsic(body, TA_INTRINSIC_PLANNED_GLOBAL);
+        ta_write_byte(&body->writer, TA_OP_DROP);
+    } else if (!ta_reference_error(reader, body, name, false)) return false;
     ta_write_byte(&body->writer, TA_OP_END);
     return true;
 }
@@ -98,6 +115,11 @@ static bool ta_global_read(ta_reader *reader, ta_body *body, ta_token name, bool
     }
     uint32_t offset;
     if (!ta_intern_string(reader, body, name, &offset, NULL)) return false;
+    if (required && ta_planned_global(name)) {
+        ta_global_has(body, offset);
+        if (!ta_require_reference(reader, body, name)) return false;
+        required = false;
+    }
     if (body->program->script_entries || ta_is(name, "Number") || ta_is(name, "BigInt") ||
         ta_is(name, "String") || ta_is(name, "Object")) {
         ta_environment_op(body, offset, required ? TA_ENV_READ : TA_ENV_OPTIONAL);

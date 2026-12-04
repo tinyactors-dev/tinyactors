@@ -71,8 +71,15 @@ static const uint8_t ta_type_atoms[256] = {
 </xsl:text>
     <xsl:text>static const struct { const char *name; uint8_t type; } ta_global_names[] = {
 </xsl:text>
-    <xsl:for-each select="features/feature[@global-type and not(@native-length or @realm-namespace)]">
+    <xsl:for-each select="features/feature[@global-type and @status != 'planned' and not(@native-length or @realm-namespace)]">
       <xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_NAME_' || upper-case(@global-type) || ' },&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+</xsl:text>
+    <xsl:text>static const char *const ta_planned_globals[] = {
+</xsl:text>
+    <xsl:for-each select="features/feature[@global-type and @status = 'planned']">
+      <xsl:value-of select="'    &quot;' || @name || '&quot;,&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
