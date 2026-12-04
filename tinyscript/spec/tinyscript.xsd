@@ -1,5 +1,4 @@
-<?xml version="1.0"?>
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+<?xml version="1.0" encoding="UTF-8"?><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="tinyscript">
     <xs:complexType>
       <xs:sequence>
@@ -80,6 +79,9 @@
           </xs:complexType></xs:element>
           <xs:element name="iterator" maxOccurs="unbounded"><xs:complexType>
             <xs:attribute name="source" use="required"/><xs:attribute name="spec" type="xs:anyURI" use="required"/>
+          </xs:complexType></xs:element>
+          <xs:element name="intrinsic-object" minOccurs="0" maxOccurs="unbounded"><xs:complexType>
+            <xs:attribute name="name" use="required"/><xs:attribute name="spec" type="xs:anyURI" use="required"/>
           </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
         <xs:element name="native-abi"><xs:complexType><xs:sequence>
