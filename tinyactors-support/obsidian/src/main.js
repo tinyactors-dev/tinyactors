@@ -13,9 +13,10 @@
 //   publication.scxml  a note on its way: images, draft, publish, the build
 //   updater.scxml      the plugin keeping itself up to date, and going back
 //
-// This file is the Obsidian wiring: commands, settings, notices, the share
-// preview, and the few things only the app can do (read files, resolve
-// links, make requests, keep secrets, open the browser).
+// This file is the Obsidian wiring: commands, settings, notices, the news
+// panel (what ./panel.js makes of a note's post), the share preview, and
+// the few things only the app can do (read files, resolve links, make
+// requests, keep secrets, open the browser).
 
 const obsidian = require("obsidian");
 const core = require("./core.js");
@@ -23,6 +24,7 @@ const { startPublications } = require("./publications.js");
 const { startLogin } = require("./login.js");
 const { startUpdater } = require("./updates.js");
 const { tinyactors } = require("./actors.js");
+const panel = require("./panel.js");
 
 const { NewsError, StaleCache, IMAGE_TYPES, SLUG } = core;
 const PROTOCOL = "tinyactors-news";
@@ -52,7 +54,12 @@ class NewsPlugin extends obsidian.Plugin {
   async onload() {
     this.settings = Object.assign({}, DEFAULTS, await this.loadData());
     for (const key of ["account", "published", "outbox", "updates"]) this.settings[key] = Object.assign({}, DEFAULTS[key], this.settings[key]);
-    this.notices = new Map();
+    // publications started here and not ended: note path -> the actor's
+    // last progress ({phase} or {event, data}), for the news panel
+    this.inFlight = new Map();
+    // each note's last publish from here: note path -> {outcome, message,
+    // problems, lines, at}, for the news panel
+    this.last = new Map();
     this.settingsTab = new NewsSettings(this.app, this);
     this.addSettingTab(this.settingsTab);
 
@@ -79,17 +86,13 @@ class NewsPlugin extends obsidian.Plugin {
       if (file) this.publishNote(file);
       else new obsidian.Notice("Open a news note to publish it.");
     });
+    this.addRibbonIcon("panel-right-open", "Open news panel", () => this.showPanel());
 
     const commands = [
       ["new-post", "New news post", { callback: () => this.newPost() }],
+      ["open-news-panel", "Open news panel", { callback: () => this.showPanel() }],
       ["publish-note", "Publish current note", { checkCallback: (checking) => this.withNote(checking, (file) => this.publishNote(file)) }],
-      ["cancel-publishing", "Stop publishing current note", {
-        checkCallback: (checking) => this.withNote(checking, (file) => {
-          const entry = this.settings.outbox[file.path];
-          if (!entry) return new obsidian.Notice("This note is not being published.");
-          this.publications().then((p) => p.cancel(entry.slug));
-        })
-      }],
+      ["cancel-publishing", "Stop publishing current note", { checkCallback: (checking) => this.withNote(checking, (file) => this.cancelPublishing(file)) }],
       ["unpublish-note", "Unpublish current note", { checkCallback: (checking) => this.withNote(checking, (file) => this.confirmUnpublish(file)) }],
       ["open-on-site", "Open current note on the site", { checkCallback: (checking) => this.withNote(checking, (file) => window.open(this.postURL(file))) }],
       ["import-posts", "Import posts from the site", { callback: () => this.importPosts() }],
@@ -104,6 +107,7 @@ class NewsPlugin extends obsidian.Plugin {
     for (const [id, name, how] of commands) this.addCommand({ id, name, ...how });
 
     this.registerView(SHARE_PREVIEW, (leaf) => new SharePreviewView(leaf, this));
+    this.registerView(NEWS_PANEL, (leaf) => new NewsPanelView(leaf, this));
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
         if (!(file instanceof obsidian.TFile) || file.extension !== "md" || !this.isNews(file)) return;
@@ -214,6 +218,7 @@ class NewsPlugin extends obsidian.Plugin {
       new obsidian.Notice(`Signed in to tinyactors news as ${report.login || "(unknown)"}.`);
     if (report.state === "signed-out" && report.message) new obsidian.Notice(`tinyactors news: signed out.\n${report.message}`, 10000);
     if (this.settingsTab && this.settingsTab.containerEl.isShown()) this.settingsTab.display();
+    this.panelsChanged(null, { server: true });
   }
 
   signedIn() {
@@ -250,12 +255,14 @@ class NewsPlugin extends obsidian.Plugin {
     return this.started;
   }
 
+  // The actor's progress goes to the news panel; a step that changes what
+  // the server holds (the draft saved, the build started) has the panel
+  // ask the server again.
   progress(key, event, data) {
-    const notice = this.notices.get(key);
-    if (!notice) return;
-    if (event === "sending") notice.setMessage(`Sending ${data.what}…${data.attempt > 1 ? ` (attempt ${data.attempt})` : ""}`);
-    if (event === "waiting") notice.setMessage(`Could not send ${data.what}: ${data.why}.\nTrying again in ${data.seconds}s, or as soon as the device is back online.`);
-    if (event === "building") notice.setMessage("The website is being built and deployed with the post…");
+    if (!this.inFlight.has(key)) return;
+    this.inFlight.set(key, { event, data });
+    const asked = event === "building" || (event === "sending" && (data.step === "publish" || data.step === "watching"));
+    this.panelsChanged(key, { server: asked, preview: event === "sending" && data.step === "publish" && data.attempt === 1 });
   }
 
   async prepareFresh(file) {
@@ -278,14 +285,47 @@ class NewsPlugin extends obsidian.Plugin {
     }
   }
 
+  cancelPublishing(file) {
+    const entry = this.settings.outbox[file.path];
+    if (!entry) return new obsidian.Notice("This note is not being published.");
+    this.publications().then((p) => p.cancel(entry.slug));
+  }
+
+  // The note open in the editor, the cursor at `line` (1-based) and
+  // scrolled to; on a phone the sidebar's drawer closes over it.
+  async openAtLine(file, line) {
+    const workspace = this.app.workspace;
+    let leaf = workspace.getLeavesOfType("markdown").find((l) => l.view && l.view.file && l.view.file.path === file.path);
+    if (!leaf) {
+      leaf = workspace.getLeaf(false);
+      await leaf.openFile(file);
+    }
+    const state = leaf.getViewState();
+    if (state.state && state.state.mode !== "source") await leaf.setViewState({ ...state, state: { ...state.state, mode: "source" } });
+    workspace.setActiveLeaf(leaf, { focus: true });
+    const editor = leaf.view && leaf.view.editor;
+    if (!editor) return;
+    const at = { line: Math.max(0, Math.min(line - 1, editor.lastLine())), ch: 0 };
+    editor.setCursor(at);
+    editor.scrollIntoView({ from: at, to: at }, true);
+    editor.focus();
+    if (obsidian.Platform && obsidian.Platform.isMobile && workspace.rightSplit) workspace.rightSplit.collapse();
+  }
+
+  // The panel says how it goes; a Notice only points at it.
   async publishNote(file) {
-    if (this.notices.has(file.path)) return new obsidian.Notice("This note is already on its way.");
-    const progress = new obsidian.Notice("Preparing…", 0);
-    this.notices.set(file.path, progress);
+    if (this.inFlight.has(file.path)) return new obsidian.Notice("This note is already on its way: see the news panel.");
+    this.inFlight.set(file.path, { phase: "preparing" });
+    this.last.delete(file.path);
+    new obsidian.Notice("Publishing… see the news panel.");
+    this.showPanel(file);
+    this.panelsChanged(file.path);
+    let lines = null;
     try {
       this.currentAPI = await this.api();
       if (!this.currentAPI.base || !(await this.logins()).token()) throw new NewsError("not signed in: run \"Sign in\" first");
       const prepared = await this.prepareFresh(file);
+      lines = prepared.lines;
       const outcome = await (await this.publications()).publish({
         key: file.path,
         path: file.path,
@@ -293,20 +333,24 @@ class NewsPlugin extends obsidian.Plugin {
         prepared,
         readBinary: (image) => this.app.vault.readBinary(image.file)
       });
-      progress.hide();
+      this.last.set(file.path, { outcome: outcome.outcome, message: outcome.message || null, problems: outcome.problems || [], lines, at: Date.now() });
       if (outcome.outcome === "cancelled") return new obsidian.Notice("Publishing stopped. The post on the site is as it was.");
-      if (outcome.outcome === "failed")
-        return new obsidian.Notice(`Not published: ${outcome.message}.${outcome.problems && outcome.problems.length ? `\n${outcome.problems.join("\n")}` : ""}`, 20000);
+      if (outcome.outcome === "failed") return new obsidian.Notice(panel.failureNotice((outcome.problems || []).length, outcome.message), 8000);
       const previous = this.settings.published[file.path];
       this.settings.published[file.path] = prepared.slug;
       await this.saveData(this.settings);
       this.announce(prepared.slug, outcome, previous && previous !== prepared.slug ? previous : null);
     } catch (error) {
-      progress.hide();
-      new obsidian.Notice(`Not published.\n${error instanceof NewsError ? error.message : `unexpected error: ${error.message}`}`, 15000);
-      if (!(error instanceof NewsError)) console.error("tinyactors-news", error);
+      const known = error instanceof NewsError;
+      const problems = known ? error.message.split("\n") : [`unexpected error: ${error.message}`];
+      // The note's own problems (prepare's) name the note's lines; a
+      // refusal from before the actor ran has no lines at all.
+      this.last.set(file.path, { outcome: "refused", message: problems[0], problems, lines, at: Date.now() });
+      new obsidian.Notice(problems.length > 1 ? panel.failureNotice(problems.length) : `Not published: ${problems[0]}. See the news panel.`, 8000);
+      if (!known) console.error("tinyactors-news", error);
     } finally {
-      this.notices.delete(file.path);
+      this.inFlight.delete(file.path);
+      this.panelsChanged(file.path, { server: true, preview: true });
     }
   }
 
@@ -350,10 +394,15 @@ class NewsPlugin extends obsidian.Plugin {
       await (await this.api()).unpublish(slug);
       if (path) delete this.settings.published[path];
       await this.saveData(this.settings);
-      new obsidian.Notice(`Unpublishing "${slug}": it is gone once the website is deployed.`);
+      new obsidian.Notice(`Unpublishing "${slug}"… see the news panel.`);
+      if (path) {
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (file instanceof obsidian.TFile) this.showPanel(file);
+      }
     } catch (error) {
       new obsidian.Notice(error.status === 404 ? `"${slug}" is not on the site.` : `Not unpublished.\n${error.message}`, 15000);
     }
+    this.panelsChanged(path, { server: true });
   }
 
   // -- new posts and imports ------------------------------------------------------
@@ -511,6 +560,29 @@ class NewsPlugin extends obsidian.Plugin {
 
   // -- the share preview -------------------------------------------------------------
 
+  // -- the news panel ----------------------------------------------------------------
+
+  // The panel in the right sidebar, opened if it is not; `file` is the note
+  // it shows until another is opened.
+  async showPanel(file) {
+    let leaf = this.app.workspace.getLeavesOfType(NEWS_PANEL)[0];
+    if (!leaf) {
+      leaf = this.app.workspace.getRightLeaf(false);
+      if (!leaf) return;
+      await leaf.setViewState({ type: NEWS_PANEL, active: false });
+    }
+    await this.app.workspace.revealLeaf(leaf); // a deferred view is loaded by its reveal
+    if (file && leaf.view instanceof NewsPanelView) leaf.view.follow(file);
+  }
+
+  // Something about a note changed (null: about every note): each open
+  // panel showing it draws again, asking the server and for the preview
+  // when `what` says so.
+  panelsChanged(path, what = {}) {
+    for (const leaf of this.app.workspace.getLeavesOfType(NEWS_PANEL))
+      if (leaf.view instanceof NewsPanelView) leaf.view.changed(path, what);
+  }
+
   async showSharePreview() {
     let leaf = this.app.workspace.getLeavesOfType(SHARE_PREVIEW)[0];
     if (!leaf) {
@@ -600,7 +672,7 @@ class NewsPlugin extends obsidian.Plugin {
         file: async (sha256) => new Uint8Array((await get(`/files/${sha256}`)).arrayBuffer)
       },
       plugin: {
-        quiet: () => this.notices.size === 0,
+        quiet: () => this.inFlight.size === 0,
         loadCharts: async (charts) => {
           for (const [name, text] of Object.entries(charts)) {
             if (name === "publication.scxml") (await this.publications()).loadChart(text);
@@ -724,18 +796,277 @@ class SharePreviewView extends obsidian.ItemView {
 function drawPreview(root, preview, problems) {
   root.empty();
   root.addClass("tinyactors-news-share");
-  const box = root.createDiv({ cls: "tinyactors-news-share__card" });
+  drawCard(root, preview);
+  const fix = [...(preview.fix || preview.warnings || []), ...problems.map((p) => (typeof p === "string" ? p : `${p.line ? `line ${p.line}: ` : ""}${p.message}`))];
+  if (fix.length) {
+    const list = root.createEl("ul", { cls: "tinyactors-news-share__warnings" });
+    for (const line of fix) list.createEl("li", { text: typeof line === "string" ? line : line.message || JSON.stringify(line) });
+  } else root.createDiv({ cls: "tinyactors-news-share__ok", text: "Ready to share." });
+}
+
+// The card alone, in `parent`.
+function drawCard(parent, preview) {
+  const box = parent.createDiv({ cls: "tinyactors-news-share__card" });
   const image = preview.image && (preview.image.url || preview.image);
   if (typeof image === "string") box.createEl("img", { cls: "tinyactors-news-share__image", attr: { src: image, alt: "" } });
   const words = box.createDiv({ cls: "tinyactors-news-share__words" });
   if (preview.url) words.createDiv({ cls: "tinyactors-news-share__domain", text: preview.url.replace(/^https?:\/\//, "") });
   words.createDiv({ cls: "tinyactors-news-share__title", text: preview.title || "(no title)" });
   words.createDiv({ cls: "tinyactors-news-share__description", text: preview.description || "(no description)" });
-  const fix = [...(preview.fix || preview.warnings || []), ...problems.map((p) => (typeof p === "string" ? p : `${p.line ? `line ${p.line}: ` : ""}${p.message}`))];
-  if (fix.length) {
-    const list = root.createEl("ul", { cls: "tinyactors-news-share__warnings" });
-    for (const line of fix) list.createEl("li", { text: typeof line === "string" ? line : line.message || JSON.stringify(line) });
-  } else root.createDiv({ cls: "tinyactors-news-share__ok", text: "Ready to share." });
+}
+
+const NEWS_PANEL = "tinyactors-news-panel";
+// How often the panel reads a post's state while the server builds it.
+const POLL_MS = 8000;
+
+// The news panel: the open news note's post as the server reports it, its
+// publication from here as the actor reports it, the last problems (each a
+// row that opens the note at its line), the share preview, and buttons for
+// the commands. It decides nothing: the model is ./panel.js's, the
+// publishing the actors'.
+class NewsPanelView extends obsidian.ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.file = null;
+    this.server = null; // {post} | {missing} | {error} | null
+    this.preview = null;
+    this.previewError = null;
+    this.lines = null;
+    this.poll = null;
+    this.noteChanged = obsidian.debounce(() => this.load(), 1000, true);
+  }
+
+  getViewType() {
+    return NEWS_PANEL;
+  }
+
+  getDisplayText() {
+    return "tinyactors news";
+  }
+
+  getIcon() {
+    return "newspaper";
+  }
+
+  async onOpen() {
+    this.contentEl.addClass("tinyactors-news-panel");
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.followActive()));
+    this.registerEvent(this.app.workspace.on("file-open", () => this.followActive()));
+    this.registerEvent(this.app.metadataCache.on("changed", (file) => {
+      if (this.file && file.path === this.file.path) this.noteChanged();
+    }));
+    this.registerEvent(this.app.vault.on("rename", (file, old) => {
+      if (this.file && old === this.file.path) this.follow(file);
+    }));
+    // One listener for every button and row the panel draws, however often.
+    this.registerDomEvent(this.contentEl, "click", (event) => {
+      const target = event.target instanceof Element ? event.target.closest("[data-action]") : null;
+      if (!target) return;
+      event.preventDefault(); // a link opens once, from act()
+      this.act(target.getAttribute("data-action"), target);
+    });
+    this.registerDomEvent(this.contentEl, "keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const target = event.target instanceof Element ? event.target.closest("[data-action]") : null;
+      if (!target || target.tagName === "BUTTON") return;
+      event.preventDefault();
+      this.act(target.getAttribute("data-action"), target);
+    });
+    this.followActive();
+  }
+
+  async onClose() {
+    this.stopPolling();
+  }
+
+  // The panel follows the note open in the editor; a sidebar or a file that
+  // is not a note leaves it on the last one.
+  followActive() {
+    const active = this.app.workspace.getActiveFile();
+    if (active && active.extension === "md" && (!this.file || active.path !== this.file.path)) this.follow(active);
+    else if (!this.file) this.draw();
+  }
+
+  follow(file) {
+    this.file = file;
+    this.server = null;
+    this.preview = null;
+    this.previewError = null;
+    this.lines = null;
+    this.stopPolling();
+    this.load({ server: true });
+  }
+
+  // From the plugin: something about `path` changed (null: every note).
+  changed(path, what = {}) {
+    if (path && (!this.file || this.file.path !== path)) return;
+    this.load(what);
+  }
+
+  // Reads what the model needs, then draws: the note's line map always, the
+  // server's post and the preview when asked.
+  async load({ server = false, preview = false } = {}) {
+    const file = this.file;
+    const plugin = this.plugin;
+    this.draw();
+    if (!file || !plugin.isNews(file)) return;
+    try {
+      this.lines = (await plugin.prepareFresh(file)).lines;
+    } catch (_) {
+      this.lines = null; // the note's own problems: Publish says them
+    }
+    if (this.file !== file) return;
+    if ((server || !this.server) && plugin.signedIn()) {
+      const answer = await this.ask(file);
+      if (this.file !== file) return;
+      this.server = answer;
+    }
+    if (preview && this.server && this.server.post) await this.refreshPreview(false);
+    if (this.file !== file) return;
+    this.draw();
+  }
+
+  async ask(file) {
+    try {
+      return { post: await (await this.plugin.api()).get(this.plugin.slugFor(file)) };
+    } catch (error) {
+      if (error.status === 404) return { missing: true };
+      return { error: error.message };
+    }
+  }
+
+  async refreshPreview(draw = true) {
+    const file = this.file;
+    try {
+      const preview = await (await this.plugin.api()).preview(this.plugin.slugFor(file));
+      if (this.file !== file) return;
+      this.preview = preview;
+      this.previewError = null;
+    } catch (error) {
+      if (this.file !== file) return;
+      this.previewError = error.status === 404 ? "not on the server yet" : error.message;
+    }
+    if (draw) this.draw();
+  }
+
+  model() {
+    const plugin = this.plugin;
+    const file = this.file;
+    const path = file && file.path;
+    return panel.panelModel({
+      file: file && { path, name: file.basename },
+      isNews: !!file && plugin.isNews(file),
+      folder: plugin.folder(),
+      signedIn: !!plugin.signedIn(),
+      slug: file ? plugin.slugFor(file) : null,
+      site: plugin.settings.site,
+      server: this.server,
+      local: (path && plugin.inFlight.get(path)) || null,
+      last: (path && plugin.last.get(path)) || null,
+      lines: this.lines,
+      preview: this.preview
+    });
+  }
+
+  // While the server builds, its state is read every few seconds, until it
+  // settles or the panel closes (registerInterval clears it then).
+  schedulePoll(poll) {
+    if (poll && !this.poll) {
+      this.poll = window.setInterval(() => this.load({ server: true }), POLL_MS);
+      this.registerInterval(this.poll);
+    } else if (!poll && this.poll) {
+      this.stopPolling();
+      this.refreshPreview();
+    }
+  }
+
+  stopPolling() {
+    if (this.poll) window.clearInterval(this.poll);
+    this.poll = null;
+  }
+
+  act(action, element) {
+    const plugin = this.plugin;
+    const file = this.file;
+    if (action === "sign-in") return plugin.signIn();
+    if (!file) return;
+    if (action === "publish") return plugin.publishNote(file);
+    if (action === "cancel") return plugin.cancelPublishing(file);
+    if (action === "unpublish") return plugin.confirmUnpublish(file);
+    if (action === "preview") return this.refreshPreview();
+    if (action === "reload") return this.load({ server: true });
+    if (action === "open-site") return window.open(element.getAttribute("data-url"));
+    if (action === "line") return plugin.openAtLine(file, Number(element.getAttribute("data-line")));
+  }
+
+  draw() {
+    const model = this.model();
+    const root = this.contentEl;
+    root.empty();
+    if (model.kind === "empty") {
+      root.createDiv({ cls: "tinyactors-news-muted", text: model.message });
+      this.schedulePoll(false);
+      return;
+    }
+    const button = (parent, text, action, cta = false) =>
+      parent.createEl("button", { text, cls: cta ? "mod-cta" : "", attr: { "data-action": action } });
+
+    const head = root.createDiv({ cls: "tinyactors-news-panel__head" });
+    head.createDiv({ cls: "tinyactors-news-panel__title", text: model.title });
+    head.createDiv({ cls: "tinyactors-news-muted", text: `/news/${model.slug}/` });
+
+    const states = root.createDiv({ cls: "tinyactors-news-panel__states" });
+    const row = (label, text, cls) => {
+      const line = states.createDiv({ cls: "tinyactors-news-panel__state" });
+      line.createSpan({ cls: "tinyactors-news-muted", text: `${label} ` });
+      line.createSpan({ cls, text });
+    };
+    row("Server:", model.server.label, `tinyactors-news-panel__server is-${model.server.state || "unknown"}${model.server.error ? " is-error" : ""}`);
+    if (model.local) row("Here:", model.local.label, model.local.retrying ? "tinyactors-news-panel__retrying" : "");
+    else if (model.outcome && model.outcome.outcome === "cancelled") row("Here:", "stopped; the post on the site is as it was", "");
+
+    if (model.link) {
+      const link = states.createDiv({ cls: "tinyactors-news-panel__state" });
+      link.createEl("a", { text: model.link, href: model.link, cls: "tinyactors-news-panel__link", attr: { "data-action": "open-site", "data-url": model.link } });
+    }
+
+    const actions = root.createDiv({ cls: "tinyactors-news-panel__actions" });
+    if (model.actions.signIn) button(actions, "Sign in", "sign-in", true);
+    if (model.actions.publish) button(actions, "Publish", "publish", true);
+    if (model.actions.cancel) button(actions, "Stop", "cancel");
+    if (model.actions.unpublish) button(actions, "Unpublish", "unpublish");
+    if (model.signedIn && !model.poll) button(actions, "Reload", "reload");
+
+    if (model.problems.length) {
+      root.createEl("h6", { cls: "tinyactors-news-panel__heading", text: `${model.problems.length} problem${model.problems.length === 1 ? "" : "s"}` });
+      const list = root.createDiv({ cls: "tinyactors-news-panel__problems" });
+      for (const problem of model.problems) {
+        if (problem.line) {
+          const item = list.createDiv({ cls: "tinyactors-news-panel__problem is-line",
+            attr: { "data-action": "line", "data-line": String(problem.line), role: "button", tabindex: "0" } });
+          item.createSpan({ cls: "tinyactors-news-panel__line", text: `line ${problem.line}: ` });
+          item.createSpan({ text: problem.message });
+        } else list.createDiv({ cls: "tinyactors-news-panel__problem", text: problem.message });
+      }
+    }
+
+    if (model.signedIn && (model.preview || this.previewError || model.actions.preview)) {
+      const heading = root.createDiv({ cls: "tinyactors-news-panel__heading-row" });
+      heading.createEl("h6", { cls: "tinyactors-news-panel__heading", text: "Share preview" });
+      if (model.actions.preview) button(heading, "Refresh", "preview");
+      if (this.previewError) root.createDiv({ cls: "tinyactors-news-muted", text: `No preview: ${this.previewError}` });
+      if (model.preview) {
+        drawCard(root, model.preview);
+        const fix = model.preview.fix || [];
+        if (fix.length) {
+          const list = root.createEl("ul", { cls: "tinyactors-news-share__warnings" });
+          for (const line of fix) list.createEl("li", { text: String(line) });
+        } else root.createDiv({ cls: "tinyactors-news-share__ok", text: "Ready to share." });
+      }
+    }
+    this.schedulePoll(model.poll);
+  }
 }
 
 // Title and description. `onSubmit` answers problems (an array), a
@@ -959,3 +1290,4 @@ module.exports = NewsPlugin;
 module.exports.default = NewsPlugin;
 module.exports.core = core;
 module.exports.SLUG = SLUG;
+module.exports.NewsPanelView = NewsPanelView;

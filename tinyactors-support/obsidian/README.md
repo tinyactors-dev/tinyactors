@@ -58,7 +58,8 @@ tokens.
 | Command | What it does |
 |---|---|
 | New news post | Asks for a title and a description. Makes `<news folder>/<Title>.md` with front matter `title`, `description`, `slug`, `draft: true`, and asks first if the server already has that slug. |
-| Publish current note | Sends the note's images, then the draft, then publishes that revision, then watches the website build until the post is live. Also in the ribbon and in a news note's file menu. |
+| Open news panel | Opens the news panel in the right sidebar (below). Also in the ribbon. |
+| Publish current note | Sends the note's images, then the draft, then publishes that revision, then watches the website build until the post is live, and opens the news panel to show how it goes. Also in the ribbon, in a news note's file menu and in the panel. |
 | Stop publishing current note | Cancels a publication on its way. The post on the site stays as it was. |
 | Unpublish current note | After a confirmation, takes the post off the site. The draft stays on the server, and the note is not changed. |
 | Open current note on the site | Opens `https://tinyactors.dev/news/<slug>/`. |
@@ -71,6 +72,30 @@ tokens.
 
 The settings hold the news folder (`News` by default), the site, the
 server, who is signed in, and the plugin's versions.
+
+## The news panel
+
+A view in the right sidebar (a drawer on a phone) that follows the note
+open in the editor and shows, for a news note:
+
+- the post's slug, its state as the server reports it (draft, publishing,
+  published, failed, unpublishing), and what the publication on its way
+  from this device is doing (preparing the note, uploading an image, saving
+  the draft, asking to publish, trying again after a failure, watching the
+  build). While the server builds, the panel reads the post's state every
+  8 seconds until it settles;
+- the last problems, each a row: tapping "line N: …" opens the note with
+  the cursor on that line. The server counts lines in the Markdown it was
+  sent; the panel turns them into the note's lines;
+- the link to the live post, once it is on the site;
+- the share preview, refreshed with its button and after the draft is
+  saved;
+- Publish, Stop, Unpublish and Reload, or Sign in when signed out.
+
+Notices only point at it ("Publishing… see the news panel", "2 problems,
+see the news panel"). The panel decides nothing: `src/panel.js` makes its
+model from the server's post and the publication actor's progress, and
+`test/panel.test.mjs` checks it.
 
 ## How a note becomes a post
 

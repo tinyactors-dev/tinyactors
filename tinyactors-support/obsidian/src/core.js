@@ -191,14 +191,24 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
   let body = text.slice(bodyStart);
   for (const { start, end, replacement } of edits.sort((a, b) => b.start - a.start))
     body = body.slice(0, start - bodyStart) + replacement + body.slice(end - bodyStart);
-  body = body.replace(/^\s*\n/, "");
+  // The lines dropped from the top of the body, so a line the server names
+  // in the Markdown it got can be found in the note (`lines`, below). The
+  // edits above stay within their lines: an embed or a link is one line.
+  let dropped = 0;
+  const drop = (match) => {
+    if (!match) return;
+    dropped += match[0].split("\n").length - 1;
+    body = body.slice(match[0].length);
+  };
+  drop(/^\s*\n/.exec(body));
 
   // A leading "# Title" is the post's title when the front matter has none;
   // the site's sections are ## headings.
   const heading = /^#[ \t]+(.+?)[ \t]*(?:\r?\n|$)/.exec(body);
   if (heading) {
     if (!front.title) front.title = heading[1];
-    body = body.slice(heading[0].length).replace(/^\s*\n/, "");
+    drop(heading);
+    drop(/^\s*\n/.exec(body));
   }
   if (!front.title) front.title = file.basename;
   if (typeof front.description !== "string" || !front.description.trim())
@@ -208,8 +218,11 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
 
   const out = {};
   for (const key of FIELDS) if (front[key] !== undefined && front[key] !== null) out[key] = front[key];
-  const markdown = `---\n${dump(out).trimEnd()}\n---\n\n${body}`;
-  return { slug, markdown, images: [...images.values()] };
+  const head = `---\n${dump(out).trimEnd()}\n---\n\n`;
+  const markdown = head + body;
+  // The body's first line in the Markdown sent, and in the note.
+  const lines = { markdown: head.split("\n").length, note: lineOf(bodyStart) + dropped };
+  return { slug, markdown, images: [...images.values()], lines };
 }
 
 // -- importing the site into a vault ----------------------------------------
