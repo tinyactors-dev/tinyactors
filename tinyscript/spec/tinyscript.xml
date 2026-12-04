@@ -99,8 +99,8 @@
     </case>
   </architecture-cases>
   <wasm-coverage>
-    <family name="Numeric values and conversions" state="partial">Number arithmetic and comparisons plus i32 arithmetic, comparisons, bit operations and trapping division are implemented. i64 and f32 values, conversions and the remaining floating-point operators are in scope.</family>
-    <family name="Structured control and calls" state="partial">Blocks, loops, if/else, branch, return and direct calls are implemented. Blocks may produce an i32 or f64 result. Branches carry the label result and discard values above the target's stack base. Branch tables, parameterized and multi-value blocks, indirect calls and tail calls are in scope.</family>
+    <family name="Numeric values and conversions" state="partial">Number arithmetic and comparisons plus i32 arithmetic, comparisons, bit operations and trapping division are implemented. The i64 lane preserves all 64 bits through locals, calls and branches. It implements arithmetic, trapping division, bit operations, counts, signed and unsigned comparisons, sign extension, i32 wrap/extend and f64 bit reinterpretation. Floating-point numeric conversions, f32 and the remaining floating-point operators are in scope.</family>
+    <family name="Structured control and calls" state="partial">Blocks, loops, if/else, branch, return and direct calls are implemented. Blocks may produce an i32, i64 or f64 result. Branches carry the label result and discard values above the target's stack base. Branch tables, parameterized and multi-value blocks, indirect calls and tail calls are in scope.</family>
     <family name="Memory, globals and tables" state="partial">Data initialization and bounded read-only loads are implemented. Stores, globals, table initialization, memory growth, bulk operations and multi-resource modules are in scope.</family>
     <family name="Reference and managed values" state="planned">Reference types, typed function references and the choice between WASM GC types and an explicit heap are future lowering decisions. A JS value must retain identity across suspension and inspection.</family>
     <family name="Concurrency and stack suspension" state="planned">Track atomic memory operations and stack-suspension support. The portable baseline carries continuations explicitly so it can also target hosts that lack stack switching.</family>
@@ -475,8 +475,8 @@
     <function name="ta_tinyscript_compile">Compile source modules into caller-owned WebAssembly bytes. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns.</function>
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
-    <function name="ta_tinyscript_invoke_values">Invoke with checked source-level values. Copy UTF-16LE strings and CBOR bignum magnitudes into invocation storage. Encoded byte arrays are owned by the caller.</function>
-    <function name="ta_tinyscript_read_result">Return a tagged terminal value. Copy string or BigInt bytes to caller storage and report the required size on LIMIT.</function>
+    <function name="ta_tinyscript_invoke_values">Invoke with checked source-level values. Copy UTF-16LE strings and CBOR bignum magnitudes into invocation storage. Standalone WASM i64 arguments carry exactly eight little-endian bytes. Encoded byte arrays are owned by the caller.</function>
+    <function name="ta_tinyscript_read_result">Return a tagged terminal value. Copy string, BigInt or raw i64 bytes to caller storage and report the required size on LIMIT.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
     <function name="ta_tinyscript_resume">Inject a next, return or throw completion at a suspended yield. Run again to observe further yields, effects or the terminal outcome.</function>
     <function name="ta_tinyscript_reply">Accept a CBOR response to the pending host request. Validate the version, request number, payload and end of message before resuming execution.</function>
@@ -573,6 +573,7 @@
     <instruction code="40" name="i32.load" operand="memory"/>
     <instruction code="45" name="i32.load8_u" operand="memory"/>
     <instruction code="65" name="i32.const" operand="signed" />
+    <instruction code="66" name="i64.const" operand="signed64"/>
     <instruction code="68" name="f64.const" operand="double" />
     <instruction code="69" name="i32.eqz" operand="none" />
     <instruction code="70" name="i32.eq" operand="none"/>
@@ -582,6 +583,17 @@
     <instruction code="76" name="i32.le_s" operand="none"/>
     <instruction code="78" name="i32.ge_s" operand="none"/>
     <instruction code="79" name="i32.ge_u" operand="none"/>
+    <instruction code="80" name="i64.eqz" operand="none"/>
+    <instruction code="81" name="i64.eq" operand="none"/>
+    <instruction code="82" name="i64.ne" operand="none"/>
+    <instruction code="83" name="i64.lt_s" operand="none"/>
+    <instruction code="84" name="i64.lt_u" operand="none"/>
+    <instruction code="85" name="i64.gt_s" operand="none"/>
+    <instruction code="86" name="i64.gt_u" operand="none"/>
+    <instruction code="87" name="i64.le_s" operand="none"/>
+    <instruction code="88" name="i64.le_u" operand="none"/>
+    <instruction code="89" name="i64.ge_s" operand="none"/>
+    <instruction code="90" name="i64.ge_u" operand="none"/>
     <instruction code="97" name="f64.eq" operand="none" />
     <instruction code="98" name="f64.ne" operand="none" />
     <instruction code="99" name="f64.lt" operand="none" />
@@ -606,6 +618,24 @@
     <instruction code="118" name="i32.shr_u" operand="none"/>
     <instruction code="119" name="i32.rotl" operand="none"/>
     <instruction code="120" name="i32.rotr" operand="none"/>
+    <instruction code="121" name="i64.clz" operand="none"/>
+    <instruction code="122" name="i64.ctz" operand="none"/>
+    <instruction code="123" name="i64.popcnt" operand="none"/>
+    <instruction code="124" name="i64.add" operand="none"/>
+    <instruction code="125" name="i64.sub" operand="none"/>
+    <instruction code="126" name="i64.mul" operand="none"/>
+    <instruction code="127" name="i64.div_s" operand="none"/>
+    <instruction code="128" name="i64.div_u" operand="none"/>
+    <instruction code="129" name="i64.rem_s" operand="none"/>
+    <instruction code="130" name="i64.rem_u" operand="none"/>
+    <instruction code="131" name="i64.and" operand="none"/>
+    <instruction code="132" name="i64.or" operand="none"/>
+    <instruction code="133" name="i64.xor" operand="none"/>
+    <instruction code="134" name="i64.shl" operand="none"/>
+    <instruction code="135" name="i64.shr_s" operand="none"/>
+    <instruction code="136" name="i64.shr_u" operand="none"/>
+    <instruction code="137" name="i64.rotl" operand="none"/>
+    <instruction code="138" name="i64.rotr" operand="none"/>
     <instruction code="153" name="f64.abs" operand="none"/>
     <instruction code="154" name="f64.neg" operand="none" />
     <instruction code="155" name="f64.ceil" operand="none"/>
@@ -617,6 +647,14 @@
     <instruction code="163" name="f64.div" operand="none" />
     <instruction code="164" name="f64.min" operand="none"/>
     <instruction code="165" name="f64.max" operand="none"/>
+    <instruction code="167" name="i32.wrap_i64" operand="none"/>
+    <instruction code="172" name="i64.extend_i32_s" operand="none"/>
+    <instruction code="173" name="i64.extend_i32_u" operand="none"/>
     <instruction code="183" name="f64.convert_i32_s" operand="none"/>
+    <instruction code="189" name="i64.reinterpret_f64" operand="none"/>
+    <instruction code="191" name="f64.reinterpret_i64" operand="none"/>
+    <instruction code="194" name="i64.extend8_s" operand="none"/>
+    <instruction code="195" name="i64.extend16_s" operand="none"/>
+    <instruction code="196" name="i64.extend32_s" operand="none"/>
   </instructions>
 </tinyscript>

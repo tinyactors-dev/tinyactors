@@ -12,6 +12,7 @@ typedef struct { ta_buffer *output; bool failed; } ta_writer;
 
 enum {
     TA_NUMBER = 0x7c,
+    TA_I64 = 0x7e,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,
     TA_RETURN_EMPTY = TA_TINYSCRIPT_THROW + 1,
@@ -93,6 +94,7 @@ bool ta_equal(ta_bytes left, ta_bytes right);
 void ta_write(ta_writer *writer, ta_bytes bytes);
 void ta_write_byte(ta_writer *writer, uint8_t value);
 void ta_write_unsigned(ta_writer *writer, uint32_t value);
+void ta_write_signed64(ta_writer *writer, uint64_t bits);
 void ta_write_signed(ta_writer *writer, int32_t value);
 typedef union { double number; uint64_t bits; } ta_binary64;
 static inline double ta_binary64_nan(void) { return (ta_binary64){.bits = UINT64_C(0x7ff8000000000000)}.number; }

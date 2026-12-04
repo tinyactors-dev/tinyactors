@@ -68,16 +68,20 @@ void ta_write_unsigned(ta_writer *writer, uint32_t value)
     } while (value != 0);
 }
 
-void ta_write_signed(ta_writer *writer, int32_t value)
+void ta_write_signed64(ta_writer *writer, uint64_t bits)
 {
-    int64_t rest = value;
     bool more;
     do {
-        uint8_t byte = (uint8_t)((uint64_t)rest & 127);
-        rest = rest < 0 ? (rest - 127) / 128 : rest / 128;
-        more = !((rest == 0 && (byte & 64) == 0) || (rest == -1 && (byte & 64) != 0));
+        uint8_t byte = (uint8_t)(bits & 127);
+        bits = (bits >> 63) ? ~(~bits >> 7) : bits >> 7;
+        more = !((bits == 0 && (byte & 64) == 0) || (bits == UINT64_MAX && (byte & 64) != 0));
         ta_write_byte(writer, (uint8_t)(byte | (more ? 128 : 0)));
     } while (more);
+}
+
+void ta_write_signed(ta_writer *writer, int32_t value)
+{
+    ta_write_signed64(writer, (uint64_t)(int64_t)value);
 }
 
 void ta_write_double(ta_writer *writer, double value)
