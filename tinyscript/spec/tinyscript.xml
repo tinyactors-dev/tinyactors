@@ -515,6 +515,10 @@
     <member path="String.replaceAll" prototype-length="2" status="partial" evidence="tests/string-patterns.js">Replaces every occurrence of a string pattern, left to right without overlap; an empty pattern matches before every code unit and at the end. Function replacers and objects with Symbol.match or Symbol.replace need the compiled protocol.</member>
     <member path="String.match" prototype-length="1" status="partial" evidence="tests/string-patterns.js">Checks its receiver; a string pattern becomes a RegExp, which is p2-regexp's, and an object's Symbol.match needs the compiled protocol.</member>
     <member path="String.matchAll" prototype-length="1" status="partial" evidence="tests/string-patterns.js">Checks its receiver; a string pattern becomes a global RegExp, which is p2-regexp's, and an object's Symbol.matchAll needs the compiled protocol.</member>
+    <member path="String.toLowerCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">Maps each code point by Unicode's full lowercase mapping: UnicodeData's simple mapping, SpecialCasing's unconditional entries, and the final sigma; unpaired surrogates are kept.</member>
+    <member path="String.toUpperCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">Maps each code point by Unicode's full uppercase mapping: UnicodeData's simple mapping and SpecialCasing's unconditional entries (ß becomes SS); unpaired surrogates are kept.</member>
+    <member path="String.toLocaleLowerCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">toLowerCase in the root locale: with no Intl, its arguments are ignored.</member>
+    <member path="String.toLocaleUpperCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">toUpperCase in the root locale: with no Intl, its arguments are ignored.</member>
     <member path="String.raw" static-length="1" status="implemented" evidence="tests/string-patterns.js">Interleaves ToString of raw[i] with the substitutions, up to ToLength(raw.length) raw strings; data properties only.</member>
     <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
     <member path="String.charCodeAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce the UTF-16 unit or NaN.</member>
@@ -719,8 +723,8 @@
     <method name="trunc" implementation="unary" opcode="f64.trunc"/>
   </math-members>
   <modules>
-    <module path="spec/import-unicode.xq" layer="tool" uses="sxml">Extract Unicode 17.0 identifier and Space_Separator boundaries from pinned Unicode Character Database files.</module>
-    <module path="grammar/unicode.xml" layer="tool" needs="spec/import-unicode.xq">Versioned Unicode lexical classes, sorted by code point.</module>
+    <module path="spec/import-unicode.xq" layer="tool" uses="sxml">Extract Unicode 17.0 identifier, Space_Separator, Cased and Case_Ignorable boundaries, simple case mappings and SpecialCasing's unconditional entries from pinned Unicode Character Database files.</module>
+    <module path="grammar/unicode.xml" layer="tool" needs="spec/import-unicode.xq">Versioned Unicode properties and case mappings, sorted by code point.</module>
     <module path="spec/unicode.xsl" layer="tool" needs="grammar/unicode.xml" uses="sxml">Generate identifier boundaries and the shared ECMAScript space-separator predicate.</module>
     <module path="build/unicode.inc" layer="generated" needs="spec/unicode.xsl grammar/unicode.xml">Unicode lexical predicates for runtime and compiler.</module>
     <module path="grammar/javascript.scm" layer="tool">JavaScript lexical and syntactic grammar derived from tinyparse std.javascript, with identifier-delimited keyword terminals over a UTF-8-position-preserving Unicode lexical view.</module>
@@ -782,7 +786,7 @@
     <module path="src/native.c" layer="runtime" needs="src/runtime.h src/builtin-array.c src/builtin-bigint.c src/builtin-collection.c src/builtin-error.c src/builtin-function.c src/builtin-global.c src/builtin-iterator.c src/builtin-number.c src/builtin-object.c src/builtin-string.c src/builtin-symbol.c src/interpreter.c src/own-property.c src/property.c src/value.c">Native calls: argument counts and the dispatch of built-in functions and methods.</module>
     <module path="src/builtin-function.c" layer="runtime" needs="src/builtin.h src/builtin-array.c src/builtin-error.c src/builtin-iterator.c src/builtin-number.c src/builtin-object.c src/builtin-string.c src/builtin-symbol.c src/common.c src/object.c src/prepare.c src/property.c src/scalar.c src/string.c src/value.c">Built-in functions and classes: closures and cells, bound functions, function objects' properties, constructors and receivers, class linking, fields and methods.</module>
     <module path="src/builtin-array.c" layer="runtime" needs="src/builtin.h src/builtin-function.c src/builtin-iterator.c src/builtin-string.c src/collection.c src/common.c src/object.c src/own-property.c src/property.c src/value.c">Built-in Array: element instructions, array-likes, copying, searching and mutation, species results.</module>
-    <module path="src/builtin-string.c" layer="runtime" needs="src/builtin.h src/common.c src/number.c src/object.c src/realm.c src/value.c">Built-in String: concatenation, positions and searches, trimming, well-formedness, padding and repetition, code units and text methods.</module>
+    <module path="src/builtin-string.c" layer="runtime" needs="src/builtin.h build/unicode.inc src/common.c src/number.c src/object.c src/realm.c src/value.c">Built-in String: concatenation, positions and searches, trimming, well-formedness, padding and repetition, code units and text methods.</module>
     <module path="src/builtin-number.c" layer="runtime" needs="src/builtin.h src/builtin-global.c src/builtin-string.c src/common.c src/interpreter.c src/number.c src/object.c src/power.c src/scalar.c src/value.c">Built-in Number and Math: predicates, radix conversion, Number methods, numeric globals, the Math object and its methods.</module>
     <module path="src/builtin-bigint.c" layer="runtime" needs="src/builtin.h src/bigint.c src/builtin-number.c src/common.c src/object.c src/prepare.c src/value.c">Built-in BigInt: constants and limb instructions, conversions, methods and width operations.</module>
     <module path="src/builtin-collection.c" layer="runtime" needs="src/builtin.h src/builtin-function.c src/builtin-symbol.c src/collection.c src/common.c src/object.c src/realm.c">Built-in Map, Set, WeakMap, WeakSet and WeakRef: construction from iterables, weak-key checks and their instructions.</module>
@@ -1087,6 +1091,10 @@
     <entry id="196" name="PROTO_STRING_MATCH"/>
     <entry id="197" name="PROTO_STRING_MATCHALL"/>
     <entry id="198" name="STATIC_STRING_RAW"/>
+    <entry id="199" name="PROTO_STRING_TOLOWERCASE"/>
+    <entry id="200" name="PROTO_STRING_TOUPPERCASE"/>
+    <entry id="201" name="PROTO_STRING_TOLOCALELOWERCASE"/>
+    <entry id="202" name="PROTO_STRING_TOLOCALEUPPERCASE"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>

@@ -673,6 +673,10 @@ static int growing_heap(regions memory)
     parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, &ids) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, "listed", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 20000.0 * 7 - 1,
         "ToString of an array far past the gap succeeds in one call");
+    const ta_tinyscript_value length_units = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 50000};
+    parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, &length_units) == TA_TINYSCRIPT_OK &&
+        run_to_end(realm, "text", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 100000 * 4 + 1,
+        "strings past the gap: replaceAll, toUpperCase, String.raw and concatenation");
     ta_tinyscript_collection gc;
     parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_collect(realm, (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
