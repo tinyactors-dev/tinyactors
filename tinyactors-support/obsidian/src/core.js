@@ -16,10 +16,10 @@
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 const IMAGE_MAX = 5 * 1024 * 1024;
-const KINDS = ["explanation", "how-to"];
 // The front matter a post has; anything else a note carries (Obsidian's
-// aliases, tags, cssclasses) stays in the vault.
-const FIELDS = ["title", "description", "kind", "share_image", "draft"];
+// aliases, tags, cssclasses, and the `kind` older notes have: every post
+// is of the site's kind news) stays in the vault.
+const FIELDS = ["title", "description", "share_image", "draft"];
 
 class NewsError extends Error {}
 class StaleCache extends NewsError {}
@@ -112,8 +112,6 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
 
   const slug = slugOf(file, front);
   if (!SLUG.test(slug)) problems.push(`"${slug}" is not a usable slug: set \`slug:\` to lowercase letters, digits and dashes`);
-  if (front.kind !== undefined && front.kind !== null && !KINDS.includes(front.kind))
-    problems.push(`kind is "${front.kind}": a post is an ${KINDS.map((k) => `"${k}"`).join(" or a ")}`);
   if (front.draft !== undefined && front.draft !== null && typeof front.draft !== "boolean") problems.push("draft is true or false");
 
   // -- images, by the name the site stores them under
@@ -285,17 +283,16 @@ function planImport(entries, { folder, existing, parse, dump }) {
  * so renaming the note later still publishes to the same post; a new post
  * is a draft until its box is unticked.
  */
-function newPostNote({ title, description, kind = "explanation" }, dump) {
+function newPostNote({ title, description }, dump) {
   title = String(title || "").trim();
   description = String(description || "").trim();
   const problems = [];
   if (!title) problems.push("A post needs a title.");
   if (!description) problems.push("A post needs a description: the news list, the feed and the share card show it.");
-  if (!KINDS.includes(kind)) problems.push(`A post is an ${KINDS.join(" or a ")}.`);
   const slug = slugify(title);
   if (title && !SLUG.test(slug)) problems.push(`"${title}" has no letters or digits to make an address from.`);
   if (problems.length) return { problems };
-  const front = { title, description, slug, kind, draft: true };
+  const front = { title, description, slug, draft: true };
   return { problems: [], slug, fileName: `${fileName(title)}.md`, content: `---\n${dump(front).trimEnd()}\n---\n\n` };
 }
 
@@ -405,6 +402,6 @@ function imagesOf(post, { site, slug }) {
 }
 
 module.exports = {
-  SLUG, IMAGE_TYPES, IMAGE_MAX, KINDS, NewsError, StaleCache,
+  SLUG, IMAGE_TYPES, IMAGE_MAX, NewsError, StaleCache,
   slugify, slugOf, imageName, prepare, planImport, newPostNote, fileName, client, markdownOf, imagesOf, parseJSON, unreachable
 };

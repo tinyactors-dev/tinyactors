@@ -82,16 +82,21 @@ Following [docs/roles.md](../roles.md):
 3. **Markdown becomes the site's XML at publish, in tinyactors-support**
    (`lib/news/`), one total, deterministic conversion over the subset the
    site's schema can say. Front matter: `title`, `description`, `slug`
-   (else from the file name), `kind` (`explanation`, the default, or
-   `how-to`), `share_image`, `draft`. The body: `##` headings are
+   (else from the file name), `share_image`, `draft`. (Amended
+   2026-12-04: `kind` is gone from the front matter. Every post is of the
+   site's sixth page kind, `news`, and only a post is; news has no limits
+   on the words of a heading or the sentences of a paragraph, since people
+   write it. The maintainer: "Add a new type, news, instead, without the
+   strict limits. The limits are for LLMs, not humans." A note that still
+   has `kind` is converted as if it had none.) The body: `##` headings are
    sections (their id from the heading, kept once published), paragraphs
    are passages, fenced code is a `code` block with its language, an
    image is a figure, links, inline code and emphasis as the schema has
    them. What cannot be said is refused, every problem at once, with its
    line, before anything is written. The website's build, run on the
-   result, is the last check: the schema's rules (headings of 1 to 8
-   words, sentences of at most 30 words, a source for a claim) refuse a
-   post the way they refuse any page, and that refusal is reported to the
+   result, is the last check: the schema's rules (a heading with words,
+   a source for a claim; amended 2026-12-04: no counts of words or
+   sentences in news) refuse a post the way they refuse any page, and that refusal is reported to the
    writer with its line.
 4. **A post is an actor in tinyactors-support, on the `"ecmascript"`
    datamodel.** The support server upgrades to `@tinyactors/node` 0.5.0

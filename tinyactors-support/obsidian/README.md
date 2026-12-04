@@ -57,7 +57,7 @@ tokens.
 
 | Command | What it does |
 |---|---|
-| New news post | Asks for a title, a description and a kind. Makes `<news folder>/<Title>.md` with front matter `title`, `description`, `slug`, `kind`, `draft: true`, and asks first if the server already has that slug. |
+| New news post | Asks for a title and a description. Makes `<news folder>/<Title>.md` with front matter `title`, `description`, `slug`, `draft: true`, and asks first if the server already has that slug. |
 | Publish current note | Sends the note's images, then the draft, then publishes that revision, then watches the website build until the post is live. Also in the ribbon and in a news note's file menu. |
 | Stop publishing current note | Cancels a publication on its way. The post on the site stays as it was. |
 | Unpublish current note | After a confirmation, takes the post off the site. The draft stays on the server, and the note is not changed. |
@@ -77,8 +77,10 @@ server, who is signed in, and the plugin's versions.
 `src/core.js` turns the note into the Markdown the server takes
 (`prepare`). It changes nothing in the vault.
 
-- **Front matter.** `title`, `description` (required), `kind` (`explanation`
-  or `how-to`), `share_image`, `draft`. The slug is `slug` if it is set,
+- **Front matter.** `title`, `description` (required), `share_image`,
+  `draft`. Every post is of the site's page kind news, which people write:
+  no limits on the words of a heading or the sentences of a paragraph. A
+  `kind` an older note has stays in the vault and is not sent. The slug is `slug` if it is set,
   else the note's name made into a slug. The slug is the post's address,
   `/news/<slug>/`, and goes in the request's URL, not in the post. A leading
   `# Heading` is the title when there is no `title`, and is removed.

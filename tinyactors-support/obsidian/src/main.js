@@ -24,7 +24,7 @@ const { startLogin } = require("./login.js");
 const { startUpdater } = require("./updates.js");
 const { tinyactors } = require("./actors.js");
 
-const { NewsError, StaleCache, IMAGE_TYPES, SLUG, KINDS } = core;
+const { NewsError, StaleCache, IMAGE_TYPES, SLUG } = core;
 const PROTOCOL = "tinyactors-news";
 
 const DEFAULTS = {
@@ -738,13 +738,13 @@ function drawPreview(root, preview, problems) {
   } else root.createDiv({ cls: "tinyactors-news-share__ok", text: "Ready to share." });
 }
 
-// Title, description, kind. `onSubmit` answers problems (an array), a
+// Title and description. `onSubmit` answers problems (an array), a
 // question to confirm ({ confirm }), or nothing when the note is made.
 class NewPostModal extends obsidian.Modal {
   constructor(app, onSubmit) {
     super(app);
     this.setTitle("New news post");
-    const entered = { title: "", description: "", kind: KINDS[0] };
+    const entered = { title: "", description: "" };
     const problemsEl = this.contentEl.createDiv({ cls: "tinyactors-news-problems" });
     let create;
     const field = (name, desc, key, area) => {
@@ -765,13 +765,6 @@ class NewPostModal extends obsidian.Modal {
     };
     field("Title", "Also the note's name and, as a slug, the post's address.", "title", false);
     field("Description", "A sentence or two: the news list, the feed and the share card show it.", "description", true);
-    new obsidian.Setting(this.contentEl)
-      .setName("Kind")
-      .setDesc("An explanation tells why and what; a how-to walks through doing something.")
-      .addDropdown((d) => {
-        for (const kind of KINDS) d.addOption(kind, kind);
-        d.setValue(entered.kind).onChange((v) => (entered.kind = v));
-      });
     const submit = async () => {
       problemsEl.empty();
       const answer = await onSubmit(entered);

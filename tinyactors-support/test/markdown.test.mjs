@@ -41,10 +41,9 @@ test('every problem at once, each with its line, and no XML', () => {
   const { problems, xml } = convert(fixture('refused.md'), { slug: 'refused', images: {} });
   assert.equal(xml, null);
   const lines = (pattern) => problems.filter((p) => pattern.test(p.message)).map((p) => p.line);
-  assert.deepEqual(lines(/the title has 11 words/), [2]);
   assert.deepEqual(lines(/the title ends with a period/), [2]);
   assert.deepEqual(lines(/ends as a sentence does/), [3]);
-  assert.deepEqual(lines(/kind is essay/), [4]);
+  assert.deepEqual(problems.filter((p) => p.line === 4), [], 'an old note\'s kind is ignored');
   assert.deepEqual(lines(/unknown front matter key colour/), [6]);
   assert.deepEqual(lines(/not an https URL/), [9]);
   assert.deepEqual(lines(/HTML is not part of a post/), [9]);
@@ -66,15 +65,22 @@ test('every problem at once, each with its line, and no XML', () => {
   assert.deepEqual(problems.map((p) => p.line), problems.map((p) => p.line).slice().sort((a, b) => a - b), 'in line order');
 });
 
-test('the schema\'s limits: sentences and words by kind, headings of 1 to 8 words, code as written', () => {
-  const post = (kind, body) => `---\ntitle: Limits\ndescription: What the schema counts.\nkind: ${kind}\n---\nLede.\n\n## Section\n\n${body}\n`;
-  const six = 'One. Two. Three. Four. Five. Six.';
-  assert.match(convert(post('explanation', six), { slug: 'x' }).problems[0].message, /6 sentences: at most 5/);
-  assert.match(convert(post('how-to', 'One. Two. Three. Four.'), { slug: 'x' }).problems[0].message, /4 sentences: at most 3/);
-  const long = Array.from({ length: 33 }, (_, i) => `w${i}`).join(' ') + '.';
-  assert.match(convert(post('explanation', long), { slug: 'x' }).problems[0].message, /33 words: at most 32/);
-  assert.match(convert(post('how-to', 'A paragraph.'), { slug: 'x' }).xml, /<p>A paragraph.<\/p>/);
-  const code = convert(post('explanation', '```\na ]]> b\n```'), { slug: 'x' }).xml;
+test('a post is news, with no limits on words or sentences; an old note\'s kind is ignored; code as written', () => {
+  const post = (body, heading = 'Section', extra = '') => `---\ntitle: Limits\ndescription: What the schema counts.\n${extra}---\nLede.\n\n## ${heading}\n\n${body}\n`;
+  const many = 'One. Two. Three. Four. Five. Six. Seven.';
+  const long = Array.from({ length: 80 }, (_, i) => `w${i}`).join(' ') + '.';
+  const nine = 'A heading of many more words than eight, written by a person';
+  const free = convert(post(`${many} ${long}`, nine), { slug: 'x' });
+  assert.deepEqual(free.problems, []);
+  assert.match(free.xml, /<purpose kind="news" /);
+  assert.ok(free.xml.includes(`<passage>${many} ${long}</passage>`), free.xml);
+  assert.ok(free.xml.includes(`<heading>${nine}</heading>`), free.xml);
+  const title = convert(`---\ntitle: ${nine}\ndescription: D.\n---\nL.\n\n## S\n\nA.\n`, { slug: 'x' });
+  assert.deepEqual(title.problems, []);
+  for (const kind of ['explanation', 'how-to', 'essay'])
+    assert.equal(convert(post('A.', 'S', `kind: ${kind}\n`), { slug: 'x' }).xml, convert(post('A.', 'S'), { slug: 'x' }).xml);
+  assert.match(convert(post('A.', '`` ``'), { slug: 'x' }).problems.map((p) => p.message).join('\n'), /a heading has words/);
+  const code = convert(post('```\na ]]> b\n```'), { slug: 'x' }).xml;
   assert.ok(code.includes('<code language="text"><![CDATA[\na ]]]]><![CDATA[> b\n]]></code>'), code);
   assert.equal(headingID('2 ways to *wake* `actors`'), 's-2-ways-to-wake-actors');
   const twice = convert(`---\ntitle: T\ndescription: D.\n---\nLede.\n\n## Same\n\nA.\n\n## Same\n\nB.\n`, { slug: 'x' });

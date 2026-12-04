@@ -3,7 +3,7 @@
 <page xmlns="https://www.tinyactors.dev/ns/site" id="news-hibernating-carts" path="/news/hibernating-carts/">
   <title>Shopping carts that sleep between clicks</title>
   <description>A shop keeps a cart actor per visitor and hibernates the idle ones into SQLite: what that costs, and what we would change.</description>
-  <purpose kind="explanation" for="tech-lead agent-platform workflow-tester"/>
+  <purpose kind="news" for="tech-lead agent-platform workflow-tester"/>
   <share src="../images/news/hibernating-carts/memory-by-population.png"/>
   <hero>
     <headline>Shopping carts that sleep between clicks</headline>
@@ -38,7 +38,7 @@ host.spawn("cart", { name: "cart-42" });
   </section>
   <section id="what-we-would-change">
     <heading>What we would <em>change</em></heading>
-    <passage>We would load a cart before its visitor clicks, from the page view that precedes the click. The <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/docs/adr/0023-news-published-from-obsidian.md">decision record</link> says how this post was published.</passage>
+    <passage>We would load a cart before its visitor clicks, from the page view that precedes the click, because most visitors who open a product page come back to their cart within a minute or two, and a cart that is already in memory when they do answers their first click without a read from the store, which is the one wait a visitor of the shop could notice. The <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/docs/adr/0023-news-published-from-obsidian.md">decision record</link> says how this post was published.</passage>
     <list ordered="true">
       <item><text>Watch the page views.</text></item>
       <item><text>Wake the cart with <code>host.wake</code>.</text></item>

@@ -257,7 +257,7 @@ describe('the tools: typed results, short text', () => {
     const saved = await s.tool(bob, 'save_news', { slug, markdown: note });
     assert.equal(saved.answer, 'saved');
     assert.equal(saved.problems.length, 2);
-    assert.match(checked('save_news', saved), /^Saved hibernating-carts \[draft\] at revision [0-9a-f]{16}\.\n2 problems: line 25: the image cart-states.png is not uploaded/);
+    assert.match(checked('save_news', saved), /^Saved hibernating-carts \[draft\] at revision [0-9a-f]{16}\.\n2 problems: line 24: the image cart-states.png is not uploaded/);
     // a draft is a maintainer's: anyone else sees no post
     assert.deepEqual((await s.tool(null, 'list_news')).posts, []);
     assert.equal((await s.tool(null, 'get_news', { slug })).answer, 'refused');

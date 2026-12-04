@@ -11,7 +11,6 @@
 //   title: Snapshots you can read
 //   description: A snapshot is now a file you can open without a host.
 //   slug: readable-snapshots          (else from the file name)
-//   kind: explanation                 (or how-to)
 //   share_image: inspector.png        (one of the post's images)
 //   draft: false
 //   ---
@@ -19,8 +18,9 @@
 //
 //   ## A heading is a section
 //
-//   A paragraph is a passage (an explanation) or a paragraph (a how-to),
-//   with `code`, *emphasis*, **strong** and [links](https://example.com).
+//   A paragraph is a passage, of any length (a post is of kind news,
+//   which people write: the site's limits on words and sentences are not
+//   its), with `code`, *emphasis*, **strong** and [links](https://example.com).
 //
 //   ![What it shows, for a reader who cannot see it](inspector.png "A caption")
 //
@@ -31,8 +31,11 @@
 //   - a list
 //   - of items
 
-export const FRONT_MATTER = ['title', 'description', 'slug', 'kind', 'share_image', 'draft'];
-export const KINDS = ['explanation', 'how-to'];
+export const FRONT_MATTER = ['title', 'description', 'slug', 'share_image', 'draft'];
+// Keys an older note may still have, which mean nothing now: skipped without a word.
+const IGNORED = ['kind'];
+// Every post is of the site's page kind news, and only a post is.
+export const KIND = 'news';
 export const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const IMAGE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*\.(png|jpg|webp)$/;
 export const NAMESPACE = 'https://www.tinyactors.dev/ns/site';
@@ -69,12 +72,6 @@ export function plain(text) {
     .replace(/`+/g, '').replace(/\*\*|__/g, '').replace(/(^|[^\w])[*_]|[*_](?=[^\w]|$)/g, '$1');
 }
 
-// The words and sentences the schema counts: a sentence ends at ".", "?"
-// or "!" followed by a space; words are what spaces separate.
-export function sentences(text) {
-  return String(text).replace(/\s+/g, ' ').trim().replace(/([.?!]) /g, '$1\n').split('\n');
-}
-const words = (text) => String(text).replace(/\s+/g, ' ').trim().split(' ').filter((w) => w !== '').length;
 
 // --- front matter ----------------------------------------------------------------
 
@@ -100,6 +97,7 @@ export function frontMatter(text) {
     if (!m) { problems.push({ line: i + 1, message: `not a "key: value" line: ${line.trim()}` }); continue; }
     const key = m[1];
     let value = m[2].trim();
+    if (IGNORED.indexOf(key) >= 0) continue;
     if (FRONT_MATTER.indexOf(key) < 0) {
       problems.push({ line: i + 1, message: `unknown front matter key ${key} (known: ${FRONT_MATTER.join(', ')})` });
       continue;
@@ -113,17 +111,16 @@ export function frontMatter(text) {
   return { fields, lines, start: end + 1, problems };
 }
 
-// The front matter's meaning: {title, description, slug, kind, shareImage,
+// The front matter's meaning: {title, description, slug, kind (always news), shareImage,
 // draft} and the problems with it. `fileSlug`: the slug from the note's name.
 export function meta(fields, fileSlug, problems) {
   const get = (key) => (fields[key] ? fields[key].value : undefined);
   const line = (key) => (fields[key] ? fields[key].line : 1);
   const out = { title: get('title') || '', description: get('description') || '', slug: get('slug') || fileSlug || '',
-                kind: get('kind') || 'explanation', shareImage: get('share_image') || null, draft: false };
+                kind: KIND, shareImage: get('share_image') || null, draft: false };
   if (!out.title) problems.push({ line: 1, message: 'the front matter needs a title' });
   else {
     inline(out.title, line('title'), problems, { em: true, code: true }, 'the title (the headline)');
-    if (words(out.title) > 8) problems.push({ line: line('title'), message: `the title has ${words(out.title)} words: a headline has at most 8` });
     if (/\.\s*$/.test(out.title)) problems.push({ line: line('title'), message: 'the title ends with a period: a headline does not' });
   }
   if (!out.description) problems.push({ line: 1, message: 'the front matter needs a description: one or two sentences for search results and link previews' });
@@ -135,7 +132,6 @@ export function meta(fields, fileSlug, problems) {
   if (!SLUG.test(out.slug)) {
     problems.push({ line: line('slug'), message: out.slug ? `the slug ${out.slug} is not lowercase words joined by "-"` : 'no slug: give one, or name the note by it' });
   } else if (out.slug.length > 64) problems.push({ line: line('slug'), message: 'the slug is longer than 64 characters' });
-  if (KINDS.indexOf(out.kind) < 0) problems.push({ line: line('kind'), message: `kind is ${out.kind}: explanation or how-to` });
   const draft = get('draft');
   if (draft !== undefined) {
     if (draft === 'true' || draft === 'false') out.draft = draft === 'true';
@@ -349,7 +345,6 @@ export function convert(text, options) {
   const kept = opts.sections || [];
   const pages = opts.pages || null;
   const shown = [], ids = [];
-  const passage = m.kind === 'explanation' ? 'passage' : 'p';
   let lede = null;
   const sections = [];
   let current = null;
@@ -368,8 +363,7 @@ export function convert(text, options) {
         id = `${id}-${k}`;
       }
       ids.push(id);
-      const count = words(plain(title));
-      if (count < 1 || count > 8) problems.push({ line: b.line, message: `a heading has 1 to 8 words; this one has ${count}` });
+      if (plain(title).trim() === '') problems.push({ line: b.line, message: 'a heading has words' });
       if (/\.\s*$/.test(title)) problems.push({ line: b.line, message: 'a heading does not end with a period' });
       current = { id, line: b.line, heading: inline(title, b.line, problems, { em: true, code: true }, 'a heading'), blocks: [] };
       sections.push(current);
@@ -384,11 +378,7 @@ export function convert(text, options) {
     }
     switch (b.type) {
       case 'paragraph': {
-        const said = sentences(plain(b.text));
-        const most = m.kind === 'explanation' ? 5 : 3, longest = m.kind === 'explanation' ? 32 : 30;
-        if (said.length > most) problems.push({ line: b.line, message: `a paragraph of ${said.length} sentences: at most ${most}; split it` });
-        said.forEach((x) => { if (words(x) > longest) problems.push({ line: b.line, message: `a sentence of ${words(x)} words: at most ${longest} ("${x.slice(0, 40)}...")` }); });
-        current.blocks.push(`<${passage}>${text_(b.text, b.line)}</${passage}>`);
+        current.blocks.push(`<passage>${text_(b.text, b.line)}</passage>`);
         break;
       }
       case 'code': {

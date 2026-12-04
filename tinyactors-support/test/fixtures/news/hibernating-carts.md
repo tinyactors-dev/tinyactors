@@ -1,7 +1,6 @@
 ---
 title: Shopping carts that sleep between clicks
 description: "A shop keeps a cart actor per visitor and hibernates the idle ones into SQLite: what that costs, and what we would change."
-kind: explanation
 share_image: memory-by-population.png
 ---
 
@@ -35,7 +34,7 @@ A hibernated cart holds no memory in the process: its blob is a row in SQLite. T
 
 ## What we would *change*
 
-We would load a cart before its visitor clicks, from the page view that precedes the click. The [decision record](https://github.com/tinyactors-dev/tinyactors/blob/main/docs/adr/0023-news-published-from-obsidian.md) says how this post was published.
+We would load a cart before its visitor clicks, from the page view that precedes the click, because most visitors who open a product page come back to their cart within a minute or two, and a cart that is already in memory when they do answers their first click without a read from the store, which is the one wait a visitor of the shop could notice. The [decision record](https://github.com/tinyactors-dev/tinyactors/blob/main/docs/adr/0023-news-published-from-obsidian.md) says how this post was published.
 
 1. Watch the page views.
 2. Wake the cart with `host.wake`.

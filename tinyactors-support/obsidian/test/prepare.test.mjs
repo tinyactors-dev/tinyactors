@@ -23,10 +23,10 @@ test("slugs and image names fold accents, punctuation and case", () => {
   assert.equal(imageName(tfile("a/photo.jpeg")), "photo.jpeg");
 });
 
-test("the front matter goes out with the post's fields only; the slug travels in the URL", () => {
+test("the front matter goes out with the post's fields only (an old note's kind stays behind); the slug travels in the URL", () => {
   const out = run("News/Core 0.6.0.md", front({ ...base, slug: "core-0-6", kind: "how-to", draft: true, aliases: "[x]", tags: "[a]" }) + "\nBody.\n");
   assert.equal(out.slug, "core-0-6");
-  assert.equal(out.markdown, '---\ntitle: "Core 0.6.0"\ndescription: "What 0.6.0 changes for a binding author."\nkind: "how-to"\ndraft: true\n---\n\nBody.\n');
+  assert.equal(out.markdown, '---\ntitle: "Core 0.6.0"\ndescription: "What 0.6.0 changes for a binding author."\ndraft: true\n---\n\nBody.\n');
 });
 
 test("a leading # heading is the title, and leaves the body", () => {
@@ -81,7 +81,6 @@ test("everything the site cannot show is refused at once, with its line, before 
   const lines = error.message.split("\n");
   for (const expected of [
     /"Not A Slug" is not a usable slug/,
-    /kind is "essay"/,
     /line 6: cannot find the embedded file "missing.png"/,
     /line 7: the embedded file "doc.pdf" is not an image/,
     /line 8: .*big.png" is 6.0 MB; the site takes at most 5 MB/,
@@ -118,7 +117,7 @@ test("import: the site's posts as notes, images by vault path, slug written down
 });
 
 test("an imported note prepared again is the post it came from", () => {
-  const markdown = '---\ntitle: "Core 0.6.0"\ndescription: "What changed."\nkind: "how-to"\n---\n\nText.\n\n![A chart](chart.png)\n';
+  const markdown = '---\ntitle: "Core 0.6.0"\ndescription: "What changed."\n---\n\nText.\n\n![A chart](chart.png)\n';
   const [note] = planImport([{ slug: "core-0-6", markdown, images: [{ name: "chart.png", url: "u" }] }], { folder: "News", existing: () => false, parse, dump }).create;
   const out = run(note.path, note.content, ["News/attachments/core-0-6/chart.png"]);
   assert.equal(out.slug, "core-0-6");
@@ -126,9 +125,9 @@ test("an imported note prepared again is the post it came from", () => {
 });
 
 test("a new post: every field there, a draft, or the problems with what was typed", () => {
-  const note = newPostNote({ title: "Hello, 0.6.0!", description: "What is new.", kind: "explanation" }, dump);
+  const note = newPostNote({ title: "Hello, 0.6.0!", description: "What is new." }, dump);
   assert.deepEqual(note.problems, []);
   assert.equal(note.fileName, "Hello, 0.6.0!.md");
-  assert.equal(note.content, '---\ntitle: "Hello, 0.6.0!"\ndescription: "What is new."\nslug: "hello-0-6-0"\nkind: "explanation"\ndraft: true\n---\n\n');
-  assert.deepEqual(newPostNote({ title: "", description: "", kind: "essay" }, dump).problems.length, 3);
+  assert.equal(note.content, '---\ntitle: "Hello, 0.6.0!"\ndescription: "What is new."\nslug: "hello-0-6-0"\ndraft: true\n---\n\n');
+  assert.deepEqual(newPostNote({ title: "", description: "" }, dump).problems.length, 2);
 });
