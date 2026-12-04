@@ -208,6 +208,7 @@ enum {
     TA_WELL_KNOWN_BOOLEAN_PROTOTYPE,
     TA_WELL_KNOWN_SYMBOL_PROTOTYPE,
     TA_WELL_KNOWN_REGEXP_PROTOTYPE,
+    TA_WELL_KNOWN_REGEXP_CACHE, /* The programs of the last RegExps made at run time (builtin-regexp.c). */
     TA_WELL_KNOWN_ERROR_PROTOTYPE, /* One per error kind, TA_ERROR_COUNT in all. */
     TA_WELL_KNOWN_CONSTRUCTOR = TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_COUNT, /* A constructor's
                                                                                  * properties, by slot. */
@@ -277,8 +278,7 @@ typedef struct {
 typedef struct { uint8_t owner; const ta_key *key; } ta_property_reference;
 
 /* The raw getters of RegExp.prototype: source, flags, then one per flag, by its bit (ta_regexp_flag). */
-enum { TA_REGEX_SOURCE_GETTER = 1, TA_REGEX_FLAGS_GETTER, TA_REGEX_FLAG_GETTER, TA_REGEX_FLAG_GETTERS = 8,
-       TA_REGEX_DESCRIPTOR_FLAGS = 28 };
+enum { TA_REGEX_SOURCE_GETTER = 1, TA_REGEX_FLAGS_GETTER, TA_REGEX_FLAG_GETTER, TA_REGEX_FLAG_GETTERS = 8 };
 /* Beside the flag bits, what ta_regexp_flags found in the flags string. */
 enum { TA_REGEX_FLAGS_IRREGULAR = 1 << TA_REGEX_FLAG_GETTERS, TA_REGEX_FLAGS_NULLISH = 2 << TA_REGEX_FLAG_GETTERS };
 
@@ -433,6 +433,8 @@ bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binar
 bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
 bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee);
 bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 new_target);
+/* GetPrototypeFromConstructor's Get: new_target's prototype property, undefined when it has none. */
+bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype);
 bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 method,
                                          ta_native_arguments args);
 bool ta_box_object(ta_tinyscript_executor *state, ta_binary64 value, uint32_t mode);
@@ -470,6 +472,8 @@ bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 rec
 
 /* builtin-string.c */
 bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first);
+/* IsRegExp (7.2.6): an object's defined Symbol.match by its truth, else whether it is a RegExp. */
+bool ta_is_regexp(ta_tinyscript_executor *state, ta_binary64 value, bool *regexp);
 /* A string written into the room at the heap's end: the main gap, or, when the text outgrows it,
  * a larger block from the overflow path, where the text is written again. Write a pass after
  * ta_begin_text while ta_text_again asks for another; ta_end_text pushes the string's reference. */
@@ -561,9 +565,22 @@ bool ta_stringify_json(ta_tinyscript_executor *state);
 bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argument);
 
 /* builtin-regexp.c */
-uint32_t ta_regex_word(const uint8_t *p);
+/* A RegExp object's regexp field: its image descriptor's offset, or, for one made at run time, this
+ * bit and the handle of its entry, an array the collector marks through the object. */
+static const uint32_t TA_REGEXP_RUNTIME = UINT32_C(1) << 31;
+/* What ta_regexp_fact reads of a RegExp: its source and flags text (tagged strings), and its
+ * ta_regexp_flag set (a tagged number). */
+enum ta_regexp_fact { TA_REGEXP_FACT_SOURCE, TA_REGEXP_FACT_FLAGS, TA_REGEXP_FACT_SET };
+uint64_t ta_regexp_fact(const ta_tinyscript_executor *state, uint32_t regexp, enum ta_regexp_fact fact);
+/* The image descriptor of a RegExp whose program has a DFA (its classes), else 0. */
+uint32_t ta_regexp_automaton(const ta_tinyscript_executor *state, uint32_t regexp);
 bool ta_regexp_prototype(ta_tinyscript_executor *state);
 bool ta_regexp_object(ta_tinyscript_executor *state);
+/* RegExp(pattern, flags) (22.2.4.1), called (new_target undefined) or constructed; pushes the result. */
+typedef struct { ta_binary64 new_target, pattern, flags; } ta_regexp_construction;
+bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construction *call);
+/* RegExpCreate(pattern, flags) (22.2.3.1): a RegExp of %RegExp.prototype%, pushed. */
+bool ta_regexp_create(ta_tinyscript_executor *state, ta_binary64 pattern, ta_binary64 flags);
 /* A RegExp method by native id, and String.prototype.search; second is a method's second argument. */
 typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_regexp_call;
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);

@@ -94,7 +94,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
             return ta_push_slot(state, arg) &&
                    ta_symbol_operation(state, id == TA_NATIVE_GLOBAL_SYMBOL ? TA_INTRINSIC_SYMBOL_NEW : TA_INTRINSIC_SYMBOL_FOR) &&
                    ta_push_slot(state, ta_pack_value(TA_SYMBOL, ta_pop(state)));
-        case TA_NATIVE_GET_ARRAY_SPECIES: return ta_push_slot(state, receiver);
+        case TA_NATIVE_GET_ARRAY_SPECIES: case TA_NATIVE_GET_REGEXP_SPECIES: return ta_push_slot(state, receiver);
+        case TA_NATIVE_GLOBAL_REGEXP:
+            return ta_regexp_construct(state, &(ta_regexp_construction){ta_pack_value(TA_VOID, 0), arg, second});
         case TA_NATIVE_STATIC_SYMBOL_KEYFOR:
             return ta_push_slot(state, arg) && ta_symbol_operation(state, TA_INTRINSIC_SYMBOL_KEY_FOR);
         case TA_NATIVE_PROTO_SYMBOL_VALUEOF: case TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE:
