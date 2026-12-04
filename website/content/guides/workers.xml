@@ -17,7 +17,7 @@
     <list>
       <item><term><code>init(wasm)</code></term><text>takes the module wrangler compiled from the import, in place of fetching it. Compiling the bytes in the Worker fails with "Wasm code generation disallowed by embedder".</text></item>
       <item><term>The <code>define</code></term><text>gives <code>import.meta.url</code> a value. @tinyactors/wasm 0.4.0 reads it when it is imported, and without it the Worker stops at start with "TypeError: Invalid URL string."</text></item>
-      <item><term><code>datamodel: 'quickjs'</code></term><text>in <code>shop.mjs</code>, below. A Worker refuses to evaluate strings, which the native ECMAScript datamodel needs, so the charts run in <link to="guide-quickjs">quickjs</link>, which is inside the same module.</text></item>
+      <item><term><code>datamodels: { ecmascript: {} }</code></term><text>in <code>shop.mjs</code>, below. A Worker refuses to evaluate strings, which a runtime chart needs, so the charts declare <code>ecmascript</code> and run in <link to="guide-quickjs">quickjs</link>, inside the same module.</text></item>
     </list>
   </section>
 

@@ -140,7 +140,7 @@ host.close();
       <item><term>A delayed send</term><text>holds its message until it falls due: 151 B in the region (102 B with tracing off).</text></item>
       <item><term>On quickjs</term><text>the engine keeps every actor's variables in its own heap, bounded by <code>datamodels.ecmascript.memoryLimit</code>, 1 GiB unless the host sets another. A million resident actors after an event need about 1.2 GB of it, more than the run above allowed: raise the limit for such a population (<link to="guide-quickjs" section="the-limits">the quickjs sandbox</link>).</text></item>
     </list>
-    <p>A chart's scripts add nothing per actor. Their functions are the chart's, made once, and a top-level <code>var</code> is one more variable (<link to="guide-charts" section="scripts">Writing charts</link>).</p>
+    <p>What a <code>node</code> chart's scripts declare adds nothing per actor: a script's declarations are its run's own (<link to="guide-charts" section="scripts">Writing charts</link>).</p>
   </section>
 
   <section id="work-does-not-grow-with-the-population">
@@ -157,7 +157,7 @@ host.close();
     </table>
     <p>Two million resident actors take up to 5.2 GiB on quickjs, the most of any run. So four million resident do not fit in 16 GiB beside the scenario's other work.</p>
     <table>
-      <caption>Peak resident memory at N and 2N, in MiB, the same run.</caption>
+      <caption>Peak resident memory at N and 2N, in MiB, the same run. The rows named <code>native</code> ran the datamodel now named <code>node</code>.</caption>
       <head><cell>runtime, datamodel</cell><cell>hibernated</cell><cell>all resident</cell></head>
       <row><cell>node, native</cell><cell>1733 / 2579</cell><cell>1706 / 3007</cell></row>
       <row><cell>node, quickjs</cell><cell>1773 / 3382</cell><cell>2555 / 5274</cell></row>

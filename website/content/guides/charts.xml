@@ -129,8 +129,13 @@ that was an error.execution
   </section>
 
   <section id="scripts">
-    <heading>Define helper functions once per chart</heading>
-    <p>A <code>function</code> in a chart-level <code>&lt;script></code> is a helper, made once for the chart and callable from its actors' expressions. This basket prices its items with one:</p>
+    <heading>Run statements in scripts</heading>
+    <p><code>&lt;script></code> runs statements in a transition, in <code>&lt;onentry></code> or <code>&lt;onexit></code>, or at the top of the chart, once when an actor starts. What its declarations mean depends on the chart's datamodel:</p>
+    <list>
+      <item><term><code>datamodel="ecmascript"</code></term><text>QuickJS, the sandbox. A chart-level script runs as global code in the actor's scope: its declarations are the actor's, kept between runs, and its functions see the actor's variables.</text></item>
+      <item><term><code>datamodel="node"</code></term><text>your own engine. Every script is a function body, as an expression is: what it declares is its run's own, gone when it returns.</text></item>
+    </list>
+    <p>This basket is an <code>ecmascript</code> chart, so <code>price</code> is a function of each actor, callable from its expressions:</p>
     <example>
       <code language="javascript" file="basket.mjs"><![CDATA[
 import { compileCharts, Host } from '@tinyactors/node';
@@ -167,20 +172,51 @@ host.close();
 total 15
 </code>
     </example>
-    <p>A helper sees no actor's variables by name, so pass it what it reads, as the basket passes each <code>sku</code>. Another chart cannot call it.</p>
-    <p>A hibernated, migrated or snapshotted actor gets its helpers back from its chart, not from its blob.</p>
-    <p>A function held in a variable is not a value, so it keeps its actor in memory. Declare it with <code>function</code> in a chart-level script instead.</p>
-    <p><code>&lt;script></code> also runs statements in a transition, in <code>&lt;onentry></code> or <code>&lt;onexit></code>. A chart-level script's other statements run once, when an actor starts.</p>
-    <p>A host runs chart code in one engine, its datamodel: <code>native</code> by default, or <link to="guide-quickjs">quickjs</link>. On native, a host's actors share one context, and a script's top-level declarations mean this:</p>
-    <list>
-      <item><term><code>function</code> in a chart-level script</term><text>a helper of the chart, as above.</text></item>
-      <item><term><code>function</code> in executable content</term><text>that run's own, gone when the script ends.</text></item>
-      <item><term><code>var</code></term><text>a variable of the actor, as a <code>&lt;data></code> is. It is read before the script runs and written back after, so it keeps its value between runs and is hibernated with the actor.</text></item>
-      <item><term><code>let</code>, <code>const</code> and <code>class</code></term><text>refused: the script is <code>error.execution</code> each time it runs. Inside a block or a function they are fine.</text></item>
-    </list>
-    <p><code>compileCharts</code> warns of every top-level <code>var</code>, <code>let</code>, <code>const</code> and <code>class</code> at the script's line, an error with <code>{warningsAsErrors: true}</code>.</p>
-    <p>The warning names the <code>&lt;data id></code> to declare instead, which other SCXML tools read. It is the same whichever datamodel a host runs the chart on.</p>
-    <p>On quickjs a chart-level script runs as global code in the actor's own context, which <link to="guide-quickjs" section="realms">costs memory</link>. All its declarations are the actor's, and its functions see its variables.</p>
+    <p>A host that names no <code>datamodels</code> registers <code>ecmascript</code> alone, as this one does. <link to="guide-quickjs"/> covers its limits and its <code>.mjs</code> modules.</p>
+    <p>In a <code>node</code> chart an actor's state is its <code>&lt;data></code>, and its logic lives in your program. Give the host <code>modules</code>, and the chart calls each by its name:</p>
+    <example>
+      <code language="javascript" file="basket-node.mjs"><![CDATA[
+import { compileCharts, Host } from '@tinyactors/node';
+
+const chart = `
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="node" name="basket" initial="open">
+  <datamodel>
+    <data id="items" expr="[]"/>
+  </datamodel>
+  <state id="open">
+    <transition event="add"><script>items.push(_event.data.sku)</script></transition>
+    <transition event="checkout" target="closed">
+      <log expr="'total ' + pricing.total(items)"/>
+    </transition>
+  </state>
+  <final id="closed"/>
+</scxml>`;
+
+const pricing = {
+  total(skus) { return skus.reduce((sum, sku) => sum + ({ tea: 4, cake: 7 }[sku] ?? 0), 0); },
+};
+const compiled = compileCharts([{ name: 'basket.scxml', text: chart }]);
+const host = new Host(compiled, {
+  system: 'shop',
+  datamodels: { node: {} },
+  modules: { pricing },
+  log: (entry) => console.log(entry.text),
+});
+compiled.close();
+
+const basket = host.spawn('basket');
+for (const sku of ['tea', 'cake', 'tea']) host.send(basket, 'add', { sku });
+host.send(basket, 'checkout');
+await host.idle();
+host.close();
+]]></code>
+      <code language="text" role="output">
+total 15
+</code>
+    </example>
+    <p>A module's function runs inside the host's run and returns its result, its arguments and result copied. Work that waits belongs to a <link to="guide-services">service</link> or an <link to="guide-io-processors">I/O processor</link>.</p>
+    <p>A module is the host's, never stored with an actor, so a hibernated, migrated or snapshotted actor finds it again. <code>Host.restore</code> takes <code>modules</code> again.</p>
   </section>
 
   <section id="sending-events">

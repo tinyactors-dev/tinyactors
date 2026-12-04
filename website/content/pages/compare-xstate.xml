@@ -28,7 +28,7 @@
       <claim>
         <statement>tinyactors runs SCXML documents themselves</statement>
         <p>Each chart is a W3C SCXML document, and the C core passes all 191 automatic tests of the W3C conformance suite. Every package runs the same suite.</p>
-        <p>The core decides what each state and transition does. A chart's ECMAScript runs in your own engine in Node.js, Bun and browsers, or in the bundled QuickJS sandbox; Python and C run it in QuickJS.</p>
+        <p>The core decides what each state and transition does. A chart that declares <code>ecmascript</code> runs in the bundled QuickJS sandbox in every package. One that declares <code>node</code> or <code>browser</code> runs in your own engine.</p>
         <source to="performance" section="correctness">Memory, capacity and performance, "Correct by the standard"</source>
         <source href="https://www.w3.org/TR/scxml/">W3C, "State Chart XML (SCXML)"</source>
         <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-napi/README.md#before-you-use-it">@tinyactors/node, "Before you use it"</source>

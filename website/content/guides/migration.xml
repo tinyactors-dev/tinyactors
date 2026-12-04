@@ -103,8 +103,8 @@ v2 counts 12
 </code>
     </example>
     <p>Once no actor runs on an old segment, the host retires it and frees its memory. <code>host.hostStats</code> counts the retired segments (<link to="guide-inspection"/>).</p>
-    <p>On the native datamodel, the upgrade event's data holds exactly the old version's variables. An old name the new version does not declare is gone after it.</p>
-    <p>The actor gets the new version's helper functions. The new version's <code>var</code>s are declared and <code>undefined</code>, since a migration runs no script.</p>
+    <p>On the <code>node</code> datamodel, the upgrade event's data holds exactly the old version's <code>&lt;data></code>. An old name the new version does not declare is gone after it.</p>
+    <p>A migration runs no script: the new version's added <code>&lt;data></code> get their initial values, and the host's <code>modules</code> serve both versions.</p>
   </section>
 
   <section id="the-calls">
@@ -263,7 +263,7 @@ host.close();
   <section id="actors-that-do-not-move">
     <heading>Find the actors that could not move</heading>
     <p>An actor whose variables cannot be stored stays on its version, in the result's <code>failed</code> with reason <code>'TA_ERROR_UNSUPPORTED'</code>.</p>
-    <p>On the native datamodel, such a variable holds a value outside the value table, such as a function or a <code>Map</code>.</p>
+    <p>On the <code>node</code> datamodel, such a variable holds a value outside the value table, such as a function or a <code>Map</code>.</p>
     <p><link to="guide-hibernation" section="what-a-blob-stores">Hibernation</link> refuses the same actors: call <code>host.hibernate</code> on one, and its error names the variable.</p>
   </section>
 
@@ -274,7 +274,7 @@ host.close();
     <p>Every actor migrated, none failed and none was left. All 25,000 sampled actors had their count and version 2, and version 1's segment was retired.</p>
     <p>After every eviction at most 1000 actors were resident.</p>
     <table>
-      <caption>Two million actors of version 1 of a counter, at most 1000 resident, the rest in SQLite, all moved to version 2. One run of <code>tools/migration.mjs</code>, alone on the machine, 2026-11-20: Intel Xeon at 2.10 GHz, 4 CPUs, 16 GiB, Linux; Node.js 22.23.5, Bun 1.4.1.</caption>
+      <caption>Two million actors of version 1 of a counter, at most 1000 resident, the rest in SQLite, all moved to version 2. One run of <code>tools/migration.mjs</code>, alone on the machine, 2026-11-20: Intel Xeon at 2.10 GHz, 4 CPUs, 16 GiB, Linux; Node.js 22.23.5, Bun 1.4.1. The rows named <code>native</code> ran the datamodel now named <code>node</code>.</caption>
       <head><cell>Runtime, datamodel</cell><cell>Populate (2,000,000 and 200,000 events)</cell><cell>Migrate (2,000,000 moved, 200,000 events)</cell><cell>Peak resident</cell><cell>Core's region, both versions / after</cell><cell>SQLite file</cell></head>
       <row><cell>node, native</cell><cell>58.4 s</cell><cell>217.8 s (9,180 a second)</cell><cell>756 MB (378 B per actor)</cell><cell>329 MB / 164 MB (82 B per actor)</cell><cell>590 MB</cell></row>
       <row><cell>node, quickjs</cell><cell>52.0 s</cell><cell>181.8 s (11,000 a second)</cell><cell>935 MB (467 B per actor)</cell><cell>329 MB / 164 MB (82 B per actor)</cell><cell>777 MB</cell></row>

@@ -93,60 +93,62 @@ after init: closed false
 
   <section id="content-security-policy">
     <heading>Allow WebAssembly and eval in your CSP</heading>
-    <p>The module needs <code>'wasm-unsafe-eval'</code> in <code>script-src</code>. The default engine, the native datamodel, runs your charts' expressions and scripts as JavaScript, so it needs <code>'unsafe-eval'</code> too.</p>
+    <p>The module needs <code>'wasm-unsafe-eval'</code> in <code>script-src</code>. A runtime chart, <code>datamodel="browser"</code> or <code>"node"</code>, runs its expressions and scripts as JavaScript in your engine, so it needs <code>'unsafe-eval'</code> too.</p>
     <code language="text">Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'</code>
-    <p>Under any of these policies, <code>new Host(...)</code> on the native datamodel throws <code>TinyactorsError</code> with <code>TA_ERROR_UNSUPPORTED</code>, its message naming the directive:</p>
+    <p>Under any of these policies, <code>addImage</code> throws <code>TinyactorsError</code> with <code>TA_ERROR_UNSUPPORTED</code> for each runtime chart, its message naming the chart and the directive:</p>
     <list>
       <item><text>a <code>script-src</code> without <code>'unsafe-eval'</code>;</text></item>
       <item><text>a <code>sandbox</code> policy without <code>allow-same-origin</code>;</text></item>
       <item><text>Trusted Types enforced (<code>require-trusted-types-for 'script'</code>), which guards string evaluation even with <code>'unsafe-eval'</code>.</text></item>
     </list>
-    <p>Under them, <code>compileCharts</code> also skips its check of the charts' JavaScript syntax, since it parses with the same constructor. Run such a page's charts on <link to="guide-browser" section="the-quickjs-sandbox">quickjs</link>.</p>
+    <p>There, a host given <code>modules</code> is refused at its creation. Portable charts, <code>datamodel="ecmascript"</code>, run on <link to="guide-browser" section="the-quickjs-sandbox">quickjs</link> under any of these policies.</p>
   </section>
 
   <section id="the-quickjs-sandbox">
     <heading>Run charts on quickjs under a strict policy</heading>
-    <p>With <code>datamodel: 'quickjs'</code>, chart code runs on quickjs-ng inside the package's module, so the page's policy needs only <code>'wasm-unsafe-eval'</code>. Use it for charts you do not trust, too.</p>
-    <p>Every quickjs option and behaviour of <code>@tinyactors/node</code> holds here (<link to="guide-quickjs"/>). This host sets <code>maxOps</code> and reads the engine's heap size:</p>
+    <p>A chart that declares <code>datamodel="ecmascript"</code> runs on quickjs-ng inside the package's module, so the page's policy needs only <code>'wasm-unsafe-eval'</code>. A host that names no <code>datamodels</code> registers it alone. Use it for charts you do not trust, too.</p>
+    <p>Every quickjs option and behaviour of <code>@tinyactors/node</code> holds here (<link to="guide-quickjs"/>). This host sets <code>maxOps</code> and reads the engine's heap size, 0 until its first chart starts the engine:</p>
     <example>
       <code language="javascript" file="quickjs.mjs"><![CDATA[
 import { Host } from '@tinyactors/wasm';
 
-const host = new Host([], { system: 'rules', datamodel: 'quickjs', quickjs: { maxOps: 10000 } });
-console.log(host.quickjsHeapBytes > 0);
+const host = new Host([], { system: 'rules', datamodels: { ecmascript: { maxOps: 10000 } } });
+console.log(host.quickjsHeapBytes);
 host.close();
 ]]></code>
       <code language="text" role="output">
-true
+0
 </code>
     </example>
     <p>Every page downloads quickjs, since the one module holds it: 378 KiB with brotli, against 137 KiB without it. <code>mise run pack:wasm</code> reports the sizes.</p>
-    <p>The engine's stack is the module's, at most 256 KiB whatever <code>quickjs.stackLimit</code> asks. A deeper recursion is its evaluation's <code>error.execution</code>, <code>RangeError: Maximum call stack size exceeded</code>.</p>
+    <p>The engine's stack is the module's, at most 256 KiB whatever <code>datamodels.ecmascript.stackLimit</code> asks. A deeper recursion is its evaluation's <code>error.execution</code>, <code>RangeError: Maximum call stack size exceeded</code>.</p>
     <p>Inside quickjs, <code>Date</code> reads the real clock, as in <code>@tinyactors/node</code>, whatever clock the host runs on.</p>
   </section>
 
   <section id="where-charts-run-declare-your-variables">
     <heading>Declare every variable your scripts assign</heading>
-    <p>Scripts and expressions run as strict code, so an assignment to a name nobody declared is the script's <code>error.execution</code>. It never becomes a global.</p>
-    <p>Declare a variable with a top-level <code>var</code> or with <code>&lt;data&gt;</code>. Here the declared chart keeps <code>visits</code> through hibernation, and the undeclared one fails:</p>
+    <p>A runtime chart runs in your engine: <code>datamodels: { browser: {} }</code> registers it as <code>"browser"</code> and <code>"node"</code>, so a chart written for <code>@tinyactors/node</code> runs here unchanged. Give <code>browser</code> or <code>node</code>, not both.</p>
+    <p>Its scripts and expressions run as strict code, so an assignment to a name nobody declared is the script's <code>error.execution</code>. It never becomes a global.</p>
+    <p>A script is a function body, so what it declares is its run's own. Declare an actor's variables with <code>&lt;data&gt;</code>. Here the declared chart keeps <code>visits</code> through hibernation, and the undeclared one fails:</p>
     <example>
       <code language="javascript" file="declare.mjs"><![CDATA[
 import { compileCharts, Host } from '@tinyactors/wasm';
 
-const chart = (name, script) => `
+const chart = (name, data) => `
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="${name}" initial="s">
-  <script>${script}</script>
+       datamodel="browser" name="${name}" initial="s">
+  <datamodel>${data}</datamodel>
   <state id="s">
-    <transition event="visit"><script>visits = next(visits)</script><log expr="'${name}: ' + visits"/></transition>
+    <onentry><script>visits = 0;</script></onentry>
+    <transition event="visit"><script>function next(n) { return n + 1; } visits = next(visits)</script><log expr="'${name}: ' + visits"/></transition>
     <transition event="error.execution"><log expr="'${name}: ' + _event.data.message.split(':')[0]"/></transition>
   </state>
 </scxml>`;
 const compiled = compileCharts([
-  { name: 'declared.scxml', text: chart('declared', 'var visits = 0; function next(n) { return n + 1; }') },
-  { name: 'undeclared.scxml', text: chart('undeclared', 'visits = 0; function next(n) { return n + 1; }') },
+  { name: 'declared.scxml', text: chart('declared', '<data id="visits"/>') },
+  { name: 'undeclared.scxml', text: chart('undeclared', '') },
 ]);
-const host = new Host(compiled, { system: 'web', log: (entry) => console.log(entry.text) });
+const host = new Host(compiled, { system: 'web', datamodels: { browser: {} }, log: (entry) => console.log(entry.text) });
 compiled.close();
 
 const declared = host.spawn('declared');
@@ -166,12 +168,7 @@ declared: 2
 undeclared: ReferenceError
 </code>
     </example>
-    <p>Top-level declarations follow the rules of <code>@tinyactors/node</code> (<link to="guide-charts" section="scripts">Writing charts</link>):</p>
-    <list>
-      <item><text>a chart-level script's <code>function</code>s are the chart's helpers, made once;</text></item>
-      <item><text>a top-level <code>var</code> is a variable of the session;</text></item>
-      <item><text><code>let</code>, <code>const</code> and <code>class</code> at a script's top level are refused.</text></item>
-    </list>
+    <p>Logic your charts share goes in the host's <code>modules</code>, as in <code>@tinyactors/node</code> (<link to="guide-charts" section="scripts">Writing charts</link>).</p>
     <p>A host runs its charts in a realm of its own, a set of globals it makes at its first chart. Each actor's variables are a scope object there, and the realm differs by platform:</p>
     <table>
       <head><cell>Where</cell><cell>A host's charts run in</cell></head>

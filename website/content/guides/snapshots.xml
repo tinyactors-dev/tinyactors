@@ -52,7 +52,7 @@ from a handler: TA_ERROR_STATE
 after idle(): true
 </code>
     </example>
-    <p><code>snapshot()</code> throws <code>TA_ERROR_UNSUPPORTED</code> when an actor holds what hibernation cannot store: on native, a function, <code>Map</code> or <code>Date</code>. The message names the variable.</p>
+    <p><code>snapshot()</code> throws <code>TA_ERROR_UNSUPPORTED</code> when an actor holds what hibernation cannot store: on the <code>node</code> datamodel, a function, <code>Map</code> or <code>Date</code>. The message names the variable.</p>
   </section>
 
   <section id="time">
@@ -114,7 +114,7 @@ reminder: water the plants
   <section id="restoring">
     <heading>Restore with the options the snapshot had</heading>
     <p>Pass <code>Host.restore</code> the charts and the options the snapshot was taken with. It checks <code>system</code> against the system id the snapshot holds.</p>
-    <p>The snapshot holds the host, not the options you passed it: give the copy its handlers, I/O processors and tick rate. Pass <code>datamodel: 'quickjs'</code> again for a quickjs host.</p>
+    <p>The snapshot holds the host, not the options you passed it: give the copy its handlers, I/O processors and tick rate. Pass the same <code>datamodels</code>, in the same order, and the same <code>modules</code>.</p>
     <p>The snapshot holds its images, so pass only the charts it lacks. An image it holds is skipped, and a new version is added as <code>new Host</code> adds it.</p>
     <list>
       <item><term>Restore with the same build.</term><text>A snapshot holds raw memory, with a version of its layout. <code>Host.restore</code> refuses a snapshot of a build whose layout differs with <code>TA_ERROR_INVALID</code>: take a new one with the new build.</text></item>
@@ -155,7 +155,7 @@ reminder: water the plants
     </list>
     <p>With most actors hibernated, the snapshot is 165 MB, 82 B an actor. It takes 0.11 to 0.14 s to make, and 0.14 to 0.21 s to restore.</p>
     <table>
-      <caption>Two runs, each alone on the machine, 2026-11-20: an Intel Xeon at 2.10 GHz, 4 CPUs, 16 GiB, Linux; Node.js 22.23.5 and Bun 1.4.1. Two million actors with 1000 resident, 200,000 events before the snapshot and 200,000 more on each host after it; then 100,000 actors all resident.</caption>
+      <caption>Two runs, each alone on the machine, 2026-11-20: an Intel Xeon at 2.10 GHz, 4 CPUs, 16 GiB, Linux; Node.js 22.23.5 and Bun 1.4.1. Two million actors with 1000 resident, 200,000 events before the snapshot and 200,000 more on each host after it; then 100,000 actors all resident. The rows named <code>native</code> ran the datamodel now named <code>node</code>.</caption>
       <head><cell>runtime, datamodel</cell><cell>actors, resident</cell><cell>snapshot</cell><cell>taken</cell><cell>restored</cell><cell>migrate on the copy</cell><cell>peak resident (both hosts)</cell></head>
       <row><cell>node, native</cell><cell>2,000,000, 1000</cell><cell>165.0 MB (82 B per actor)</cell><cell>0.14 s</cell><cell>0.14 s</cell><cell>244.9 s</cell><cell>1261 MB</cell></row>
       <row><cell>node, quickjs</cell><cell>2,000,000, 1000</cell><cell>164.9 MB (82 B per actor)</cell><cell>0.14 s</cell><cell>0.14 s</cell><cell>205.7 s</cell><cell>1177 MB</cell></row>
@@ -173,7 +173,7 @@ reminder: water the plants
       <item><text>The live store held only the live host's blobs.</text></item>
       <item><text>After every turn, no more actors were resident than the bound.</text></item>
     </list>
-    <p>The host's region is 82 B an actor with most of them hibernated, and 490 B all resident. With all resident, the native datamodel's rows add about 58 B an actor over quickjs's state.</p>
+    <p>The host's region is 82 B an actor with most of them hibernated, and 490 B all resident. With all resident, the <code>node</code> datamodel's rows add about 58 B an actor over quickjs's state.</p>
     <p>The logs are <code>snapshot.log</code> and <code>snapshot-resident.log</code> in <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyactors-napi/tools/results/2026-11-20">tools/results/2026-11-20</link>. The repository's rules for <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/AGENTS.md#published-numbers">published numbers</link> say when to run it again.</p>
   </section>
 </page>

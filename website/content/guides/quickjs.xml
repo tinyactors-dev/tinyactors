@@ -9,13 +9,13 @@
   </hero>
 
   <section id="datamodels">
-    <heading>Choose the engine for each host</heading>
-    <p>A host runs all its charts' code in one engine, its datamodel, which the <code>datamodel</code> option picks.</p>
+    <heading>Choose the engine in each chart</heading>
+    <p>A chart names its engine, its datamodel, in its <code>datamodel</code> attribute. A host runs the datamodels its <code>datamodels</code> option registers.</p>
     <list>
-      <item><term><code>native</code>, the default</term><text>Chart code runs in a <code>node:vm</code> context of your own engine, fast and with your engine's values. A <code>vm</code> context looks like a sandbox but is not one: a chart in it can reach your process.</text></item>
-      <item><term><code>quickjs</code></term><text>Chart code runs in QuickJS, an engine compiled into the package. It has no modules, timers, files or network, and it stops an evaluation that runs too long or takes too much memory.</text></item>
+      <item><term><code>ecmascript</code>, the default</term><text>Chart code runs in QuickJS, an engine compiled into the package. It has no timers, files or network, and it stops an evaluation that runs too long or takes too much memory.</text></item>
+      <item><term><code>node</code></term><text>Chart code runs in a <code>node:vm</code> context of your own engine, with your engine's values and your host's <code>modules</code>. A <code>vm</code> context looks like a sandbox but is not one: a chart in it can reach your process.</text></item>
     </list>
-    <p>Give every chart you did not write a <code>quickjs</code> host: charts your users upload, and charts a program generates.</p>
+    <p>A host that names no <code>datamodels</code> registers <code>ecmascript</code> alone, and <code>addImage</code> refuses a chart that declares <code>node</code>. Keep it so for every chart you did not write: charts your users upload, and charts a program generates.</p>
   </section>
 
   <section id="stopped">
@@ -38,8 +38,7 @@ const compiled = compileCharts([{ name: 'uploaded.scxml', text: `
 
 const host = new Host(compiled, {
   system: 'sandbox',
-  datamodel: 'quickjs',
-  quickjs: { maxOps: 1000, memoryLimit: 16 * 1024 * 1024 },
+  datamodels: { ecmascript: { maxOps: 1000, memoryLimit: 16 * 1024 * 1024 } },
   log: (entry) => console.log(entry.text),
 });
 compiled.close();
@@ -62,13 +61,13 @@ undefined undefined undefined
 
   <section id="the-limits">
     <heading>Limit memory for the whole engine</heading>
-    <p>The host's <code>quickjs</code> option sets the engine's limits. A host on the native datamodel refuses the option with a <code>TypeError</code>.</p>
+    <p>The host's <code>datamodels.ecmascript</code> option sets the engine's limits:</p>
     <table>
       <head><cell>Option</cell><cell>Default</cell><cell>What it bounds</cell></head>
-      <row><cell><code>maxOps</code></cell><cell>1,000,000</cell><cell>the engine's interrupt checks one evaluation may make before it is stopped</cell></row>
+      <row><cell><code>maxOps</code></cell><cell>10,000</cell><cell>the engine's interrupt checks one evaluation may make before it is stopped</cell></row>
       <row><cell><code>memoryLimit</code></cell><cell>1 GiB (<code>2 ** 30</code>)</cell><cell>bytes for the whole engine, every actor of the host together</cell></row>
       <row><cell><code>stackLimit</code></cell><cell>the engine's</cell><cell>bytes of native stack for JavaScript</cell></row>
-      <row><cell><code>realm</code></cell><cell><code>'auto'</code></cell><cell><code>'isolated'</code> gives every actor a context of its own (<link to="guide-quickjs" section="realms">below</link>)</cell></row>
+      <row><cell><code>realm</code></cell><cell><code>'shared'</code></cell><cell><code>'isolated'</code> gives every actor a context of its own (<link to="guide-quickjs" section="realms">below</link>)</cell></row>
     </table>
     <p>40,000 resident actors take about 112 MB of engine heap, so the default of 1 GiB holds tens of thousands. Raise it for a host that keeps more actors resident.</p>
     <p><code>host.quickjsHeapBytes</code> reports the engine's heap, every actor's together, to watch against <code>memoryLimit</code>.</p>
@@ -79,7 +78,7 @@ undefined undefined undefined
     <p><code>maxOps</code> counts the engine's interrupt checks, one per 10,000 jumps and calls. How long one looping evaluation holds its thread at each setting:</p>
     <table>
       <caption>Every host on the thread waits that long. Measured 2026-10-18 on an Intel Xeon at 2.10 GHz, Linux; Node.js 22 and Bun 1.4.1 alike.</caption>
-      <head><cell>Loop</cell><cell><code>maxOps: 200</code></cell><cell><code>1000</code></cell><cell><code>10_000</code></cell><cell>the default, 1,000,000</cell></head>
+      <head><cell>Loop</cell><cell><code>maxOps: 200</code></cell><cell><code>1000</code></cell><cell><code>10_000</code>, the default</cell><cell>1,000,000</cell></head>
       <row><cell><code>while (true) {}</code></cell><cell>6 ms</cell><cell>27 to 39 ms</cell><cell>260 ms</cell><cell>26 s</cell></row>
       <row><cell><code>while (_event.data.value !== null) {}</code></cell><cell>50 ms</cell><cell>240 to 250 ms</cell><cell>2.5 to 2.7 s</cell><cell>about 256 s</cell></row>
     </table>
@@ -90,16 +89,62 @@ undefined undefined undefined
 
   <section id="realms">
     <heading>Give each actor its own builtins</heading>
-    <p>The actors of one chart share a context, so a chart that changes <code>Array.prototype</code> changes it for all of them. A chart whose scripts declare top-level names gets a context per actor.</p>
+    <p>Every actor is a global object of its own in the host's one context, so the names its scripts declare are its own. The builtins are shared: a chart that changes <code>Array.prototype</code> changes it for every actor of the host.</p>
     <p>With <code>realm: 'isolated'</code> every actor gets a context of its own, at the cost of its memory.</p>
   </section>
 
+  <section id="modules">
+    <heading>Keep a chart's logic in modules</heading>
+    <p>A chart-level <code>&lt;script src></code> ending in <code>.mjs</code> declares a module. The compile call reads it through its resolver and stores it in the image, so nothing is read at run time.</p>
+    <p>The chart sees each module by its file's name, and a module may import another the image holds. This cart prices its items with two:</p>
+    <example>
+      <code language="javascript" file="modules.mjs"><![CDATA[
+import { compileCharts, Host } from '@tinyactors/node';
+
+const files = {
+  'cart.scxml': `
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="cart" initial="open">
+  <script src="lib/pricing.mjs"/>
+  <script src="lib/tax.mjs"/>
+  <datamodel><data id="net" expr="0"/></datamodel>
+  <state id="open">
+    <transition event="add"><assign location="net" expr="pricing.add(net, _event.data.price)"/></transition>
+    <transition event="checkout"><log expr="'due ' + pricing.due(net)"/></transition>
+  </state>
+</scxml>`,
+  'lib/pricing.mjs': `import { rate } from './tax.mjs';
+export function add(net, price) { return net + price; }
+export function due(net) { return net * (1 + rate); }`,
+  'lib/tax.mjs': 'export const rate = 0.25;',
+};
+// a src relative to the file that names it
+const resolver = (base, source) => files[new URL(source, `file:///${base}`).pathname.slice(1)];
+const compiled = compileCharts([{ name: 'cart.scxml', text: files['cart.scxml'] }], { resolver });
+const host = new Host(compiled, { system: 'shop', log: (entry) => console.log(entry.text) });
+compiled.close();
+
+const cart = host.spawn('cart');
+cart.send('add', { price: 40 });
+cart.send('add', { price: 60 });
+cart.send('checkout');
+await host.idle();
+host.close();
+]]></code>
+      <code language="text" role="output">
+due 125
+</code>
+    </example>
+    <p>A module's own state, a <code>let</code> at its top, is shared by the image's actors and never stored. State that must survive hibernation, migration or a restore belongs in <code>&lt;data></code>.</p>
+  </section>
+
   <section id="what-differs-from-the-native-datamodel">
-    <heading>Expect hibernation and values to differ</heading>
-    <p>A chart behaves the same on both engines. Two things around it differ:</p>
+    <heading>Expect hibernation, values and scripts to differ</heading>
+    <p>The same SCXML behaves the same on <code>ecmascript</code> and <code>node</code>. Three things around it differ:</p>
     <list>
       <item><term>A blob holds more.</term><text>QuickJS writes its own values into a hibernated actor's blob, so a <code>Date</code>, <code>Map</code>, <code>Set</code>, typed array or graph with cycles comes back. A class's instance comes back as a plain object, and a function in a variable keeps the actor in memory (<link to="guide-hibernation"/>).</text></item>
-      <item><term>Values cross as JSON would.</term><text>Event data and spawn params are converted to the engine's values and back through the <link href="https://github.com/tinyactors-dev/tinyactors-napi/blob/main/README.md#values">value table</link>. A key holding <code>undefined</code> is dropped and an array's <code>undefined</code> becomes <code>null</code>, where the native datamodel keeps both.</text></item>
+      <item><term>Values cross as JSON would.</term><text>Event data and spawn params are converted to the engine's values and back through the <link href="https://github.com/tinyactors-dev/tinyactors-napi/blob/main/README.md#values">value table</link>. A key holding <code>undefined</code> is dropped and an array's <code>undefined</code> becomes <code>null</code>, where the <code>node</code> datamodel keeps both.</text></item>
+      <item><term>Scripts declare differently.</term><text>A chart-level script runs as global code in the actor's scope, its declarations the actor's own. On <code>node</code> every script is a function body (<link to="guide-charts" section="scripts">Writing charts</link>).</text></item>
     </list>
     <p>Most operations cost less on quickjs, and an idle actor takes less memory: <link to="guide-capacity" section="what-an-actor-costs">Capacity and memory</link> has the numbers.</p>
   </section>

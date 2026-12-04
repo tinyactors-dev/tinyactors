@@ -287,8 +287,8 @@ lit
   </section>
 
   <section id="both-datamodels">
-    <heading>Run the tests in QuickJS too</heading>
-    <p>When production runs your charts in QuickJS, run each test a second time with <code>datamodel: 'quickjs'</code> on the host (<link to="guide-quickjs"/>).</p>
+    <heading>Test with the limits of production</heading>
+    <p>An <code>ecmascript</code> chart runs in QuickJS, so give the test's host the <code>datamodels: { ecmascript: {...} }</code> limits production uses (<link to="guide-quickjs"/>).</p>
   </section>
 
   <section id="habits-that-help">
