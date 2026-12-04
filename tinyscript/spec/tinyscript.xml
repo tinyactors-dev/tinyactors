@@ -407,8 +407,8 @@
     <member path="JSON.stringify" status="partial" evidence="tests/json.ts">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Cycles and BigInts throw TypeError. Guest toJSON methods and callable replacers remain planned.</member>
     <member path="JSON.stringify.well_formed_stringify" status="implemented" evidence="tests/json.ts">Escape unpaired surrogates and preserve paired UTF-16 code units.</member>
     <member path="JSON.parse" status="partial" evidence="tests/json.ts">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Invalid syntax throws a catchable SyntaxError. Callable revivers remain planned.</member>
-    <member path="RegExp.source" status="partial" evidence="tests/regexp-search.js">Compiled regexp instances inherit a source getter that reads the immutable pattern spelling in their image. The prototype returns (?:).</member>
-    <member path="RegExp.flags" status="partial" evidence="tests/regexp-search.js">The inherited getter reports the supported empty and i flag sets. Other flags and generic flag accessors remain pending.</member>
+    <member path="RegExp.source" getter-name="get source" status="partial" evidence="tests/regexp-search.js">Compiled regexp instances inherit a source getter that reads the immutable pattern spelling in their image. The prototype returns (?:).</member>
+    <member path="RegExp.flags" getter-name="get flags" status="partial" evidence="tests/regexp-search.js">The inherited getter reports the supported empty and i flag sets. Other flags and generic flag accessors remain pending.</member>
     <member path="RegExp.@@search" prototype-length="1" status="partial" evidence="tests/regexp-search.js">A compiled regexp scans UTF-16 backwards to find the leftmost accepted start. Captures and stateful flags remain pending.</member>
     <member path="String.search" prototype-length="1" status="partial" evidence="tests/regexp-search.js">Ordinary method lookup and the Symbol.search protocol dispatch guest methods. String patterns known during compilation use the same WASM matcher as regexp literals. A new pattern arriving at execution requires a runtime compiler.</member>
     <member path="RegExp.test" prototype-length="1" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns.</member>
@@ -437,6 +437,10 @@
     <member path="Reflect.isExtensible" static-length="1" status="implemented" evidence="tests/extensibility.js">Reads whether the object accepts a new own property.</member>
     <member path="Reflect.preventExtensions" static-length="1" status="implemented" evidence="tests/extensibility.js">Closes the object to new own properties and prototype changes while retaining writable fields and internal slots.</member>
     <member path="Object.is" status="implemented" static-length="2" evidence="tests/same-value.js">SameValue accepts any two values, treats NaN as equal to itself, distinguishes signed zero, and compares object and symbol identities without coercion.</member>
+    <member path="Object.getOwnPropertyDescriptor" status="implemented" static-length="2" evidence="tests/descriptors.js">Return fresh own descriptors including array and string indices, intrinsic function properties, built-in accessors and Symbol keys. Inherited properties and holes yield undefined.</member>
+    <member path="Object.getOwnPropertyDescriptors" status="implemented" static-length="1" evidence="tests/descriptors.js">Visit own keys in ECMAScript order and return a new object with a fresh descriptor for each, without invoking property getters.</member>
+    <member path="Reflect.getOwnPropertyDescriptor" status="implemented" static-length="2" evidence="tests/descriptors.js">Requires an object and uses the same descriptor lookup as Object.getOwnPropertyDescriptor.</member>
+    <member path="Object.proto" status="partial" getter-name="get __proto__" setter-name="set __proto__" evidence="tests/descriptors.js">The inherited accessor exposes its original functions for inspection and borrowing. Prototype mutation supports ordinary objects and arrays.</member>
     <member path="Object.hasOwn" status="partial" static-length="2" evidence="tests/own-properties.js">Direct and detached calls inspect own string or symbol keys, including sparse arrays, string indices, hidden built-in fields and host globals. Guest function constructor properties await constructible functions.</member>
     <member path="Symbol.Symbol" status="partial" evidence="tests/symbols.ts">Creates a fresh symbol with an optional string description.</member>
     <member path="Symbol.for" status="partial" evidence="tests/symbols.ts">Interns a string key in this agent.</member>
@@ -919,6 +923,13 @@
     <entry id="127" name="STATIC_REFLECT_OWNKEYS"/>
     <entry id="128" name="STATIC_REFLECT_GETPROTOTYPEOF"/>
     <entry id="129" name="STATIC_REFLECT_SETPROTOTYPEOF"/>
+    <entry id="130" name="STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR"/>
+    <entry id="131" name="STATIC_OBJECT_GETOWNPROPERTYDESCRIPTORS"/>
+    <entry id="132" name="STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR"/>
+    <entry id="133" name="GET_OBJECT_PROTO"/>
+    <entry id="134" name="SET_OBJECT_PROTO"/>
+    <entry id="135" name="GET_REGEXP_SOURCE"/>
+    <entry id="136" name="GET_REGEXP_FLAGS"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
