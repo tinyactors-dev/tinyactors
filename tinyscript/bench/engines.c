@@ -96,12 +96,16 @@ __attribute__((noinline)) static double run_tinyscript(tinyscript *engine)
         .name = {main_name, sizeof main_name - 1}, .workspace = engine->workspace,
     };
     ta_tinyscript_invocation *invocation;
-    if (ta_tinyscript_invoke(engine->module, &request, &invocation) != TA_TINYSCRIPT_OK) exit(1);
+    if (ta_tinyscript_invoke_values(engine->module, &request, NULL, &invocation) != TA_TINYSCRIPT_OK) exit(1);
     ta_tinyscript_outcome outcome;
     ta_tinyscript_status status = ta_tinyscript_run(invocation, UINT64_C(100000000), &outcome);
     if (status == TA_TINYSCRIPT_SUSPENDED) return collect_tinyscript(invocation, outcome);
-    if (status != TA_TINYSCRIPT_DONE || !outcome.has_result) exit(1);
-    return outcome.number;
+    if (status != TA_TINYSCRIPT_DONE) exit(1);
+    ta_tinyscript_buffer storage = {0};
+    ta_tinyscript_value value;
+    if (ta_tinyscript_read_result(invocation, &storage, &value) != TA_TINYSCRIPT_OK ||
+        value.kind != TA_TINYSCRIPT_NUMBER_VALUE) exit(1);
+    return value.number;
 }
 
 __attribute__((noinline)) static double run_quickjs(quickjs *engine)

@@ -5178,6 +5178,32 @@ static bool ta_script_environment(ta_tinyscript_invocation *state)
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
+/* The guard performs no user calls. A false result leaves all observable
+ * property lookup and argument evaluation to the ordinary call arm. */
+static bool ta_math_original(ta_tinyscript_invocation *state)
+{
+    int32_t name = (int32_t)ta_pop(state);
+    if (!state->global_object) return ta_push(state, 1);
+    ta_key math = ta_fixed_key(TA_FIELD_MATH);
+    uint64_t value;
+    const ta_record *env = ta_record_at(state, state->script_environment);
+    const ta_record *global = ta_record_at(state, state->global_object);
+    if ((env && ta_record_own(env, &math, &value) && value != ta_var_marker()) ||
+        !ta_record_own(global, &math, &value) || value != ta_pack_value(TA_RECORD, state->math_object).bits)
+        return ta_push(state, 0);
+    ta_key member = {.type = TA_STRING, .value = name};
+    if (!ta_make_key(state, &member)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_record_own(ta_record_at(state, state->math_object), &member, &value) ||
+        ta_tag_kind(value) != TA_NATIVE) return ta_push(state, 0);
+    for (unsigned i = 0; i < sizeof ta_math_functions; ++i) {
+        unsigned id = ta_math_functions[i];
+        if (value != ta_pack_value(TA_NATIVE, id).bits) continue;
+        ta_key expected = ta_native_key(id);
+        return ta_push(state, ta_same_property(&member, &expected));
+    }
+    return ta_push(state, 0);
+}
+
 static bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_binary64 name = ta_pack_value(TA_STRING, ta_pop(state));
@@ -7741,6 +7767,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_STRING_PROTOTYPE) return ta_get_primitive_prototype(invocation, TA_STRING);
                 if (intrinsic == TA_INTRINSIC_INSTANCE_METHOD) return ta_instance_method(invocation);
                 if (intrinsic == TA_INTRINSIC_ORDINARY_INSTANCE) return ta_ordinary_instance(invocation);
+                if (intrinsic == TA_INTRINSIC_MATH_ORIGINAL) return ta_math_original(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
