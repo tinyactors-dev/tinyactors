@@ -347,6 +347,9 @@ echo 'export function main(v: any) { return v.cost; }' > "$scratch/plain.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
 cmp "$scratch/build/claim.wasm" "$scratch/build/plain.wasm"
 test "$("$binary" run tests/numeric-coercions.js)" = 0
+test "$("$binary" run tests/iteration-results.js)" = 0
+# A legacy compiler emitted tag 9 and specialized value/done imports.
+test "$("$binary" run tests/images/iterator-result-tags.wasm)" = 0
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
 for invalid in '-1' '0.5' 'NaN' 'Infinity' '4294967296'; do

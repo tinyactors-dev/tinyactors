@@ -33,11 +33,13 @@ export function retained() {
     const combine = function(part) { return this.value + part.n + increment; };
     closure.prototype.bound = combine.bind({value: 20}, {n: 20});
     closure.prototype.bound.back = closure.prototype;
+    closure.prototype.iteration = [{count: 19}].values().next();
     return closure.prototype;
 }
 export function surviving(proto) {
     return proto.constructor.prototype === proto && proto.constructor(proto.payload.value) === 42 &&
            proto.bound.back === proto && proto.bound() === 42 &&
+           proto.iteration.value.count === 19 && proto.iteration.done === false &&
            top.tag === "static" ? 1 : 0;
 }
 export function staticOnly() { return top.tag === "static" ? 1 : 0; }

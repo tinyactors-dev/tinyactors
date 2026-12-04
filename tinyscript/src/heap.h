@@ -28,8 +28,6 @@ typedef struct {
     bool done, array_like;
 } ta_iterator;
 
-typedef struct { uint64_t value; bool done; } ta_iteration_result;
-
 enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 6, TA_SHAPE_FIELDS = 32, TA_LAYOUT_BUCKETS = 32 };
 
 /* Shared layouts contain only immutable image-backed string keys. The
@@ -98,7 +96,7 @@ typedef struct {
 
 typedef struct { ta_binary64 get, set; } ta_accessor_descriptor;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE } ta_object_kind;
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE } ta_object_kind;
 
 typedef struct {
     uint8_t kind;
@@ -112,7 +110,6 @@ typedef struct {
         ta_ordered_table *table;
         ta_array *array;
         ta_iterator *iterator;
-        ta_iteration_result result;
         ta_symbol symbol;
         struct { ta_record *record; uint32_t regexp; bool error, boxed; } ordinary;
         ta_closure *closure;
