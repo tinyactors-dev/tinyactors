@@ -43,8 +43,8 @@ static uint32_t ta_next_unit(const ta_number_reader *r)
 static uint32_t ta_digit_value(uint32_t ch)
 {
     if (ch >= '0' && ch <= '9') return ch - '0';
-    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    if (ch >= 'a' && ch <= 'z') return ch - 'a' + 10;
+    if (ch >= 'A' && ch <= 'Z') return ch - 'A' + 10;
     return UINT32_MAX;
 }
 
@@ -105,6 +105,41 @@ static uint32_t ta_natural_width(const ta_natural *n)
     uint32_t width = (n->count - 1) * 32;
     for (uint32_t last = n->limb[n->count - 1]; last != 0; last >>= 1) ++width;
     return width;
+}
+
+/* Accumulate the mathematical integer before rounding once. As soon as
+ * its width exceeds 1024 bits, every remaining valid prefix overflows. */
+double ta_parse_integer(ta_bytes text, uint32_t radix)
+{
+    ta_number_reader r = {.bytes = text, .end = text.length / 2, .syntax = TA_NUMBER_STRING};
+    while (r.cursor < r.end && ta_js_space(ta_next_unit(&r))) ++r.cursor;
+    bool negative = ta_next_unit(&r) == '-';
+    if (negative || ta_next_unit(&r) == '+') ++r.cursor;
+    if (radix != 0 && (radix < 2 || radix > 36)) return ta_binary64_nan();
+    if ((!radix || radix == 16) && r.end - r.cursor >= 2 && ta_next_unit(&r) == '0') {
+        uint32_t prefix = ta_unit_at(&r, r.cursor + 1);
+        if (prefix == 'x' || prefix == 'X') { r.cursor += 2; radix = 16; }
+    }
+    if (!radix) radix = 10;
+    size_t start = r.cursor;
+    ta_natural integer = {0};
+    for (; r.cursor < r.end; ++r.cursor) {
+        uint32_t digit = ta_digit_value(ta_next_unit(&r));
+        if (digit >= radix) break;
+        ta_natural_scale(&integer, radix, digit);
+        if (integer.count > 32) return negative ? -ta_binary64_infinity() : ta_binary64_infinity();
+    }
+    if (r.cursor == start) return ta_binary64_nan();
+    uint32_t width = ta_natural_width(&integer);
+    ta_rounded_integer value = {.width = width, .negative = negative};
+    for (uint32_t i = width; i;) {
+        --i;
+        uint32_t bit = (integer.limb[i / 32] >> (i % 32)) & 1;
+        if (width - i <= 53) value.significand = (value.significand << 1) | bit;
+        else if (width - i == 54) value.guard = bit != 0;
+        else if (bit) { value.sticky = true; break; }
+    }
+    return ta_round_integer(value);
 }
 
 static void ta_natural_shift(ta_natural *n, uint32_t bits)
@@ -337,8 +372,9 @@ static bool ta_decimal_exponent(ta_number_reader *r, ta_decimal *decimal)
     if (ta_digit_value(ta_next_unit(r)) >= 10) return false;
     int64_t exponent = 0;
     while (r->cursor < r->end) {
-        uint32_t digit = ta_digit_value(ta_unit_at(r, r->cursor++));
-        if (digit >= 10) return false;
+        uint32_t digit = ta_digit_value(ta_next_unit(r));
+        if (digit >= 10) break;
+        ++r->cursor;
         /* The exponent bound exceeds every possible source or image size. */
         if (exponent < INT64_C(1000000000000)) exponent = exponent * 10 + digit;
         if (r->syntax == TA_NUMBER_SOURCE && ta_next_unit(r) == '_') {
@@ -354,28 +390,29 @@ bool ta_parse_number(ta_bytes text, ta_number_syntax syntax, double *out)
 {
     ta_number_reader r = {.bytes = text, .end = syntax == TA_NUMBER_SOURCE ? text.length : text.length / 2,
                           .syntax = syntax};
-    if (syntax == TA_NUMBER_STRING) {
+    bool prefix = syntax == TA_NUMBER_DECIMAL_PREFIX;
+    if (syntax != TA_NUMBER_SOURCE) {
         while (r.cursor < r.end && ta_js_space(ta_unit_at(&r, r.cursor))) ++r.cursor;
         while (r.end > r.cursor && ta_js_space(ta_unit_at(&r, r.end - 1))) --r.end;
-        if (r.end == r.cursor) { *out = 0; return true; }
+        if (r.end == r.cursor) { *out = 0; return !prefix; }
     }
     uint32_t first = ta_next_unit(&r);
-    if (first == '0' && r.end - r.cursor > 1) {
-        uint32_t prefix = ta_unit_at(&r, r.cursor + 1);
-        uint32_t radix = prefix == 'x' || prefix == 'X' ? 16u :
-                         prefix == 'b' || prefix == 'B' ? 2u :
-                         prefix == 'o' || prefix == 'O' ? 8u : 0u;
+    if (!prefix && first == '0' && r.end - r.cursor > 1) {
+        uint32_t marker = ta_unit_at(&r, r.cursor + 1);
+        uint32_t radix = marker == 'x' || marker == 'X' ? 16u :
+                         marker == 'b' || marker == 'B' ? 2u :
+                         marker == 'o' || marker == 'O' ? 8u : 0u;
         if (radix != 0) {
             r.cursor += 2;
             return ta_radix_number(r, radix, out);
         }
-        if (syntax == TA_NUMBER_SOURCE && (ta_digit_value(prefix) < 10 || prefix == '_')) return false;
+        if (syntax == TA_NUMBER_SOURCE && (ta_digit_value(marker) < 10 || marker == '_')) return false;
     }
     bool negative = false;
-    if (syntax == TA_NUMBER_STRING) {
+    if (syntax != TA_NUMBER_SOURCE) {
         negative = first == '-';
         if (negative || first == '+') ++r.cursor;
-        if (r.end - r.cursor == 8 && ta_next_unit(&r) == 'I') {
+        if (r.end - r.cursor >= 8 && (prefix || r.end - r.cursor == 8) && ta_next_unit(&r) == 'I') {
             const char infinity[] = "Infinity";
             for (size_t i = 0; i < 8; ++i)
                 if (ta_unit_at(&r, r.cursor + i) != (uint32_t)infinity[i]) return false;
@@ -393,8 +430,8 @@ bool ta_parse_number(ta_bytes text, ta_number_syntax syntax, double *out)
         if (!integer && r.cursor == start) return false;
     } else if (!integer) return false;
     if (ta_next_unit(&r) == 'e' || ta_next_unit(&r) == 'E')
-        if (!ta_decimal_exponent(&r, &decimal)) return false;
-    if (r.cursor != r.end) return false;
+        if (!ta_decimal_exponent(&r, &decimal) && !prefix) return false;
+    if (!prefix && r.cursor != r.end) return false;
     double result = ta_decimal_binary(&decimal);
     *out = negative ? -result : result;
     return true;
