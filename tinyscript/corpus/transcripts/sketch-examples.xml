@@ -1,0 +1,4 @@
+<transcript xmlns="urn:tinyscript:transcript" name="sketch-examples">
+  <description>c-stately-sketch: src/lib/examples.ts</description>
+  <program root="../upstream/c-stately-sketch/src/lib/" entry="examples.ts"/>
+</transcript>

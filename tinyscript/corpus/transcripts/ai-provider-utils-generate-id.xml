@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-generate-id">
+  <description>c-vercel-ai: packages/provider-utils/src/generate-id.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/" entry="generate-id.test.ts" runner="vitest">
+    <import specifier="@ai-sdk/provider" to="../upstream/c-vercel-ai/packages/provider/src/index.ts"/>
+  </program>
+  <stdout>✓ createIdGenerator &gt; should generate an ID with the correct length
+✓ createIdGenerator &gt; should generate an ID with the correct default length
+✓ createIdGenerator &gt; should throw an error if the separator is part of the alphabet
+✓ generateId &gt; should generate unique IDs
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

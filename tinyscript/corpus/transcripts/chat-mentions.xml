@@ -1,0 +1,33 @@
+<transcript xmlns="urn:tinyscript:transcript" name="chat-mentions">
+  <description>c-vercel-chat: packages/adapter-shared/src/mentions.test.ts</description>
+  <program root="../upstream/c-vercel-chat/packages/adapter-shared/src/" entry="mentions.test.ts" runner="vitest"/>
+  <stdout>✓ replaceBareMentions &gt; bare mentions &gt; converts a mention at the start of the string
+✓ replaceBareMentions &gt; bare mentions &gt; converts a mention after whitespace
+✓ replaceBareMentions &gt; bare mentions &gt; converts a mention that follows a period
+✓ replaceBareMentions &gt; bare mentions &gt; converts multiple mentions in one string
+✓ replaceBareMentions &gt; bare mentions &gt; leaves a lone @ with no following word untouched
+✓ replaceBareMentions &gt; emails and handles &gt; does not turn an email address into a mention
+✓ replaceBareMentions &gt; emails and handles &gt; leaves word@word handles intact
+✓ replaceBareMentions &gt; urls &gt; does not mangle an @handle inside an https url
+✓ replaceBareMentions &gt; urls &gt; does not mangle an @handle inside an http url
+✓ replaceBareMentions &gt; urls &gt; does not mangle an @handle inside a schemeless host path
+✓ replaceBareMentions &gt; code &gt; leaves a mention inside an inline code span untouched
+✓ replaceBareMentions &gt; code &gt; leaves a mention inside a fenced code block untouched
+✓ replaceBareMentions &gt; code &gt; still converts a mention outside the code span
+✓ replaceBareMentions &gt; existing tokens &gt; does not double-wrap an already-formatted mention
+✓ replaceBareMentions &gt; existing tokens &gt; leaves other angle-bracket tokens untouched
+✓ replaceBareMentions &gt; replacer contract &gt; passes the full mention and the bare name
+✓ replaceBareMentions &gt; replacer contract &gt; uses the replacer's return value verbatim
+✓ maskCodeSpans &gt; masks an inline code span
+✓ maskCodeSpans &gt; masks a fenced code block
+✓ maskCodeSpans &gt; keeps text outside code
+✓ maskCodeSpans &gt; keeps a token after an unterminated fence
+✓ maskCodeSpans &gt; treats an inline span that crosses a line break as plain text
+✓ maskCodeSpans &gt; uses the given replacement
+
+Tests  23 passed (23)
+</stdout>
+  <result>
+    <number>23</number>
+  </result>
+</transcript>

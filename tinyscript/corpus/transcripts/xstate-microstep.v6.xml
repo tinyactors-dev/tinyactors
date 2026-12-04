@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-microstep.v6">
+  <description>c-xstate: packages/core/test/microstep.v6.test.ts</description>
+  <program root="../programs/" entry="xstate-microstep.v6.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ machine.microstep() &gt; should return an array of states from all microsteps
+✓ machine.microstep() &gt; should return the states from microstep (transient)
+✓ machine.microstep() &gt; should return the states from microstep (raised event)
+✓ machine.microstep() &gt; should return a single-item array for normal transitions
+✓ machine.microstep() &gt; each state should preserve their internal queue
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

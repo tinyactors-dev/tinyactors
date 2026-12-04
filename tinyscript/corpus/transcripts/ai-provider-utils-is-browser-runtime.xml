@@ -1,0 +1,12 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-is-browser-runtime">
+  <description>c-vercel-ai: packages/provider-utils/src/is-browser-runtime.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/" entry="is-browser-runtime.test.ts" runner="vitest"/>
+  <stdout>✓ isBrowserRuntime &gt; returns true when a global window is present
+✓ isBrowserRuntime &gt; returns false when there is no window (server runtimes)
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

@@ -1,0 +1,10 @@
+<transcript xmlns="urn:tinyscript:transcript" name="agent-index">
+  <description>c-stately-agent: src/index.ts</description>
+  <program root="../upstream/c-stately-agent/src/" entry="index.ts">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="acorn" to="../vendor/acorn@8.19.0/dist/acorn.mjs"/>
+    <import specifier="xstate" to="../upstream/c-xstate/packages/core/src/index.ts"/>
+    <import specifier="xstate/durable" to="../upstream/c-xstate/packages/core/src/durable/index.ts"/>
+    <import specifier="xstate/persist" to="../upstream/c-xstate/packages/core/src/persist/index.ts"/>
+  </program>
+</transcript>

@@ -1,0 +1,19 @@
+<transcript xmlns="urn:tinyscript:transcript" name="workflow-time-window">
+  <description>c-vercel-workflow: packages/cli/src/lib/inspect/time-window.test.ts</description>
+  <program root="../upstream/c-vercel-workflow/packages/cli/src/lib/inspect/" entry="time-window.test.ts" runner="vitest"/>
+  <stdout>✓ parseTimeInput &gt; parses relative durations as that long ago
+✓ parseTimeInput &gt; parses absolute timestamps
+✓ parseTimeInput &gt; rejects invalid values with the flag name in the error
+✓ resolveTimeWindow &gt; returns undefined when neither flag is given
+✓ resolveTimeWindow &gt; defaults the end to now when only --since is given
+✓ resolveTimeWindow &gt; rejects --until without --since
+✓ resolveTimeWindow &gt; rejects inverted windows
+✓ planWindowStartFromResponse &gt; extracts the plan window start from page metadata
+✓ planWindowStartFromResponse &gt; returns undefined without page metadata
+
+Tests  9 passed (9)
+</stdout>
+  <result>
+    <number>9</number>
+  </result>
+</transcript>

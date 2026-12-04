@@ -1,0 +1,4 @@
+<transcript xmlns="urn:tinyscript:transcript" name="workflow-serde-index">
+  <description>c-vercel-workflow: packages/serde/src/index.ts</description>
+  <program root="../upstream/c-vercel-workflow/packages/serde/src/" entry="index.ts"/>
+</transcript>

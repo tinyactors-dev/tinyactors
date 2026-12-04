@@ -1,0 +1,23 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-typeSchemas">
+  <description>c-xstate: packages/core/test/typeSchemas.test.ts</description>
+  <program root="../programs/" entry="xstate-typeSchemas.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ type-only schemas (`types`) &gt; infers context and events without a runtime schema library
+✓ type-only schemas (`types`) &gt; preserves optional payload fields declared via types()
+✓ type-only schemas (`types`) &gt; does not validate at runtime (identity passthrough)
+✓ type-only schemas (`types`) &gt; interops with input/output type-only schemas
+✓ type-only schemas (`types`) &gt; checks top-level final outputs against the machine output schema
+✓ type-only schemas (`types`) &gt; checks top-level final outputs without a root output mapper
+✓ type-only schemas (`types`) &gt; keeps top-level final outputs constrained to machine output with a root mapper
+✓ type-only schemas (`types`) &gt; checks setup top-level final outputs against the machine output schema
+✓ type-only schemas (`types`) &gt; types final output from a setup state-local output schema
+✓ type-only schemas (`types`) &gt; types nested onDone output from a setup state-local output schema
+✓ type-only schemas (`types`) &gt; types parallel aggregate output from a setup state-local output schema
+
+Tests  11 passed (11)
+</stdout>
+  <result>
+    <number>11</number>
+  </result>
+</transcript>

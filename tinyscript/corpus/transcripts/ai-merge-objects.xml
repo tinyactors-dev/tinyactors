@@ -1,0 +1,22 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-merge-objects">
+  <description>c-vercel-ai: packages/ai/src/util/merge-objects.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/ai/src/util/" entry="merge-objects.test.ts" runner="vitest"/>
+  <stdout>✓ mergeObjects &gt; should merge two flat objects
+✓ mergeObjects &gt; should deeply merge nested objects
+✓ mergeObjects &gt; should replace arrays instead of merging them
+✓ mergeObjects &gt; should handle null and undefined values
+✓ mergeObjects &gt; should handle complex nested structures
+✓ mergeObjects &gt; should handle Date objects
+✓ mergeObjects &gt; should handle RegExp objects
+✓ mergeObjects &gt; should handle empty objects
+✓ mergeObjects &gt; should handle undefined inputs
+✓ mergeObjects &gt; should not pollute Object.prototype via __proto__
+✓ mergeObjects &gt; should ignore __proto__, constructor, and prototype keys
+✓ mergeObjects &gt; should ignore dangerous keys nested in mergeable objects
+
+Tests  12 passed (12)
+</stdout>
+  <result>
+    <number>12</number>
+  </result>
+</transcript>

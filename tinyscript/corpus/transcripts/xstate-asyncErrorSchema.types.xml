@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-asyncErrorSchema.types">
+  <description>c-xstate: packages/core/test/asyncErrorSchema.types.test.ts</description>
+  <program root="../programs/" entry="xstate-asyncErrorSchema.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ async logic `schemas.error` &gt; types `event.error` in the invoking `onError`
+✓ async logic `schemas.error` &gt; types the error snapshot field
+✓ async logic `schemas.error` &gt; accepts error-only and input + error schemas
+✓ async logic `schemas.error` &gt; includes `TimeoutError` when a `timeout` is configured
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

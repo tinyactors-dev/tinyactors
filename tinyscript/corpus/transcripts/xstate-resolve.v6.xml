@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-resolve.v6">
+  <description>c-xstate: packages/core/test/resolve.v6.test.ts</description>
+  <program root="../programs/" entry="xstate-resolve.v6.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ resolve() &gt; should resolve parallel states with flat child states
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

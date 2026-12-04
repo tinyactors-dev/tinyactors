@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="harness-network">
+  <description>c-durable-harness: packages/harness-process/test/network.test.ts</description>
+  <program root="../upstream/c-durable-harness/packages/harness-process/test/" entry="network.test.ts" runner="vitest"/>
+  <stdout>✓ networkSummary and gatewayNetwork &gt; keeps the shorthands as they were
+✓ networkSummary and gatewayNetwork &gt; reduces a full policy to the domains it names, conservatively: never allow-all, no rules, no subnets
+✓ networkSummary and gatewayNetwork &gt; a callback is known only at attach; until then the gateway is as narrow as deny-all
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

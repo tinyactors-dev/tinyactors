@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-chat-throttle">
+  <description>c-cf-agents: packages/agents/src/chat/__tests__/chat-throttle.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/chat/__tests__/" entry="chat-throttle.test.ts" runner="vitest"/>
+  <stdout>✓ resolveChatThrottleMs &gt; throttles by default, so chat is protected without any configuration
+✓ resolveChatThrottleMs &gt; prefers an explicit throttle
+✓ resolveChatThrottleMs &gt; accepts the deprecated experimental_throttle, which every example passes
+✓ resolveChatThrottleMs &gt; prefers the current name when both are passed
+✓ resolveChatThrottleMs &gt; turns throttling off for false
+✓ resolveChatThrottleMs &gt; treats 0 as opting out rather than as unset
+✓ chatThrottleOptions &gt; spells the throttle under both option names
+✓ chatThrottleOptions &gt; omits both names when throttling is off
+
+Tests  8 passed (8)
+</stdout>
+  <result>
+    <number>8</number>
+  </result>
+</transcript>

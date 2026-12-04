@@ -1,0 +1,4 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-store-index">
+  <description>c-xstate: packages/xstate-store/src/index.ts</description>
+  <program root="../upstream/c-xstate/packages/xstate-store/src/" entry="index.ts"/>
+</transcript>

@@ -1,0 +1,27 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-mapState">
+  <description>c-xstate: packages/core/test/mapState.test.ts</description>
+  <program root="../programs/" entry="xstate-mapState.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ mapState &gt; should map context from root state
+✓ mapState &gt; should map context from nested states
+✓ mapState &gt; should only call mappers for active states
+✓ mapState &gt; should work with parallel states
+✓ mapState &gt; should handle states without mappers
+✓ mapState &gt; should work with final states
+✓ mapState &gt; should include stateNode in results
+✓ mapState &gt; type safety &gt; should accept valid state keys
+✓ mapState &gt; type safety &gt; should error on invalid state keys
+✓ mapState &gt; type safety &gt; should error on invalid nested state keys
+✓ mapState &gt; type safety &gt; should infer snapshot type in map function
+✓ mapState &gt; type safety &gt; should enforce consistent TResult type across all map functions
+✓ mapState &gt; type safety &gt; should error when nested map returns wrong type
+✓ mapState &gt; type safety &gt; should error when deeply nested map returns wrong type
+✓ mapState &gt; type safety &gt; should infer result type in return value
+
+Tests  15 passed (15)
+</stdout>
+  <result>
+    <number>15</number>
+  </result>
+</transcript>

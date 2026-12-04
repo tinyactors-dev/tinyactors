@@ -1,0 +1,28 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-sfu-utils">
+  <description>c-cf-agents: packages/agents/src/voice/tests/sfu-utils.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/voice/tests/" entry="sfu-utils.test.ts" runner="vitest"/>
+  <stdout>✓ varint encoding &gt; encodes single-byte values (0–127)
+✓ varint encoding &gt; encodes multi-byte values (&gt;127)
+✓ varint encoding &gt; roundtrips through decode
+✓ varint encoding &gt; decodes at arbitrary offsets
+✓ protobuf packet encode/decode &gt; roundtrips payload through encode → decode
+✓ protobuf packet encode/decode &gt; roundtrips empty payload
+✓ protobuf packet encode/decode &gt; roundtrips large payload (simulating audio frame)
+✓ protobuf packet encode/decode &gt; extracts payload from a packet with other fields
+✓ protobuf packet encode/decode &gt; returns null for empty buffer
+✓ protobuf packet encode/decode &gt; returns null when payload field is missing
+✓ audio conversion &gt; downsample48kStereoTo16kMono &gt; converts identical L+R channels to mono (average = same value)
+✓ audio conversion &gt; downsample48kStereoTo16kMono &gt; averages left and right channels
+✓ audio conversion &gt; downsample48kStereoTo16kMono &gt; returns empty buffer for empty input
+✓ audio conversion &gt; downsample48kStereoTo16kMono &gt; handles input shorter than one output sample
+✓ audio conversion &gt; upsample16kMonoTo48kStereo &gt; duplicates mono samples to stereo pairs (3x)
+✓ audio conversion &gt; upsample16kMonoTo48kStereo &gt; returns empty buffer for empty input
+✓ audio conversion &gt; upsample16kMonoTo48kStereo &gt; handles single sample
+✓ audio conversion &gt; downsample ↔ upsample roundtrip &gt; recovers original samples through upsample → downsample
+
+Tests  18 passed (18)
+</stdout>
+  <result>
+    <number>18</number>
+  </result>
+</transcript>

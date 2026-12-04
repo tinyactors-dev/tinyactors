@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-events">
+  <description>c-cf-agents: packages/agents/src/harness/opencode/tests/events.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/harness/opencode/tests/" entry="events.test.ts" runner="vitest"/>
+  <stdout>✓ SessionEventProjector &gt; ends an input once when its delivery repeats the snapshot
+✓ SessionEventProjector &gt; does not start or end an input again after it ended
+✓ SessionEventProjector &gt; gives a run with no assistant message no text from the run before
+✓ SessionEventProjector &gt; ends a follow-up drained into the same run with its own answer
+✓ SessionEventProjector &gt; names a tool from its input event
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

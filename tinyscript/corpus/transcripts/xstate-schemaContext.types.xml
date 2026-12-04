@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-schemaContext.types">
+  <description>c-xstate: packages/core/test/schemaContext.types.test.ts</description>
+  <program root="../programs/" entry="xstate-schemaContext.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ rejects undeclared context keys in callbacks, patches and snapshots
+✓ preserves root and state context schemas in nested states and matches
+✓ supports interface contexts and contexts without schemas
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

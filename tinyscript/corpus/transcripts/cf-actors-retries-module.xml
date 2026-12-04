@@ -1,0 +1,4 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-actors-retries-module">
+  <description>c-cf-actors: packages/core/src/retries.ts</description>
+  <program root="../upstream/c-cf-actors/packages/core/src/" entry="retries.ts"/>
+</transcript>

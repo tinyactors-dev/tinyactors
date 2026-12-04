@@ -1,0 +1,44 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-examples.6.9">
+  <description>c-xstate: packages/core/test/examples.6.9.test.ts</description>
+  <program root="../programs/" entry="xstate-examples.6.9.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ Example 6.9 &gt; should go from A to {"A":{"B":"D"}} on 3
+✓ Example 6.9 &gt; should go from A to {"A":{"C":"G"}} on 5
+✓ Example 6.9 &gt; should go from A to "H" on 6
+✓ Example 6.9 &gt; should go from A to undefined on FAKE
+✓ Example 6.9 &gt; should go from {"A":"B"} to {"A":{"B":"D"}} on 3
+✓ Example 6.9 &gt; should go from {"A":"B"} to {"A":{"C":"G"}} on 5
+✓ Example 6.9 &gt; should go from {"A":"B"} to "H" on 6
+✓ Example 6.9 &gt; should go from {"A":"B"} to undefined on FAKE
+✓ Example 6.9 &gt; should go from {"A":"B"} to {"A":{"C":"G"}} on 5, 6, 1
+✓ Example 6.9 &gt; should go from {"A":"B"} to {"A":{"B":"E"}} on 3, 6, 1
+✓ Example 6.9 &gt; should go from {"A":"C"} to {"A":{"C":"F"}} on 2
+✓ Example 6.9 &gt; should go from {"A":"C"} to {"A":{"B":"E"}} on 4
+✓ Example 6.9 &gt; should go from {"A":"C"} to "H" on 6
+✓ Example 6.9 &gt; should go from {"A":"C"} to undefined on FAKE
+✓ Example 6.9 &gt; should go from {"A":"C"} to {"A":{"C":"G"}} on 6, 1
+✓ Example 6.9 &gt; should go from {"A":"C"} to {"A":{"B":"E"}} on 4, 6, 1
+✓ Example 6.9 &gt; should go from {"A":{"B":"D"}} to {"A":{"C":"G"}} on 5
+✓ Example 6.9 &gt; should go from {"A":{"B":"D"}} to "H" on 6
+✓ Example 6.9 &gt; should go from {"A":{"B":"D"}} to undefined on FAKE
+✓ Example 6.9 &gt; should go from {"A":{"B":"E"}} to {"A":{"B":"D"}} on 3
+✓ Example 6.9 &gt; should go from {"A":{"B":"E"}} to {"A":{"C":"G"}} on 5
+✓ Example 6.9 &gt; should go from {"A":{"B":"E"}} to "H" on 6
+✓ Example 6.9 &gt; should go from {"A":{"B":"E"}} to undefined on FAKE
+✓ Example 6.9 &gt; should go from {"A":{"C":"F"}} to {"A":{"B":"E"}} on 4
+✓ Example 6.9 &gt; should go from {"A":{"C":"F"}} to "H" on 6
+✓ Example 6.9 &gt; should go from {"A":{"C":"F"}} to undefined on FAKE
+✓ Example 6.9 &gt; should go from {"A":{"C":"G"}} to {"A":{"C":"F"}} on 2
+✓ Example 6.9 &gt; should go from {"A":{"C":"G"}} to {"A":{"B":"E"}} on 4
+✓ Example 6.9 &gt; should go from {"A":{"C":"G"}} to "H" on 6
+✓ Example 6.9 &gt; should go from {"A":{"C":"G"}} to undefined on FAKE
+✓ Example 6.9 &gt; should go from H to {"A":{"B":"E"}} on 1
+✓ Example 6.9 &gt; should go from H to undefined on FAKE
+
+Tests  32 passed (32)
+</stdout>
+  <result>
+    <number>32</number>
+  </result>
+</transcript>

@@ -1,0 +1,23 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-childCompletionEvents.types">
+  <description>c-xstate: packages/core/test/childCompletionEvents.types.test.ts</description>
+  <program root="../programs/" entry="xstate-childCompletionEvents.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ inferred named invoke children &gt; types a literal child id from its registered source
+✓ inferred named invoke children &gt; types a nested inline invoke in an array
+✓ inferred named invoke children &gt; types an invoke created with setup.createInvoke
+✓ inferred named invoke children &gt; types root and nested invokes in standalone createMachine
+✓ inferred named invoke children &gt; types literal union IDs and source resolver functions
+✓ child completion events in resolver event unions &gt; includes done/error events of declared children in entry
+✓ child completion events in resolver event unions &gt; keeps `on` handlers narrowed to their event
+✓ child completion events in resolver event unions &gt; narrows completion events when only children are declared
+✓ child completion events in resolver event unions &gt; does not add completion events without declared children
+✓ inline invoke source &gt; types onDone event.output as unknown, not any, when the logic is not registered
+
+Tests  10 passed (10)
+</stdout>
+  <result>
+    <number>10</number>
+  </result>
+</transcript>

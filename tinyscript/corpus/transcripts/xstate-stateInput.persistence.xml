@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-stateInput.persistence">
+  <description>c-xstate: packages/core/test/stateInput.persistence.test.ts</description>
+  <program root="../programs/" entry="xstate-stateInput.persistence.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ persisting state input &gt; getPersistedSnapshot() output shape &gt; emits a flat `stateInputs` map keyed by node id across a deep hierarchy, omitting input-less nodes
+✓ persisting state input &gt; round-trip (persist -&gt; restore) &gt; drops restored inputs of states that are not active
+✓ persisting state input &gt; round-trip (persist -&gt; restore) &gt; state input survives persist -&gt; JSON round-trip -&gt; restore
+✓ persisting state input &gt; round-trip (persist -&gt; restore) &gt; invoked child: input is persisted nested under the parent, then restored into the child
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

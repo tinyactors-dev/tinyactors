@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-issue5454">
+  <description>c-xstate: packages/core/test/issue5454.test.ts</description>
+  <program root="../upstream/c-xstate/packages/core/test/" entry="issue5454.test.ts" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ initialTransition / transition with invoke registryKey (issue #5454) &gt; does not throw when the initial state has an invoke with registryKey
+✓ initialTransition / transition with invoke registryKey (issue #5454) &gt; returns the correct initial snapshot when invoke has registryKey
+✓ initialTransition / transition with invoke registryKey (issue #5454) &gt; is idempotent: repeated calls do not throw
+✓ initialTransition / transition with invoke registryKey (issue #5454) &gt; transition() does not throw when the target state has an invoke with registryKey
+✓ initialTransition / transition with invoke registryKey (issue #5454) &gt; works with multiple invokes each having a distinct registryKey
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

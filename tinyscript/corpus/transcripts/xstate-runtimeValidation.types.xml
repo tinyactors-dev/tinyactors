@@ -1,0 +1,19 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-runtimeValidation.types">
+  <description>c-xstate: packages/core/test/runtimeValidation.types.test.ts</description>
+  <program root="../programs/" entry="xstate-runtimeValidation.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ runtime validation types &gt; rejects type-changing schemas only when validation is installed
+✓ runtime validation types &gt; checks validated schema maps and nested state schemas
+✓ runtime validation types &gt; allows same-type transforms as a documented generic limitation
+✓ runtime validation types &gt; inherits validation across extend unless explicitly disabled
+✓ runtime validation types &gt; can install validation on a compatible derived setup
+✓ runtime validation types &gt; preserves runtime validation types through createSystem().setup()
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

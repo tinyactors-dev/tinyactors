@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-setup">
+  <description>c-xstate: packages/core/test/setup.test.ts</description>
+  <program root="../programs/" entry="xstate-setup.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ setup &gt; exposes schemas
+✓ setup &gt; exposes extended schemas
+✓ setup &gt; exposes per-state schemas on the machine state nodes
+✓ setup &gt; deep-merges repeated nested state contracts through extend
+✓ setup &gt; uses extension state metadata while preserving base descendants
+✓ setup &gt; extends sources
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

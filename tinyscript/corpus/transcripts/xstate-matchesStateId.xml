@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-matchesStateId">
+  <description>c-xstate: packages/core/test/matchesStateId.test.ts</description>
+  <program root="../programs/" entry="xstate-matchesStateId.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ snapshot.matches('#id') &gt; is true while the state node with that id is active
+✓ snapshot.matches('#id') &gt; checks each region of a parallel state
+✓ snapshot.matches('#id') &gt; throws for an unknown id
+✓ snapshot.matches('#id') &gt; accepts only known ids when the ids are statically known
+✓ snapshot.matches('#id') &gt; accepts the ids of every member of a snapshot union
+✓ snapshot.matches('#id') &gt; accepts any id when the ids are not statically known
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

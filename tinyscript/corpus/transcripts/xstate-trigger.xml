@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-trigger">
+  <description>c-xstate: packages/core/test/trigger.test.ts</description>
+  <program root="../programs/" entry="xstate-trigger.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ actor.trigger &gt; should send events via trigger
+✓ actor.trigger &gt; should send events with payload via trigger
+✓ actor.trigger &gt; should work with events with only type (no payload)
+✓ actor.trigger &gt; should work with multiple event types
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

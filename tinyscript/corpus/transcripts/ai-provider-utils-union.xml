@@ -1,0 +1,21 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-union">
+  <description>c-vercel-ai: packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/union.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/" entry="union.test.ts" runner="vitest">
+    <import specifier="zod/v3" to="../vendor/zod@4.6.7/v3/index.js"/>
+  </program>
+  <stdout>✓ union &gt; Should be possible to get a simple type array from a union of only unvalidated primitives
+✓ union &gt; Should be possible to get a simple type array with enum values from a union of literals
+✓ union &gt; Should be possible to get an anyOf array with enum values from a union of literals
+✓ union &gt; Should be possible to create a union with objects, arrays and validated primitives as an anyOf
+✓ union &gt; should be possible to deref union schemas
+✓ union &gt; nullable primitives should come out fine
+✓ union &gt; should join a union of Zod enums into a single enum
+✓ union &gt; should work with discriminated union type
+✓ union &gt; should not ignore descriptions in literal unions
+
+Tests  9 passed (9)
+</stdout>
+  <result>
+    <number>9</number>
+  </result>
+</transcript>

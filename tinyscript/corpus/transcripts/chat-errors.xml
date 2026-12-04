@@ -1,0 +1,34 @@
+<transcript xmlns="urn:tinyscript:transcript" name="chat-errors">
+  <description>c-vercel-chat: packages/adapter-shared/src/errors.test.ts</description>
+  <program root="../upstream/c-vercel-chat/packages/adapter-shared/src/" entry="errors.test.ts" runner="vitest"/>
+  <stdout>✓ AdapterError &gt; creates error with message, adapter, and code
+✓ AdapterError &gt; is an instance of Error
+✓ AdapterError &gt; works without code
+✓ AdapterRateLimitError &gt; creates error with retry after
+✓ AdapterRateLimitError &gt; creates error without retry after
+✓ AdapterRateLimitError &gt; is an instance of AdapterError
+✓ AuthenticationError &gt; creates error with custom message
+✓ AuthenticationError &gt; creates error with default message
+✓ AuthenticationError &gt; is an instance of AdapterError
+✓ ResourceNotFoundError &gt; creates error with resource type and id
+✓ ResourceNotFoundError &gt; creates error without resource id
+✓ ResourceNotFoundError &gt; is an instance of AdapterError
+✓ PermissionError &gt; creates error with action and scope
+✓ PermissionError &gt; creates error without scope
+✓ PermissionError &gt; is an instance of AdapterError
+✓ ValidationError &gt; creates error with message
+✓ ValidationError &gt; is an instance of AdapterError
+✓ NetworkError &gt; creates error with custom message
+✓ NetworkError &gt; creates error with default message
+✓ NetworkError &gt; can wrap original error
+✓ NetworkError &gt; is an instance of AdapterError
+✓ Error hierarchy &gt; all errors extend AdapterError
+✓ Error hierarchy &gt; can be caught by adapter name
+✓ Error hierarchy &gt; can be caught by error code
+
+Tests  24 passed (24)
+</stdout>
+  <result>
+    <number>24</number>
+  </result>
+</transcript>

@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="chat-scaffold-spec">
+  <description>c-vercel-chat: packages/create-chat-sdk/src/catalog/scaffold-spec.test.ts</description>
+  <program root="../upstream/c-vercel-chat/packages/create-chat-sdk/src/catalog/" entry="scaffold-spec.test.ts" runner="vitest">
+    <import specifier="@chat-adapter/catalog" to="../upstream/c-vercel-chat/packages/catalog/src/index.ts"/>
+  </program>
+  <stdout>✓ CLI_SCAFFOLD_SPEC &gt; only references env vars documented in the adapter catalog
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

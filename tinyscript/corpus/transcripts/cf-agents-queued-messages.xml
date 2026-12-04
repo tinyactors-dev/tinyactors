@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-queued-messages">
+  <description>c-cf-agents: packages/agents/src/chat/__tests__/queued-messages.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/chat/__tests__/" entry="queued-messages.test.ts" runner="vitest"/>
+  <stdout>✓ splitQueuedMessages &gt; keeps queued messages out of the stored list
+✓ splitQueuedMessages &gt; is the whole list when nothing is queued
+✓ drawQueuedLast &gt; draws queued messages after the rest, a streaming reply included
+✓ drawQueuedLast &gt; draws a queued message the chat also holds once, last
+✓ drawQueuedLast &gt; returns the same list when nothing is queued
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

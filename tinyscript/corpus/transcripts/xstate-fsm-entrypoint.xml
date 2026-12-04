@@ -1,0 +1,12 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-fsm-entrypoint">
+  <description>c-xstate: packages/core/test/fsm-entrypoint.test.ts</description>
+  <program root="../programs/" entry="xstate-fsm-entrypoint.js" runner="vitest"/>
+  <stdout>✓ xstate/fsm &gt; exports only the pure FSM API
+✓ xstate/fsm &gt; creates and transitions a machine
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

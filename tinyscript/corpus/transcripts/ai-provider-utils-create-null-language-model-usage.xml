@@ -1,0 +1,12 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-create-null-language-model-usage">
+  <description>c-vercel-ai: packages/provider-utils/src/create-null-language-model-usage.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/" entry="create-null-language-model-usage.test.ts" runner="vitest"/>
+  <stdout>✓ createNullLanguageModelUsage &gt; creates usage with all token counts undefined
+✓ createNullLanguageModelUsage &gt; creates a fresh usage object
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

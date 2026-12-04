@@ -1,0 +1,29 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-examples.6.8">
+  <description>c-xstate: packages/core/test/examples.6.8.test.ts</description>
+  <program root="../programs/" entry="xstate-examples.6.8.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ Example 6.8 &gt; should go from A to "A.C" on 1
+✓ Example 6.8 &gt; should go from A to "F" on 6
+✓ Example 6.8 &gt; should go from {"A":"B"} to "A.C" on 1
+✓ Example 6.8 &gt; should go from {"A":"B"} to "F" on 6
+✓ Example 6.8 &gt; should go from {"A":"B"} to undefined on FAKE
+✓ Example 6.8 &gt; should go from {"A":"C"} to "A.E" on 2
+✓ Example 6.8 &gt; should go from {"A":"C"} to "F" on 6
+✓ Example 6.8 &gt; should go from {"A":"C"} to undefined on FAKE
+✓ Example 6.8 &gt; should go from {"A":"D"} to "A.B" on 3
+✓ Example 6.8 &gt; should go from {"A":"D"} to "F" on 6
+✓ Example 6.8 &gt; should go from {"A":"D"} to undefined on FAKE
+✓ Example 6.8 &gt; should go from {"A":"E"} to "A.B" on 4
+✓ Example 6.8 &gt; should go from {"A":"E"} to "A.D" on 5
+✓ Example 6.8 &gt; should go from {"A":"E"} to "F" on 6
+✓ Example 6.8 &gt; should go from {"A":"E"} to undefined on FAKE
+✓ Example 6.8 &gt; should go from F to "A.B" on 5
+✓ Example 6.8 &gt; should respect the history mechanism
+
+Tests  17 passed (17)
+</stdout>
+  <result>
+    <number>17</number>
+  </result>
+</transcript>

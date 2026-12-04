@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-recovery">
+  <description>c-cf-agents: packages/agents/src/chat/__tests__/recovery.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/chat/__tests__/" entry="recovery.test.ts" runner="vitest"/>
+  <stdout>✓ chat recovery snapshots &gt; captures latest message and request context
+✓ chat recovery snapshots &gt; wraps and unwraps user recovery data
+✓ chat recovery snapshots &gt; preserves legacy raw recovery data when no envelope is present
+✓ chat recovery snapshots &gt; rejects corrupt or future snapshot envelopes without crashing
+✓ chat recovery snapshots &gt; rejects envelopes for the wrong snapshot kind
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

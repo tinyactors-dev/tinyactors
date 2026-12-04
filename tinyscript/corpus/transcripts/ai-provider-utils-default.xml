@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-default">
+  <description>c-vercel-ai: packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/default.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/" entry="default.test.ts" runner="vitest">
+    <import specifier="zod/v3" to="../vendor/zod@4.6.7/v3/index.js"/>
+  </program>
+  <stdout>✓ default &gt; should be possible to use default on objects
+✓ default &gt; should be possible to use default on primitives
+✓ default &gt; default with transform
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

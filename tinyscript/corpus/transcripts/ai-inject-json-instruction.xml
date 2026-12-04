@@ -1,0 +1,22 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-inject-json-instruction">
+  <description>c-vercel-ai: packages/ai/src/generate-object/inject-json-instruction.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/ai/src/generate-object/" entry="inject-json-instruction.test.ts" runner="vitest"/>
+  <stdout>✓ should handle basic case with prompt and schema
+✓ should handle only prompt, no schema
+✓ should handle only schema, no prompt
+✓ should handle no prompt, no schema
+✓ should handle custom schemaPrefix and schemaSuffix
+✓ should handle empty string prompt
+✓ should handle empty object schema
+✓ should handle complex nested schema
+✓ should handle schema with special characters
+✓ should handle very long prompt and schema
+✓ should handle null values for optional parameters
+✓ should handle undefined values for optional parameters
+
+Tests  12 passed (12)
+</stdout>
+  <result>
+    <number>12</number>
+  </result>
+</transcript>

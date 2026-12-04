@@ -1,0 +1,11 @@
+<transcript xmlns="urn:tinyscript:transcript" name="harness-agent-runs">
+  <description>c-durable-harness: packages/demo-ui/src/agent-runs.test.ts</description>
+  <program root="../upstream/c-durable-harness/packages/demo-ui/src/" entry="agent-runs.test.ts" runner="vitest"/>
+  <stdout>✓ agentRunsUrl &gt; is the session's page in Agent Runs, with the deployment's environment
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

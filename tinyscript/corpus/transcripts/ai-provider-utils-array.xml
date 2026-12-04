@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-array">
+  <description>c-vercel-ai: packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/array.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/" entry="array.test.ts" runner="vitest">
+    <import specifier="zod/v3" to="../vendor/zod@4.6.7/v3/index.js"/>
+  </program>
+  <stdout>✓ array &gt; should be possible to describe a simple array
+✓ array &gt; should be possible to describe a simple array with any item
+✓ array &gt; should be possible to describe a string array with a minimum and maximum length
+✓ array &gt; should be possible to describe a string array with an exact length
+✓ array &gt; should be possible to describe a string array with a minimum length of 1 by using nonempty
+✓ array &gt; should be possible do properly reference array items
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

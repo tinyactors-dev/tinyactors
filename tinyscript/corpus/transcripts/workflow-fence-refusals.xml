@@ -1,0 +1,12 @@
+<transcript xmlns="urn:tinyscript:transcript" name="workflow-fence-refusals">
+  <description>c-vercel-workflow: packages/core/src/runtime/spec9/fence-refusals.test.ts</description>
+  <program root="../upstream/c-vercel-workflow/packages/core/src/runtime/spec9/" entry="fence-refusals.test.ts" runner="vitest"/>
+  <stdout>✓ fence refusal streaks &gt; counts consecutive refusals per run until a delivery finishes without one
+✓ fence refusal streaks &gt; warns at the threshold and then at powers of two
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

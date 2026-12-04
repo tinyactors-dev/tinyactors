@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="harness-native-view">
+  <description>c-durable-harness: packages/demo-ui/src/native-view.test.ts</description>
+  <program root="../upstream/c-durable-harness/packages/demo-ui/src/" entry="native-view.test.ts" runner="vitest"/>
+  <stdout>✓ NativeFold &gt; streams into a running model effect, then completes it
+✓ NativeFold &gt; splits model calls around tools and drops the empty trailing call
+✓ NativeFold &gt; marks an error on the open model call
+✓ NativeFold &gt; a landed steer is placed on the next model call
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

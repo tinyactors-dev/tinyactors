@@ -1,0 +1,28 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-examples.6.6">
+  <description>c-xstate: packages/core/test/examples.6.6.test.ts</description>
+  <program root="../programs/" entry="xstate-examples.6.6.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ Example 6.6 &gt; should go from A to {"A":"C"} on 1
+✓ Example 6.6 &gt; should go from A to {"A":"D"} on 2
+✓ Example 6.6 &gt; should go from A to "B" on 3
+✓ Example 6.6 &gt; should go from A to {"A":"D"} on 4
+✓ Example 6.6 &gt; should go from B to "B" on 1
+✓ Example 6.6 &gt; should go from B to "B" on 2
+✓ Example 6.6 &gt; should go from B to "B" on 3
+✓ Example 6.6 &gt; should go from B to {"A":"D"} on 4
+✓ Example 6.6 &gt; should go from {"A":"C"} to {"A":"C"} on 1
+✓ Example 6.6 &gt; should go from {"A":"C"} to "B" on 2
+✓ Example 6.6 &gt; should go from {"A":"C"} to "B" on 3
+✓ Example 6.6 &gt; should go from {"A":"C"} to {"A":"C"} on 4
+✓ Example 6.6 &gt; should go from {"A":"D"} to {"A":"C"} on 1
+✓ Example 6.6 &gt; should go from {"A":"D"} to {"A":"D"} on 2
+✓ Example 6.6 &gt; should go from {"A":"D"} to "B" on 3
+✓ Example 6.6 &gt; should go from {"A":"D"} to {"A":"D"} on 4
+
+Tests  16 passed (16)
+</stdout>
+  <result>
+    <number>16</number>
+  </result>
+</transcript>

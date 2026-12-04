@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-systemOnEmitted.types">
+  <description>c-xstate: packages/core/test/systemOnEmitted.types.test.ts</description>
+  <program root="../programs/" entry="xstate-systemOnEmitted.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ exposes broad system emissions while preserving registry and actor emitted types
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>
