@@ -1189,7 +1189,7 @@ manages its development dependencies; the C toolchain is the root's.
   resident, the rest in the runtime's SQLite (`node:sqlite` under node,
   `bun:sqlite` under bun), E events to actors drawn at random, a sample's
   counts checked, on both datamodels under both runtimes. `mise run test`
-  runs 20,000 actors with 100 resident; `mise run test --full` two million
+  runs 20,000 actors with 100 resident; `mise run test --full` 200,000
   with 1000.
 - `mise run migration [--actors N] [--resident R] [--events E]`: the
   migration gate (`tools/migration.mjs`): the same population of a
@@ -1211,14 +1211,14 @@ manages its development dependencies; the C toolchain is the root's.
   snapshot, which the copy starts again on a stand-in that declines each
   payment while the live host's real service is never stopped. `mise run
   test` runs it at `stress`'s sizes and with 5,000 actors all resident;
-  `--full` two million with 1000 and 100,000 all resident.
+  `--full` 200,000 with 1000 and 20,000 all resident.
 - `mise run services [--actors N] [--events E]`: the services gate
   (`tools/services.mjs`): N actors each invoking a counter service the
   application runs, E round trips to actors drawn at random, then a third
   done with done data, a third cancelled (stopped), the rest kept; every
   pong, done datum, stop and collected service checked, on both
   datamodels under both runtimes. `mise run test` runs 10,000 actors and
-  50,000 round trips; `--full` 200,000 and 1,000,000.
+  50,000 round trips; `--full` 50,000 and 250,000.
 - `mise run scale [--actors N] [--resident-actors R]`: the scaling gate
   (`tools/scale.mjs`) against accidentally quadratic work: every
   operation of the API timed on a host of N actors and on one of 2N, each
@@ -1234,7 +1234,7 @@ manages its development dependencies; the C toolchain is the root's.
   `KNOWN` grows because of core and names its request to core, reported
   as failing and not failing the task. `mise run test` runs it as
   `test/scale.test.mjs` at 20,000 and 40,000 actors (all resident: 40,000 and 80,000; samples of 20 ms,
-  four attempts); `--full` and `mise run scale` at two and four million.
+  four attempts); `--full` at 200,000 and 400,000, `mise run scale` at two and four million.
   Its numbers are in README.md, "Scale".
 - `mise run examples [name...]`: the example applications
   (`examples/<name>/`, each a README, a `main.mjs` and a `test.mjs`

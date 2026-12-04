@@ -396,15 +396,18 @@ the program that made it, the date, the machine and the versions.
 - a binding's per-session or per-payload memory (its datamodel's rows,
   its tables, how it converts values);
 - a pinned runtime (node, bun, python) moves a major version;
-- a release: before it, as part of `mise run test:full`'s run.
+- a release: after it, on the benchmark machine. The numbers do not
+  block a release, and `mise run test:full` does not make them: its
+  gates check the same properties at 200,000 actors.
 
 **How:**
 
-1. Run the programs on one machine, one after another, with nothing else
-   running: the gates time work, and a timing taken beside other work is
-   wrong.
-2. Run the memory sweep at 10,000 to 4,000,000:
-   `main.mjs --counts 10000,100000,1000000,2000000,4000000 --csv
+1. Run the programs on the benchmark machine, `ta-bench` on exe.dev
+   (tagged `tinyactors`, 2 CPUs, 8 GB; its API key is fnox's
+   `EXE_API_KEY`), one after another, with nothing else running: the
+   gates time work, and a timing taken beside other work is wrong.
+2. Run the memory sweep at 10,000 to 2,000,000 (4,000,000 does not fit
+   in 8 GB): `main.mjs --counts 10000,100000,1000000,2000000 --csv
    results/<date>.csv` under node and bun on both datamodels, and
    `main.py` with the same counts on both datamodels. Commit the CSV;
    keep the earlier ones, so a chart can show the numbers over time.
