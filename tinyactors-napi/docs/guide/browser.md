@@ -143,12 +143,12 @@ not trust.
 import { Host } from '@tinyactors/wasm';
 
 const host = new Host([], { system: 'rules', datamodel: 'quickjs', quickjs: { maxOps: 10000 } });
-console.log(host.quickjsHeapBytes > 0);
+console.log(host.quickjsHeapBytes); // no engine until the first chart is added
 host.close();
 ```
 
 ```output
-true
+0
 ```
 
 quickjs is in the one module every page downloads: 378 KiB with brotli

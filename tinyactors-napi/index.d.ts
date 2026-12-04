@@ -904,11 +904,12 @@ export class Host implements Disposable, AsyncDisposable {
   /** The host's clock rate, `system.ticksPerSecond`. */
   readonly ticksPerSecond: number;
   /** The quickjs engine's heap in bytes, every actor's together, read on
-   * each access (cheap): what `quickjs.memoryLimit` bounds. `undefined` on
+   * each access (cheap): what `quickjs.memoryLimit` bounds; 0 until the
+   * host attaches its first chart, when the engine starts. `undefined` on
    * a native host and once closed. */
   readonly quickjsHeapBytes: number | undefined;
-  /** The blocks the quickjs engine holds, read on each access (cheap):
-   * beside its heap bytes, each block costs the C library's header of two
+  /** The blocks the quickjs engine holds, read on each access (cheap; 0
+   * until the first chart): beside its heap bytes, each block costs the C library's header of two
    * words (16 B on a 64-bit machine). `undefined` on a native host and
    * once closed. */
   readonly quickjsHeapBlocks: number | undefined;

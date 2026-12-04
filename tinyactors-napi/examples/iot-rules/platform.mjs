@@ -63,7 +63,7 @@ export class Platform {
    * @param {number} [options.maxUploadBytes] the largest chart a customer may upload
    * @param {number} [options.maxLogs] `<log>` lines a rule may send to its customer
    */
-  constructor({ clock, sandbox = SANDBOX, maxErrors = 3, fuelBudget = 700, fuelWindow = 10, maxUploadBytes = 64 * 1024, maxLogs = 20 } = {}) {
+  constructor({ clock, sandbox = SANDBOX, maxErrors = 3, fuelBudget = 2000, fuelWindow = 10, maxUploadBytes = 64 * 1024, maxLogs = 20 } = {}) {
     Object.assign(this, { clock, sandbox, maxErrors, fuelBudget, fuelWindow, maxUploadBytes, maxLogs });
     /** customer id -> { id, inbox: report[], rules: Map<rule id, rule> } */
     this.customers = new Map();
