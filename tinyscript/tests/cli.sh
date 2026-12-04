@@ -185,6 +185,7 @@ grep -q "uncaught exception" "$scratch/error"
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
 test "$("$binary" run tests/collection-dispatch.js)" = 0
 test "$("$binary" run tests/string-filling.js)" = 0
+test "$("$binary" run tests/string-patterns.js)" = 0
 test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0

@@ -84,6 +84,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
             return ta_legacy_set_parent(state, receiver, arg) && ta_push_slot(state, ta_pack_value(TA_VOID, 0));
         case TA_NATIVE_STATIC_STRING_FROMCHARCODE: return ta_string_codes(state, args, false);
         case TA_NATIVE_STATIC_STRING_FROMCODEPOINT: return ta_string_codes(state, args, true);
+        case TA_NATIVE_STATIC_STRING_RAW: return ta_string_raw(state, args);
         case TA_NATIVE_PROTO_STRING_CONCAT: return ta_string_concat_arguments(state, receiver, args);
         case TA_NATIVE_GLOBAL_SYMBOL: case TA_NATIVE_STATIC_SYMBOL_FOR:
             return ta_push_slot(state, arg) &&

@@ -440,6 +440,7 @@ bool ta_apply_text_method(ta_tinyscript_executor *invocation, uint32_t intrinsic
 bool ta_invoke_text_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
                                   ta_binary64 first, ta_binary64 second);
 bool ta_string_operation(ta_tinyscript_executor *invocation, uint32_t intrinsic);
+bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args);
 
 /* builtin-number.c */
 bool ta_number_predicate(ta_binary64 value, uint32_t predicate);

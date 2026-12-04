@@ -1,6 +1,10 @@
 /* Built-in String: concatenation, positions and searches, trimming, well-formedness, padding and
  * repetition, code units and text methods. */
 #include "builtin.h"
+
+typedef struct { ta_binary64 receiver, first, second; } ta_text_arguments;
+
+static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call);
 /* Conversions have finished before copying. The native operand stack holds
  * one UTF-16 string reference per piece. A single piece can be returned
  * directly, including an immediate surrogate pair produced by fromCodePoint. */
@@ -347,6 +351,12 @@ bool ta_invoke_text_method(ta_tinyscript_executor *state, uint32_t id, ta_binary
     uint8_t kind = ta_tag_kind(receiver.bits);
     if (id == TA_NATIVE_PROTO_STRING_TOSTRING || id == TA_NATIVE_PROTO_STRING_VALUEOF)
         return ta_primitive_receiver(state, receiver, TA_STRING, &receiver) && ta_push_slot(state, receiver);
+    if (id >= TA_NATIVE_PROTO_STRING_SPLIT) {
+        if (kind == TA_VOID || kind == TA_NULL)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid receiver for string conversion");
+        ta_text_arguments call = {receiver, first, second};
+        return ta_text_protocol_method(state, id, &call);
+    }
     if (kind == TA_VOID || kind == TA_NULL || kind == TA_SYMBOL)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid receiver for string conversion");
     if (kind == TA_STRING) {
@@ -382,4 +392,284 @@ bool ta_string_operation(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     if (right.units.length == 0) return ta_push(invocation, left_ref);
     if (left.units.length == 0) return ta_push(invocation, right_ref);
     return ta_string_concat(invocation, left, right.units);
+}
+
+/* String patterns: split, replace, replaceAll, match and matchAll take a string pattern here. An
+ * object pattern's Symbol method is a guest call, which native code cannot make: such a pattern,
+ * and a callable replacement, end the invocation with UNSUPPORTED until the compiled protocol
+ * calls them. A primitive pattern's Symbol method is never read (ECMA-262, 22.1.3.19 step 2). */
+static bool ta_pattern_protocol(ta_tinyscript_executor *state, ta_binary64 pattern, int symbol)
+{
+    if (!ta_object_type(ta_tag_kind(pattern.bits))) return true;
+    ta_key key = ta_protocol_key(symbol);
+    uint64_t method;
+    if (!ta_chain_lookup(state, pattern, &key, &method, NULL)) return true;
+    uint8_t kind = ta_tag_kind(method);
+    if (kind == TA_VOID || kind == TA_NULL) return true;
+    return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+}
+
+/* Whether an ordinary object has a callable Symbol.toPrimitive, toString or valueOf: without one,
+ * ToPrimitive throws a TypeError (ECMA-262, 7.1.1.1 step 6). */
+static bool ta_convertible_record(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_record *record = ta_record_at(state, ta_unpack_scalar(value));
+    ta_key keys[] = {ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE), ta_native_key(TA_NATIVE_TOSTRING), ta_native_key(TA_NATIVE_VALUEOF)};
+    for (unsigned i = 0; i < sizeof keys / sizeof *keys; ++i) {
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        if (ta_record_lookup(state, record, &keys[i], &method) &&
+            (ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR)) return true;
+    }
+    return !record;
+}
+
+/* ToString of an argument, its reference pushed; a Symbol is a TypeError. */
+static bool ta_text_argument(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+    if (kind == TA_RECORD && !ta_convertible_record(state, value))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert an object to a primitive value");
+    return ta_value_string(state, value);
+}
+
+static bool ta_text_view(ta_tinyscript_executor *state, double ref, ta_string_view *view)
+{
+    return ta_string_view_at(state, ref, view) || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
+/* StringIndexOf (ECMA-262, 6.1.4.1) over UTF-16 units; SIZE_MAX when absent. */
+static size_t ta_text_index(ta_bytes text, ta_bytes search, size_t from)
+{
+    size_t length = text.length / 2, width = search.length / 2;
+    if (width > length) return SIZE_MAX;
+    for (size_t position = from; position <= length - width; ++position)
+        if (ta_text_matches(text, position, search)) return position;
+    return SIZE_MAX;
+}
+
+/* A fresh array of `count` elements, every one the empty string, its reference pushed as a slot. */
+static bool ta_text_array(ta_tinyscript_executor *state, uint32_t count)
+{
+    ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
+    uint64_t *values = count ? ta_allocate(ta_heap_arena(state), (size_t)count * sizeof *values, _Alignof(uint64_t)) : NULL;
+    if (!array || (count && !values)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (uint32_t i = 0; i < count; ++i) values[i] = ta_pack_value(TA_STRING, INT32_MIN).bits;
+    *array = (ta_array){.length = count, .elements = {.dense = true, .mapped = true,
+        .used = count, .size = count, .capacity = count, .values = values}};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
+}
+
+/* Store the string on top of the stack as element `index` of the array below it, which this
+ * operation made. */
+static void ta_set_text_element(ta_tinyscript_executor *state, uint32_t index)
+{
+    double piece = ta_pop(state);
+    ta_array *array = ta_new_array_at(state, ta_unpack_scalar(*ta_peek(state, 0)));
+    array->elements.values[index] = ta_pack_value(TA_STRING, piece).bits;
+}
+
+typedef struct { double text, separator; uint32_t limit; } ta_split_input;
+
+static bool ta_split_text(ta_tinyscript_executor *state, const ta_split_input *input)
+{
+    ta_string_view text, separator;
+    if (!ta_text_view(state, input->text, &text) || !ta_text_view(state, input->separator, &separator)) return false;
+    size_t length = text.units.length / 2, width = separator.units.length / 2;
+    uint32_t count = 0;
+    if (!width) count = length < input->limit ? (uint32_t)length : input->limit;
+    else if (!length) count = 1;
+    else {
+        size_t position = 0, found;
+        while (count < input->limit && (found = ta_text_index(text.units, separator.units, position)) != SIZE_MAX) {
+            ++count;
+            position = found + width;
+        }
+        if (count < input->limit) ++count;
+    }
+    if (!ta_text_array(state, count)) return false;
+    size_t position = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!ta_text_view(state, input->text, &text) || !ta_text_view(state, input->separator, &separator)) return false;
+        size_t end = !width ? i + 1 : !length ? 0 : ta_text_index(text.units, separator.units, position);
+        if (end == SIZE_MAX) end = length;
+        if (!ta_text_range(state, input->text, &text, width ? position : i, end)) return false;
+        ta_set_text_element(state, i);
+        position = end + width;
+    }
+    return true;
+}
+
+/* String.prototype.split (ECMA-262, 22.1.3.23) with a string separator; the receiver is neither
+ * undefined nor null. */
+static bool ta_string_split(ta_tinyscript_executor *state, const ta_text_arguments *call)
+{
+    ta_binary64 separator = call->first, limit = call->second;
+    if (!ta_pattern_protocol(state, separator, TA_WELL_KNOWN_SPLIT) || !ta_text_argument(state, call->receiver)) return false;
+    double text = ta_pop(state), number;
+    uint32_t count = UINT32_MAX;
+    if (ta_tag_kind(limit.bits) != TA_VOID) {
+        if (!ta_require_number(state, limit, &number)) return false;
+        count = ta_number_word(number);
+    }
+    if (!ta_text_argument(state, separator)) return false;
+    double split = ta_pop(state);
+    if (!count) return ta_text_array(state, 0);
+    if (ta_tag_kind(separator.bits) == TA_VOID) {
+        if (!ta_text_array(state, 1) || !ta_push(state, text)) return false;
+        ta_set_text_element(state, 0);
+        return true;
+    }
+    return ta_split_text(state, &(ta_split_input){text, split, count});
+}
+
+/* A string written into the free end of the heap arena, as ta_value_string writes one. */
+typedef struct { ta_buffer *storage; size_t before; ta_writer writer; } ta_text_builder;
+
+static bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder)
+{
+    ta_arena *arena = ta_heap_arena(state);
+    builder->before = arena->used;
+    builder->storage = ta_allocate(arena, sizeof *builder->storage, _Alignof(ta_buffer));
+    if (!builder->storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *builder->storage = (ta_buffer){arena->data + arena->used, arena->capacity - arena->used, 0};
+    builder->writer = (ta_writer){builder->storage, false};
+    return true;
+}
+
+/* Pushes the finished string's reference. */
+static bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder)
+{
+    if (builder->writer.failed) {
+        ta_heap_arena(state)->used = builder->before;
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    return ta_finish_string(state, builder->storage, builder->before);
+}
+
+static ta_bytes ta_text_slice(ta_bytes text, size_t first, size_t last)
+{
+    return (ta_bytes){text.data + first * 2, (last - first) * 2};
+}
+
+typedef struct { ta_bytes text, search, replacement; } ta_replace_texts;
+
+/* GetSubstitution (ECMA-262, 22.1.3.19.1) for a string pattern, which has no captures: $$, $&, $`
+ * and $' are replaced, and every other $ is literal. */
+static void ta_substitute(const ta_replace_texts *texts, size_t position, ta_writer *out)
+{
+    size_t units = texts->replacement.length / 2, length = texts->text.length / 2;
+    size_t tail = position + texts->search.length / 2, start = 0;
+    for (size_t i = 0; i + 1 < units; ++i) {
+        if (ta_text_unit(texts->replacement, i) != '$') continue;
+        ta_bytes piece;
+        switch (ta_text_unit(texts->replacement, i + 1)) {
+            case '$': piece = ta_text_slice(texts->replacement, i, i + 1); break;
+            case '&': piece = texts->search; break;
+            case '`': piece = ta_text_slice(texts->text, 0, position); break;
+            case '\'': piece = ta_text_slice(texts->text, tail < length ? tail : length, length); break;
+            default: continue;
+        }
+        ta_write(out, ta_text_slice(texts->replacement, start, i));
+        ta_write(out, piece);
+        start = ++i + 1;
+    }
+    ta_write(out, ta_text_slice(texts->replacement, start, units));
+}
+
+/* String.prototype.replace and replaceAll (ECMA-262, 22.1.3.19 and 22.1.3.20) with a string
+ * pattern and a string replacement. */
+static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
+{
+    if (all && !ta_pattern_protocol(state, call->first, TA_WELL_KNOWN_MATCH)) return false;
+    if (!ta_pattern_protocol(state, call->first, TA_WELL_KNOWN_REPLACE)) return false;
+    if (!ta_text_argument(state, call->receiver) || !ta_text_argument(state, call->first)) return false;
+    if (ta_callable(call->second)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (!ta_text_argument(state, call->second)) return false;
+    double replacement = ta_pop(state), search = ta_pop(state), text = ta_pop(state);
+    ta_string_view views[3];
+    if (!ta_text_view(state, text, &views[0]) || !ta_text_view(state, search, &views[1]) ||
+        !ta_text_view(state, replacement, &views[2])) return false;
+    ta_replace_texts texts = {views[0].units, views[1].units, views[2].units};
+    size_t position = ta_text_index(texts.text, texts.search, 0);
+    if (position == SIZE_MAX) return ta_push(state, text);
+    size_t width = texts.search.length / 2, length = texts.text.length / 2, previous = 0;
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do {
+        ta_write(&builder.writer, ta_text_slice(texts.text, previous, position));
+        ta_substitute(&texts, position, &builder.writer);
+        previous = position + width;
+        position = !all ? SIZE_MAX : ta_text_index(texts.text, texts.search, position + (width ? width : 1));
+    } while (position != SIZE_MAX && !builder.writer.failed);
+    ta_write(&builder.writer, ta_text_slice(texts.text, previous, length));
+    return ta_end_text(state, &builder);
+}
+
+/* String.prototype.match and matchAll (ECMA-262, 22.1.3.13 and 22.1.3.14): a string pattern is
+ * made a RegExp, which is p2-regexp's. */
+static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
+{
+    if (!ta_pattern_protocol(state, call->first, all ? TA_WELL_KNOWN_MATCHALL : TA_WELL_KNOWN_MATCH)) return false;
+    if (!ta_text_argument(state, call->receiver)) return false;
+    return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+}
+
+static const uint8_t ta_raw_name[] = {'r', 0, 'a', 0, 'w', 0};
+
+/* A value Get read, or UNSUPPORTED when it is an accessor: its getter would be a guest call. */
+static bool ta_data_value(ta_tinyscript_executor *state, uint64_t raw, ta_binary64 *value)
+{
+    if (ta_tag_kind(raw) == TA_ACCESSOR) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    *value = (ta_binary64){.bits = raw};
+    return true;
+}
+
+/* String.raw (ECMA-262, 22.1.2.4): the raw strings of the template object interleaved with the
+ * substitutions, up to ToLength(raw.length) strings. */
+bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    ta_binary64 template = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+    uint8_t kind = ta_tag_kind(template.bits);
+    if (kind == TA_VOID || kind == TA_NULL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.raw requires a template object");
+    ta_binary64 raw = ta_pack_value(TA_VOID, 0);
+    if (ta_object_type(kind)) {
+        ta_tinyscript_value name = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {ta_raw_name, sizeof ta_raw_name}};
+        ta_tinyscript_status status = ta_import_concrete_value(state, TA_STRING, &name);
+        if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
+        ta_key key;
+        if (!ta_compute_property_key(state, ta_pack_value(TA_STRING, ta_pop(state)), &key)) return false;
+        uint64_t found;
+        if (ta_chain_lookup(state, template, &key, &found, NULL) && !ta_data_value(state, found, &raw)) return false;
+    }
+    kind = ta_tag_kind(raw.bits);
+    if (kind == TA_VOID || kind == TA_NULL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.raw requires a raw property");
+    uint64_t count;
+    if (!ta_array_like_length(state, raw, &count)) return false;
+    uint32_t first = ta_stack_depth(state);
+    for (uint64_t i = 0; i < count; ++i) {
+        uint64_t element;
+        ta_binary64 segment;
+        if (!ta_array_like_index(state, raw, i, &element) || !ta_data_value(state, element, &segment) ||
+            !ta_text_argument(state, segment)) return false;
+        if (i + 1 == count) break;
+        if (i + 1 < args.count && !ta_text_argument(state, args.values[i + 1])) return false;
+    }
+    return ta_join_text_parts(state, first);
+}
+
+static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call)
+{
+    switch (id) {
+        case TA_NATIVE_PROTO_STRING_SPLIT: return ta_string_split(state, call);
+        case TA_NATIVE_PROTO_STRING_REPLACE: case TA_NATIVE_PROTO_STRING_REPLACEALL:
+            return ta_string_replace(state, call, id == TA_NATIVE_PROTO_STRING_REPLACEALL) &&
+                ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+        case TA_NATIVE_PROTO_STRING_MATCH: return ta_string_match(state, call, false);
+        case TA_NATIVE_PROTO_STRING_MATCHALL: return ta_string_match(state, call, true);
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
 }
