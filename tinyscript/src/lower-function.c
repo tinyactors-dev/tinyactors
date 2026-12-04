@@ -220,6 +220,10 @@ void ta_version_intrinsic_kernel(ta_reader *reader, ta_body *generic, size_t sta
     p->scratch->used = scratch;
     for (ta_call_site *site = p->calls; site && site->operand >= p->code.data + start; site = site->previous)
         site->operand += width;
+    /* The fast body's position sites go: its numeric code throws nothing a position helps with. */
+    p->positions = mark.positions;
+    for (ta_position_site *site = p->positions; site && site->at >= p->code.data + start; site = site->previous)
+        site->at += width;
     ta_copy(generic->function->local_types, accelerated.local_types, sizeof accelerated.local_types);
     generic->function->local_count = accelerated.local_count;
     return;

@@ -3,6 +3,13 @@ set -eu
 binary=$1
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+# Two images with the same functions and code; their throw-site positions (their files' names,
+# lines and columns) may differ.
+same_code() {
+    "$binary" disassemble "$1" > "$scratch/first.code"
+    "$binary" disassemble "$2" > "$scratch/second.code"
+    cmp "$scratch/first.code" "$scratch/second.code"
+}
 
 test "$("$binary" run examples/cli -- hello world)" = 'hello world'
 "$binary" compile -g --entrypoint index.ts --out "$scratch/build/" examples/cli
@@ -175,7 +182,7 @@ printf '%s\n' 'export function main(){const ctor=Array<number>;return ctor(1,2).
 "$binary" compile --out "$scratch/build/" "$scratch/erased.ts"
 printf '%s\n' 'export function main(){const ctor=Array;return ctor(1,2).length;}' > "$scratch/plain.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
-cmp "$scratch/build/erased.wasm" "$scratch/build/plain.wasm"
+same_code "$scratch/build/erased.wasm" "$scratch/build/plain.wasm"
 test "$("$binary" run tests/array-iterator-dispatch.js)" = 0
 test "$("$binary" run tests/set-prefix.js)" = 0
 test "$("$binary" run tests/record-layouts.js)" = 0
@@ -476,7 +483,7 @@ echo 'interface Row { cost: number } export function main(v: any) { return (v as
 echo 'export function main(v: any) { return v.cost; }' > "$scratch/plain.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/claim.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
-cmp "$scratch/build/claim.wasm" "$scratch/build/plain.wasm"
+same_code "$scratch/build/claim.wasm" "$scratch/build/plain.wasm"
 test "$("$binary" run tests/numeric-coercions.js)" = 0
 test "$("$binary" run tests/iteration-results.js)" = 0
 # A legacy compiler emitted tag 9 and specialized value/done imports.
@@ -613,7 +620,7 @@ function later() { return 4; }
 SOURCE
 "$binary" compile --out "$scratch/build/" "$scratch/erased.js"
 "$binary" compile --out "$scratch/build/" "$scratch/plain.js"
-cmp "$scratch/build/plain.wasm" "$scratch/build/erased.wasm"
+same_code "$scratch/build/plain.wasm" "$scratch/build/erased.wasm"
 test "$("$binary" run "$scratch/build/erased.wasm")" = 12
 for expression in '0 ?? 1 || 2' '0 && 1 ?? 2'; do
     echo "export function main() { return $expression; }" > "$scratch/invalid.js"
@@ -735,3 +742,35 @@ test "$("$binary" run tests/switch.js)" = 0
 "$binary" compile --out "$scratch/build/switch.wasm" tests/switch.js
 "$binary" disassemble "$scratch/build/switch.wasm" > "$scratch/assembly"
 grep -q 'br_table .*default->' "$scratch/assembly"
+# An uncaught exception prints its name, message, file, line and column: here an uncaught TypeError
+# from a missing method, at the method's name, from source and from a compiled image.
+cat > "$scratch/settle.ts" <<'SOURCE'
+const order = { id: 7, total: 12 };
+function settle(o: any) {
+    return o.charge(o.total);
+}
+export function main() { return settle(order); }
+SOURCE
+"$binary" compile --out "$scratch/build/" "$scratch/settle.ts"
+for program in "$scratch/settle.ts" "$scratch/build/settle.wasm"; do
+    if "$binary" run "$program" 2> "$scratch/uncaught"; then exit 1; fi
+    test "$(cat "$scratch/uncaught")" = 'tinyscript: uncaught exception: TypeError: Value is not callable
+    at settle.ts:3:14'
+done
+# A rethrow keeps where the error was first thrown; a thrown string prints as it is.
+cat > "$scratch/limit.js" <<'SOURCE'
+function check(items) {
+    if (items > 3) throw new RangeError("too many items: " + items);
+    return items;
+}
+export function main() {
+    try { return check(9); } finally { console.log("released"); }
+}
+SOURCE
+if "$binary" run "$scratch/limit.js" > /dev/null 2> "$scratch/uncaught"; then exit 1; fi
+test "$(cat "$scratch/uncaught")" = 'tinyscript: uncaught exception: RangeError: too many items: 9
+    at limit.js:2:20'
+echo 'export function main() { throw "declined"; }' > "$scratch/declined.js"
+if "$binary" run "$scratch/declined.js" 2> "$scratch/uncaught"; then exit 1; fi
+test "$(cat "$scratch/uncaught")" = 'tinyscript: uncaught exception: declined
+    at declined.js:1:26'

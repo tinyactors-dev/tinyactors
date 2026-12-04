@@ -1569,6 +1569,17 @@ static int retained_realm(regions memory)
                run_export(realm, "observed", inputs, 1, &out) == TA_TINYSCRIPT_DONE &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 74,
                "a parked finalizer resumes, mutates, and rethrows the pending object")) return 0;
+    uint8_t text[64];
+    ta_tinyscript_buffer small = {text, 8, 0}, room = {text, sizeof text, 0};
+    ta_tinyscript_exception thrown;
+    if (!check(run_export(realm, "failWithType", NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
+               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_read_exception(realm, &small, &thrown) == TA_TINYSCRIPT_LIMIT && small.length == 42 &&
+               ta_tinyscript_read_exception(realm, &room, &thrown) == TA_TINYSCRIPT_OK &&
+               ta_equal(thrown.name, (ta_bytes){(const uint8_t *)u"TypeError", 18}) &&
+               ta_equal(thrown.message, (ta_bytes){(const uint8_t *)u"disconnected", 24}) &&
+               ta_equal(thrown.file, ta_text("tests/realm.ts")) && thrown.line == 29 && thrown.column == 34,
+               "an uncaught error reads as its name, message, file, line and column")) return 0;
     if (!check(run_export(realm, "failWithType", NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
                ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
@@ -1577,6 +1588,8 @@ static int retained_realm(regions memory)
                "error brand, message and realm prototypes survive compaction")) return 0;
     if (!check(run_export(realm, "failWithRecord", NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
                ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_read_exception(realm, &room, &thrown) == TA_TINYSCRIPT_OK && room.length == 0 &&
+               thrown.name.length == 0 && thrown.message.length == 0 && thrown.line == 22 && thrown.column == 36 &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_UNSUPPORTED &&
                ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
                run_export(realm, "attempts", inputs, 1, &out) == TA_TINYSCRIPT_DONE &&

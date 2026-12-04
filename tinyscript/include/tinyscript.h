@@ -263,6 +263,22 @@ ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const t
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,
                                               ta_tinyscript_buffer *storage,
                                               ta_tinyscript_value *value);
+/* An uncaught exception (TA_TINYSCRIPT_THROWN). name and message are the thrown object's, string
+ * values found on it or its prototypes, as UTF-16LE in storage; empty for a thrown primitive or a
+ * missing or non-string property. file, line and column say where it was first thrown: the source
+ * name borrowed from the image, the one-based line and byte column of the call or throw there,
+ * empty and 0 when unknown (an image without tinyscript.positions, another session ran since). */
+typedef struct {
+    ta_tinyscript_bytes name;
+    ta_tinyscript_bytes message;
+    ta_tinyscript_bytes file;
+    uint32_t line, column;
+} ta_tinyscript_exception;
+/* Read the uncaught exception of a THROWN invocation. storage.length reports the size name and
+ * message need on LIMIT; retry with a larger buffer without rerunning. */
+ta_tinyscript_status ta_tinyscript_read_exception(const ta_tinyscript_invocation *invocation,
+                                                 ta_tinyscript_buffer *storage,
+                                                 ta_tinyscript_exception *exception);
 typedef struct {
     size_t before_bytes, after_bytes; /* Payload plus handle slots. */
     uint32_t live_handles;

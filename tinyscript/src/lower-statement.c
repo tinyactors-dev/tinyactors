@@ -251,11 +251,13 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     if (ta_take(reader, "let")) return ta_declare(reader, body, true);
     if (!ta_module_name(body->program, reader->source_index, ta_peek(reader).text) && ta_take(reader, "console")) return ta_log(reader, body);
     if (ta_take(reader, "throw")) {
+        uint32_t keyword = reader->position - 1;
         if (ta_line_break(reader)) return ta_error(reader, "line break after throw");
         uint8_t type = ta_compile_expression(reader, body);
         if (!type) return false;
         ta_box_value(body, type);
         body->program->exception_tag = true;
+        ta_mark_token(body, keyword);
         ta_index_instruction(&body->writer, TA_OP_THROW, 0);
         return ta_end_statement(reader);
     }

@@ -339,6 +339,63 @@ static int service_effect(ta_tinyscript_invocation *invocation, ta_bytes message
         ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
 }
 
+/* Writes UTF-16LE units to stderr as UTF-8. */
+static int print_units(ta_bytes units)
+{
+    ta_buffer utf8 = {.capacity = units.length / 2 * 3};
+    utf8.data = malloc(utf8.capacity);
+    int good = (utf8.data != NULL || utf8.capacity == 0) && ta_string_utf8(units, &utf8) &&
+        fwrite(utf8.data, 1, utf8.length, stderr) == utf8.length;
+    free(utf8.data);
+    return good;
+}
+
+/* "uncaught exception", then the error's name and message, a thrown string or number, and where it
+ * was thrown when the image says. */
+static int uncaught(ta_tinyscript_invocation *invocation)
+{
+    ta_tinyscript_exception exception;
+    ta_buffer storage = {0};
+    ta_tinyscript_status status = ta_tinyscript_read_exception(invocation, &storage, &exception);
+    if (status == TA_TINYSCRIPT_LIMIT && storage.length != 0) {
+        storage.capacity = storage.length;
+        storage.data = malloc(storage.capacity);
+        status = storage.data == NULL ? TA_TINYSCRIPT_LIMIT : ta_tinyscript_read_exception(invocation, &storage, &exception);
+    }
+    fputs("tinyscript: uncaught exception", stderr);
+    if (status == TA_TINYSCRIPT_OK && (exception.name.length || exception.message.length)) {
+        fputs(": ", stderr);
+        if (exception.name.length) print_units(exception.name);
+        else fputs("Error", stderr);
+        if (exception.message.length) {
+            fputs(": ", stderr);
+            print_units(exception.message);
+        }
+    } else if (status == TA_TINYSCRIPT_OK) {
+        ta_tinyscript_value value;
+        ta_buffer result = {0};
+        ta_tinyscript_status read = ta_tinyscript_read_result(invocation, &result, &value);
+        if (read == TA_TINYSCRIPT_LIMIT && result.length != 0) {
+            result.capacity = result.length;
+            result.data = malloc(result.capacity);
+            read = result.data == NULL ? TA_TINYSCRIPT_LIMIT : ta_tinyscript_read_result(invocation, &result, &value);
+        }
+        if (read == TA_TINYSCRIPT_OK && value.kind == TA_TINYSCRIPT_STRING_VALUE) {
+            fputs(": ", stderr);
+            print_units(value.bytes);
+        } else if (read == TA_TINYSCRIPT_OK && value.kind == TA_TINYSCRIPT_NUMBER_VALUE) {
+            fprintf(stderr, ": %.17g", value.number);
+        }
+        free(result.data);
+    }
+    fputc('\n', stderr);
+    if (status == TA_TINYSCRIPT_OK && exception.line != 0)
+        fprintf(stderr, "    at %.*s:%" PRIu32 ":%" PRIu32 "\n", (int)exception.file.length,
+                (const char *)exception.file.data, exception.line, exception.column);
+    free(storage.data);
+    return 1;
+}
+
 static int execute(const command *options, const ta_tinyscript_module *module, size_t image_length)
 {
     uint32_t count = (uint32_t)(options->argument_count - options->first_argument);
@@ -386,6 +443,12 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
         }
         if (status != TA_TINYSCRIPT_EFFECT || !service_effect(invocation, outcome.message)) break;
     }
+    if (status == TA_TINYSCRIPT_THROWN) {
+        int code = uncaught(invocation);
+        free(workspace);
+        free(arguments);
+        return code;
+    }
     if (status == TA_TINYSCRIPT_UNSUPPORTED && outcome.message.length) {
         /* The reason is borrowed from the invocation, which the workspace holds. */
         fprintf(stderr, "tinyscript: unsupported runtime operation: %.*s\n", (int)outcome.message.length,
@@ -397,7 +460,6 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
     free(workspace);
     free(arguments);
     if (status == TA_TINYSCRIPT_DONE) return 0;
-    if (status == TA_TINYSCRIPT_THROWN) return message("uncaught exception");
     if (status == TA_TINYSCRIPT_YIELD) return message("instruction budget exhausted");
     if (status == TA_TINYSCRIPT_LIMIT) return message("execution resource limit exceeded");
     if (status == TA_TINYSCRIPT_UNSUPPORTED) return message("unsupported runtime operation");

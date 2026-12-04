@@ -52,6 +52,15 @@ typedef struct ta_call_site {
     uint32_t function;
 } ta_call_site;
 
+/* A source position for the instructions from `at` on, to the next site (tinyscript.positions):
+ * the token at byte `offset` of source `source`. Kept in code order and moved with the code, as
+ * call sites are. */
+typedef struct ta_position_site {
+    struct ta_position_site *previous;
+    uint8_t *at;
+    uint32_t source, offset;
+} ta_position_site;
+
 typedef struct {
     ta_bytes name;
     const ta_token *shape;
@@ -151,6 +160,7 @@ typedef struct {
     ta_namespace_plan *namespaces, *last_namespace;
     uint32_t namespace_count;
     ta_bytes namespace_section; /* tinyscript.namespace's body after its version (ta_image.namespaces). */
+    ta_bytes position_section; /* tinyscript.positions's body after its version (ta_image.positions). */
     /* The tables grow in the compilation's arena (ta_grow_table); each
      * capacity counts entries. functions, assumed_results and workers are
      * parallel; addressed and table_functions are sized once the closures
@@ -179,6 +189,7 @@ typedef struct {
     uint16_t intrinsic_slots[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
     uint32_t intrinsic_count;
     ta_call_site *calls;
+    ta_position_site *positions;
     bool *addressed; /* Per definition and closure. */
     uint32_t *table_functions; /* Per table slot: TA_FIRST_GUEST_SLOT, then each definition and closure. */
     /* Every addressed and assumed_results entry an emission set, in order,
@@ -259,6 +270,7 @@ typedef struct {
     uint32_t catches; /* Open try blocks with a catch: a host generator's yield there is guarded. */
     uint32_t host_value; /* One-based: the number a host generator's guarded yield resumed with. */
     ta_bytes initializing;
+    const ta_reader *reader; /* While ta_compile_body runs: where its throw sites are (ta_mark_token). */
     ta_program *program;
     ta_writer writer;
 } ta_body;
@@ -280,6 +292,7 @@ typedef struct {
     size_t code_length;
     size_t data_length;
     ta_call_site *calls;
+    ta_position_site *positions;
     uint32_t intrinsic_count;
     uint32_t local_count;
     uint32_t temporary_slots[4];
@@ -415,6 +428,7 @@ void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
 void ta_call_intrinsic(ta_body *body, uint32_t intrinsic);
 void ta_call_definition(ta_body *body, uint32_t function);
+void ta_mark_token(ta_body *body, uint32_t token);
 bool ta_binary(ta_token token, ta_operator *operator);
 uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode);
 void ta_load(ta_writer *writer, uint8_t opcode);
