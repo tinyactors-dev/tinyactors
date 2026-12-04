@@ -42,6 +42,10 @@ property can hold `undefined`. Reading an absent name throws a ReferenceError
 and `typeof` on that name returns `"undefined"`. Standard constructors and
 namespaces are still being added to the global object.
 
+The host can install and update a read-only global between calls with
+`ta_tinyscript_bind_global`. The two input slots supply the string name and
+the guest value. Objects and functions retain their identity.
+
 An embedder can also map separate script sources to named WASM exports using
 the compile request’s `scripts` array. Calling an export runs that script in
 the current realm. A script can declare `var queue` and another script can
@@ -412,21 +416,22 @@ event reads against the same captured bindings. The runner requires the
 chart to log its passing outcome and finish. A failed guard can take the
 chart to its failure state. Guest exceptions produce error.execution events. A host glue failure still fails the fixture independently of the chart outcome.
 
-The regression target covers 178 official fixtures and three additional charts for nested foreach loops,
+The regression target covers 181 official fixtures and four additional charts for script scope, nested foreach loops,
 Unicode system variables and capturing a delayed event before mutation. The full index runs with `make -C tinyscript scxml-survey`.
-It currently passes 154 of 158 mandatory fixtures and 24 of 33 optional
+It currently passes 157 of 158 mandatory fixtures and 24 of 33 optional
 fixtures. The survey exits unsuccessfully while any entry fails.
 
 The adapter queries active states from Core for `In(id)`, exposes session
 metadata and event fields, and advances the logical clock to the next
-deadline when idle. Executable script blocks share the chart’s data
-bindings. Nested foreach loops share object identities and preserve the original
+deadline when idle. Core invokes separate WASM script entries at chart start or action execution.
+A script’s top-level var and function declarations can be read by later actions.
+Action-level let and const bindings live for the duration of their block. Nested foreach loops share object identities and preserve the original
 item sequence. Send, invoke and donedata capture content, namelists and
 parameters as CBOR. Each receiving realm decodes its own guest values. Invoke
 parameters override the matching child data initializers. Runtime invoke URLs resolve against the linked companion documents.
 The BasicHTTP test transport encodes a POST, parses its wire bytes on loopback,
-and delivers the resulting event. Global script
-declarations, XML DOM content and network transport remain integration gaps.
+and delivers the resulting event. Chart-level lexical declarations, XML DOM
+content and network transport remain integration gaps.
 
 
 The embedding API exchanges data trees through `ta_tinyscript_write_cbor_slot`

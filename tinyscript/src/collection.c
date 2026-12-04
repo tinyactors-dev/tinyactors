@@ -214,6 +214,14 @@ bool ta_map_put(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena)
     return true;
 }
 
+/* Ordinary records use a hashed table even for numeric property names. */
+const ta_key *ta_stored_key(const ta_ordered_table *table, const ta_key *key)
+{
+    if (table->dense) return NULL;
+    uint32_t slot = ta_key_find(table, key, ta_key_hash(key));
+    return slot ? &table->entries[slot - 1].key : NULL;
+}
+
 bool ta_map_get(const ta_ordered_table *map, const ta_key *key, uint64_t *value)
 {
     if (map->dense) {

@@ -1,0 +1,34 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript"
+       initial="connected" name="reconnect">
+  <datamodel><data id="attempt" expr="0"/></datamodel>
+  <script>
+    var events = []; var count = 0;
+    function record(label) { events[count++] = label; }
+  </script>
+  <state id="connected">
+    <onentry>
+      <script>
+        var attempt;
+        const initial = ++attempt;
+        record(_name);
+        if (initial !== 1 || !In('connected')) throw 1;
+      </script>
+      <raise event="socket.closed"/>
+    </onentry>
+    <transition event="socket.closed" target="waiting"/>
+  </state>
+  <state id="waiting">
+    <onentry>
+      <script>
+        const initial = attempt++;
+        record(_event.name);
+        try { _event = null; } catch (e) { record(e.name); }
+        if (initial !== 1) throw 2;
+      </script>
+    </onentry>
+    <transition cond="attempt===2 &amp;&amp; typeof initial==='undefined' &amp;&amp; events.length===3 &amp;&amp; events[0]==='reconnect' &amp;&amp; events[1]==='socket.closed' &amp;&amp; events[2]==='TypeError'" target="pass"/>
+    <transition target="fail"/>
+  </state>
+  <final id="pass"><onentry><log label="Outcome" expr="'pass'"/></onentry></final>
+  <final id="fail"><onentry><log label="Outcome" expr="'fail'"/></onentry></final>
+</scxml>

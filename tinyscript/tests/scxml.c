@@ -18,6 +18,7 @@ enum {
     ACTIVE,
     FIELD_KEY,
     FIELD_VALUE,
+    EVENT_KEY,
     EVENT_NAME,
     EVENT_TYPE,
     SEND_ID,
@@ -37,6 +38,7 @@ typedef struct {
     uint32_t chart, expressions, states;
     ta_tinyscript_buffer wasm, prepared;
     ta_tinyscript_module *module;
+    char (*script_names)[32];
 } chart_code;
 
 typedef struct {
@@ -115,12 +117,25 @@ static int protected_location(ta_string_view s) {
            same(name, "_event") || same(name, "In");
 }
 
-static int write_module(FILE *source, const chart_code *code, ta_tinyscript_compiler *compiler) {
-    fputs("export function "
-          "create($tsSession:string,$tsName:string,$tsIO:unknown,$tsActive:unknown){const "
-          "_sessionid=$tsSession;const _name=$tsName;const _ioprocessors=$tsIO;"
-          "let _event:unknown=undefined;const In=(id:string)=>$tsActive[id]===true;\n",
-          source);
+typedef struct {
+    ta_tinyscript_source *sources;
+    ta_tinyscript_script *exports;
+    char **blocks;
+    uint32_t count;
+} chart_scripts;
+
+/* Source 0 contains the expression module. Each further source has a named
+ * script entry. Core decides when that entry executes in the session. */
+static void add_script(chart_scripts *scripts, const char *name, ta_tinyscript_bytes source) {
+    uint32_t index = scripts->count++;
+    scripts->sources[index + 1] = (ta_tinyscript_source){text(name), source};
+    scripts->exports[index] = (ta_tinyscript_script){index + 1, text(name)};
+}
+
+static int write_module(FILE *source, FILE *declarations, chart_code *code, chart_scripts *scripts,
+                        ta_tinyscript_compiler *compiler) {
+    fputs("export function membership(active:unknown){return (id:string)=>active[id]===true;}\n"
+          "export function create(){", source);
     uint32_t n = ta_image_data_count(code->image, code->chart);
     for (uint32_t i = 0; i < n; ++i) {
         ta_data_info data;
@@ -129,7 +144,7 @@ static int write_module(FILE *source, const chart_code *code, ta_tinyscript_comp
             same(data.id, "In") || same(data.id, "_sessionid") || same(data.id, "_name") ||
             same(data.id, "_ioprocessors") || same(data.id, "_event"))
             return 0;
-        fprintf(source, "let %.*s:unknown=undefined;\n", (int)data.id.length, data.id.pointer);
+        fprintf(declarations, "var %.*s;\n", (int)data.id.length, data.id.pointer);
     }
     for (uint32_t i = 0; i < code->expressions; ++i) {
         ta_expression_info expr;
@@ -156,7 +171,7 @@ static int write_module(FILE *source, const chart_code *code, ta_tinyscript_comp
                 declared = 1;
         }
         if (!declared)
-            fprintf(source, "let %.*s:unknown=undefined;\n", (int)expr.source.length,
+            fprintf(declarations, "var %.*s;\n", (int)expr.source.length,
                     expr.source.pointer);
     }
     fputs("return [\n", source);
@@ -168,13 +183,14 @@ static int write_module(FILE *source, const chart_code *code, ta_tinyscript_comp
         const char *s = expr.source.pointer;
         /* SCXML reports a syntax error when it evaluates that expression.
          * Valid syntax with missing compiler support must still fail attach. */
-        if (expr.kind == TA_EXPRESSION_SCRIPT || expr.kind == TA_EXPRESSION_CONDITION ||
+        bool script = expr.kind == TA_EXPRESSION_SCRIPT || expr.kind == TA_EXPRESSION_GLOBAL_SCRIPT;
+        if (script || expr.kind == TA_EXPRESSION_CONDITION ||
             expr.kind == TA_EXPRESSION_STRING || expr.kind == TA_EXPRESSION_VALUE ||
             expr.kind == TA_EXPRESSION_LOCATION) {
             ta_tinyscript_source input = {text("fragment.js"), {(const uint8_t *)s, expr.source.length}};
             ta_tinyscript_diagnostic diagnostic;
             ta_tinyscript_status result = ta_tinyscript_check_syntax(compiler, &input,
-                expr.kind == TA_EXPRESSION_SCRIPT ? TA_TINYSCRIPT_PROGRAM_SYNTAX : TA_TINYSCRIPT_EXPRESSION_SYNTAX,
+                script ? TA_TINYSCRIPT_PROGRAM_SYNTAX : TA_TINYSCRIPT_EXPRESSION_SYNTAX,
                 &diagnostic);
             if (result == TA_TINYSCRIPT_INVALID) {
                 fprintf(source, "()=>{throw new SyntaxError('Invalid SCXML expression at byte %u');},\n", diagnostic.offset);
@@ -193,8 +209,25 @@ static int write_module(FILE *source, const chart_code *code, ta_tinyscript_comp
             fprintf(source, "()=>(%.*s\n),\n", nbytes, s);
             break;
         case TA_EXPRESSION_SCRIPT:
-            fprintf(source, "()=>{%.*s\n},\n", nbytes, s);
+        case TA_EXPRESSION_GLOBAL_SCRIPT: {
+            ta_tinyscript_bytes body = {(const uint8_t *)s, expr.source.length};
+            if (expr.kind == TA_EXPRESSION_SCRIPT) {
+                /* Action-level lexicals live for one execution. var declarations
+                 * still belong to the script's global variable environment. */
+                size_t size = (size_t)expr.source.length + 4;
+                if (size < expr.source.length) return 0;
+                char *block = scripts->blocks[i] = malloc(size);
+                if (!block) return 0;
+                memcpy(block, "{\n", 2);
+                memcpy(block + 2, s, expr.source.length);
+                memcpy(block + 2 + expr.source.length, "\n}", 2);
+                body = (ta_tinyscript_bytes){(const uint8_t *)block, size};
+            }
+            snprintf(code->script_names[i], sizeof *code->script_names, "$tsScript%u", i);
+            add_script(scripts, code->script_names[i], body);
+            fputs("undefined,\n", source);
             break;
+        }
         case TA_EXPRESSION_CONTENT:
             fputs("undefined,\n", source);
             break;
@@ -214,15 +247,14 @@ static int write_module(FILE *source, const chart_code *code, ta_tinyscript_comp
             return 0;
         }
     }
-    /* Store data initializer results and bind the next event through the
-     * same closure cells the expressions captured at session creation. */
+    /* Store initializers in the same realm properties seen by each script. */
     for (uint32_t i = 0; i < n; ++i) {
         ta_data_info data;
         if (ta_image_data(code->image, (ta_chart_item){code->chart, i}, &data) != TA_OK) return 0;
         fprintf(source, "($tsValue:unknown)=>{%.*s=$tsValue;},\n", (int)data.id.length,
                 data.id.pointer);
     }
-    fputs("($tsValue:unknown)=>{_event=$tsValue;}];}\n"
+    fputs("];}\n"
           "export function literal(v:string){return v;}export function "
           "parseContent(v:string){return JSON.parse(v);}"
           "export function loopValues(a:unknown){if(!Array.isArray(a))return undefined;"
@@ -249,6 +281,7 @@ static void detach(void *context, void *attached) {
     (void)context;
     chart_code *code = attached;
     if (!code) return;
+    free(code->script_names);
     free(code->prepared.data);
     free(code->wasm.data);
     free(code);
@@ -256,28 +289,42 @@ static void detach(void *context, void *attached) {
 
 static ta_status attach(void *context, const ta_datamodel_chart *chart, void **attached) {
     chart_code *code = calloc(1, sizeof *code);
-    FILE *f = tmpfile();
+    FILE *f = tmpfile(), *declarations = tmpfile();
+    chart_scripts scripts = {0};
+    uint32_t expressions = 0;
     ta_tinyscript_buffer scratch = region(COMPILE_SPACE);
     ta_tinyscript_buffer parser = region(COMPILE_SPACE);
     ta_tinyscript_compiler *compiler;
-    char *source = NULL;
+    char *source = NULL, *bindings = NULL;
     ta_status status = TA_ERROR_NO_MEMORY;
-    if (!code || !f || !scratch.data || ta_tinyscript_compiler_init(parser, &compiler) != TA_TINYSCRIPT_OK) goto done;
+    if (!code || !f || !declarations || !scratch.data || ta_tinyscript_compiler_init(parser, &compiler) != TA_TINYSCRIPT_OK) goto done;
     code->chart = chart->chart;
     code->image = chart->image;
     code->states = ta_image_state_count(code->image, code->chart);
     code->expressions = ta_image_expression_count(code->image, code->chart);
     code->wasm = region(IMAGE_SPACE);
     code->prepared = region(IMAGE_SPACE);
-    if (!code->wasm.data || !code->prepared.data) goto done;
+    expressions = code->expressions;
+    /* At most one source per expression, plus the expression module and the
+     * session's data declarations. Keep names and source bytes through emit. */
+    if (expressions > UINT32_MAX - 2) goto done;
+    scripts.sources = calloc(expressions + 2, sizeof *scripts.sources);
+    scripts.exports = calloc(expressions + 1, sizeof *scripts.exports);
+    scripts.blocks = calloc(expressions + 1, sizeof *scripts.blocks);
+    code->script_names = calloc(expressions + 1, sizeof *code->script_names);
+    if (!code->wasm.data || !code->prepared.data || !scripts.sources || !scripts.exports ||
+        !scripts.blocks || !code->script_names) goto done;
     status = TA_ERROR_UNSUPPORTED;
-    if (!write_module(f, code, compiler) || !(source = read_stream(f))) goto done;
-    ta_tinyscript_source unit = {text("chart.ts"), text(source)};
+    if (!write_module(f, declarations, code, &scripts, compiler) || !(source = read_stream(f)) ||
+        !(bindings = read_stream(declarations))) goto done;
+    scripts.sources[0] = (ta_tinyscript_source){text("chart.ts"), text(source)};
+    add_script(&scripts, "$tsData", text(bindings));
     ta_tinyscript_compile_request request = {
-        .sources = &unit, .source_count = 1, .workspace = scratch};
+        .sources = scripts.sources, .source_count = scripts.count + 1,
+        .scripts = scripts.exports, .script_count = scripts.count, .workspace = scratch};
     ta_tinyscript_compile_result compiled = {.image = code->wasm};
     if (ta_tinyscript_compile_with(compiler, &request, &compiled) != TA_TINYSCRIPT_OK) {
-        fprintf(stderr, "chart.ts byte %u: %s\n", compiled.diagnostic.offset,
+        fprintf(stderr, "chart source %u byte %u: %s\n", compiled.diagnostic.source, compiled.diagnostic.offset,
                 compiled.diagnostic.message ? compiled.diagnostic.message : "compilation failed");
         goto done;
     }
@@ -291,7 +338,14 @@ static ta_status attach(void *context, const ta_datamodel_chart *chart, void **a
     status = TA_OK;
 done:
     detach(context, code);
+    if (scripts.blocks)
+        for (uint32_t i = 0; i < expressions; ++i) free(scripts.blocks[i]);
+    free(scripts.blocks);
+    free(scripts.sources);
+    free(scripts.exports);
     free(source);
+    free(bindings);
+    if (declarations) fclose(declarations);
     if (f) fclose(f);
     free(parser.data);
     free(scratch.data);
@@ -323,7 +377,7 @@ static int put_text(chart_instance *instance, uint32_t slot, ta_string_view s) {
 
 static int initialize_system(chart_instance *instance, const ta_datamodel_system_variables *vars) {
     const uint32_t processor[] = {PROCESSORS, FIELD_KEY, FIELD_VALUE, EXPRESSION};
-    const uint32_t inputs[] = {SESSION_ID, CHART_NAME, PROCESSORS, ACTIVE};
+    const uint32_t membership = ACTIVE;
     if (!vars || !put_text(instance, SESSION_ID, vars->sessionid) ||
         !put_text(instance, CHART_NAME, vars->name) || !run(instance, "dictionary", NULL, 0) ||
         ta_tinyscript_save_result(instance->realm, ACTIVE) != TA_TINYSCRIPT_OK ||
@@ -342,7 +396,20 @@ static int initialize_system(chart_instance *instance, const ta_datamodel_system
             !run(instance, "addProcessor", processor, 4))
             return 0;
     }
-    return run(instance, "create", inputs, 4) &&
+    if (!run(instance, "membership", &membership, 1) ||
+        ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK) return 0;
+    const struct { const char *name; uint32_t slot; } globals[] = {
+        {"_sessionid", SESSION_ID}, {"_name", CHART_NAME}, {"_ioprocessors", PROCESSORS}, {"In", VALUE}
+    };
+    for (unsigned i = 0; i < sizeof globals / sizeof globals[0]; ++i) {
+        if (!put_text(instance, FIELD_KEY, ta_string(globals[i].name)) ||
+            ta_tinyscript_bind_global(instance->realm, FIELD_KEY, globals[i].slot) != TA_TINYSCRIPT_OK)
+            return 0;
+    }
+    return put_text(instance, EVENT_KEY, ta_string("_event")) &&
+           ta_tinyscript_write_slot(instance->realm, VALUE, NULL) == TA_TINYSCRIPT_OK &&
+           ta_tinyscript_bind_global(instance->realm, EVENT_KEY, VALUE) == TA_TINYSCRIPT_OK &&
+           run(instance, "$tsData", NULL, 0) && run(instance, "create", NULL, 0) &&
            ta_tinyscript_save_result(instance->realm, FUNCTIONS) == TA_TINYSCRIPT_OK;
 }
 
@@ -473,9 +540,12 @@ static ta_status evaluate(const ta_datamodel_call *call, uint32_t id, int write)
     ++stats->evaluations;
     ta_tinyscript_value number = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = id};
     const uint32_t slots[] = {FUNCTIONS, EXPRESSION, VALUE};
-    if (refresh_states(instance, call->environment) &&
-        ta_tinyscript_write_slot(instance->realm, EXPRESSION, &number) == TA_TINYSCRIPT_OK) {
-        ta_tinyscript_status status = run_status(instance, write ? "write" : "read", slots, write ? 3u : 2u);
+    if (refresh_states(instance, call->environment)) {
+        ta_tinyscript_status status = TA_TINYSCRIPT_INVALID;
+        if (!write && id < instance->code->expressions && instance->code->script_names[id][0])
+            status = run_status(instance, instance->code->script_names[id], NULL, 0);
+        else if (ta_tinyscript_write_slot(instance->realm, EXPRESSION, &number) == TA_TINYSCRIPT_OK)
+            status = run_status(instance, write ? "write" : "read", slots, write ? 3u : 2u);
         if (status == TA_TINYSCRIPT_DONE) return TA_OK;
         if (status == TA_TINYSCRIPT_THROWN) {
             /* The processor queues error.execution. The chart decides how to
@@ -545,7 +615,6 @@ static ta_status assign_string(const ta_datamodel_call *call, ta_expression expr
 
 static ta_status bind_event(const ta_datamodel_call *call, const ta_event_view *event) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
-    chart_code *code = instance->code;
     const char *types[] = {"platform", "internal", "external"};
     if (event->type > TA_EVENT_TYPE_EXTERNAL) {
         ++((observation *)call->datamodel)->errors;
@@ -566,7 +635,7 @@ static ta_status bind_event(const ta_datamodel_call *call, const ta_event_view *
     if (!import_payload(instance, EVENT_DATA, event->data) || !run(instance, "event", slots, 8) ||
         ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK)
         return TA_ERROR_EXECUTION;
-    return evaluate(call, code->expressions + ta_image_data_count(code->image, code->chart), 1);
+    return ta_tinyscript_bind_global(instance->realm, EVENT_KEY, VALUE) == TA_TINYSCRIPT_OK ? TA_OK : TA_ERROR_EXECUTION;
 }
 
 static ta_status log_text(const ta_datamodel_call *call, ta_expression expr, ta_string_view *out) {

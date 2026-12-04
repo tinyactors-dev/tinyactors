@@ -162,6 +162,7 @@ struct ta_tinyscript_invocation {
     size_t collect_below;
     ta_object *objects;
     uint32_t object_count, free_head, kept_head;
+    bool host_globals;
     bool importing_data;
     bool started;
     uint32_t initializing; /* Frame depth of the active or failed module start. */
@@ -3103,13 +3104,25 @@ static bool ta_string_property(ta_tinyscript_invocation *state, ta_binary64 rece
     return own ? ta_push(state, ta_tag_kind(value.bits) != TA_VOID) : ta_push_slot(state, value);
 }
 
-static bool ta_immutable_global(const ta_record *record, uint32_t global, const ta_key *key)
+static const ta_key *ta_own_key(const ta_record *record, const ta_key *key)
 {
-    if (key->type == TA_NUMBER) {
-        if (key->value == key->value && key->value != ta_binary64_infinity()) return false;
-    } else if (key->type != TA_STRING || !ta_equal(key->tail, ta_type_name_units(TA_NAME_UNDEFINED))) return false;
+    if (record->field_count == TA_RECORD_TABLE) return ta_stored_key(&record->properties, key);
+    for (uint32_t i = 0; i < record->field_count; ++i)
+        if (ta_same_property(&record->fields[i].key, key)) return &record->fields[i].key;
+    return NULL;
+}
+
+static bool ta_immutable_global(const ta_record *record, const ta_tinyscript_invocation *state, const ta_key *key)
+{
+    bool fixed = key->type == TA_NUMBER ? (key->value != key->value || key->value == ta_binary64_infinity()) :
+        key->type == TA_STRING && ta_equal(key->tail, ta_type_name_units(TA_NAME_UNDEFINED));
+    if (!fixed && !state->host_globals) return false;
     for (; record; record = record->prototype) {
-        if (record->identity == global) return true;
+        if (record->identity == state->global_object) {
+            if (fixed) return true;
+            const ta_key *stored = ta_own_key(record, key);
+            return stored && stored->host_owned;
+        }
         if (ta_record_own(record, key, &(uint64_t){0})) break;
     }
     return false;
@@ -3163,7 +3176,7 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     if (record) {
         if (own) return ta_push(state, ta_record_own(record, &pair.key, &(uint64_t){0}));
         if (write) {
-            if (state->global_object && ta_immutable_global(record, state->global_object, &pair.key))
+            if (state->global_object && ta_immutable_global(record, state, &pair.key))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only global");
             uint64_t inherited;
             if (pair.key.type == TA_STRING && ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) &&
@@ -3554,15 +3567,16 @@ static bool ta_ensure_root(ta_tinyscript_invocation *state)
 {
     if (state->root) return true;
     if (!ta_new_record(state, NULL, NULL)) return false;
-    state->root = ta_record_at(state, ta_pop(state));
+    ta_record *root = ta_record_at(state, ta_pop(state));
     ta_map_pair accessor = {.key = {.type = TA_STRING, .value = TA_PROTO_NAME_REFERENCE, .tail = {ta_proto_name, sizeof ta_proto_name}, .hidden = true},
         .value = ta_tag_prefix(0)};
-    if (!ta_record_put(state->root, &accessor, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_record_put(root, &accessor, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     for (unsigned id = 1; id <= TA_NATIVE_ISPROTOTYPEOF; ++id) {
         ta_map_pair method = {.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id).bits};
         method.key.hidden = true;
-        if (!ta_record_put(state->root, &method, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_record_put(root, &method, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
+    state->root = root;
     return true;
 }
 
@@ -3590,6 +3604,34 @@ static bool ta_global_object(ta_tinyscript_invocation *state)
         return false;
     state->global_object = global->identity;
     return ta_push(state, global->identity);
+}
+
+ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_invocation *realm, uint32_t name_slot, uint32_t value_slot)
+{
+    if (!ta_between_calls(realm) || name_slot >= realm->slot_count || value_slot >= realm->slot_count ||
+        ta_tag_kind(realm->slots[name_slot].bits) != TA_STRING) return TA_TINYSCRIPT_INVALID;
+    uint32_t previous = realm->status;
+    ta_tinyscript_status status = TA_TINYSCRIPT_OK;
+    realm->value_count = 0;
+    ta_map_pair field = {.value = realm->slots[value_slot].bits};
+    if (!ta_global_object(realm) || !ta_property_key(realm, realm->slots[name_slot], &field.key)) {
+        status = realm->status;
+    } else {
+        ta_record *global = ta_record_at(realm, ta_pop(realm));
+        const ta_key *stored = ta_own_key(global, &field.key);
+        if (stored && !stored->host_owned) status = TA_TINYSCRIPT_INVALID;
+        else {
+            field.key.hidden = true;
+            field.key.host_owned = true;
+            if (ta_record_put(global, &field, &realm->managed)) {
+                realm->host_globals = true;
+                ta_invalidate_fields(realm);
+            } else status = TA_TINYSCRIPT_LIMIT;
+        }
+    }
+    realm->value_count = 0;
+    realm->status = previous;
+    return status;
 }
 
 static bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic)
