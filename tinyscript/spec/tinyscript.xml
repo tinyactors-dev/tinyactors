@@ -1628,7 +1628,7 @@
           <check kind="query">spec/plan.xq with action=next lists the packets whose prerequisites are done.</check>
         </done-when>
       </packet>
-      <packet id="p0-census" status="doing" after="p0-land" decisions="d-corpus">
+      <packet id="p0-census" status="done" landed="eebaa7e9" after="p0-land" decisions="d-corpus">
         <title>Each feature carries its measured tier and frequency</title>
         <covers case="scxml-datamodel-boundaries"/>
         <now>spec/census.xq exists and produced the findings of the corpus element by hand, over clones outside the repository.</now>
