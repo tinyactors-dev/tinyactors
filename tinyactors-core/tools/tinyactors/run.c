@@ -539,13 +539,21 @@ static int inputs_add(tool *t, tool_server *server) {
         return 0;
     }
     uint32_t segment = 0;
-    status = ta_host_add_image(server->host, image.bytes, &segment);
+    enum { REFUSAL_ROOM = 1024 };
+    void *room = ta_growable_arena_alloc(t->arena, REFUSAL_ROOM, 1);
+    ta_buffer refusal = {room, room ? REFUSAL_ROOM : 0, 0};
+    status = ta_host_add_image(server->host, &(ta_host_image_input){image.bytes, &refusal}, &segment);
     if (status == TA_OK && boot) status = ta_host_boot(server->host, segment);
     if (status != TA_OK) {
         tool_text text;
         tool_text_init(t, &text);
         tool_text_append(&text, ta_string("the host refused the inputs' image: "));
-        tool_text_append(&text, ta_string(ta_status_name(status) ? ta_status_name(status) : "unknown"));
+        if (status == TA_ERROR_UNSUPPORTED && refusal.length)
+            tool_text_append(&text, (ta_string_view){(const char *)room,
+                                                     (uint32_t)(refusal.length < refusal.capacity ? refusal.length
+                                                                                                  : refusal.capacity)});
+        else
+            tool_text_append(&text, ta_string(ta_status_name(status) ? ta_status_name(status) : "unknown"));
         tool_complain(t, tool_text_view(&text));
         t->exit = status == TA_ERROR_NO_MEMORY ? TOOL_EXIT_FAILURE : TOOL_EXIT_REFUSED;
         return 0;

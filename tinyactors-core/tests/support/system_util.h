@@ -44,7 +44,7 @@ TEST_UNUSED static int tsys_create(test_system *t, const ta_system_config *confi
     t->memory = malloc(t->memory_length);
     return ta_system_init(
                &(ta_system_setup){
-                   {t->memory, t->memory_length}, &t->image, config, &t->binding, 1, 0},
+                   {t->memory, t->memory_length}, &t->image, config, &t->binding, 1, 0, NULL},
                &t->system) == TA_OK;
 }
 

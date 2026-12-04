@@ -65,7 +65,7 @@ static int world_open(world *w, const char *v1, const char *v2, int ecmascript, 
         if (ta_system_layout(&w->image[i], &config, &ml) != TA_OK) return 0;
         w->memory[i] = malloc(ml);
         if (ta_system_init(
-                &(ta_system_setup){{w->memory[i], ml}, &w->image[i], &config, &w->binding, 1, 0},
+                &(ta_system_setup){{w->memory[i], ml}, &w->image[i], &config, &w->binding, 1, 0, NULL},
                 &w->system[i]) != TA_OK)
             return 0;
     }
@@ -622,7 +622,7 @@ static void test_session_tree_rollback(void) {
         void *memory = malloc(need);
         ta_system *system;
         CHECK_EQUAL(
-            ta_system_init(&(ta_system_setup){{memory, need}, &w.image[1], &config, &fb, 1, 0},
+            ta_system_init(&(ta_system_setup){{memory, need}, &w.image[1], &config, &fb, 1, 0, NULL},
                            &system),
             TA_OK);
         deser_calls = 0;

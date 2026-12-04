@@ -98,7 +98,7 @@ static uint32_t add(world *w, const char *name, const char *text, const test_fil
     void *image = compile_chart(name, text, files, &length, 0);
     CHECK(image != NULL);
     uint32_t segment = 0;
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){image, length}, &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){image, length}, NULL}, &segment), TA_OK);
     free(image);
     return segment;
 }
@@ -169,8 +169,45 @@ static void test_across_segments(void) {
     world_close(&w);
 }
 
+/* a chart whose datamodel the host does not register: refused, the text
+ * naming the chart, its datamodel and the host's; nothing added */
+static void test_unregistered_datamodel(void) {
+    world w;
+    world_open(&w);
+    size_t length = 0;
+    void *image = compile_chart("node.scxml",
+                                "<scxml xmlns='http://www.w3.org/2005/07/scxml' name='order' "
+                                "datamodel='node'><state id='s'/></scxml>",
+                                NULL, &length, 0);
+    CHECK(image != NULL);
+    char text[256];
+    ta_buffer error = {text, sizeof text, 0};
+    uint32_t segment = 7;
+    CHECK_EQUAL(ta_host_add_image(w.host, &(ta_host_image_input){(ta_bytes){image, length}, &error},
+                                  &segment),
+                TA_ERROR_UNSUPPORTED);
+    static const char wanted[] = "chart `order` declares datamodel `node`, which this host does not "
+                                 "register (it registers `ecmascript` and `other`)";
+    CHECK_EQUAL(error.length, sizeof wanted - 1);
+    CHECK(error.length == sizeof wanted - 1 && memcmp(text, wanted, error.length) == 0);
+    CHECK_EQUAL(segment, 7);
+    /* a buffer too small: the length is what the text needs */
+    ta_buffer small = {text, 8, 0};
+    CHECK_EQUAL(ta_host_add_image(w.host, &(ta_host_image_input){(ta_bytes){image, length}, &small}, NULL),
+                TA_ERROR_UNSUPPORTED);
+    CHECK_EQUAL(small.length, sizeof wanted - 1);
+    /* the host goes on: a chart it can run is added */
+    add(&w, "fine.scxml",
+        "<scxml xmlns='http://www.w3.org/2005/07/scxml' name='fine' datamodel='ecmascript'>"
+        "<state id='s'/></scxml>",
+        NULL);
+    free(image);
+    world_close(&w);
+}
+
 int main(void) {
     counting_init(&allocator);
+    RUN(test_unregistered_datamodel);
     RUN(test_in_one_segment);
     RUN(test_across_segments);
     CHECK_EQUAL(allocator.live_bytes, 0);

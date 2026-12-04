@@ -131,7 +131,7 @@ static void world_open(world *w) {
     w->image = compile_chart("echo.scxml", CHART, NULL, &length, 0);
     CHECK(w->image != NULL);
     uint32_t segment;
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){w->image, length}, &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){w->image, length}, NULL}, &segment), TA_OK);
     ta_spawn spawn = {segment, 0, {0, 0}, 0, {0, 0}};
     CHECK_EQUAL(ta_host_spawn(w->host, &spawn, &w->session), TA_OK);
     run(w);

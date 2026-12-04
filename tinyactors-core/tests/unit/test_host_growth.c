@@ -136,7 +136,7 @@ static void world_add(world *w, ta_source_list sources) {
     CHECK(image != NULL);
     w->images[w->image_count++] = image;
     uint32_t segment;
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){image, length}, &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){image, length}, NULL}, &segment), TA_OK);
 }
 
 /* Every chart in one image. */

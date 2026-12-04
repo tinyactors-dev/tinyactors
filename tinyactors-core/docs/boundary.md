@@ -64,7 +64,7 @@ marks a behaviour no test checks.
 |---|---|---|---|---|---|
 | `ta_host_create` | no host yet | the host, the caller's until `ta_host_free`; config read during the call | `TA_ERROR_INVALID` with the reply in `environment->error`, the caller's `ta_buffer`; `TA_ERROR_NO_MEMORY` (`ta_host_create`, `host.c`) | none (no host) | `test_host_request.c` `test_create`, `test_config_effective`; `config.txt` |
 | `ta_host_free` | I, D | releases the open batch and its outputs, every block (`ta_host_free`, `host.c`) | R/G: does nothing, the host stays (`host.h`: not from a datamodel's code) | calls back from its own `destroy`/`release` refused (`closing`) | `test_host_guard.c` `test_free`; R/G: `test_host_inputs.c` `test_lookups_answer_and_free_does_nothing` |
-| `ta_host_add_image` | I, D | a segment index; the host's copy of the bytes until the segment is freed | R/G `TA_ERROR_STATE`; `TA_ERROR_INVALID`; `TA_ERROR_NO_MEMORY`, nothing added | `chart_attach` runs in G (`ta_host_add_image`) | `test_host.c` `test_image_copied` |
+| `ta_host_add_image` | I, D | a segment index; the host's copy of the bytes until the segment is freed; on a chart's refusal, its text in `input->error` (the caller's buffer, UTF-8, its length set; past the capacity: what it needed) | R/G `TA_ERROR_STATE`; `TA_ERROR_INVALID`; `TA_ERROR_NO_MEMORY`; `TA_ERROR_UNSUPPORTED`: a chart's datamodel is not registered, or its `chart_attach` refused (the text names the chart and says why); nothing added | `chart_attach` runs in G (`ta_host_add_image`), writing its refusal into `ta_datamodel_chart.error` | `test_host.c` `test_image_copied`; `test_host_datamodels.c` `test_unregistered_datamodel` |
 | `ta_host_chart` | all | a struct in the caller's memory | `TA_ERROR_INVALID`: no such name | a lookup: answers in R/G | `test_host.c` |
 | `ta_host_segment_count` | all | a number | none | answers in R/G | `test_host.c` |
 | `ta_host_segment_info_get` | all (not checked) | the caller's struct; `.image` borrowed while the segment is live | `TA_ERROR_INVALID` | answers in R/G, a lookup in `host.h`'s list | `test_host.c` `test_image_copied`; R/G: `test_host_inputs.c` `test_lookups_answer_and_free_does_nothing` |
@@ -430,7 +430,7 @@ pool) also comes from it and is reused at once while nothing is lent.
 
 ## 8. Images
 
-**Design (ADR 0011, decision 7).** `ta_host_add_image(h, ta_bytes image,
+**Design (ADR 0011, decision 7).** `ta_host_add_image(h, &(ta_host_image_input){image, error},
 &segment)`: the host reads the bytes during the call only, copies them
 into one block from its allocator, `[ta_image | bytes]`, 8-aligned (a
 block of its own, since `host->segments` grows by copying), opens them

@@ -105,7 +105,7 @@ static void world_open(world *w, int encoder, const ta_datamodel_vtable *vtable)
     size_t length;
     w->image_bytes = compile_pinged(&length);
     CHECK(w->image_bytes != NULL);
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){w->image_bytes, length}, &w->segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){w->image_bytes, length}, NULL}, &w->segment), TA_OK);
     free(w->image_bytes); /* the host keeps a copy */
     w->image_bytes = NULL;
     ta_spawn spawn;

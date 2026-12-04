@@ -339,7 +339,7 @@ static int ecmascript_open_with(ecmascript_test *x, const char *chart,
     t->memory = malloc(t->memory_length);
     return ta_system_init(
                &(ta_system_setup){
-                   {t->memory, t->memory_length}, &t->image, &config, &t->binding, 1, 0},
+                   {t->memory, t->memory_length}, &t->image, &config, &t->binding, 1, 0, NULL},
                &t->system) == TA_OK &&
            ta_system_boot(t->system) == TA_OK;
 }
@@ -578,7 +578,7 @@ static void test_names_index(void) {
     void *memory2 = malloc(out.length);
     ta_system *restored;
     CHECK_EQUAL(ta_system_restore(&(ta_system_setup){{memory2, out.length}, &t.image, NULL,
-                                                      &t.binding, 1, 0},
+                                                      &t.binding, 1, 0, NULL},
                                   (ta_bytes){snap, out.length}, &restored),
                 TA_OK);
     CHECK_EQUAL(ta_system_actor_by_name(restored, (ta_string_view){"dup", 3}), dup3);

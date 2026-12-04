@@ -98,7 +98,7 @@ static void test_growable_system(void) {
     config.max_actors = 2;
     ta_system *system;
     CHECK_EQUAL(
-        ta_runtime_system_new(&(ta_system_setup){{0, 0}, &image, &config, &binding, 1, 0}, &system),
+        ta_runtime_system_new(&(ta_system_setup){{0, 0}, &image, &config, &binding, 1, 0, NULL}, &system),
         TA_OK);
     CHECK_EQUAL(ta_system_boot(system), TA_OK);
     ta_run run = ta_runtime_run(&system, 1000000);
@@ -137,7 +137,7 @@ static void test_a_long_state_id_completes(void) {
     memset(&config, 0, sizeof config);
     config.size = sizeof config;
     ta_system *system;
-    CHECK_EQUAL(ta_runtime_system_new(&(ta_system_setup){{0, 0}, &image, &config, NULL, 0, 0}, &system), TA_OK);
+    CHECK_EQUAL(ta_runtime_system_new(&(ta_system_setup){{0, 0}, &image, &config, NULL, 0, 0, NULL}, &system), TA_OK);
     CHECK_EQUAL(ta_system_boot(system), TA_OK);
     ta_run run = ta_runtime_run(&system, 1000000);
     CHECK_EQUAL(run.status, TA_RUN_IDLE);
@@ -185,7 +185,7 @@ static void test_limits_and_targeted_grow(void) {
     config.max_timers = 64;
     ta_system *system;
     CHECK_EQUAL(
-        ta_runtime_system_new(&(ta_system_setup){{0, 0}, &image, &config, NULL, 0, 0}, &system),
+        ta_runtime_system_new(&(ta_system_setup){{0, 0}, &image, &config, NULL, 0, 0, NULL}, &system),
         TA_OK);
     CHECK_EQUAL(ta_system_boot(system), TA_OK);
     uint32_t actor = 0;

@@ -64,7 +64,7 @@ static int driver_init_datamodel(driver *d, const char *chart, uint32_t workspac
         d->chart_datamodel[c] = (dmn.length == 4 && !memcmp(dmn.pointer, "null", 4)) ? 1 : 0;
         if (d->binding[d->chart_datamodel[c]].vtable->chart_attach) {
             ta_datamodel_chart datamodel_chart = {sizeof datamodel_chart, c, &d->image,
-                                                  view->charts[c].binding, 0};
+                                                  view->charts[c].binding, 0, NULL};
             d->binding[d->chart_datamodel[c]].vtable->chart_attach(
                 d->binding[d->chart_datamodel[c]].datamodel, &datamodel_chart,
                 &d->chart_context[c]);

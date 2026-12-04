@@ -202,7 +202,7 @@ static int step_image(scenario *run, const scenario_step *step) {
         return 0;
     }
     uint32_t segment;
-    ta_status status = ta_host_add_image(run->host, image.bytes, &segment); /* the host copies it */
+    ta_status status = ta_host_add_image(run->host, &(ta_host_image_input){image.bytes, NULL}, &segment); /* the host copies it */
     conform_image_free(&image);
     return status == TA_OK || refused(run, "ta_host_add_image refused an image");
 }

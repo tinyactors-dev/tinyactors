@@ -339,6 +339,24 @@ class Inputs(unittest.TestCase):
             host.send(12345, "go", {"x": 1})
         host.close()
 
+    def test_add_image_of_a_datamodel_the_host_lacks_names_it(self):
+        """add_image refuses an image whose chart declares a datamodel the
+        host does not register, with core's sentence naming the chart, the
+        datamodel and the ones it registers; the host goes on."""
+        order = '<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="order" datamodel="node"><state id="open"/></scxml>'
+        host = host_with([("echo.scxml", ECHO)])
+        with tinyactors.compile_charts([("order.scxml", order)]) as compiled:
+            with self.assertRaises(tinyactors.TinyactorsError) as raised:
+                host.add_image(compiled.image)
+        self.assertEqual(
+            str(raised.exception),
+            "chart `order` declares datamodel `node`, which this host does not register (it registers `python` and `ecmascript`)",
+        )
+        self.assertEqual(raised.exception.status, "TA_ERROR_UNSUPPORTED")
+        host.spawn(host.chart("echo"))
+        host.run_until_idle()
+        host.close()
+
     def test_answer_with_origin_and_raw(self):
         def processor(send):
             send.answer("ack", origin="urn:test:back", raw="the message")

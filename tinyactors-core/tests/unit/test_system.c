@@ -26,18 +26,18 @@ static void test_layout_and_init(void) {
     unsigned char *memory = (unsigned char *)malloc(need + 16);
     ta_system *system = NULL;
     CHECK_EQUAL(ta_system_init(
-                    &(ta_system_setup){{memory + 3, need - 8}, &t.image, &config, &t.binding, 1, 0},
+                    &(ta_system_setup){{memory + 3, need - 8}, &t.image, &config, &t.binding, 1, 0, NULL},
                     &system),
                 TA_ERROR_NO_MEMORY);
     CHECK_EQUAL(
-        ta_system_init(&(ta_system_setup){{memory + 3, need}, &t.image, &config, &t.binding, 1, 0},
+        ta_system_init(&(ta_system_setup){{memory + 3, need}, &t.image, &config, &t.binding, 1, 0, NULL},
                        &system),
         TA_OK); /* misaligned ok */
     CHECK(system != NULL);
     ta_system_deinit(system);
     /* missing datamodel implementation */
     CHECK_EQUAL(
-        ta_system_init(&(ta_system_setup){{memory, need}, &t.image, &config, NULL, 0, 0}, &system),
+        ta_system_init(&(ta_system_setup){{memory, need}, &t.image, &config, NULL, 0, 0, NULL}, &system),
         TA_ERROR_UNSUPPORTED);
     free(memory);
     tsys_free(&t);
@@ -375,7 +375,7 @@ static void test_snapshot_no_residue(void) {
         unsigned char *memory = (unsigned char *)malloc(need);
         memset(memory, h ? 0x5C : 0xA5, need); /* native-heap residue, made visible */
         CHECK_EQUAL(
-            ta_system_init(&(ta_system_setup){{memory, need}, &t.image, &config, &t.binding, 1, 0},
+            ta_system_init(&(ta_system_setup){{memory, need}, &t.image, &config, &t.binding, 1, 0, NULL},
                            &t.system),
             TA_OK);
         t.memory = memory;
@@ -448,7 +448,7 @@ static void test_snapshot_restore(void) {
     void *memory2 = malloc(length);
     ta_system *s2;
     CHECK_EQUAL(
-        ta_system_restore(&(ta_system_setup){{memory2, length}, &t.image, NULL, &t.binding, 1, 0},
+        ta_system_restore(&(ta_system_setup){{memory2, length}, &t.image, NULL, &t.binding, 1, 0, NULL},
                           (ta_bytes){snap, length}, &s2),
         TA_OK);
     t.log[0] = 0;
@@ -522,12 +522,12 @@ static void test_layout_description(void) {
     ta_system *restored;
     snap[offsetof(ta_system, layout_id)] ^= 1; /* another build's layout */
     CHECK_EQUAL(
-        ta_system_restore(&(ta_system_setup){{memory, bytes}, &t.image, NULL, &t.binding, 1, 0},
+        ta_system_restore(&(ta_system_setup){{memory, bytes}, &t.image, NULL, &t.binding, 1, 0, NULL},
                           (ta_bytes){snap, bytes}, &restored),
         TA_ERROR_INVALID);
     snap[offsetof(ta_system, layout_id)] ^= 1;
     CHECK_EQUAL(
-        ta_system_restore(&(ta_system_setup){{memory, bytes}, &t.image, NULL, &t.binding, 1, 0},
+        ta_system_restore(&(ta_system_setup){{memory, bytes}, &t.image, NULL, &t.binding, 1, 0, NULL},
                           (ta_bytes){snap, bytes}, &restored),
         TA_OK);
     CHECK(restored->layout_id == id);
@@ -691,7 +691,7 @@ static void test_chart_stats(void) {
     CHECK_EQUAL(ta_system_snapshot(t.system, &out), TA_OK);
     ta_system *copy;
     CHECK_EQUAL(
-        ta_system_restore(&(ta_system_setup){{memory2, length}, &t.image, NULL, &t.binding, 1, 0},
+        ta_system_restore(&(ta_system_setup){{memory2, length}, &t.image, NULL, &t.binding, 1, 0, NULL},
                           (ta_bytes){snap, length}, &copy),
         TA_OK);
     ta_chart_stats restored;

@@ -55,7 +55,7 @@ static void world_open(world *w) {
     size_t length;
     void *image = compile_chart("talker.scxml", CHART, NULL, &length, 0);
     CHECK(image != NULL);
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){image, length}, &w->segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){image, length}, NULL}, &w->segment), TA_OK);
     free(image);
     ta_spawn spawn;
     memset(&spawn, 0, sizeof spawn);

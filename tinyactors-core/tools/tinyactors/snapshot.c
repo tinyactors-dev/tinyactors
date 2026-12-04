@@ -155,7 +155,7 @@ static void restore(tool *t, ta_bytes pack, restored *out) {
         if (out->status == TA_OK && !memory) out->status = TA_ERROR_NO_MEMORY;
         if (out->status != TA_OK) break;
         ta_system_setup setup = {{memory, region.length}, &out->images[i], (const ta_system_config *)0,
-                                 (const ta_datamodel_binding *)0, 0, 0};
+                                 (const ta_datamodel_binding *)0, 0, 0, (ta_buffer *)0};
         out->status = ta_system_read(&setup, region, &out->segments[i].system);
         out->segments[i].image = &out->images[i];
         out->segments[i].view = ta_image_view_of(&out->images[i]);

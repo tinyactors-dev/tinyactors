@@ -136,6 +136,32 @@ void ta_python_raise_status(ta_python_module_state *state, ta_status status) {
     }
 }
 
+/* ta_host_add_image, a chart's refusal raised with the host's sentence
+ * (TA_ERROR_UNSUPPORTED: the chart and why) and any other with its status.
+ * The sentence's room is the call's arena. */
+ta_status ta_python_add_image(ta_python_host *host, ta_bytes image, uint32_t *segment) {
+    enum { TA_PYTHON_REFUSAL_ROOM = 1024 };
+    char *room = ta_growable_arena_alloc(&host->arena, TA_PYTHON_REFUSAL_ROOM, 1);
+    ta_buffer refusal = {room, room ? TA_PYTHON_REFUSAL_ROOM : 0, 0};
+    ta_status status = ta_host_add_image(host->host, &(ta_host_image_input){image, &refusal}, segment);
+    if (status == TA_OK) return status;
+    if (status != TA_ERROR_UNSUPPORTED || refusal.length == 0) {
+        ta_python_raise_status(host->state, status);
+        return status;
+    }
+    Py_ssize_t length = (Py_ssize_t)(refusal.length < refusal.capacity ? refusal.length : refusal.capacity);
+    PyObject *keywords = Py_BuildValue("{s:s}", "status", ta_status_name(status));
+    PyObject *arguments = keywords ? Py_BuildValue("(s#)", room, length) : NULL;
+    PyObject *error = arguments ? ta_python_error_new(host->state, arguments, keywords) : NULL;
+    Py_XDECREF(arguments);
+    Py_XDECREF(keywords);
+    if (error) {
+        PyErr_SetObject(host->state->error, error);
+        Py_DECREF(error);
+    }
+    return status;
+}
+
 /* {"code", "message", "data": {"reason", "path"}} as core wrote it. */
 PyObject *ta_python_error_from_reply(ta_python_module_state *state, PyObject *error) {
     PyObject *message = NULL, *code = NULL, *data = NULL, *reason = NULL, *path = NULL;
@@ -602,12 +628,9 @@ static int ta_python_host_add_charts(ta_python_host *host, PyObject *charts, con
         }
         ta_bytes image = {view.buf, (size_t)view.len};
         uint32_t segment = 0;
-        ta_status added = ta_python_pack_has(pack, image) ? TA_OK : ta_host_add_image(host->host, image, &segment);
+        ta_status added = ta_python_pack_has(pack, image) ? TA_OK : ta_python_add_image(host, image, &segment);
         PyBuffer_Release(&view);
-        if (added != TA_OK) {
-            ta_python_raise_status(host->state, added);
-            status = -1;
-        }
+        if (added != TA_OK) status = -1;
     }
     Py_DECREF(list);
     return status;
@@ -1039,9 +1062,9 @@ static PyObject *ta_python_host_add_image(PyObject *self, PyObject *image) {
     PyObject *result = NULL;
     if (PyObject_GetBuffer(image, &view, PyBUF_SIMPLE) == 0) {
         uint32_t segment = 0; /* the host copies the bytes during the call */
-        ta_status status = ta_host_add_image(host->host, (ta_bytes){view.buf, (size_t)view.len}, &segment);
+        ta_status status = ta_python_add_image(host, (ta_bytes){view.buf, (size_t)view.len}, &segment);
         PyBuffer_Release(&view);
-        result = status == TA_OK ? PyLong_FromUnsignedLong(segment) : ta_python_host_status(host, status);
+        result = status == TA_OK ? PyLong_FromUnsignedLong(segment) : NULL;
     }
     ta_python_leave(&call);
     return result;

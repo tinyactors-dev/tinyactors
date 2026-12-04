@@ -305,6 +305,17 @@ test('addImage takes a Uint8Array, a Buffer or an ArrayBuffer, and returns the s
   host.close();
 });
 
+test('addImage of a chart whose datamodel the host lacks: the host\'s sentence names the chart and the datamodels', () => {
+  const host = new Host([], { system: 't', ...ENGINE });
+  throws(() => host.addImage(image({ order: scxml('order', '<state id="s"/>', { datamodel: 'node' }) })), (error) => {
+    status('TA_ERROR_UNSUPPORTED')(error);
+    equal(error.message, 'chart `order` declares datamodel `node`, which this host does not register (it registers `ecmascript`)');
+    return true;
+  });
+  equal(host.addImage(image({ waiter: WAITER })), 0, 'nothing was added; the host goes on');
+  host.close();
+});
+
 test('chart gives a frozen reference; an unknown name is refused', () => {
   const host = hostWith({ waiter: WAITER, ender: ENDER });
   const ref = host.chart('ender');

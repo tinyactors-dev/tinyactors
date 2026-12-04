@@ -92,7 +92,7 @@ static int world_open(world *w, const char *const *charts, uint32_t count,
     ta_system_layout(&w->image, &system_config, &need);
     w->memory = malloc(need);
     if (ta_system_init(
-            &(ta_system_setup){{w->memory, need}, &w->image, &system_config, &w->binding, 1, 0},
+            &(ta_system_setup){{w->memory, need}, &w->image, &system_config, &w->binding, 1, 0, NULL},
             &w->system) != TA_OK)
         return 0;
     world_otlp(w, config);

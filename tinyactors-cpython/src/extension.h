@@ -427,4 +427,7 @@ int ta_python_snapshot_init_type(PyObject *module, ta_python_module_state *state
 
 int ta_python_support_init(PyObject *module, ta_python_module_state *state);
 
+/* ta_host_add_image, its refusal raised (a chart's with the host's sentence) */
+ta_status ta_python_add_image(ta_python_host *host, ta_bytes image, uint32_t *segment);
+
 #endif

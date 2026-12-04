@@ -128,6 +128,11 @@ typedef struct ta_system_setup {
     const ta_datamodel_binding *datamodels;
     uint32_t datamodel_count;
     uint32_t pad;
+    /* optional: why a chart was refused (TA_ERROR_UNSUPPORTED), UTF-8 text
+     * written from the start, its length set; a length past the capacity is
+     * what the text needed. A chart whose datamodel is not among
+     * `datamodels`, or one a datamodel's chart_attach refused. */
+    ta_buffer *error;
 } ta_system_setup;
 TA_API ta_status ta_system_layout(const ta_image *image, const ta_system_config *config,
                                   size_t *bytes);

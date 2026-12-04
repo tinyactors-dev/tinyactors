@@ -42,7 +42,7 @@ rate    = reply.result.system.ticksPerSecond
                                          # once, in the binding's own C, before the host
                                          # is handed to the application (no batch is open):
                                          # the ticks per second of the monotonic clock
-ta_host_add_image(host, image_bytes, &segment); ta_host_boot(host, segment)
+ta_host_add_image(host, &(ta_host_image_input){image_bytes, &error}, &segment); ta_host_boot(host, segment)
                                          # the host copies the image's bytes (section 6)
 ```
 

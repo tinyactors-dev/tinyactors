@@ -183,9 +183,13 @@ call is in progress; `TA_ERROR_NO_MEMORY` means nothing was applied.
 
 ## 6 · Images
 
-`ta_host_add_image(host, bytes, &segment)` reads the `.tai` bytes during
-the call and keeps a copy (ADR 0011 decision 7): free or reuse yours when
-it returns (`ta_compile_free` a compile result at once). Adding an image
+`ta_host_add_image(host, &(ta_host_image_input){bytes, &error}, &segment)`
+reads the `.tai` bytes during the call and keeps a copy: free or reuse
+yours when it returns (`ta_compile_free` a compile result at once). A
+chart the host cannot run (its datamodel is not one the environment
+registers, or the datamodel's `chart_attach` refuses it) is
+`TA_ERROR_UNSUPPORTED`, and `error`, a `ta_buffer` you lend (or NULL),
+holds a sentence naming the chart and saying why: show it as it is. Adding an image
 whose charts have names the host already runs makes it their current
 version; new actors start there, and `ta_host_migrate` moves the old
 ones. A segment whose charts all have newer versions and no actors left
@@ -388,7 +392,13 @@ int main(void) {
     ta_cbor_writer_free(&writer); /* read during the call */
 
     uint32_t segment = 0;
-    ta_host_add_image(host, (ta_bytes){image.pointer, image.length}, &segment);
+    char refusal[256];
+    ta_buffer error = {refusal, sizeof refusal, 0};
+    ta_host_image_input added = {{image.pointer, image.length}, &error};
+    if (ta_host_add_image(host, &added, &segment) != TA_OK) {
+        fprintf(stderr, "%.*s\n", (int)(error.length < sizeof refusal ? error.length : sizeof refusal), refusal);
+        return 1;
+    }
     ta_compile_free(compiled);
 
     /* an actor, and an event for it with data {"who": "world"} */

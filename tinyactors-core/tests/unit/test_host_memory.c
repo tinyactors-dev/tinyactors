@@ -322,7 +322,7 @@ static test_host_config workload_config(workload *w) {
 static void add_image(workload *w, int i) {
     w->memory->phase = "segment";
     uint32_t segment = 0;
-    RETRY(w->memory, TA_OK, ta_host_add_image(w->host, ta_image_bytes(&w->images->image[i]), &segment));
+    RETRY(w->memory, TA_OK, ta_host_add_image(w->host, &(ta_host_image_input){ta_image_bytes(&w->images->image[i]), NULL}, &segment));
     CHECK_EQUAL(segment, (uint32_t)i);
 }
 
@@ -667,8 +667,8 @@ static void test_fixed_arena(void) {
     config.allocator = (ta_allocator){&a, arena_alloc, arena_free};
     ta_host *host = NULL;
     CHECK_EQUAL(test_host_new(&config, &host), TA_OK);
-    CHECK_EQUAL(ta_host_add_image(host, ta_image_bytes(&im.image[0]), NULL), TA_OK);
-    CHECK_EQUAL(ta_host_add_image(host, ta_image_bytes(&im.image[1]), NULL), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(host, &(ta_host_image_input){ta_image_bytes(&im.image[0]), NULL}, NULL), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(host, &(ta_host_image_input){ta_image_bytes(&im.image[1]), NULL}, NULL), TA_OK);
     uint64_t p = 0, q = 0, extra = 0;
     CHECK_EQUAL(ta_host_spawn(
                     host, &(ta_spawn){0, 0, (ta_string_view){0, 0}, 0, (ta_string_view){0, 0}}, &p),
@@ -708,7 +708,7 @@ static void test_fixed_arena(void) {
     actor = location.actor;
     CHECK_EQUAL(ta_actor_info_get(ta_host_system(host, segment), actor, &info), TA_OK);
     /* a new version of p, and p moves to it in state b */
-    CHECK_EQUAL(ta_host_add_image(host, ta_image_bytes(&im.image[2]), NULL), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(host, &(ta_host_image_input){ta_image_bytes(&im.image[2]), NULL}, NULL), TA_OK);
     uint32_t migration = 0;
     CHECK_EQUAL(
         ta_host_migrate(host, &(ta_host_migration){(ta_string_view){"p", 1}, 0, 0, 0, 0}, &migration),
@@ -736,7 +736,7 @@ static void test_fixed_arena(void) {
     arena tiny = {small, sizeof small, 0, 0};
     config.allocator = (ta_allocator){&tiny, arena_alloc, arena_free};
     CHECK_EQUAL(test_host_new(&config, &host), TA_OK);
-    CHECK_EQUAL(ta_host_add_image(host, ta_image_bytes(&im.image[0]), NULL), TA_ERROR_NO_MEMORY);
+    CHECK_EQUAL(ta_host_add_image(host, &(ta_host_image_input){ta_image_bytes(&im.image[0]), NULL}, NULL), TA_ERROR_NO_MEMORY);
     CHECK_EQUAL(ta_host_segment_count(host), 0);
     ta_host_free(host);
     CHECK_EQUAL(tiny.live, 0);
@@ -869,7 +869,7 @@ static ta_host *counted_host(test_memory *m, const ta_datamodel_binding *binding
     config.allocator = memory_allocator(m);
     ta_host *host = NULL;
     CHECK_EQUAL(test_host_new(&config, &host), TA_OK);
-    if (host) CHECK_EQUAL(ta_host_add_image(host, ta_image_bytes(image), NULL), TA_OK);
+    if (host) CHECK_EQUAL(ta_host_add_image(host, &(ta_host_image_input){ta_image_bytes(image), NULL}, NULL), TA_OK);
     return host;
 }
 

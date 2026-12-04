@@ -38,7 +38,7 @@ static ta_status add_chart(host *h, const char *path, ta_allocator allocator) {
     if (status == TA_OK) {
         ta_string_view image = ta_compile_image(compiled);
         uint32_t segment = 0;
-        status = ta_host_add_image(h->host, (ta_bytes){(const unsigned char *)image.pointer, image.length}, &segment);
+        status = ta_host_add_image(h->host, &(ta_host_image_input){(ta_bytes){(const unsigned char *)image.pointer, image.length}, NULL}, &segment);
     }
     ta_compile_free(compiled);
     ta_runtime_free_file(text);

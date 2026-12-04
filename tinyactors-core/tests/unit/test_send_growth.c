@@ -41,7 +41,7 @@ static void test_sends_evaluate_their_names_once(void) {
     config.max_actors = 2;
     ta_system *system;
     CHECK_EQUAL(
-        ta_runtime_system_new(&(ta_system_setup){{0, 0}, &image, &config, &binding, 1, 0}, &system),
+        ta_runtime_system_new(&(ta_system_setup){{0, 0}, &image, &config, &binding, 1, 0, NULL}, &system),
         TA_OK);
     CHECK_EQUAL(ta_system_boot(system), TA_OK);
     ta_run run = ta_runtime_run(&system, 1000000);

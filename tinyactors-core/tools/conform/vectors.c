@@ -150,7 +150,7 @@ static void image_add(conform *state, conform_call *call, conform_result *result
     ta_status status = conform_image_compile(
         &(conform_documents){{sources.items, sources.count}, {sources.items, sources.count}}, &image);
     if (status == TA_OK) {
-        status = ta_host_add_image(vectors->host, image.bytes, &segment);
+        status = ta_host_add_image(vectors->host, &(ta_host_image_input){image.bytes, NULL}, &segment);
         conform_image_free(&image);
     }
     conform_result_integer(result, "status", status);

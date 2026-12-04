@@ -378,7 +378,7 @@ static int system_new(world *w, int k, uint64_t first_serial) {
                                           &config,
                                           &w->binding,
                                           1,
-                                          0},
+                                          0, NULL},
                        &w->systems[i].system) != TA_OK)
         return -1;
     ta_system_advance_time(w->systems[i].system, (ta_system_time){w->now, 0});
@@ -909,7 +909,7 @@ static int snapshot_restore(world *w) {
                                                       &config,
                                                       &w->binding,
                                                       1,
-                                                      0},
+                                                      0, NULL},
                                    (ta_bytes){snaps[i], lens[i]}, &w->systems[i].system);
         free(snaps[i]);
         if (status != TA_OK) {
@@ -1008,7 +1008,7 @@ static int host_migrate(world *w) {
     uint32_t segment;
     int k = w->segment_image[ta_host_segment_count(w->host) - 1] ^ 1;
     if (ta_host_segment_count(w->host) >= MAX_SYSTEMS ||
-        ta_host_add_image(w->host, ta_image_bytes(&test_images[k]), &segment) != TA_OK)
+        ta_host_add_image(w->host, &(ta_host_image_input){ta_image_bytes(&test_images[k]), NULL}, &segment) != TA_OK)
         return 0;
     w->segment_image[segment] = k;
     /* one migration per root without running invocations (a session tree waits for
@@ -1103,7 +1103,7 @@ static void world_init_host(world *w, const char *label) {
     test_host_config config = host_config(w);
     uint32_t segment;
     CHECK_EQUAL(test_host_new(&config, &w->host), TA_OK);
-    CHECK_EQUAL(ta_host_add_image(w->host, ta_image_bytes(&test_images[0]), &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){ta_image_bytes(&test_images[0]), NULL}, &segment), TA_OK);
     w->segment_image[segment] = 0;
     ta_host_advance_time(w->host, (ta_system_time){0, 0});
 }
@@ -1216,7 +1216,7 @@ static int mini_system(mini *m, uint64_t first_serial) {
     if (ta_system_layout(&m->image, &config, &length) != TA_OK) return 0;
     m->memory = aligned_alloc(64, (length + 63) & ~(size_t)63);
     if (ta_system_init(
-            &(ta_system_setup){{m->memory, length}, &m->image, &config, &m->binding, 1, 0},
+            &(ta_system_setup){{m->memory, length}, &m->image, &config, &m->binding, 1, 0, NULL},
             &m->system) != TA_OK)
         return 0;
     ta_system_advance_time(m->system, (ta_system_time){m->now, 0});

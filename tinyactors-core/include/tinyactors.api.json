@@ -4633,40 +4633,47 @@
         {
           "name": "segment",
           "type": "uint32_t"
+        },
+        {
+          "name": "error",
+          "type": "ta_buffer *"
         }
       ],
       "layout": {
         "x86_64": {
-          "size": 24,
+          "size": 32,
           "align": 8,
           "offsets": {
             "size": 0,
             "chart": 4,
             "image": 8,
             "binding": 16,
-            "segment": 20
+            "segment": 20,
+            "error": 24
           }
         },
         "aarch64": {
-          "size": 24,
+          "size": 32,
           "align": 8,
           "offsets": {
             "size": 0,
             "chart": 4,
             "image": 8,
             "binding": 16,
-            "segment": 20
+            "segment": 20,
+            "error": 24
           }
         },
         "wasm32": {
-          "size": 20,
+          "size": 24,
           "align": 4,
           "offsets": {
             "size": 0,
             "chart": 4,
             "image": 8,
             "binding": 12,
-            "segment": 16
+            "segment": 16,
+            "error": 20
           }
         }
       }
@@ -5461,11 +5468,15 @@
         {
           "name": "pad",
           "type": "uint32_t"
+        },
+        {
+          "name": "error",
+          "type": "ta_buffer *"
         }
       ],
       "layout": {
         "x86_64": {
-          "size": 48,
+          "size": 56,
           "align": 8,
           "offsets": {
             "memory": 0,
@@ -5473,11 +5484,12 @@
             "config": 24,
             "datamodels": 32,
             "datamodel_count": 40,
-            "pad": 44
+            "pad": 44,
+            "error": 48
           }
         },
         "aarch64": {
-          "size": 48,
+          "size": 56,
           "align": 8,
           "offsets": {
             "memory": 0,
@@ -5485,11 +5497,12 @@
             "config": 24,
             "datamodels": 32,
             "datamodel_count": 40,
-            "pad": 44
+            "pad": 44,
+            "error": 48
           }
         },
         "wasm32": {
-          "size": 28,
+          "size": 32,
           "align": 4,
           "offsets": {
             "memory": 0,
@@ -5497,7 +5510,8 @@
             "config": 12,
             "datamodels": 16,
             "datamodel_count": 20,
-            "pad": 24
+            "pad": 24,
+            "error": 28
           }
         }
       }
@@ -8090,6 +8104,45 @@
         }
       }
     },
+    "ta_host_image_input": {
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "image",
+          "type": "ta_bytes"
+        },
+        {
+          "name": "error",
+          "type": "ta_buffer *"
+        }
+      ],
+      "layout": {
+        "x86_64": {
+          "size": 24,
+          "align": 8,
+          "offsets": {
+            "image": 0,
+            "error": 16
+          }
+        },
+        "aarch64": {
+          "size": 24,
+          "align": 8,
+          "offsets": {
+            "image": 0,
+            "error": 16
+          }
+        },
+        "wasm32": {
+          "size": 12,
+          "align": 4,
+          "offsets": {
+            "image": 0,
+            "error": 8
+          }
+        }
+      }
+    },
     "ta_host_chart_ref": {
       "kind": "struct",
       "fields": [
@@ -10002,8 +10055,8 @@
           "type": "ta_host *"
         },
         {
-          "name": "image",
-          "type": "ta_bytes"
+          "name": "input",
+          "type": "const ta_host_image_input *"
         },
         {
           "name": "segment",

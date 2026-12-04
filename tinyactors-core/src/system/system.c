@@ -5,6 +5,7 @@
 
 #include "base/format.h"
 #include "base/memory.h"
+#include "base/output.h"
 #include "system/system_internal.h"
 #include "trace/record.h"
 
@@ -219,9 +220,45 @@ static int string_equal_c_string(ta_string_view a, const char *b) {
     return a.length == n && (n == 0 || ta_memcmp(a.pointer, b, n) == 0);
 }
 
+/* The text of a refusal, into the buffer the caller lent (NULL: none): what
+ * does not fit is counted, so a length past the capacity says how much it
+ * needed. */
+static void refusal_write(ta_output *output, ta_string_view text) {
+    ta_output_write(output, text.pointer, text.length);
+}
+
+static ta_string_view refusal_text(const char *text) {
+    uint32_t length = 0;
+    while (text[length])
+        length++;
+    return (ta_string_view){text, length};
+}
+
+/* chart `order` declares datamodel `node`, which this host does not
+ * register (it registers `ecmascript`) */
+static void datamodel_refusal(ta_system *system, const ta_system_setup *setup, uint32_t chart) {
+    if (!setup->error) return;
+    ta_output output = ta_output_over(*setup->error, (const ta_allocator *)0);
+    refusal_write(&output, refusal_text("chart `"));
+    refusal_write(&output, ta_image_chart_name(setup->image, chart));
+    refusal_write(&output, refusal_text("` declares datamodel `"));
+    refusal_write(&output, ta_image_chart_datamodel(setup->image, chart));
+    refusal_write(&output, refusal_text("`, which this host does not register (it registers "));
+    for (uint32_t i = 0; i < setup->datamodel_count; i++) {
+        if (i) refusal_write(&output, refusal_text(i + 1 == setup->datamodel_count ? " and " : ", "));
+        refusal_write(&output, refusal_text("`"));
+        refusal_write(&output, refusal_text(system->datamodels[i].vtable->name));
+        refusal_write(&output, refusal_text("`"));
+    }
+    if (!setup->datamodel_count) refusal_write(&output, refusal_text("none"));
+    refusal_write(&output, refusal_text(")"));
+    setup->error->length = output.length;
+}
+
 /* Copy datamodel bindings (+ builtin null) and map charts to them. */
-static ta_status bind_datamodels(ta_system *system, const ta_image *image,
-                                 const ta_datamodel_binding *datamodels, uint32_t n) {
+static ta_status bind_datamodels(ta_system *system, const ta_system_setup *setup) {
+    const ta_datamodel_binding *datamodels = setup->datamodels;
+    uint32_t n = setup->datamodel_count;
     if (n > TA_MAX_DATAMODELS) return TA_ERROR_INVALID;
     int have_null = 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -239,18 +276,23 @@ static ta_status bind_datamodels(ta_system *system, const ta_image *image,
     }
     uint8_t *cdm = SYSTEM_POINTER(system, chart_datamodels_relative, uint8_t);
     for (uint32_t c = 0; c < system->chart_count; c++) {
-        ta_string_view want = ta_image_chart_datamodel(image, c);
+        ta_string_view want = ta_image_chart_datamodel(setup->image, c);
         uint32_t k = 0;
         while (k < system->datamodel_count &&
                !string_equal_c_string(want, system->datamodels[k].vtable->name))
             k++;
-        if (k == system->datamodel_count) return TA_ERROR_UNSUPPORTED;
+        if (k == system->datamodel_count) {
+            datamodel_refusal(system, setup, c);
+            return TA_ERROR_UNSUPPORTED;
+        }
         cdm[c] = (uint8_t)k;
     }
     return TA_OK;
 }
 
-static ta_status attach_charts(ta_system *system, const ta_image *image) {
+/* A datamodel that refuses a chart writes why into setup->error. */
+static ta_status attach_charts(ta_system *system, const ta_system_setup *setup) {
+    const ta_image *image = setup->image;
     void **context = SYSTEM_POINTER(system, chart_contexts_relative, void *);
     uint8_t *cdm = SYSTEM_POINTER(system, chart_datamodels_relative, uint8_t);
     const ta_image_view *view = ta_image_view_of(image);
@@ -259,7 +301,8 @@ static ta_status attach_charts(ta_system *system, const ta_image *image) {
         context[c] = (void *)0;
         if (binding->vtable->chart_attach) {
             ta_datamodel_chart chart = {sizeof chart, c, image, view->charts[c].binding,
-                                        (uint32_t)(system->config.first_serial >> 32)};
+                                        (uint32_t)(system->config.first_serial >> 32),
+                                        setup->error};
             ta_status status =
                 binding->vtable->chart_attach(binding->datamodel, &chart, &context[c]);
             if (status != TA_OK) return status;
@@ -324,8 +367,6 @@ ta_status ta_system_init(const ta_system_setup *setup, ta_system **out) {
     size_t length = setup->memory.length;
     const ta_image *image = setup->image;
     const ta_system_config *config = setup->config;
-    const ta_datamodel_binding *datamodels = setup->datamodels;
-    uint32_t datamodel_count = setup->datamodel_count;
     const ta_image_view *view = ta_image_view_of(image);
     *out = (ta_system *)0;
     if (!memory || !view->base) return TA_ERROR_INVALID;
@@ -403,10 +444,10 @@ ta_status ta_system_init(const ta_system_setup *setup, ta_system **out) {
     uint32_t *invocations = SYSTEM_POINTER(system, invocations_relative, uint32_t);
     for (uint32_t i = 0; i < system->invocation_capacity; i++)
         invocations[i] = TA_NIL;
-    ta_status status = bind_datamodels(system, image, datamodels, datamodel_count);
+    ta_status status = bind_datamodels(system, setup);
     if (status != TA_OK) return status;
     rebind(system, image);
-    status = attach_charts(system, image);
+    status = attach_charts(system, setup);
     if (status != TA_OK) return status;
     if (normalized.tracing == TA_TRACING_ENABLED) {
         status = ta_system_trace_rules_set(system, &given);
@@ -1435,10 +1476,10 @@ ta_status ta_system_restore(const ta_system_setup *setup, ta_bytes snapshot, ta_
     ta_system *system;
     ta_status status = region_copy(setup, snapshot, &system);
     if (status != TA_OK) return status;
-    status = bind_datamodels(system, setup->image, setup->datamodels, setup->datamodel_count);
+    status = bind_datamodels(system, setup);
     if (status != TA_OK) return status;
     rebind(system, setup->image);
-    status = attach_charts(system, setup->image);
+    status = attach_charts(system, setup);
     if (status != TA_OK) return status;
     *out = system;
     return TA_OK;

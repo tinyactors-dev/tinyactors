@@ -657,7 +657,8 @@ void ta_host_free(ta_host *host) {
 
 static void reserve_serials(ta_host *h, uint32_t index);
 
-ta_status ta_host_add_image(ta_host *host, ta_bytes bytes, uint32_t *segment) {
+ta_status ta_host_add_image(ta_host *host, const ta_host_image_input *input, uint32_t *segment) {
+    ta_bytes bytes = input->image;
     if (host->running) return TA_ERROR_STATE; /* not during a run (host.h) */
     uint32_t index = host->segment_count;
     if (index >= (1u << 20)) return TA_ERROR_NO_MEMORY; /* session ids stay exact in a double */
@@ -694,7 +695,8 @@ ta_status ta_host_add_image(ta_host *host, ta_bytes bytes, uint32_t *segment) {
         segment_record->memory_size = need;
         ta_system_setup setup = {{segment_record->memory, need}, image,
                                  &segment_record->config,        host->datamodels,
-                                 host->config.datamodel_count,   0};
+                                 host->config.datamodel_count,   0,
+                                 input->error};
         uint32_t was = host_guard(host); /* chart_attach */
         status = ta_system_init(&setup, &segment_record->system);
         host_unguard(host, was);
@@ -2994,7 +2996,8 @@ ta_status ta_host_restore(const ta_host_environment *environment,
                                  &segment->config,
                                  host->datamodels,
                                  host->config.datamodel_count,
-                                 0};
+                                 0,
+                                 environment->error};
         uint32_t was = host_guard(host); /* chart_attach */
         status =
             ta_system_restore(&setup, (ta_bytes){p, (size_t)ss->region_length}, &segment->system);

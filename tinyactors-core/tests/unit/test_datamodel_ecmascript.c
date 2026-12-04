@@ -29,7 +29,7 @@ static int ecmascript_open(ecmascript_system *t, const char *chart,
     size_t need;
     ta_system_layout(&t->image, &config, &need);
     t->memory = malloc(need);
-    return ta_system_init(&(ta_system_setup){{t->memory, need}, &t->image, &config, &binding, 1, 0},
+    return ta_system_init(&(ta_system_setup){{t->memory, need}, &t->image, &config, &binding, 1, 0, NULL},
                           &t->system) == TA_OK &&
            ta_system_boot(t->system) == TA_OK;
 }
@@ -798,7 +798,7 @@ static void test_snapshot_isolated(void) {
     length = written.length;
     ta_datamodel_ecmascript *ecmascript2 = ta_datamodel_ecmascript_new(NULL);
     const ta_datamodel_vtable *vtable = ta_datamodel_ecmascript_vtable();
-    ta_datamodel_chart chart = {sizeof chart, actor_info.chart, &t.image, TA_BINDING_EARLY, 0};
+    ta_datamodel_chart chart = {sizeof chart, actor_info.chart, &t.image, TA_BINDING_EARLY, 0, NULL};
     void *cc = NULL;
     CHECK_EQUAL(vtable->chart_attach(ecmascript2, &chart, &cc), TA_OK);
     CHECK_EQUAL(ta_datamodel_ecmascript_restore(ecmascript2, (ta_bytes){snap, length}), TA_OK);
@@ -840,7 +840,7 @@ static ta_system *system_for(const ta_image *image, ta_datamodel_binding *bindin
     ta_system *system = NULL;
     if (ta_system_layout(image, &config, &need) != TA_OK) return NULL;
     *memory = malloc(need);
-    if (ta_system_init(&(ta_system_setup){{*memory, need}, image, &config, binding, 1, 0},
+    if (ta_system_init(&(ta_system_setup){{*memory, need}, image, &config, binding, 1, 0, NULL},
                        &system) != TA_OK ||
         ta_system_boot(system) != TA_OK)
         return NULL;
@@ -1306,7 +1306,7 @@ static void test_seeded_random_snapshot(void) {
         clocks_config(TA_DATAMODEL_ECMASCRIPT_REALM_SHARED, 1, TA_DATAMODEL_ECMASCRIPT_CLOCK_ENGINE);
     ta_datamodel_ecmascript *restored = ta_datamodel_ecmascript_new(&other);
     const ta_datamodel_vtable *vtable = ta_datamodel_ecmascript_vtable();
-    ta_datamodel_chart chart = {sizeof chart, actor_info.chart, &t.image, TA_BINDING_EARLY, 0};
+    ta_datamodel_chart chart = {sizeof chart, actor_info.chart, &t.image, TA_BINDING_EARLY, 0, NULL};
     void *chart_context = NULL;
     CHECK_EQUAL(vtable->chart_attach(restored, &chart, &chart_context), TA_OK);
     CHECK_EQUAL(ta_datamodel_ecmascript_restore(restored, (ta_bytes){snapshot, written.length}),

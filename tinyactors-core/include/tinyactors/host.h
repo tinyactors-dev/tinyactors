@@ -122,7 +122,10 @@ typedef struct ta_host_environment {
                                the C library's); requests are aligned to at most 8 */
     const ta_trace_policy *trace_policy; /* what each segment traces at first (NULL:
                                             ta_trace_policy_default); copied */
-    ta_buffer *error;                    /* optional: why the config was refused */
+    /* optional: why the config was refused (TA_ERROR_INVALID: the reply
+     * above), or, from ta_host_restore, why an image's chart was
+     * (TA_ERROR_UNSUPPORTED: UTF-8 text, as ta_host_image_input.error) */
+    ta_buffer *error;
     /* Random bits from the platform, which tell this host's hibernation
      * blobs from another host's: the host's identity is mixed from them and
      * the config's system id, and ta_host_wake refuses a blob of another
@@ -141,14 +144,27 @@ TA_API ta_status ta_host_create(ta_bytes config, const ta_host_environment *envi
 TA_API void ta_host_free(ta_host *h);
 
 /* ---- segments and versions ----------------------------------------------- */
-/* A new segment running the image `image` (.tai bytes, any alignment). The
- * host reads `image` during the call only, before any datamodel call: it
+/* A new segment running the image `input->image` (.tai bytes, any
+ * alignment). The host reads the image during the call only, before any datamodel call: it
  * copies the bytes into a block from environment->allocator, opens them
  * there (ta_image_open), and frees the block when the segment is freed or
  * with ta_host_free. The caller may change or free its bytes once the call
  * returns. TA_ERROR_INVALID: not an image; TA_ERROR_NO_MEMORY: the
- * allocator refused (nothing added); TA_ERROR_STATE during a run. */
-TA_API ta_status ta_host_add_image(ta_host *h, ta_bytes image, uint32_t *segment);
+ * allocator refused (nothing added); TA_ERROR_STATE during a run;
+ * TA_ERROR_UNSUPPORTED: a chart was refused, `input->error` says which and
+ * why (nothing added). */
+typedef struct ta_host_image_input {
+    ta_bytes image;
+    /* optional: on TA_ERROR_UNSUPPORTED, UTF-8 text saying why a chart was
+     * refused: its datamodel is not one the host registers (the text names
+     * the chart), or the datamodel's chart_attach refused it (an ECMAScript
+     * module that does not compile, throws as it runs, or imports a file the
+     * image lacks: the text names the file). Written from the start with its
+     * length set; a length past the capacity is what the text needed. */
+    ta_buffer *error;
+} ta_host_image_input;
+TA_API ta_status ta_host_add_image(ta_host *h, const ta_host_image_input *input,
+                                   uint32_t *segment);
 /* A chart in the host: the segment that runs it and its index there. */
 typedef struct ta_host_chart_ref {
     uint32_t segment;

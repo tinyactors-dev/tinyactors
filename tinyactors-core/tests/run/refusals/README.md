@@ -20,3 +20,7 @@ pattern refuses first (-32602); a notification that
 fails, answered with nothing; and a batch holding a request, a
 notification, something that is not a request and a forwarded request,
 answered as one array in its order.
+
+`run.addImage` of a chart whose datamodel the host does not register
+(`node`, on a host of quickjs alone) is -32007, the message naming the
+chart, its datamodel and the host's.

@@ -603,7 +603,7 @@ static void test_hibernated_receiver(void) {
     ta_system *restored = NULL;
     CHECK_EQUAL(
         ta_system_restore(
-            &(ta_system_setup){{memory, t.memory_length}, &t.image, &config, &t.binding, 1, 0},
+            &(ta_system_setup){{memory, t.memory_length}, &t.image, &config, &t.binding, 1, 0, NULL},
             (ta_bytes){snapshot, snapshot_length}, &restored),
         TA_OK);
     free(snapshot);

@@ -94,7 +94,7 @@ static uint32_t world_add(host_world *e, const char *text) {
     CHECK(e->image_bytes[i] != NULL);
     CHECK_EQUAL(ta_image_open((ta_bytes){e->image_bytes[i], length}, &e->image[i]), TA_OK);
     uint32_t segment = 0;
-    CHECK_EQUAL(ta_host_add_image(e->host, ta_image_bytes(&e->image[i]), &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(e->host, &(ta_host_image_input){ta_image_bytes(&e->image[i]), NULL}, &segment), TA_OK);
     return segment;
 }
 
@@ -1336,7 +1336,7 @@ static void snapshot_read(int telemetry) {
     CHECK_EQUAL(ta_image_open(ta_host_snapshot_image(bytes, 0), &image), TA_OK);
     void *memory = aligned_alloc(8, (region.length + 7u) / 8u * 8u);
     ta_system *system = NULL;
-    ta_system_setup setup = {{memory, region.length}, &image, NULL, &e.binding, 1, 0};
+    ta_system_setup setup = {{memory, region.length}, &image, NULL, &e.binding, 1, 0, NULL};
     CHECK_EQUAL(ta_system_read(&setup, region, &system), TA_ERROR_INVALID); /* datamodels given */
     setup.datamodel_count = 0;
     setup.datamodels = NULL;
@@ -1779,11 +1779,11 @@ static void test_image_copied(void) {
     unsigned char *odd = (unsigned char *)malloc(length + 1);
     memcpy(odd + 1, compiled, length);
     uint32_t segment = 9;
-    CHECK_EQUAL(ta_host_add_image(e.host, (ta_bytes){odd + 1, length}, &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(e.host, &(ta_host_image_input){(ta_bytes){odd + 1, length}, NULL}, &segment), TA_OK);
     CHECK_EQUAL(segment, 0u);
     memset(odd, 0xa5, length + 1); /* the caller's bytes change, then go */
     free(odd);
-    CHECK_EQUAL(ta_host_add_image(e.host, (ta_bytes){compiled, 16}, &segment), TA_ERROR_INVALID);
+    CHECK_EQUAL(ta_host_add_image(e.host, &(ta_host_image_input){(ta_bytes){compiled, 16}, NULL}, &segment), TA_ERROR_INVALID);
     CHECK_EQUAL(ta_host_segment_count(e.host), 1u); /* nothing added */
     free(compiled);
     ta_host_segment_info info;
@@ -1876,7 +1876,7 @@ static uint32_t add_boot_system(host_world *e) {
     CHECK_EQUAL(ta_compile_system(&options, &source, &compiled), TA_OK);
     ta_string_view image = ta_compile_image(compiled);
     uint32_t segment = 0;
-    CHECK_EQUAL(ta_host_add_image(e->host, (ta_bytes){image.pointer, image.length}, &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(e->host, &(ta_host_image_input){(ta_bytes){image.pointer, image.length}, NULL}, &segment), TA_OK);
     ta_compile_free(compiled);
     return segment;
 }

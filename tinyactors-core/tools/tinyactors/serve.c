@@ -337,9 +337,17 @@ static void add_image(tool_call *call) {
         return;
     }
     uint32_t segment = 0;
-    status = ta_host_add_image(server->host, image.bytes, &segment);
+    enum { REFUSAL_ROOM = 1024 };
+    void *room = ta_growable_arena_alloc(&server->request, REFUSAL_ROOM, 1);
+    ta_buffer refusal = {room, room ? REFUSAL_ROOM : 0, 0};
+    status = ta_host_add_image(server->host, &(ta_host_image_input){image.bytes, &refusal}, &segment);
     if (status != TA_OK) {
         refused_at(call, status, path);
+        /* a chart refused: the host's text names it and says why */
+        if (status == TA_ERROR_UNSUPPORTED && refusal.length)
+            call->error.message = (ta_string_view){(const char *)room,
+                                                   (uint32_t)(refusal.length < refusal.capacity ? refusal.length
+                                                                                                : refusal.capacity)};
         return;
     }
     ta_image_info info;

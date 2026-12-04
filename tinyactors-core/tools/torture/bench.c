@@ -373,7 +373,7 @@ static int system_add_version(bench_system *system, ta_source *source, uint32_t 
     ta_string_view image = ta_compile_image(result);
     /* the host copies the image: the result goes at once */
     ta_status status =
-        ta_host_add_image(system->host, (ta_bytes){image.pointer, image.length}, &segment);
+        ta_host_add_image(system->host, &(ta_host_image_input){(ta_bytes){image.pointer, image.length}, NULL}, &segment);
     ta_compile_free(result);
     if (status != TA_OK) {
         snprintf(message, capacity, "%s: cannot start the version (%d)", system->name, status);

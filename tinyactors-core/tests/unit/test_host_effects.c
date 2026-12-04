@@ -67,7 +67,7 @@ static void world_open(world *w) {
     size_t length;
     w->image_bytes = compile_caller(CHART, &length);
     CHECK(w->image_bytes != NULL);
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){w->image_bytes, length}, &w->segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){w->image_bytes, length}, NULL}, &w->segment), TA_OK);
     free(w->image_bytes); /* the host keeps a copy */
     w->image_bytes = NULL;
     ta_spawn spawn;
@@ -555,7 +555,7 @@ static uint64_t migrate_caller(world *w, migration_case *c) {
     void *image = compile_caller(c->chart, &length);
     CHECK(image != NULL);
     uint32_t segment;
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){image, length}, &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){image, length}, NULL}, &segment), TA_OK);
     free(image);
     uint32_t migration;
     CHECK_EQUAL(ta_host_migrate(w->host, &(ta_host_migration){(ta_string_view){"caller", 6}, 0, 0, 0, 0},

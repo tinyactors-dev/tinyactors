@@ -115,6 +115,11 @@ typedef struct ta_datamodel_chart {
      * attachment in a datamodel's snapshot, since two segments may run the
      * same image, and a restore keeps the segments' indices */
     uint32_t segment;
+    /* NULL, or where chart_attach writes why it refuses the chart, which it
+     * then refuses with TA_ERROR_UNSUPPORTED: UTF-8 text from the start,
+     * `length` set to what it wrote (past `capacity`: what it needed, the
+     * rest unwritten), read by the caller once the call returns. */
+    ta_buffer *error;
 } ta_datamodel_chart;
 enum { TA_BINDING_EARLY = 0, TA_BINDING_LATE = 1 };
 

@@ -307,16 +307,20 @@ TA_WEB_EXPORT uint32_t ta_web_host_datamodel(const ta_web_host *host) { return h
 
 /* ---- segments and charts ------------------------------------------------------------- */
 
-/* Record: words 0-1 the image's bytes. Answers [status, segment]. */
+/* Record: words 0-1 the image's bytes, 2-3 a room for the host's text
+ * when it refuses a chart (a pointer and a capacity). Answers [status,
+ * segment, the text's length (past the capacity: what it needed)]. */
 TA_WEB_EXPORT int32_t ta_web_host_add_image(ta_web_host *host) {
     ta_web_record *record = &host->env->record;
     ta_bytes image = ta_web_bytes_at(record->word, 0);
+    ta_buffer refusal = {(void *)(uintptr_t)record->word[2], record->word[3], 0};
     uint32_t segment = 0;
     ta_web_enter(host);
-    ta_status status = ta_host_add_image(host->host, image, &segment);
+    ta_status status = ta_host_add_image(host->host, &(ta_host_image_input){image, &refusal}, &segment);
     ta_web_leave(host);
     record->word[0] = (uint32_t)status;
     record->word[1] = segment;
+    record->word[2] = (uint32_t)refusal.length;
     return status;
 }
 

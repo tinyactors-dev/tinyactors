@@ -123,7 +123,7 @@ static void world_open(world *w, uint32_t max_events) {
     w->image_bytes = compile_both(&length);
     CHECK(w->image_bytes != NULL);
     w->image_length = length;
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){w->image_bytes, length}, &w->segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){w->image_bytes, length}, NULL}, &w->segment), TA_OK);
 }
 
 static void world_close(world *w) {
@@ -285,7 +285,7 @@ static void refused(world *w) {
     CHECK_EQUAL(ta_host_post(w->host, (ta_bytes){"\xa1\x62op\x65stats", 9}),
                 TA_ERROR_STATE);
     uint32_t segment;
-    CHECK_EQUAL(ta_host_add_image(w->host, (ta_bytes){w->image_bytes, w->image_length}, &segment),
+    CHECK_EQUAL(ta_host_add_image(w->host, &(ta_host_image_input){(ta_bytes){w->image_bytes, w->image_length}, NULL}, &segment),
                 TA_ERROR_STATE);
     ta_resume resume;
     memset(&resume, 0, sizeof resume);

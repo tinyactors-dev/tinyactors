@@ -54,7 +54,7 @@ static void run_trace(const ta_image *image, uint32_t quantum, char *trace, size
     config.max_events = 4;
     ta_system *system;
     CHECK_EQUAL(
-        ta_runtime_system_new(&(ta_system_setup){{0, 0}, image, &config, &binding, 1, 0}, &system),
+        ta_runtime_system_new(&(ta_system_setup){{0, 0}, image, &config, &binding, 1, 0, NULL}, &system),
         TA_OK);
     CHECK_EQUAL(ta_system_boot(system), TA_OK);
     trace[0] = 0;

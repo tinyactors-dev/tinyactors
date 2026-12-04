@@ -81,3 +81,5 @@
 < {"jsonrpc":"2.0","id":38,"error":{"code":-32006,"message":"not base64url text","data":{"reason":"malformed","path":"params.message"}}}
 > {"jsonrpc":"2.0","id":39,"method":"run.post","params":{"message":"o2JpZA=="}}
 < {"jsonrpc":"2.0","id":39,"error":{"code":-32602,"message":"is not in the form the schema gives","data":{"reason":"range","path":"params.message"}}}
+> {"jsonrpc":"2.0","id":40,"method":"run.addImage","params":{"sources":[{"name":"order.scxml","text":"<scxml xmlns=\"http://www.w3.org/2005/07/scxml\" name=\"order\" datamodel=\"node\"><state id=\"s\"/></scxml>"}]}}
+< {"jsonrpc":"2.0","id":40,"error":{"code":-32007,"message":"chart `order` declares datamodel `node`, which this host does not register (it registers `ecmascript`)","data":{"reason":"unsupported","path":"params.sources","status":"TA_ERROR_UNSUPPORTED"}}}
