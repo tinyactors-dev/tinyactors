@@ -1295,6 +1295,7 @@
     <intrinsic id="214" name="yield_guarded_value" type="tagged-to-f64" extension="completion"/>
     <intrinsic id="215" name="apply_descriptor" type="define-descriptor" extension="object"/>
     <intrinsic id="216" name="shape_literal" type="literal-fields" extension="object" preserves-intrinsics="true"/>
+    <intrinsic id="217" name="read_intrinsic_binding" type="handle-to-value" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

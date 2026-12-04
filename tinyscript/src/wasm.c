@@ -6616,10 +6616,8 @@ ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_invocation *realm, 
  * var. Object properties with the same spelling retain independent values. */
 static uint64_t ta_var_marker(void) { return ta_tag_prefix(0) | 1; }
 
-static bool ta_script_environment(ta_tinyscript_invocation *state)
+static bool ta_environment_request(ta_tinyscript_invocation *state, uint32_t mode, ta_binary64 name)
 {
-    uint32_t mode = (uint32_t)ta_pop(state);
-    ta_binary64 name = ta_pack_value(TA_STRING, ta_pop(state));
     ta_map_pair entry = {0};
     if (!ta_property_key(state, name, &entry.key) || !ta_global_object(state)) return false;
     ta_record *global = ta_record_at(state, ta_pop(state));
@@ -6663,6 +6661,24 @@ static bool ta_script_environment(ta_tinyscript_invocation *state)
         } else if (!ta_record_put(env, &entry, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
+static bool ta_script_environment(ta_tinyscript_invocation *state)
+{
+    uint32_t mode = (uint32_t)ta_pop(state);
+    return ta_environment_request(state, mode, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+/* Bare builtin names are ordinary realm bindings. A pristine realm already
+ * knows their values, so reading one need not allocate the global object. */
+static bool ta_read_intrinsic_binding(ta_tinyscript_invocation *state)
+{
+    unsigned id = (uint32_t)(int32_t)ta_pop(state);
+    if (id == 0 || id >= TA_NATIVE_COUNT || !ta_initial_binding[id])
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!state->global_object && !state->script_environment)
+        return ta_push_slot(state, ta_pack_value(TA_NATIVE, id));
+    return ta_environment_request(state, TA_ENV_READ, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)id));
 }
 
 /* The guard performs no user calls. A false result leaves all observable
@@ -9477,6 +9493,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
                     ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
+                if (intrinsic == TA_INTRINSIC_READ_INTRINSIC_BINDING) return ta_read_intrinsic_binding(invocation);
                 if (intrinsic == TA_INTRINSIC_SCRIPT_ENVIRONMENT) return ta_script_environment(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE || intrinsic == TA_INTRINSIC_GLOBAL_PUT ||
                     intrinsic == TA_INTRINSIC_INITIALIZE_LEXICAL)
