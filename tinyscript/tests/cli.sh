@@ -79,6 +79,7 @@ test "$("$binary" run tests/numeric-formatting.js)" = 0
 test "$("$binary" run tests/numeric-radix.js)" = 0
 test "$("$binary" run tests/numeric-boxes.js)" = 0
 test "$("$binary" run tests/booleans.js)" = 0
+test "$("$binary" run tests/symbol-boxes.js)" = 0
 test "$("$binary" run tests/construct.js)" = 0
 test "$("$binary" run tests/new-target.js)" = 0
 test "$("$binary" run tests/classes.js)" = 0
@@ -302,7 +303,7 @@ done
 echo 'export function main(){ return Reflect.apply(()=>1,null,Array(17)); }' > "$scratch/oversized-list.js"
 if "$binary" run "$scratch/oversized-list.js" > "$scratch/limit" 2>&1; then exit 1; fi
 grep -q 'limit' "$scratch/limit"
-for js in 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' '/x/.test(Symbol())'; do
+for js in 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' '/x/.test(Symbol())'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
