@@ -14,11 +14,11 @@ The generator collector checksum was `50035066` in both engines.
 
 | Workload | Tinyscript instructions | QuickJS-ng instructions | Tinyscript change relative to QuickJS-ng |
 | --- | ---: | ---: | ---: |
-| Numeric loop | 148,200,900 | 155,584,112 | 4.7% fewer |
-| Numeric loop with a helper | 148,200,919 | 236,884,502 | 37.4% fewer |
-| Branching reconnect policy | 516,151,099 | 576,553,938 | 10.5% fewer |
-| Clamp remaining time to a retry interval with Math.min/max | 122,300,928 | 155,639,725 | 21.4% fewer |
-| Drive a generator through 10,000 yields and cancel through a yielding finalizer | 10,771,440 | 24,810,932 | 56.6% fewer |
+| Numeric loop | 148,500,903 | 155,584,112 | 4.6% fewer |
+| Numeric loop with a helper | 148,500,922 | 236,884,502 | 37.3% fewer |
+| Branching reconnect policy | 517,651,102 | 576,553,938 | 10.2% fewer |
+| Clamp remaining time to a retry interval with Math.min/max | 123,800,931 | 155,639,725 | 20.5% fewer |
+| Drive a generator through 10,000 yields and cancel through a yielding finalizer | 10,961,467 | 24,810,932 | 55.8% fewer |
 
 The first scalar implementation retired 178,200,819 instructions on the
 numeric loop. Resolving arithmetic operands at image preparation removed

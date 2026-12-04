@@ -381,11 +381,12 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             return type->result == TA_VOID || ta_push_type(state, type->result);
         }
         case TA_OP_DROP: return ta_pop_type(state, TA_VOID);
-        case TA_OP_LOCAL_GET: case TA_OP_LOCAL_SET:
+        case TA_OP_LOCAL_GET: case TA_OP_LOCAL_SET: case TA_OP_LOCAL_TEE:
             if (argument >= state->function->local_count) return false;
             if (instruction->opcode == TA_OP_LOCAL_GET)
                 return ta_push_type(state, state->function->local_types[argument]);
-            return ta_pop_type(state, state->function->local_types[argument]);
+            if (!ta_pop_type(state, state->function->local_types[argument])) return false;
+            return instruction->opcode == TA_OP_LOCAL_SET || ta_push_type(state, state->function->local_types[argument]);
         case TA_OP_I32_CONST: return ta_push_type(state, TA_BOOLEAN);
         case TA_OP_F64_CONST: return ta_push_type(state, TA_NUMBER);
         case TA_OP_I32_EQZ: case TA_OP_I32_CLZ: case TA_OP_I32_CTZ: case TA_OP_I32_POPCNT:
@@ -805,6 +806,7 @@ static bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t
     if (intrinsic == TA_INTRINSIC_BIGINT_LITERAL) return ta_bigint_constant(invocation);
     const ta_bigint *right = ta_managed_bigint(invocation);
     if (right == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+    if (intrinsic == TA_INTRINSIC_BIGINT_NONZERO) return ta_push(invocation, right->count != 0);
     if (intrinsic == TA_INTRINSIC_BIGINT_NEGATE)
         return ta_managed_store(invocation, ta_bigint_negate(&invocation->managed, right));
     /* Resolve both handles before allocating. Values are immutable. */
@@ -1088,6 +1090,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
 {
     switch (operation->opcode) {
         case TA_OP_LOCAL_GET: return ta_push(invocation, frame->locals[operation->argument]);
+        case TA_OP_LOCAL_TEE: frame->locals[operation->argument] = invocation->values[invocation->value_count - 1]; break;
         case TA_OP_LOCAL_SET: frame->locals[operation->argument] = ta_pop(invocation); break;
         case TA_OP_I32_CONST: case TA_OP_F64_CONST: return ta_push(invocation, operation->number);
         case TA_OP_DROP: (void)ta_pop(invocation); break;
@@ -1155,7 +1158,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_CALL:
             if (operation->argument < invocation->module->import_count) {
                 uint32_t intrinsic = invocation->module->imports[operation->argument];
-                if (intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE)
+                if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
+                    intrinsic == TA_INTRINSIC_BIGINT_NONZERO)
                     return ta_bigint_instruction(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_RESUME_KIND) return ta_push(invocation, invocation->resume_kind);
                 if (intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE) return ta_generator_complete(invocation);

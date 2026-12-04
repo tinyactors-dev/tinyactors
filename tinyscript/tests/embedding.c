@@ -261,7 +261,16 @@ static int generator_cleanup(regions memory)
         {0, 0, TA_TINYSCRIPT_DONE, 3},
     };
     static const generator_step empty[] = {{0, 0, TA_TINYSCRIPT_SUSPENDED, 8}, {0, 0, TA_TINYSCRIPT_DONE, 0}};
+    static const generator_step ternary[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {0, 0, TA_TINYSCRIPT_SUSPENDED, 3},
+        {0, -2, TA_TINYSCRIPT_SUSPENDED, 4}, {0, 0, TA_TINYSCRIPT_DONE, 9},
+    };
+    static const generator_step cancel_choice[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {0, 1, TA_TINYSCRIPT_SUSPENDED, 2},
+        {TA_TINYSCRIPT_RETURN, 79, TA_TINYSCRIPT_SUSPENDED, 4}, {0, 0, TA_TINYSCRIPT_DONE, 79},
+    };
     static const generator_case cases[] = {
+        {"choose", ternary, 4, false}, {"choose", cancel_choice, 4, false},
         {"nested", nested, 4, false}, {"nested", replaced, 4, false}, {"override", override, 2, false},
         {"clock", clock, 4, false}, {"loops", loops, 7, false}, {"replaceReturn", replaced_return, 1, false},
         {"operand", operand, 4, false}, {"operand", discarded_operand, 3, false}, {"empty", empty, 2, true},
