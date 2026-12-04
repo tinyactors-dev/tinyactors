@@ -68,7 +68,7 @@ clean:
 
 QUICKJS := ../tinyactors-core/third_party/quickjs-ng
 QUICKJS_OBJ := $(addprefix build/benchmark/,$(addsuffix .o,quickjs dtoa libregexp libunicode))
-BENCHMARKS := bench/scalar.js bench/calls.js bench/reconnect.js
+BENCHMARKS := bench/scalar.js bench/calls.js bench/reconnect.js bench/deadline.js
 
 .PHONY: bench
 bench: build/benchmark/engines

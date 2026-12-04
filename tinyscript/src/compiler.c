@@ -46,7 +46,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT };
 
 typedef struct {
     uint8_t kind;
@@ -548,17 +548,61 @@ static bool ta_flush(ta_reader *reader, ta_body *body, ta_expression *expression
     return true;
 }
 
-static bool ta_read_capability(ta_reader *reader, ta_body *body, ta_expression *expression)
+static void ta_number_constant(ta_writer *writer, double value)
+{
+    ta_write_byte(writer, TA_OP_F64_CONST);
+    ta_write_double(writer, value);
+}
+
+static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     bool clock = ta_take(reader, "Date");
-    if (!clock && !ta_expect(reader, "Math")) return false;
-    if (!ta_expect(reader, ".") || !ta_expect(reader, clock ? "now" : "random") ||
-        !ta_expect(reader, "(") || !ta_expect(reader, ")"))
-        return false;
-    ta_index_instruction(&body->writer, TA_OP_CALL,
-                         clock ? TA_INTRINSIC_CLOCK_NOW : TA_INTRINSIC_RANDOM_NEXT);
+    if ((!clock && !ta_expect(reader, "Math")) || !ta_expect(reader, ".")) return false;
+    if (clock) {
+        if (!ta_expect(reader, "now") || !ta_expect(reader, "(") || !ta_expect(reader, ")")) return false;
+        ta_index_instruction(&body->writer, TA_OP_CALL, TA_INTRINSIC_CLOCK_NOW);
+    } else {
+        ta_token name = ta_peek(reader);
+        ++reader->position;
+        for (uint32_t index = 0; index < sizeof ta_math_methods / sizeof ta_math_methods[0]; ++index) {
+            if (!ta_is(name, ta_math_methods[index].name)) continue;
+            if (!ta_expect(reader, "(")) return false;
+            expression->operators[expression->count++] = (ta_operator){
+                .kind = TA_MATH_CALL, .base = expression->depth, .function = index,
+            };
+            return true;
+        }
+        bool found = false;
+        for (uint32_t index = 0; index < sizeof ta_math_constants / sizeof ta_math_constants[0]; ++index) {
+            if (!ta_is(name, ta_math_constants[index].name)) continue;
+            ta_number_constant(&body->writer, ta_math_constants[index].value);
+            found = true;
+            break;
+        }
+        if (!found) return ta_error(reader, "unsupported Math member");
+    }
     expression->types[expression->depth++] = TA_NUMBER;
     expression->wants_operand = false;
+    return true;
+}
+
+/* Once an argument expression finishes, its value is on top of the WASM
+ * stack. Fold it immediately so variadic min/max need one accumulator. */
+static bool ta_math_argument(ta_reader *reader, ta_writer *writer, ta_expression *expression)
+{
+    ta_operator *call = &expression->operators[expression->count - 1];
+    if (expression->depth != call->base + 1) return ta_error(reader, "expected a Math argument");
+    uint8_t input = expression->types[--expression->depth];
+    uint8_t kind = ta_math_methods[call->function].kind;
+    uint8_t opcode = ta_math_methods[call->function].opcode;
+    if (kind == TA_MATH_HOST || (kind == TA_MATH_UNARY && call->commas != 0)) {
+        if (input != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
+    } else {
+        if (input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+        else if (input == TA_VOID) ta_number_constant(writer, ta_binary64_nan());
+        else if (input != TA_NUMBER) return ta_error(reader, "Math operand requires Number conversion");
+        if (kind == TA_MATH_UNARY || call->commas != 0) ta_write_byte(writer, opcode);
+    }
     return true;
 }
 
@@ -703,7 +747,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     } else if ((ta_is(token, "Date") || ta_is(token, "Math")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body, reader->source_index, token.text) == UINT32_MAX) {
-        return ta_read_capability(reader, body, expression);
+        return ta_read_builtin(reader, body, expression);
     } else if (token.kind == TA_WORD && token.text.length != 0) {
         ta_binding *local = ta_local(body, token.text);
         if (local != NULL) {
@@ -888,10 +932,23 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
 {
     if (!ta_flush(reader, body, expression)) return false;
     if (expression->count == 0) return ta_error(reader, "unbalanced expression");
-    ta_operator marker = expression->operators[--expression->count];
+    ta_operator marker = expression->operators[expression->count - 1];
+    if (marker.kind == TA_MATH_CALL && !expression->wants_operand &&
+        !ta_math_argument(reader, &body->writer, expression)) return false;
+    --expression->count;
     if (marker.kind == TA_GROUP) {
         if (expression->wants_operand || expression->depth != marker.base + 1)
             return ta_error(reader, "parentheses must hold one expression");
+    } else if (marker.kind == TA_MATH_CALL) {
+        if (ta_math_methods[marker.function].kind == TA_MATH_HOST)
+            ta_index_instruction(&body->writer, TA_OP_CALL, TA_INTRINSIC_RANDOM_NEXT);
+        else if (expression->wants_operand && marker.commas == 0) {
+            uint8_t opcode = ta_math_methods[marker.function].opcode;
+            double identity = opcode == TA_OP_F64_MIN ? ta_binary64_infinity() :
+                opcode == TA_OP_F64_MAX ? -ta_binary64_infinity() : ta_binary64_nan();
+            ta_number_constant(&body->writer, identity);
+        }
+        expression->types[expression->depth++] = TA_NUMBER;
     } else {
         const ta_function *function = &body->program->functions[marker.function];
         uint32_t count = expression->depth - marker.base;
@@ -934,7 +991,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else if (ta_is(token, ",") && has_group) {
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
-            if (marker->kind != TA_FUNCTION_CALL || expression.depth != marker->base + marker->commas + 1) {
+            if (marker->kind == TA_MATH_CALL) {
+                if (!ta_math_argument(reader, &body->writer, &expression)) return 0;
+            } else if (marker->kind != TA_FUNCTION_CALL || expression.depth != marker->base + marker->commas + 1) {
                 ta_error(reader, "comma is supported only between arguments");
                 return 0;
             }

@@ -13,6 +13,10 @@ return
   else if (count($instructions) != count(distinct-values($instructions/@code ! xs:integer(.)))) then error((), 'Duplicate opcode')
   else if (count($instructions) != count(distinct-values($instructions/@name))) then error((), 'Duplicate opcode name')
   else if (exists($instructions[not(matches(@name, '^[a-z][a-z0-9._]*$'))])) then error((), 'Invalid opcode spelling')
+  else if (count($root/math-members/*) != count(distinct-values($root/math-members/*/@name)) or
+           exists($root/math-members/method[@implementation = ('fold','unary')][not(@opcode = $instructions/@name)]) or
+           exists($root/math-members/constant[not(matches(@value, '^0x1[.][0-9a-f]+p[+-][0-9]+$'))]))
+    then error((), 'Invalid Math member lowering')
   else if (count($root/modules/module) != count(distinct-values($root/modules/module/@path))) then error((), 'Duplicate source path')
   else if (not(deep-equal(sort($api), sort($public-functions)))) then error((), 'The C API inventory must match the public header')
   else if (some $index in 1 to count($intrinsics) satisfies

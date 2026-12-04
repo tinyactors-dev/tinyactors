@@ -394,10 +394,13 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
         case TA_OP_I32_AND: case TA_OP_I32_OR: case TA_OP_I32_XOR: case TA_OP_I32_SHL:
         case TA_OP_I32_SHR_S: case TA_OP_I32_SHR_U: case TA_OP_I32_ROTL: case TA_OP_I32_ROTR:
             return ta_pop_type(state, TA_BOOLEAN) && ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_F64_CONVERT_I32_S: return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_NUMBER);
+        case TA_OP_F64_ABS: case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC:
         case TA_OP_F64_NEG: return ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_NUMBER);
         case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_LE:
         case TA_OP_F64_GT: case TA_OP_F64_GE:
             return ta_pop_type(state, TA_NUMBER) && ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_F64_MIN: case TA_OP_F64_MAX:
         case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
             return ta_pop_type(state, TA_NUMBER) && ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_NUMBER);
         default: return false;
@@ -690,6 +693,7 @@ ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
             if (module->import_count != 0 && value != 0 && value != 1) return TA_TINYSCRIPT_INVALID;
             if (!(value >= INT32_MIN && value <= INT32_MAX) || (double)(int32_t)value != value)
                 return TA_TINYSCRIPT_INVALID;
+            value = (double)(int32_t)value; /* An i32 has only one zero. */
         }
         state->values[index] = value;
     }
@@ -853,6 +857,33 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
         return false;
     }
     return !has_result || ta_push(invocation, number);
+}
+
+/* Binary64 has 52 stored fraction bits. Clear only the fractional part,
+ * retaining the sign of zero and avoiding an out-of-range integer cast. */
+static double ta_round_integral(uint8_t opcode, double number)
+{
+    ta_binary64 value = {.number = number};
+    uint32_t exponent = (uint32_t)((value.bits >> 52) & 2047);
+    if (exponent >= 1023 + 52 || number == 0) return number;
+    uint64_t mask = exponent < 1023 ? UINT64_MAX >> 1 :
+        (UINT64_C(1) << (1023 + 52 - exponent)) - 1;
+    if ((value.bits & mask) == 0) return number;
+    value.bits &= ~mask;
+    if (opcode == TA_OP_F64_FLOOR && number < 0) return value.number - 1;
+    if (opcode == TA_OP_F64_CEIL && number > 0) return value.number + 1;
+    return value.number;
+}
+
+static double ta_extremum(uint8_t opcode, double left, double right)
+{
+    if (left != left || right != right) return ta_binary64_nan();
+    if (left == right) {
+        ta_binary64 a = {.number = left}, b = {.number = right};
+        a.bits = opcode == TA_OP_F64_MIN ? a.bits | b.bits : a.bits & b.bits;
+        return a.number;
+    }
+    return (opcode == TA_OP_F64_MIN ? left < right : left > right) ? left : right;
 }
 
 static double ta_arithmetic(uint8_t opcode, double left, double right)
@@ -1032,6 +1063,25 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             break;
         }
         case TA_OP_I32_EQZ: invocation->values[invocation->value_count - 1] = invocation->values[invocation->value_count - 1] == 0; break;
+        case TA_OP_F64_CONVERT_I32_S: break; /* The scalar stack already stores signed i32 exactly as double. */
+        case TA_OP_F64_ABS: {
+            double *slot = &invocation->values[invocation->value_count - 1];
+            ta_binary64 value = {.number = *slot};
+            value.bits &= UINT64_MAX >> 1;
+            *slot = value.number;
+            break;
+        }
+        case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC: {
+            double *slot = &invocation->values[invocation->value_count - 1];
+            *slot = ta_round_integral(operation->opcode, *slot);
+            break;
+        }
+        case TA_OP_F64_MIN: case TA_OP_F64_MAX: {
+            double right = ta_pop(invocation);
+            double *left = &invocation->values[invocation->value_count - 1];
+            *left = ta_extremum(operation->opcode, *left, right);
+            break;
+        }
         case TA_OP_F64_NEG: invocation->values[invocation->value_count - 1] = -invocation->values[invocation->value_count - 1]; break;
         case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
         case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_LE:
