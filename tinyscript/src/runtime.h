@@ -242,6 +242,14 @@ typedef struct {
     ta_map_pair fixed[TA_INLINE_FIELDS];
 } ta_own_source;
 
+enum { TA_SKIP_KEY, TA_INDEX_KEY, TA_TEXT_KEY, TA_SYMBOL_KEY };
+
+typedef struct { uint64_t *slots; uint32_t count, consecutive; } ta_property_order;
+
+typedef enum { TA_PROPERTY_INVALID, TA_PROPERTY_ABSENT, TA_PROPERTY_HIDDEN, TA_PROPERTY_ENUMERABLE } ta_own_attributes;
+
+typedef struct { bool read_only, permanent; } ta_property_flags;
+
 typedef struct { ta_binary64 receiver, name; } ta_property_query;
 
 
@@ -258,6 +266,7 @@ bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol
 uint32_t ta_function_target(const ta_tinyscript_invocation *state, double ref);
 bool ta_closure_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_string_iter_element(ta_tinyscript_invocation *state);
+bool ta_iterator_pair(ta_tinyscript_invocation *state, uint64_t key, uint64_t value);
 bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it);
 bool ta_iter_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, ta_binary64 element);
@@ -273,17 +282,6 @@ bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic);
 uint32_t ta_regex_word(const uint8_t *p);
 bool ta_argument_length(ta_tinyscript_invocation *state, bool checked);
-bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_own_source *source);
-ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot);
-bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary64 source);
-bool ta_object_spread(ta_tinyscript_invocation *state);
-bool ta_concat_item(ta_tinyscript_invocation *state);
-bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op);
-bool ta_visit_source_keys(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, uint32_t destination);
-bool ta_begin_values(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, bool tagged, bool truth);
-bool ta_collect_own_value(ta_tinyscript_invocation *state);
-bool ta_delete_property(ta_tinyscript_invocation *state, ta_property_query query, bool strict);
-bool ta_own_test(ta_tinyscript_invocation *state, unsigned method, ta_property_query query);
 bool ta_ascii_value(ta_tinyscript_invocation *state, ta_bytes ascii);
 bool ta_instance_method(ta_tinyscript_invocation *state);
 bool ta_ordinary_instance(ta_tinyscript_invocation *state);
@@ -425,6 +423,28 @@ bool ta_property_access_plan(ta_tinyscript_invocation *state, uint32_t intrinsic
 bool ta_vm_property_on(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual);
 bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_get_primitive_prototype(ta_tinyscript_invocation *state, uint8_t owner);
+
+/* own-property.c */
+bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_own_source *source);
+ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot);
+bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary64 source);
+bool ta_object_spread(ta_tinyscript_invocation *state);
+unsigned ta_own_group(const ta_key *key, uint32_t op);
+bool ta_concat_item(ta_tinyscript_invocation *state);
+bool ta_order_properties(ta_tinyscript_invocation *state, const ta_own_source *source, uint32_t op,
+                                ta_property_order *order);
+ta_map_pair ta_ordered_own_slot(const ta_own_source *source, const ta_property_order *order, uint32_t i);
+bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op);
+bool ta_start_own_driver(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t destination, uint32_t keys, uint32_t op);
+bool ta_visit_source_keys(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, uint32_t destination);
+bool ta_begin_values(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, bool tagged, bool truth);
+bool ta_begin_definitions(ta_tinyscript_invocation *state, ta_binary64 target, ta_binary64 descriptors, ta_binary64 result);
+bool ta_collect_own_value(ta_tinyscript_invocation *state);
+ta_own_attributes ta_own_attributes_of(const ta_tinyscript_invocation *state, ta_binary64 receiver, const ta_key *key, ta_property_flags *flags);
+bool ta_remove_own_record(ta_tinyscript_invocation *state, ta_record *record, const ta_key *key);
+bool ta_delete_own(ta_tinyscript_invocation *state, ta_binary64 receiver, const ta_key *key, bool *deleted);
+bool ta_delete_property(ta_tinyscript_invocation *state, ta_property_query query, bool strict);
+bool ta_own_test(ta_tinyscript_invocation *state, unsigned method, ta_property_query query);
 
 /* Small helpers the run loop and the built-ins inline. */
 
