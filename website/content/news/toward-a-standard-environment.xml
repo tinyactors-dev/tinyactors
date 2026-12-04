@@ -4,6 +4,8 @@
   <title>Toward a standard environment</title>
   <description>Tinyactors 0.6.0 embraces a standard runtime environment for statecharts, like a web browser is for web pages.</description>
   <purpose kind="news" for="tech-lead agent-platform workflow-tester"/>
+  <share src="../images/news/toward-a-standard-environment/1000041456.jpg" alt="Toward a standard environment"/>
+  <mood src="../images/news/toward-a-standard-environment/1000041477.jpg"/>
   <hero>
     <headline>Toward a standard environment</headline>
     <lede>The current version of Tinyactors is now 0.6.0 and it makes the <code>ecmascript</code> datamodel the default, regardless of the platform.</lede>
