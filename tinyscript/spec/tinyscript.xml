@@ -135,7 +135,7 @@
     <feature name="AsyncGeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncIterator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Atomics" area="built-in" global-type="object" status="planned">Build on shared memory with explicit scheduling and replay of interleavings. Blocking and wake ordering need a host scheduling contract.</feature>
-    <feature name="BigInt" area="built-in" global-type="function" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, division, remainder, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. The fixed-width asIntN and asUintN methods truncate after ToIndex and ToBigInt coercion. Invalid integer strings raise SyntaxError and BigInt division by zero raises RangeError. Signed shifts and bitwise operations work on arbitrary-width integers within the configured limb capacity. Exponentiation and user-defined conversion hooks remain open. Relational operators compare mixed Number, BigInt and string operands.</feature>
+    <feature name="BigInt" area="built-in" global-type="function" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, division, remainder, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. The fixed-width asIntN and asUintN methods truncate after ToIndex and ToBigInt coercion. Invalid primitive conversions throw TypeError, RangeError or SyntaxError as appropriate. Signed shifts and bitwise operations work on arbitrary-width integers within the configured limb capacity. Exponentiation and user-defined conversion hooks remain open. Relational operators compare mixed Number, BigInt and string operands.</feature>
     <feature name="BigInt64Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="BigUint64Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Boolean" area="built-in" global-type="function" status="partial">Boolean(value) performs truth conversion on executable values. Boxed Boolean objects and their prototypes remain open.</feature>
@@ -251,23 +251,23 @@
     <feature name="var" area="statements" status="partial">Simple function-scoped names are initialized to undefined at entry. Initializers execute in source order. Repeated declarations share a binding with parameters and function declarations. Classic and for-of loops keep one shared variable across iterations. Module var initializes once per realm. Script var and function declarations install shared global properties when that script is called. A repeated var declaration preserves the prior value. Script-level lexical declarations and destructuring remain in scope.</feature>
     <feature name="while" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="with" area="statements" status="excluded">Source modules are strict. Dynamic scope injection conflicts with statically resolved bindings.</feature>
-    <feature name="Addition" area="operators" status="partial">Converts built-in operands to primitives after evaluating both expressions. Concatenates strings or adds a pair of Numbers or BigInts. Mixing numeric kinds traps. User-defined conversion hooks remain in scope.</feature>
+    <feature name="Addition" area="operators" status="partial">Converts built-in operands to primitives after evaluating both expressions. Concatenates strings or adds a pair of Numbers or BigInts. Mixing numeric kinds throws TypeError. User-defined conversion hooks remain in scope.</feature>
     <feature name="Addition_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Array_initializer" area="operators" catalog="grammar/array_literals" status="partial">Nested literals, elisions and trailing commas are executable. Spread requires iterator dispatch.</feature>
     <feature name="Assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Bitwise_AND" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Bitwise_AND" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds throw TypeError. User-defined conversion hooks remain planned.</feature>
     <feature name="Bitwise_AND_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
-    <feature name="Bitwise_NOT" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
-    <feature name="Bitwise_OR" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Bitwise_NOT" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds throw TypeError. User-defined conversion hooks remain planned.</feature>
+    <feature name="Bitwise_OR" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds throw TypeError. User-defined conversion hooks remain planned.</feature>
     <feature name="Bitwise_OR_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
-    <feature name="Bitwise_XOR" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Bitwise_XOR" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds throw TypeError. User-defined conversion hooks remain planned.</feature>
     <feature name="Bitwise_XOR_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
     <feature name="Comma_operator" area="operators" catalog="operators/comma" status="planned">Outside the first executable profile.</feature>
     <feature name="Conditional_operator" area="operators" catalog="operators/conditional" evidence="tests/conditionals.js" status="partial">Conditional expressions evaluate the test once and execute the selected branch. Nested choices associate right. Matching branches retain their native representation. A mixed pair returns a tagged i64 word.</feature>
     <feature name="Decrement" area="operators" status="partial">Local and captured bindings support prefix and postfix forms. Postfix returns the previous numeric value, including BigInt and signed zero. Property references remain planned.</feature>
     <feature name="Destructuring" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Division" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
-    <feature name="Division_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
+    <feature name="Division" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero throws RangeError.</feature>
+    <feature name="Division_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero throws RangeError.</feature>
     <feature name="Equality" area="operators" status="partial">Abstract equality supports primitive coercion, exact mixed BigInt comparisons, object identity, and supported object-to-primitive conversions.</feature>
     <feature name="Exponentiation" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Exponentiation_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -277,7 +277,7 @@
     <feature name="Grouping" area="operators" status="partial">Parenthesized expressions in the scalar profile.</feature>
     <feature name="Increment" area="operators" status="partial">Local and captured bindings support prefix and postfix forms. Postfix returns the previous numeric value, including BigInt and signed zero. Property references remain planned.</feature>
     <feature name="Inequality" area="operators" status="partial">Abstract equality supports primitive coercion, exact mixed BigInt comparisons, object identity, and supported object-to-primitive conversions.</feature>
-    <feature name="Left_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Left_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds throw TypeError. User-defined conversion hooks remain planned.</feature>
     <feature name="Left_shift_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
     <feature name="Less_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Less_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -294,18 +294,18 @@
     <feature name="Operator_precedence" area="operators" status="partial">Supported unary, binary, logical, conditional and yield expressions preserve their ECMAScript precedence and associativity.</feature>
     <feature name="Optional_chaining" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Property_accessors" area="operators" status="partial">Dot and computed access read and write ordinary record data. Computed keys preserve symbol identity and normalize string and number spellings. Arrays retain their indexed and length behavior.</feature>
-    <feature name="Remainder" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
-    <feature name="Remainder_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
-    <feature name="Right_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Remainder" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero throws RangeError.</feature>
+    <feature name="Remainder_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero throws RangeError.</feature>
+    <feature name="Right_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds throw TypeError. User-defined conversion hooks remain planned.</feature>
     <feature name="Right_shift_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
     <feature name="Spread_syntax" area="operators" catalog="operators/spread" evidence="tests/object-spread.ts" status="partial">Object spread copies own enumerable data properties, including Symbols and virtual UTF-16 indices, into fresh own data properties. Array and argument spreads, and invoking accessors during object spread, remain in scope.</feature>
     <feature name="Strict_equality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Strict_inequality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Subtraction" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Subtraction_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Unary_negation" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Unary_plus" area="operators" status="partial">Converts Number, boolean and undefined to Number. Unary plus on BigInt is diagnosed during compilation.</feature>
-    <feature name="Unsigned_right_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
+    <feature name="Unary_negation" area="operators" status="partial">Applies ToNumeric, preserving BigInt and signed zero. Symbol throws TypeError.</feature>
+    <feature name="Unary_plus" area="operators" status="partial">Converts primitive operands to Number. BigInt and Symbol throw TypeError when evaluated.</feature>
+    <feature name="Unsigned_right_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds throw TypeError. User-defined conversion hooks remain planned.</feature>
     <feature name="Unsigned_right_shift_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
     <feature name="async_function" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="async_function*" area="operators" catalog="operators/async_generator_function" status="planned">Outside the first executable profile.</feature>
@@ -377,7 +377,7 @@
     <member path="Error.cause" status="partial" evidence="tests/errors.ts">Install a nonenumerable own property when the options record supplies cause. Inherited causes and explicitly undefined causes retain their values.</member>
     <member path="Error.message" status="partial" evidence="tests/errors.ts">Coerce a supplied message to a UTF-16 string. An omitted or undefined message uses the empty string inherited from the prototype.</member>
     <member path="Error.toString" status="partial" evidence="tests/errors.ts">Read name and message through the receiver and omit the separator when either string is empty.</member>
-    <member path="BigInt.asIntN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits and interpret them as a signed two’s-complement integer. Errors currently trap.</member>
+    <member path="BigInt.asIntN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits and interpret them as a signed two’s-complement integer. Invalid widths throw RangeError or TypeError.</member>
     <member path="BigInt.asUintN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits as an unsigned integer. A negative input can require storage proportional to the requested width.</member>
     <member path="JSON.stringify" status="partial" evidence="tests/json.ts">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Cycles and BigInts throw TypeError. Guest toJSON methods and callable replacers remain planned.</member>
     <member path="JSON.stringify.well_formed_stringify" status="implemented" evidence="tests/json.ts">Escape unpaired surrogates and preserve paired UTF-16 code units.</member>
@@ -980,6 +980,7 @@
     <intrinsic id="175" name="call_native_frame" type="counted-frame" extension="object"/>
     <intrinsic id="176" name="bounded_argument_length" type="bounded-list-length" extension="object"/>
     <intrinsic id="177" name="builtin_function" type="handle-to-value" extension="object"/>
+    <intrinsic id="178" name="value_negate" type="tagged-to-tagged" extension="arithmetic"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

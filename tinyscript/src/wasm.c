@@ -2930,6 +2930,17 @@ static bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrin
     return ta_map_put(state->symbols, &pair, &state->managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
+/* Invalid tagged handles are VM faults even when coercion would reject a
+ * valid JavaScript value of the same kind. */
+static bool ta_numeric_type_error(ta_tinyscript_invocation *state, ta_binary64 value, const char *reason)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    double scalar = ta_unpack_scalar(value);
+    if ((kind == TA_SYMBOL && !ta_read_symbol(state, scalar, &(ta_symbol){0})) ||
+        (kind == TA_BIGINT && !ta_bigint_at(state, scalar))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_language_error(state, TA_ERROR_TYPEERROR, reason);
+}
+
 static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_binary64 value = state->values[--state->value_count];
@@ -2947,6 +2958,8 @@ static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic
     }
     if (intrinsic == TA_INTRINSIC_VALUE_TO_BIGINT) {
         if (kind == TA_BIGINT) return ta_bigint_at(state, scalar) ? ta_push(state, scalar) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (kind == TA_VOID || kind == TA_NULL || kind == TA_SYMBOL)
+            return ta_numeric_type_error(state, value, "Cannot convert value to BigInt");
         if (kind != TA_NUMBER && kind != TA_BOOLEAN && kind != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_push(state, scalar)) return false;
         return ta_convert_bigint(state, kind == TA_STRING ? TA_INTRINSIC_BIGINT_FROM_STRING : TA_INTRINSIC_BIGINT_FROM_NUMBER);
@@ -2955,9 +2968,10 @@ static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic
         case TA_NULL: case TA_NUMBER: case TA_BOOLEAN: return ta_push(state, scalar);
         case TA_VOID: case TA_FUNCTION: case TA_NATIVE: case TA_OBJECT_TAG_TEXT: case TA_WEAK_REF: case TA_WEAK_MAP: case TA_WEAK_SET: case TA_SET: case TA_MAP: case TA_ITERATOR: case TA_ITER_RESULT: return ta_push(state, ta_binary64_nan());
         case TA_BIGINT:
-            if (intrinsic == TA_INTRINSIC_VALUE_NUMERIC_PLUS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (intrinsic == TA_INTRINSIC_VALUE_NUMERIC_PLUS) return ta_numeric_type_error(state, value, "Cannot convert BigInt to Number");
             if (!ta_push(state, scalar)) return false;
             return ta_convert_bigint(state, TA_INTRINSIC_BIGINT_TO_NUMBER);
+        case TA_SYMBOL: return ta_numeric_type_error(state, value, "Cannot convert Symbol to Number");
         case TA_STRING: {
             ta_string_view text;
             if (!ta_string_view_at(state, scalar, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -5211,17 +5225,28 @@ static bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result)
     ta_binary64 value = state->values[--state->value_count];
     ta_binary64 index = state->values[--state->value_count];
     if (!ta_to_numeric(state, &index)) return false;
-    if (ta_tag_kind(index.bits) != TA_NUMBER || index.number <= -1 || index.number > 9007199254740991.0)
-        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_tag_kind(index.bits) != TA_NUMBER)
+        return ta_numeric_type_error(state, index, "BigInt width must convert to Number");
+    if (index.number <= -1 || index.number > 9007199254740991.0)
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "BigInt width is outside the index range");
     uint64_t bits = index.number > 0 ? (uint64_t)index.number : 0;
     if (!ta_binary_primitive(state, &value, TA_HINT_NUMBER)) return false;
-    if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert Number to BigInt");
     if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_BIGINT)) return false;
     double handle = ta_pop(state);
     const ta_bigint *integer = ta_bigint_at(state, handle);
     if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     const ta_bigint *result = ta_bigint_narrow(&state->managed, integer, bits, signed_result);
     return result == integer ? ta_push(state, handle) : ta_managed_store(state, result);
+}
+
+static bool ta_value_negate(ta_tinyscript_invocation *state)
+{
+    ta_binary64 value = state->values[--state->value_count];
+    if (!ta_to_numeric(state, &value)) return false;
+    if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_push_slot(state, ta_pack_value(TA_NUMBER, -value.number));
+    if (!ta_push(state, ta_unpack_scalar(value)) || !ta_bigint_instruction(state, TA_INTRINSIC_BIGINT_NEGATE)) return false;
+    return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
 }
 
 static bool ta_value_update(ta_tinyscript_invocation *state)
@@ -5380,10 +5405,10 @@ static bool ta_value_bits(ta_tinyscript_invocation *state, ta_binary64 left, ta_
 {
     bool complement = opcode == TA_BITWISE_NOT;
     if (ta_tag_kind(left.bits) == TA_BIGINT) {
-        if (opcode == TA_OP_I32_SHR_U) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         const ta_bigint *a = ta_bigint_at(state, ta_unpack_scalar(left));
         const ta_bigint *b = complement ? a : ta_bigint_at(state, ta_unpack_scalar(right));
         if (!a || !b) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (opcode == TA_OP_I32_SHR_U) return ta_language_error(state, TA_ERROR_TYPEERROR, "BigInt has no unsigned right shift");
         const ta_bigint *result = ta_bigint_bits(&state->managed, a, b, opcode);
         if (result == a) return ta_push_slot(state, left);
         if (!ta_managed_store(state, result)) return false;
@@ -5400,18 +5425,19 @@ static bool ta_value_arithmetic(ta_tinyscript_invocation *state)
 {
     int32_t opcode = (int32_t)ta_pop(state);
     ta_binary64 right = state->values[--state->value_count], left = state->values[--state->value_count];
-    if (!ta_to_numeric(state, &left) || !ta_to_numeric(state, &right)) return false;
-    if (ta_tag_kind(left.bits) != ta_tag_kind(right.bits)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (opcode >= TA_OP_I32_AND && opcode <= TA_OP_I32_SHR_U)
-        return ta_value_bits(state, left, right, (uint8_t)opcode);
-    uint8_t operation;
+    bool bitwise = opcode >= TA_OP_I32_AND && opcode <= TA_OP_I32_SHR_U;
+    uint32_t operation = 0;
     switch (opcode) {
         case TA_OP_F64_SUB: operation = TA_INTRINSIC_BIGINT_SUBTRACT; break;
         case TA_OP_F64_MUL: operation = TA_INTRINSIC_BIGINT_MULTIPLY; break;
         case TA_OP_F64_DIV: operation = TA_INTRINSIC_BIGINT_DIVIDE; break;
         case TA_NUMERIC_REMAINDER: operation = TA_INTRINSIC_BIGINT_REMAINDER; break;
-        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        default: if (!bitwise) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
+    if (!ta_to_numeric(state, &left) || !ta_to_numeric(state, &right)) return false;
+    if (ta_tag_kind(left.bits) != ta_tag_kind(right.bits))
+        return ta_numeric_type_error(state, ta_tag_kind(left.bits) == TA_BIGINT ? left : right, "Cannot mix BigInt and Number");
+    if (bitwise) return ta_value_bits(state, left, right, (uint8_t)opcode);
     if (ta_tag_kind(left.bits) == TA_BIGINT) {
         if (!ta_push(state, ta_unpack_scalar(left)) || !ta_push(state, ta_unpack_scalar(right)) ||
             !ta_bigint_instruction(state, operation)) return false;
@@ -5432,13 +5458,14 @@ static bool ta_value_add(ta_tinyscript_invocation *state)
     ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
     if (!ta_binary_primitive(state, &a, TA_HINT_DEFAULT) || !ta_binary_primitive(state, &b, TA_HINT_DEFAULT)) return false;
     uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits), kind;
-    if (left == TA_SYMBOL || right == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (left == TA_SYMBOL || right == TA_SYMBOL)
+        return ta_numeric_type_error(state, left == TA_SYMBOL ? a : b, "Cannot add a Symbol");
     if (left == TA_STRING || right == TA_STRING) {
         if (!ta_value_string(state, a) || !ta_value_string(state, b) ||
             !ta_string_operation(state, TA_INTRINSIC_STRING_CONCAT)) return false;
         kind = TA_STRING;
     } else if (left == TA_BIGINT || right == TA_BIGINT) {
-        if (left != right) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (left != right) return ta_numeric_type_error(state, left == TA_BIGINT ? a : b, "Cannot mix BigInt and Number");
         if (!ta_push(state, ta_unpack_scalar(a)) || !ta_push(state, ta_unpack_scalar(b)) ||
             !ta_bigint_instruction(state, TA_INTRINSIC_BIGINT_ADD)) return false;
         kind = TA_BIGINT;
@@ -6261,6 +6288,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     ta_binary64 operand = invocation->values[--invocation->value_count];
                     return ta_to_numeric(invocation, &operand) && ta_value_bits(invocation, operand, operand, TA_BITWISE_NOT);
                 }
+                if (intrinsic == TA_INTRINSIC_VALUE_NEGATE) return ta_value_negate(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_UPDATE) return ta_value_update(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_RELATIONAL) return ta_value_relational(invocation);
                 if (intrinsic == TA_INTRINSIC_BIGINT_AS_INT_N || intrinsic == TA_INTRINSIC_BIGINT_AS_UINT_N)
