@@ -7,6 +7,7 @@
 
 # ast-grep's JSON output names a finding's rule `ruleId`.
 ruleId         mise/lib/build_scripts.rb                                 # ast-grep scan --json field
+ruleId         mise/tasks/upgrade                                        # ast-grep scan --json field
 
 # The Chrome DevTools Protocol names a target and a session `targetId` and
 # `sessionId`; the torture dashboard's layout test speaks it.
