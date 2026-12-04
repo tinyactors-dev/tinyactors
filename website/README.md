@@ -253,7 +253,10 @@ A page says what it is for after its description:
 ```
 
 `kind` is one of `pitch`, `tutorial`, `how-to`, `reference`,
-`explanation`; `for` lists the page's audiences, the main one first; a
+`explanation` and `news` (a post under `/news/` with its `published`
+date: every post is news and only a post is, and news alone keeps no
+limits on the words of a heading or the sentences of a paragraph, since
+people write it); `for` lists the page's audiences, the main one first; a
 purpose's `answers` names needs the whole page answers, a section's those
 its text answers, and a section's own `kind` is given only where it
 differs from the page's. The schema checks the shapes; the build stops at
@@ -289,8 +292,11 @@ links of the page it is given and knows no audience of its own.
   (the reader is deciding whether to adopt the idea: a claim, a
   demonstration that runs, proof with its source, a next step),
   `tutorial` (learning by doing), `how-to` (reaching a goal), `reference`
-  (looking up facts) or `explanation` (understanding why); the last four
-  are Diátaxis's.
+  (looking up facts), `explanation` (understanding why) or `news` (a
+  dated post the maintainers wrote by hand: what changed, why it matters,
+  where to check it); `tutorial` to `explanation` are Diátaxis's. People
+  write news, and its voice sets no counts of words or sentences: a tool
+  holds a news page's prose to none.
 - `<link rel="audience">`, one or more, each names an audience file, in
   order: the first is the page's main audience. `audience` is not one of
   HTML's registered link types; HTML lets a page use other `rel` values,

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- News has no length limits, but a claim still has its source. expect: cvc-complex-type.2.4: the content of element 'claim' is incomplete; expected 'p' or 'source' -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="news-t" path="/news/t/"><title>T</title><description>A test post.</description><purpose kind="news" for="a"/><hero><headline>T</headline><lede>Lede.</lede><author src="../images/dhamidi.jpg" href="https://github.com/dhamidi">Dario Hamidi</author><published>2026-12-04</published></hero><section id="s"><heading>S</heading><claims><claim><statement>A claim</statement><p>Text.</p></claim></claims></section></page>

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- News is a page's kind, never a section's. expect: cvc-assertion: element 'Q{https://www.tinyactors.dev/ns/site}page' breaks the assertion '(: news is a page's kind, never a section's :) -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="t" path="/t/"><title>T</title><description>A test page.</description><purpose kind="pitch" for="a"/><hero><headline>T</headline><lede>Lede.</lede></hero><section id="s" kind="news"><heading>S</heading><p>Text.</p></section></page>

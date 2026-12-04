@@ -29,7 +29,7 @@
     <xs:annotation><xs:documentation>
       One way of writing. `id` names it on its site; `kinds` are the kinds
       of page written in it (pitch, tutorial, how-to, reference,
-      explanation). `name` is what it is called, `description` what it is
+      explanation, news). `name` is what it is called, `description` what it is
       for. Then its rules, in order, one line each, with an `id` unique
       within the voice.
     </xs:documentation></xs:annotation>
@@ -96,6 +96,7 @@
       <xs:enumeration value="how-to"/>
       <xs:enumeration value="reference"/>
       <xs:enumeration value="explanation"/>
+      <xs:enumeration value="news"/>
     </xs:restriction>
   </xs:simpleType>
 

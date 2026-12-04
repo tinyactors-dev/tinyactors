@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- News has no length limits, but never says formal verification. expect: cvc-assertion: element 'Q{https://www.tinyactors.dev/ns/site}page' breaks the assertion '(: never 'formal verification' -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="news-t" path="/news/t/"><title>T</title><description>A test post.</description><purpose kind="news" for="a"/><hero><headline>T</headline><lede>Lede.</lede><author src="../images/dhamidi.jpg" href="https://github.com/dhamidi">Dario Hamidi</author><published>2026-12-04</published></hero><section id="s"><heading>S</heading><passage>We added formal verification.</passage></section></page>

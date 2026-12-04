@@ -41,7 +41,7 @@ other change.
 <page xmlns="https://www.tinyactors.dev/ns/site" id="news-NAME" path="/news/NAME/">
   <title>…</title>
   <description>…</description>
-  <purpose kind="explanation" for="tech-lead agent-platform workflow-tester"/>
+  <purpose kind="news" for="tech-lead agent-platform workflow-tester"/>
   <share src="../images/news/NAME/IMAGE.png"/>          <!-- optional -->
   <hero>
     <headline>…</headline>
@@ -51,7 +51,7 @@ other change.
   </hero>
   <section id="…">
     <heading>…</heading>
-    <!-- blocks: passage (or p), code, image, list -->
+    <!-- blocks: passage, code, image, list -->
   </section>
   <!-- more sections -->
 </page>
@@ -86,10 +86,12 @@ on the share card. No markup. Required: a note without one is refused.
 
 ### `<purpose>`
 
-`kind` is front matter `kind`: `explanation` (the default) or `how-to`.
+`kind` is always `news`: every post is of kind news, and only a post
+(a page with a `published` date under `/news/`) may be; the schema
+refuses either the other way. A note has no `kind` in its front matter
+(the converter ignores one an older note still has).
 `for` is always `tech-lead agent-platform workflow-tester` (audience ids
-of `content/site.xml`; the build stops at one it does not define). The
-kind decides the paragraph element (below).
+of `content/site.xml`; the build stops at one it does not define).
 
 ### `<share>` (optional)
 
@@ -107,13 +109,14 @@ cards show uncropped.
 
 | Child | From | Limits |
 |---|---|---|
-| `<headline>` | front matter `title` again | the type `title`: 1 to 8 words (words are what spaces separate), no `.` at the end; inline `<em>` and `<code>` only |
+| `<headline>` | front matter `title` again | the type `heading`: not empty, no `.` at the end, any number of words; inline `<em>` and `<code>` only |
 | `<lede>` | the body's first paragraph, before the first `##` | inline text (below), no sentence limits; required. Anything else before the first `##` (a second paragraph, code, an image, a list) is refused. |
 | `<author>` | the writer, below | |
 | `<published>` | the day of the first publish | `xs:date`, `YYYY-MM-DD`; kept when the post is published again |
 
-A post's headline is its title, so a title over 8 words, or ending in a
-period, is refused by the schema.
+A post's headline is its title, so a title ending in a period is
+refused by the schema. News has no word limit on it: the other kinds'
+1 to 8 words are for generated copy, and people write news.
 
 ### `<author>`
 
@@ -148,7 +151,7 @@ Each `##` heading starts a section, which runs to the next `##`.
 | | |
 |---|---|
 | `id` | the heading's slug (below), an `xs:ID`, unique in the page; the section's anchor (`/news/NAME/#id`). Once the post is published, a section keeps its id when its heading changes (the converter keeps the ids of the published revision, matched by position, or a front matter map; ADR 0023). |
-| `<heading>` | the heading's text: the type `title`, 1 to 8 words, no `.` at the end, inline `<em>` and `<code>` only (no link, no `<strong>`) |
+| `<heading>` | the heading's text: the type `heading`, not empty, no `.` at the end, any number of words, inline `<em>` and `<code>` only (no link, no `<strong>`) |
 | blocks | at least one, in the order of the Markdown |
 
 The slug: the heading's text without markup, lowercased; every run of
@@ -164,23 +167,17 @@ No other attributes: a post's section has no `kind`, `answers` or
 
 | Markdown | XML |
 |---|---|
-| a paragraph | `<passage>` on an `explanation` post, `<p>` on a `how-to` post |
+| a paragraph | `<passage>` |
 | a fenced code block | `<code language="…"><![CDATA[…]]></code>` |
 | an image alone in its paragraph | `<image src alt>`, with `<caption>` from its title |
 | a list (`-`, `*`, `1.`) | `<list>` of `<item><text>` (`ordered="true"` for `1.`) |
 
-**Paragraphs.** The schema counts a sentence as the text up to `.`,
-`?` or `!` followed by a space, and a word as what spaces separate,
-inline code included (so "e.g. " ends a sentence, and `foo bar` in
-backticks is two words):
-
-| Element | Kind | Sentences | Words a sentence |
-|---|---|---|---|
-| `<passage>` | `explanation` (and `tutorial`) only: the schema refuses a passage on any other kind | 1 to 5 | at most 32 |
-| `<p>` | any | 1 to 3 | at most 30 |
-
-A paragraph over its limits is refused by the schema; the converter
-reports the line. Line breaks inside a Markdown paragraph are spaces.
+**Paragraphs.** Every paragraph of a post is a `<passage>`, the
+element of prose read at length. On a news page it has no limits: any
+number of sentences, of any length (on the other kinds of page the
+schema holds a passage to five sentences of at most 32 words, and a
+`<p>` to three of at most 30). A passage must not be empty. Line breaks
+inside a Markdown paragraph are spaces.
 
 **Code.** `language` is one of the schema's: `xml`, `scxml`,
 `javascript`, `typescript`, `python`, `c`, `shell`, `yaml`, `toml`,
@@ -251,9 +248,9 @@ Markdown.
 
 | Check | Where | Message, roughly |
 |---|---|---|
-| headline, heading: 1 to 8 words, no final period | schema, type `title` | `cvc-assertion … (: one to eight words :)` |
-| passage: at most 5 sentences of 32 words; p: 3 of 30 | schema, `passage`, `paragraph` | `cvc-assertion … (: at most five sentences :)` |
-| a passage only on an explanation (or tutorial) | schema, `page` | `(: a passage is the explanation or the tutorial voice` |
+| a post is of kind `news`, and only a post is | schema, `page` | `(: a post is news`, `(: only a post is news` |
+| headline, heading: not empty, no final period (no word limit in news) | schema, type `heading` | `normalize-space(.) != ''`, `(: no period at the end :)` |
+| a passage only on an explanation, tutorial or news page (no length limits in news) | schema, `page` | `(: a passage is the explanation, the tutorial or the news voice` |
 | the words "formal verification" anywhere | schema, `page` | `(: never 'formal verification'` |
 | description: ends a sentence, at most 200 characters | schema, `sentence` | `cvc-pattern-valid`, `cvc-maxLength-valid` |
 | a date is `YYYY-MM-DD`; a post has an author | schema, `published`, `hero` | `cvc-datatype-valid`, `(: a post names who wrote it :)` |
@@ -275,13 +272,14 @@ link the source of a number in the sentence that gives it.
 ## The example's Markdown
 
 `test/news/hibernating-carts.xml` is this note, written by
-`dhamidi`, first published on 2026-12-04:
+`dhamidi`, first published on 2026-12-04. Its last section's first
+paragraph is one sentence of 68 words, which no other kind of page
+allows:
 
 ````markdown
 ---
 title: Shopping carts that sleep between clicks
 description: "A shop keeps a cart actor per visitor and hibernates the idle ones into SQLite: what that costs, and what we would change."
-kind: explanation
 share_image: memory-by-population.png
 ---
 
@@ -315,7 +313,7 @@ A hibernated cart holds no memory in the process: its blob is a row in SQLite. T
 
 ## What we would *change*
 
-We would load a cart before its visitor clicks, from the page view that precedes the click. The [decision record](https://github.com/tinyactors-dev/tinyactors/blob/main/docs/adr/0023-news-published-from-obsidian.md) says how this post was published.
+We would load a cart before its visitor clicks, from the page view that precedes the click, because most visitors who open a product page come back to their cart within a minute or two, and a cart that is already in memory when they do answers their first click without a read from the store, which is the one wait a visitor of the shop could notice. The [decision record](https://github.com/tinyactors-dev/tinyactors/blob/main/docs/adr/0023-news-published-from-obsidian.md) says how this post was published.
 
 1. Watch the page views.
 2. Wake the cart with `host.wake`.

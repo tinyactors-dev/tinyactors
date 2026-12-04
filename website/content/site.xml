@@ -129,6 +129,18 @@
       <rule id="history">Tell how the reader's system got where it is as a sequence of reasonable steps, then what it costs; say what the design does not fix.</rule>
       <rule id="order">Terms are introduced before they are used, and each section ends where the next one's question starts.</rule>
     </voice>
+    <voice id="news" kinds="news">
+      <name>News</name>
+      <description>A post the maintainers write by hand: what changed or what they learned, why it matters to the reader, and where to check it. People write it, so this voice sets no length for a heading, a paragraph or a sentence.</description>
+      <rule id="changed">Say early what changed, shipped or was learned, concretely: the release, the feature, the measurement or the decision, with its version or date.</rule>
+      <rule id="matters">Say why it matters to the reader: what they can do now that they could not, what it costs them, what to change when they upgrade.</rule>
+      <rule id="sources">Every number, claim and comparison links its source, something a reader can open: a commit, a release, a decision record, a measurement; a claim block has its source.</rule>
+      <rule id="facts">Never state a claim, number or capability the sources do not; say what is not done yet, and what the change does not fix.</rule>
+      <rule id="length">No counts of words or sentences: a heading, a paragraph or a sentence is as long as its writer needs. The other voices' limits are for generated copy, not for people.</rule>
+      <rule id="address">The writers say "I" or "we", as it happened; the reader is "you".</rule>
+      <rule id="terms">Name SCXML and actor terms exactly (state, event, transition, actor, host). The product name is lowercase: tinyactors. Never write "formal verification".</rule>
+      <rule id="examples">Examples are things people build: an order, a payment, a subscription, a chat session; never a door, a light switch or a traffic light.</rule>
+    </voice>
     <voice id="dario" role="alternate" kinds="explanation how-to tutorial reference">
       <name>Dario</name>
       <description>A first-person account of figuring something out, with enough detail for the reader to follow the reasoning or try the thing themselves.</description>

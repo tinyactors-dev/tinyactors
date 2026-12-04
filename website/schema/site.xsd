@@ -211,6 +211,11 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:assert test="(: a claim's statement is one to eight words :) every $t in .//statement satisfies count(tokenize(normalize-space($t), ' ')) le 8"/>
+      <xs:assert test="(: at most three sentences in a paragraph :) every $p in .//p satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;')) le 3"/>
+      <xs:assert test="(: at most 30 words a sentence of a paragraph :) every $p in .//p satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 30)"/>
+      <xs:assert test="(: at most five sentences in a passage :) every $p in .//passage satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;')) le 5"/>
+      <xs:assert test="(: at most 32 words a sentence of a passage :) every $p in .//passage satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 32)"/>
     </xs:complexType>
   </xs:element>
 
@@ -268,7 +273,7 @@
       <xs:sequence>
         <xs:element ref="voice" maxOccurs="unbounded"/>
       </xs:sequence>
-      <xs:assert test="(: every kind of page has exactly one default voice :) every $k in ('pitch', 'tutorial', 'how-to', 'reference', 'explanation') satisfies count(voice[not(@role = 'alternate')][tokenize(@kinds) = $k]) eq 1"/>
+      <xs:assert test="(: every kind of page has exactly one default voice :) every $k in ('pitch', 'tutorial', 'how-to', 'reference', 'explanation', 'news') satisfies count(voice[not(@role = 'alternate')][tokenize(@kinds) = $k]) eq 1"/>
     </xs:complexType>
   </xs:element>
 
@@ -293,7 +298,7 @@
             <xs:simpleType>
               <xs:restriction base="xs:token">
                 <xs:enumeration value="pitch"/><xs:enumeration value="tutorial"/><xs:enumeration value="how-to"/>
-                <xs:enumeration value="reference"/><xs:enumeration value="explanation"/>
+                <xs:enumeration value="reference"/><xs:enumeration value="explanation"/><xs:enumeration value="news"/>
               </xs:restriction>
             </xs:simpleType>
           </xs:list>
@@ -363,6 +368,11 @@
       `how-to`: reach a goal they already have; the steps to it.
       `reference`: look up a fact; complete and terse.
       `explanation`: understand why; the reasons and the trade.
+      `news`: a post the maintainers wrote by hand, under /news/ with its
+      date: what changed, why it matters, where to check it. People write
+      it, so the length limits of the other kinds (words a heading,
+      sentences a paragraph, words a sentence) do not apply to it; every
+      other rule does. Only a post is news, and every post is.
     </xs:documentation></xs:annotation>
     <xs:restriction base="xs:token">
       <xs:enumeration value="pitch"/>
@@ -370,6 +380,7 @@
       <xs:enumeration value="how-to"/>
       <xs:enumeration value="reference"/>
       <xs:enumeration value="explanation"/>
+      <xs:enumeration value="news"/>
     </xs:restriction>
   </xs:simpleType>
 
@@ -528,7 +539,21 @@
         <xs:annotation><xs:documentation>A page for direct review, omitted from public indexes.</xs:documentation></xs:annotation>
       </xs:attribute>
       <xs:assert test="(: never 'formal verification': there is no model checker :) not(contains(lower-case(normalize-space(.)), 'formal verification'))"/>
-      <xs:assert test="(: a passage is the explanation or the tutorial voice, for explanation and tutorial pages only :) not(.//passage) or purpose/@kind = ('explanation', 'tutorial')"/>
+      <xs:assert test="(: a passage is the explanation, the tutorial or the news voice, for explanation, tutorial and news pages only :) not(.//passage) or purpose/@kind = ('explanation', 'tutorial', 'news')"/>
+      <xs:assert test="(: a post is news: a page with a published date under /news/ is of kind news :) not(hero/published and starts-with(@path, '/news/')) or purpose/@kind = 'news'"/>
+      <xs:assert test="(: only a post is news: a page of kind news has a published date under /news/ :) not(purpose/@kind = 'news') or (exists(hero/published) and starts-with(@path, '/news/'))"/>
+      <xs:assert test="(: news is a page's kind, never a section's :) not(section/@kind = 'news')"/>
+      <!-- The length limits of headlines, headings, statements, paragraphs
+           and passages: the voices' rules for copy (content/site.xml, the
+           reference voice's "headings", "rhythm" and "paragraphs"), which
+           news, written by people, does not keep. A sentence ends at ".",
+           "?" or "!" followed by a space; words are what spaces separate,
+           code included. -->
+      <xs:assert test="(: a headline, a heading or a claim's statement is one to eight words, but in news :) purpose/@kind = 'news' or (every $t in (.//headline, .//heading, .//statement) satisfies count(tokenize(normalize-space($t), ' ')) le 8)"/>
+      <xs:assert test="(: at most three sentences in a paragraph, but in news :) purpose/@kind = 'news' or (every $p in .//p satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;')) le 3)"/>
+      <xs:assert test="(: at most 30 words a sentence of a paragraph, but in news :) purpose/@kind = 'news' or (every $p in .//p satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 30))"/>
+      <xs:assert test="(: at most five sentences in a passage, but in news :) purpose/@kind = 'news' or (every $p in .//passage satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;')) le 5)"/>
+      <xs:assert test="(: at most 32 words a sentence of a passage, but in news :) purpose/@kind = 'news' or (every $p in .//passage satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 32))"/>
       <xs:assert test="(: a problem opens a section of an explanation page, right under its heading :) not(.//problem) or (purpose/@kind = 'explanation' and (every $p in .//problem satisfies $p/preceding-sibling::*[1][self::heading]))"/>
       <xs:assert test="(: every page but the 404 declares its purpose :) exists(purpose) or @path = '/404'"/>
       <xs:assert test="(: a section's kind differs from its page's :) every $kind in section/@kind satisfies $kind != string(purpose/@kind)"/>
@@ -563,7 +588,7 @@
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
-        <xs:element name="headline" type="title"/>
+        <xs:element name="headline" type="heading"/>
         <xs:element name="lede" type="inline"/>
         <xs:element ref="stats" minOccurs="0"/>
         <xs:element ref="author" minOccurs="0"/>
@@ -602,7 +627,7 @@
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
-        <xs:element name="headline" type="title"/>
+        <xs:element name="headline" type="heading"/>
         <xs:element ref="versions" minOccurs="0"/>
         <xs:group ref="blocks" maxOccurs="unbounded"/>
       </xs:sequence>
@@ -740,7 +765,7 @@
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
-        <xs:element name="heading" type="title"/>
+        <xs:element name="heading" type="heading"/>
         <xs:group ref="blocks" maxOccurs="unbounded"/>
       </xs:sequence>
       <xs:attribute name="id" type="xs:ID" use="required"/>
@@ -765,7 +790,7 @@
 
   <xs:group name="blocks">
     <xs:choice>
-      <xs:element name="p" type="paragraph"/>
+      <xs:element name="p" type="prose"/>
       <xs:element name="passage" type="passage"/>
       <xs:element name="problem" type="problem"/>
       <xs:element ref="list"/>
@@ -1150,8 +1175,8 @@
         <xs:element name="claim" maxOccurs="unbounded">
           <xs:complexType>
             <xs:sequence>
-              <xs:element name="statement" type="title"/>
-              <xs:element name="p" type="paragraph" maxOccurs="unbounded"/>
+              <xs:element name="statement" type="heading"/>
+              <xs:element name="p" type="prose" maxOccurs="unbounded"/>
               <xs:element name="source" type="source" maxOccurs="unbounded"/>
             </xs:sequence>
           </xs:complexType>
@@ -1381,7 +1406,7 @@
 
   <xs:complexType name="paragraph" mixed="true">
     <xs:annotation><xs:documentation>
-      A paragraph of a section: one to three sentences, each at most 30 words
+      A feature's text or a command's summary: one to three sentences, each at most 30 words
       (the reference voice's "rhythm" and "paragraphs" rules, content/site.xml).
       A sentence ends at ".", "?" or "!" followed by a space; words are what
       spaces separate, code included. Write more as another paragraph, or
@@ -1395,21 +1420,31 @@
     </xs:complexContent>
   </xs:complexType>
 
-  <xs:complexType name="passage" mixed="true">
+  <xs:complexType name="prose" mixed="true">
     <xs:annotation><xs:documentation>
-      A paragraph in the explanation voice or the tutorial voice
-      (website/AGENTS.md): the prose of an explanation page that a reader
-      follows from start to end, as a chapter of a book, or of a tutorial
-      step that says what you do, what you see and why. Up to five
-      sentences, each at most 32 words, with the same sentence rules as a
-      paragraph. Only explanation and tutorial pages have them (the page's
-      assertion).
+      A paragraph of a section or of a claim: one to three sentences, each
+      at most 30 words, with the sentence rules of `paragraph`. The page
+      checks the limits (its assertions), since a news page, written by
+      people, has none: there a paragraph is as long as its writer needs.
     </xs:documentation></xs:annotation>
     <xs:complexContent>
-      <xs:extension base="inline">
-        <xs:assert test="(: at most five sentences :) count(tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#10;'), '&#10;')) le 5"/>
-        <xs:assert test="(: at most 32 words a sentence :) every $sentence in tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 32"/>
-      </xs:extension>
+      <xs:extension base="inline"/>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="passage" mixed="true">
+    <xs:annotation><xs:documentation>
+      A paragraph in the explanation, tutorial or news voice
+      (website/AGENTS.md): the prose of an explanation page that a reader
+      follows from start to end, as a chapter of a book, of a tutorial
+      step that says what you do, what you see and why, or of a post. Up
+      to five sentences, each at most 32 words, with the same sentence
+      rules as a paragraph, but in news, which has no limits. Only
+      explanation, tutorial and news pages have them; the page checks both
+      (its assertions).
+    </xs:documentation></xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="inline"/>
     </xs:complexContent>
   </xs:complexType>
 
@@ -1431,16 +1466,29 @@
     </xs:complexContent>
   </xs:complexType>
 
-  <xs:complexType name="title" mixed="true">
+  <xs:complexType name="heading" mixed="true">
     <xs:annotation><xs:documentation>
-      A headline, a section's heading or a claim's statement: one to eight
-      words, in sentence case, with no period at the end ("Build a team
-      chat"). A question keeps its question mark.
+      A headline, a section's heading or a claim's statement: words in
+      sentence case, never empty, with no period at the end ("Build a team
+      chat"). A question keeps its question mark. One to eight words, which
+      the page checks (its assertions), but in news, written by people.
     </xs:documentation></xs:annotation>
     <xs:complexContent>
       <xs:extension base="emphasis">
-        <xs:assert test="(: one to eight words :) count(tokenize(normalize-space(.), ' ')) le 8"/>
         <xs:assert test="(: no period at the end :) not(ends-with(normalize-space(.), '.'))"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="title" mixed="true">
+    <xs:annotation><xs:documentation>
+      A heading's text that is one to eight words wherever it stands: an
+      app's or a feature's name, a namespace's title, the words of the
+      API and command pages.
+    </xs:documentation></xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="heading">
+        <xs:assert test="(: one to eight words :) count(tokenize(normalize-space(.), ' ')) le 8"/>
       </xs:extension>
     </xs:complexContent>
   </xs:complexType>

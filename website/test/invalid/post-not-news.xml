@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A post, a page with a published date under /news/, is of kind news. expect: cvc-assertion: element 'Q{https://www.tinyactors.dev/ns/site}page' breaks the assertion '(: a post is news: a page with a published date under /news/ -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="news-t" path="/news/t/"><title>T</title><description>A test post.</description><purpose kind="explanation" for="a"/><hero><headline>T</headline><lede>Lede.</lede><author src="../images/dhamidi.jpg" href="https://github.com/dhamidi">Dario Hamidi</author><published>2026-12-04</published></hero><section id="s"><heading>S</heading><passage>Text.</passage></section></page>

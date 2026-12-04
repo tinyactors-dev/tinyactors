@@ -54,8 +54,9 @@ rules.
     words that vary in length, a number with its conditions, a negative
     only against the reader's current tool or belief, no rhetorical
     question. The schema refuses a heading or a paragraph outside its
-    limits (the types `title` and `paragraph`: one to three sentences of
-    at most 30 words), and any text that says "formal verification".
+    limits (the page's assertions and the types `title` and `paragraph`:
+    one to three sentences of at most 30 words), but in news, and any
+    text that says "formal verification".
   - **Pitch** (`pitch`): a problem the reader has had before the answer,
     the enemy named (logic spread across services with no owner), proof
     under every claim, comparisons that give both sides real entries.
@@ -69,6 +70,12 @@ rules.
     dive"): `<passage>` blocks (the schema's `passage` type), each
     section opened by a `<problem>`, never a rhetorical question; "we"
     for what the maintainers decided or measured.
+  - **News** (`news`; the maintainer, 2026-12-04: "The limits are for
+    LLMs, not humans"): a post written by people, so no counts of words
+    or sentences; its rules are about substance (what changed, why it
+    matters to the reader, a source for every claim). The schema drops
+    the length limits on a news page only; a heading still has words, a
+    claim its source, and "formal verification" stays refused.
 - **Review changed copy with fresh eyes.** Follow step 7 of the
   copywriting skill. `mise run copy:read` is an optional way to get a
   Gemini review when the maintainer authorizes sharing the copy with
@@ -113,11 +120,13 @@ rules.
 
 - **Every page declares its purpose** (`<purpose kind for>` after its
   description; only the 404 has none): its kind and its audiences, the
-  main audience first. The five kinds: `pitch` (deciding whether to adopt
+  main audience first. The six kinds: `pitch` (deciding whether to adopt
   the idea: a claim, a demonstration that runs, proof with its source, a
   next step), `tutorial` (learning by doing), `how-to` (reaching a goal),
-  `reference` (looking up facts), `explanation` (understanding why).
-  The guides are `how-to`, the changelog `reference`.
+  `reference` (looking up facts), `explanation` (understanding why),
+  `news` (a post under `/news/` with its `published` date: every post
+  is news, and only a post). The guides are `how-to`, the changelog
+  `reference`.
 - **Audiences live in `site.xml` only**, each need one line with a short,
   stable id: change the text freely, keep the id. A new need is a new id.
 - **Mark only the answers a section's text gives** (`answers`), and a
