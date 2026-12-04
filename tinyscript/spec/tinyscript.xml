@@ -1855,7 +1855,20 @@
     </phase>
 
     <phase id="p2" title="The everyday surface, in census order">
-      <packet id="p2-bindings" status="todo" after="p1-split p0-census" gates="g-test262 g-instructions" decisions="d-strict">
+      <packet id="p2-type-imports" status="todo" after="p1-split p0-census" gates="g-test262">
+        <title>Type-only imports and declarations erased</title>
+        <covers feature="TypeScript:Type-only imports and declarations"/>
+        <covers case="modules-and-dynamic-code"/>
+        <now>The census finds type-only imports and declarations in 56 % of files, and the compiler refuses them.</now>
+        <then>import type, export type, inline type specifiers, declare statements and type-only re-exports are erased, as TypeScript's erasable syntax defines them; an import whose bindings are all types loads no module.</then>
+        <work>
+          <step>Erase the type-only forms in the compiler, keeping module evaluation order for the imports that remain.</step>
+        </work>
+        <done-when>
+          <check kind="test">A TypeScript file with each type-only form compiles and runs, and a module imported only for types is not evaluated.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-bindings" status="todo" after="p2-type-imports" gates="g-test262 g-instructions" decisions="d-strict">
         <title>Destructuring, spread, rest and default values</title>
         <covers feature="operators:Destructuring"/>
         <covers feature="operators:Spread_syntax"/>
@@ -1881,6 +1894,7 @@
         <covers feature="built-in:AsyncFunction"/>
         <covers feature="statements:async_function"/>
         <covers feature="operators:await"/>
+        <covers feature="statements:for-await...of"/>
         <covers case="async-and-jobs"/>
         <now>async functions are refused and Promise is absent.</now>
         <then>Promise with every static and prototype method, async functions and arrows, await in every position, thenable assimilation and a job queue the host drives: an invocation runs jobs until the queue is empty or it waits for a host reply, and a session keeps pending jobs across events.</then>
@@ -1994,9 +2008,10 @@
       </packet>
       <packet id="p2-web-platform" status="todo" after="p1-heap-api" gates="g-instructions g-corpus" decisions="d-web-platform">
         <title>The pure web-platform APIs as built-ins</title>
+        <covers feature="built-in:Uint8Array"/>
         <covers case="realm-and-host-policies"/>
         <now>None of them exists.</now>
-        <then>URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, structuredClone, AbortController, AbortSignal, Headers, and Request and Response as values are built-ins with feature entries of their own. fetch and timers are host capabilities over tinyscript:host.</then>
+        <then>Uint8Array (which the encoders and the census need before the other typed arrays), URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, structuredClone, AbortController, AbortSignal, Headers, and Request and Response as values are built-ins with feature entries of their own. fetch and timers are host capabilities over tinyscript:host.</then>
         <work>
           <step>Add the web-platform area to the features, with their sources.</step>
           <step>Implement URL with IDNA mapping tables generated from the pinned Unicode data.</step>
@@ -2011,6 +2026,7 @@
         <covers feature="built-in:eval"/>
         <covers feature="built-in:Function"/>
         <covers feature="language:dynamic import"/>
+        <covers feature="operators:import.meta"/>
         <covers case="modules-and-dynamic-code"/>
         <now>eval is planned; the compiler cannot be reached from guest code.</now>
         <then>Direct and indirect eval in strict mode, new Function, dynamic import through the resolver, and a tinyscript:compiler module that compiles source and returns ESTree syntax trees, diagnostics, declarations and imports.</then>

@@ -461,6 +461,7 @@ the plan, so update both in one commit):
 | p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
 | p1-errors | todo | An uncaught exception says what and where |
 | p1-runtime-compiler | todo | The compiler callable inside an invocation |
+| p2-type-imports | todo | Type-only imports and declarations erased |
 | p2-bindings | todo | Destructuring, spread, rest and default values |
 | p2-async | todo | Promises, async functions and the job queue |
 | p2-strings | todo | Strings and templates complete |
