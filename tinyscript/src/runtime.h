@@ -223,7 +223,9 @@ struct ta_tinyscript_invocation {
     _Alignas(8) uint8_t rest[TA_SESSION_REST_BYTES];
 };
 
-enum { TA_HEAP_INITIAL = 16384, TA_HEAP_MINIMUM_FREE = 16384 };
+/* A heap from the allocator opens at TA_HEAP_INITIAL; overflow blocks take what create() needs
+ * beyond it, and the first collection sizes it from its live bytes (d-heap-sizing). */
+enum { TA_HEAP_INITIAL = 4096, TA_HEAP_MINIMUM_FREE = 1024, TA_HEAP_ROUND = 1024 };
 
 /* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose
  * gap fell below its threshold or that took overflow blocks. */

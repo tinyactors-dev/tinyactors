@@ -14,14 +14,18 @@ bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operati
     if (!ta_string_view_at(state, reference, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_arena *arena = ta_heap_arena(state);
     ta_buffer result = {arena->data + arena->used, arena->capacity - arena->used, 0};
-    ta_tinyscript_status status = operation == TA_LEGACY_ESCAPE || operation == TA_LEGACY_UNESCAPE ?
-        ta_string_legacy_escape(operation, source.units, &result) : ta_string_uri(operation, source.units, &result);
+    ta_tinyscript_status status;
+    for (;;) {
+        status = operation == TA_LEGACY_ESCAPE || operation == TA_LEGACY_UNESCAPE ?
+            ta_string_legacy_escape(operation, source.units, &result) : ta_string_uri(operation, source.units, &result);
+        if (status != TA_TINYSCRIPT_LIMIT || !ta_heap_room_grow(arena, &result)) break;
+    }
     if (status == TA_TINYSCRIPT_INVALID) return ta_language_error(state, TA_ERROR_URIERROR, "Malformed URI");
     if (status != TA_TINYSCRIPT_OK || result.length / 2 > INT32_MAX)
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (result.length == 2) reference = (double)INT32_MIN + 1 + result.data[0] + ((uint32_t)result.data[1] << 8);
     else if (result.length) {
-        arena->used += result.length;
+        ta_heap_room_keep(arena, &result);
         ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
         if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *storage = (ta_buffer){result.data, result.length, result.length};

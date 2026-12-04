@@ -285,6 +285,13 @@ static inline size_t ta_arena_room(const ta_arena *arena)
 /* Gives back the last bytes of an allocation that ends at end, when it was the main block's last;
  * an allocation in an overflow block keeps them until the next collection. */
 void ta_arena_trim(ta_arena *arena, const void *end, size_t bytes);
+/* Room at the heap's end for a result of unknown length is the main gap, {data + used, capacity -
+ * used, 0}. A writer that filled it asks ta_heap_room_grow for a block of twice the room from the
+ * overflow path (d-heap-sizing) and writes again; false without overflow blocks or past the
+ * ceiling. ta_heap_room_keep keeps what was written: in the main gap its bytes join the payloads,
+ * an overflow block's are reserved already. */
+bool ta_heap_room_grow(ta_arena *arena, ta_buffer *room);
+void ta_heap_room_keep(ta_arena *arena, const ta_buffer *room);
 /* Lowers an arena's top by bytes (handles and linear memory grow down from it): from the gap, or,
  * once a heap from the allocator has sent its payloads to overflow blocks, from the gap they left
  * or a new main block. */

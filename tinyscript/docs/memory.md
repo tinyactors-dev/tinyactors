@@ -272,6 +272,29 @@ session (steps 4 and 5), and the free gap itself, which at these live
 sizes costs more than the live bytes; a gap proportional to the live
 bytes alone, or a shrink when a session goes idle, would take it.
 
+## 2026-12-04: the gap proportional to live bytes
+
+d-heap-sizing replaces the 16 KiB minimum gap: a heap opens at 4 KiB,
+overflow blocks take what `create()` needs beyond it, and a collection
+sizes the main block to its live bytes plus half of them (at least 1
+KiB, rounded up to 1 KiB), leaving it alone while its gap lies between a
+quarter of the live bytes and the live bytes. Same machine and method;
+10,000 sessions, load under 2.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | Blocks reserved | QuickJS resident idle |
+|---|---|---|---|---|---|
+| counter | 21,826 | 22,210 | 22,303 | 18,103 | 648 |
+| policy | 23,009 | 23,073 | 22,303 | 18,106 | 1,048 |
+| user | 23,230 | 24,096 | 23,328 | 19,128 | 835 |
+| job | 35,694 | 35,969 | 38,688 | 34,488 | 2,468 |
+
+Malloc per session fell from 38,688 B to 22,303 for the counter; resident
+did not move (21.3 to 21.8 KB), since the pages of the old 32 KiB block
+that the session never touched were not resident either. Resident now
+follows the live bytes, so the steps that take live bytes (the
+built-ins, 9 KB of the counter's 11.4 KB, and `create()`'s closures and
+dictionaries) take resident with them.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

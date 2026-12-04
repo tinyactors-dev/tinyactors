@@ -669,6 +669,10 @@ static int growing_heap(regions memory)
         expected += (double)i + i + 1 - snprintf(label, sizeof label, "order %u", i);
     }
     parsed = parsed && check(out.number == expected, "the rows' values after the heap moved");
+    const ta_tinyscript_value ids = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 20000};
+    parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, &ids) == TA_TINYSCRIPT_OK &&
+        run_to_end(realm, "listed", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 20000.0 * 7 - 1,
+        "ToString of an array far past the gap succeeds in one call");
     ta_tinyscript_collection gc;
     parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_collect(realm, (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&

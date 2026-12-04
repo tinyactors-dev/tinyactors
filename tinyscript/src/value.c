@@ -320,7 +320,7 @@ bool ta_finish_string(ta_tinyscript_executor *state, ta_buffer *storage, size_t 
         return ta_push(state, ref);
     }
     if (storage->length / 2 > INT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    state->hot.managed.used += storage->length;
+    ta_heap_room_keep(&state->hot.managed, storage);
     storage->capacity = storage->length;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}});
 }
@@ -336,8 +336,11 @@ bool ta_value_string(ta_tinyscript_executor *state, ta_binary64 value)
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     size_t room = arena->capacity - arena->used;
     *storage = (ta_buffer){arena->data + arena->used, room, 0};
+    ta_binary64 original = value;
+again:;
     ta_writer writer = {storage, false};
     ta_join_frame *frame = NULL;
+    value = original;
     for (;;) {
         uint8_t kind = ta_tag_kind(value.bits);
         if (kind == TA_RECORD) {
@@ -360,10 +363,10 @@ bool ta_value_string(ta_tinyscript_executor *state, ta_binary64 value)
             if (ancestor && error) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (!ancestor && (error || array->length)) {
                 if ((array && array->length - 1 > (storage->capacity - storage->length) / 2) ||
-                    storage->capacity - storage->length < sizeof *frame) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                    storage->capacity - storage->length < sizeof *frame) goto grow;
                 uintptr_t end = (uintptr_t)(storage->data + storage->capacity - sizeof *frame);
                 end -= end % _Alignof(ta_join_frame);
-                if (end < (uintptr_t)(storage->data + storage->length)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                if (end < (uintptr_t)(storage->data + storage->length)) goto grow;
                 ta_join_frame *child = (ta_join_frame *)end;
                 *child = (ta_join_frame){.parent = frame, .array = array, .error = error, .start = storage->length};
                 frame = child;
@@ -375,7 +378,7 @@ bool ta_value_string(ta_tinyscript_executor *state, ta_binary64 value)
         } else if (!frame || frame->error || (kind != TA_VOID && kind != TA_NULL)) {
             if (!ta_write_value_text(state, value, &writer)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         }
-        if (writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (writer.failed) goto grow;
         while (frame && frame->next == (frame->error ? 2u : frame->array->length)) {
             /* The separator is provisional until the message produces at least one unit. */
             if (frame->error && frame->after_name > frame->start && storage->length == frame->after_name + 4)
@@ -395,9 +398,15 @@ bool ta_value_string(ta_tinyscript_executor *state, ta_binary64 value)
             if (frame->next) ta_write(&writer, (ta_bytes){(const uint8_t *)",\0", 2});
             value.bits = ta_array_element(state, frame->array, frame->next++);
         }
-        if (writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (writer.failed) goto grow;
     }
     return ta_finish_string(state, storage, before);
+grow:
+    /* The text outgrew its room: write it again in a larger one (d-heap-sizing). */
+    *storage = (ta_buffer){storage->data, room, 0};
+    if (!ta_heap_room_grow(arena, storage)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    room = storage->capacity;
+    goto again;
 }
 
 /* Invalid tagged handles are VM faults even when coercion would reject a

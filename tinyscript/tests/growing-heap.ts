@@ -16,3 +16,10 @@ export function keep(count: number): number {
     for (const row of rows) sum += row.id + row.lines[1] - row.label.length;
     return sum;
 }
+
+// ToString of an array whose text is far larger than the gap: written again in an overflow block.
+export function listed(count: number): number {
+    const ids: number[] = [];
+    for (let i = 0; i < count; ++i) ids.push(100000 + i);
+    return String(ids).length;
+}

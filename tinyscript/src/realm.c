@@ -33,7 +33,10 @@ void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment)
     if (result) return result;
     if (count > SIZE_MAX - TA_OVERFLOW_HEADER - alignment) return NULL;
     size_t need = TA_OVERFLOW_HEADER + count + alignment;
+    /* At least the main block, and at least every block taken since the last collection, so a
+     * burst takes a few doubling blocks rather than many small ones. */
     size_t bytes = need > spill->main_bytes ? need : spill->main_bytes;
+    if (bytes < spill->total - spill->main_bytes) bytes = spill->total - spill->main_bytes;
     size_t left = spill->ceiling - spill->total;
     if (bytes > left) bytes = need;
     if (bytes > left) return NULL;
@@ -59,7 +62,7 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     uint32_t count = state->hot.object_count;
     size_t handles = (size_t)count * sizeof(ta_object), keep = handles + memory;
     if (bytes > SIZE_MAX / 4 - keep - TA_HEAP_MINIMUM_FREE) return false;
-    size_t need = keep + bytes + TA_HEAP_MINIMUM_FREE;
+    size_t need = keep + bytes + TA_HEAP_MINIMUM_FREE; /* The collection sizes it afterwards. */
     size_t total = spill->main_bytes > SIZE_MAX / 2 ? need : spill->main_bytes * 2;
     if (total < need) total = need;
     size_t left = spill->ceiling - spill->total;
@@ -92,10 +95,16 @@ __attribute__((noinline)) bool ta_spill_lower_top(ta_arena *arena, size_t bytes)
 {
     ta_arena_spill *spill = arena->spill;
     if (!spill) return false;
-    if (spill->closed && bytes <= arena->capacity - spill->floor) {
-        arena->capacity -= bytes;
-        arena->used = arena->capacity;
-        return true;
+    if (spill->closed) {
+        /* A built-in that gave back its last bytes reopened the gap below its top: payloads end
+         * there now. */
+        size_t low = arena->used < arena->capacity && arena->used > spill->floor ? arena->used : spill->floor;
+        if (bytes <= arena->capacity - low) {
+            spill->floor = low;
+            arena->capacity -= bytes;
+            arena->used = arena->capacity;
+            return true;
+        }
     }
     if (!ta_spill_relocate(arena, bytes)) return false;
     arena->capacity -= bytes;
@@ -1011,9 +1020,6 @@ static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor
     return TA_TINYSCRIPT_OK;
 }
 
-/* Where a collection puts the live payloads. A caller's workspace: down in place. A heap from the
- * allocator: one main block sized so its gap is at least max(live, TA_HEAP_MINIMUM_FREE) (doubling)
- * and its live size at least a quarter of it (halving), within the ceiling; the old blocks go back. */
 /* Compacts down within the main block; its payloads end below the gap again. */
 static bool ta_collect_in_place(ta_arena_spill *spill, ta_heap_trace *trace)
 {
@@ -1022,6 +1028,11 @@ static bool ta_collect_in_place(ta_arena_spill *spill, ta_heap_trace *trace)
     return true;
 }
 
+/* Where a collection puts the live payloads. A caller's workspace: down in place. A heap from the
+ * allocator (d-heap-sizing): the main block stays while it is the only block and its gap lies
+ * between max(live / 4, 1 KiB) and the live bytes; otherwise the live payloads move into one new
+ * block of live + max(live / 2, 1 KiB), rounded up to 1 KiB, within the ceiling, and the old blocks
+ * go back. */
 static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace)
 {
     ta_arena_spill *spill = state->hot.managed.spill;
@@ -1029,17 +1040,20 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t memory = state->module->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
     size_t handles = (size_t)trace->live_high * sizeof(ta_object);
     size_t live = trace->live_bytes + handles + memory;
-    size_t need = live > TA_HEAP_MINIMUM_FREE ? live : TA_HEAP_MINIMUM_FREE;
+    size_t least = live / 4 > TA_HEAP_MINIMUM_FREE ? live / 4 : TA_HEAP_MINIMUM_FREE;
     /* All the ceiling leaves beside the record block. */
     size_t room = spill->ceiling - (spill->total - spill->main_bytes);
     for (ta_overflow *block = spill->blocks; block; block = block->next) room += block->bytes;
     size_t total = spill->main_bytes;
-    while (total < live + need && total <= SIZE_MAX / 2) total *= 2;
-    while (live < total / 4 && total / 2 >= live + need && total / 2 >= TA_HEAP_INITIAL) total /= 2;
+    if (spill->blocks || total < live + least || total - live > (live > least ? live : least)) {
+        size_t spare = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
+        total = live > SIZE_MAX / 2 ? SIZE_MAX : live + spare;
+        if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
+    }
     if (total > room) total = room - room % 8;
     if (total < live + sizeof(ta_object)) return spill->blocks ? false : ta_collect_in_place(spill, trace);
     size_t gap = total - live;
-    state->collect_below = (need < gap ? need : gap) / 2;
+    state->collect_below = least < gap ? least : gap / 2;
     if (!spill->blocks && total == spill->main_bytes) return ta_collect_in_place(spill, trace);
     uint8_t *block = spill->allocator.allocate(spill->allocator.context, total, 8);
     if (!block) return spill->blocks ? false : ta_collect_in_place(spill, trace);
