@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="cart">
+  <description>A shopping cart's tests, run under tinyscript:test: vi.fn, vi.spyOn, the
+    matchers and .not, beforeEach.</description>
+  <program root="cart" entry="cart.test.ts" runner="vitest"/>
+  <stdout>✓ Cart > adds a line priced from the catalog
+✓ Cart > merges a second add of the same sku
+✓ Cart > refuses unknown skus and quantities that are not positive
+✓ Cart > applies a discount code and records it
+✓ Cart > answers from a mocked catalog
+
+Tests  5 passed (5)
+</stdout>
+  <result><number>5</number></result>
+</transcript>

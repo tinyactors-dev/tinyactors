@@ -235,7 +235,7 @@ static int run(driver *state, const ta_tinyscript_module *module)
     value result;
     if (status == TA_TINYSCRIPT_DONE) {
         if (!outcome.has_result || !read_value(state, &result)) result = (value){.kind = VALUE_UNDEFINED};
-        ending end = {0, &result};
+        ending end = {0, &result, NULL};
         return session_finish(&state->session, &end) ? 0 : 1;
     }
     if (status == TA_TINYSCRIPT_THROWN) {
@@ -245,10 +245,10 @@ static int run(driver *state, const ta_tinyscript_module *module)
             text_string(&message, ": ");
             value_print(&message, &result);
         }
-        fprintf(stderr, "%s\n", message.data);
+        ending end = {1, NULL, message.data};
+        int code = session_finish(&state->session, &end) ? 0 : 1;
         free(message.data);
-        ending end = {1, NULL};
-        return session_finish(&state->session, &end) ? 0 : 1;
+        return code;
     }
     static const char *const names[] = {"OK", "INVALID", "UNSUPPORTED", "LIMIT", "TRAP", "YIELD",
                                         "EFFECT", "DONE", "SUSPENDED", "THROWN"};

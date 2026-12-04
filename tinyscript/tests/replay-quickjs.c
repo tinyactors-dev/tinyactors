@@ -284,13 +284,16 @@ static int interrupt(JSRuntime *runtime, void *opaque)
 
 /* --- Running --- */
 
-static void report_exception(JSContext *context)
+static char *exception_text(JSContext *context)
 {
     JSValue exception = JS_GetException(context);
     const char *message = JS_ToCString(context, exception);
-    fprintf(stderr, "uncaught exception: %s\n", message ? message : "(unprintable)");
+    text result = {0};
+    text_string(&result, "uncaught exception: ");
+    text_string(&result, message ? message : "(unprintable)");
     JS_FreeCString(context, message);
     JS_FreeValue(context, exception);
+    return result.data;
 }
 
 static bool settle(JSContext *context, JSValue *completion)
@@ -310,7 +313,9 @@ static int run(driver *state, JSContext *context)
     const replay *data = state->replay;
     JSValue module = compile_value(context, &data->sources[0]);
     if (JS_IsException(module)) {
-        report_exception(context);
+        char *message = exception_text(context);
+        fprintf(stderr, "%s\n", message);
+        free(message);
         session_fail(&state->session, "the program did not compile");
         return 1;
     }
@@ -335,9 +340,11 @@ static int run(driver *state, JSContext *context)
     }
     JS_FreeValue(context, module);
     if (state->aborted) return 1;
-    if (!good) report_exception(context);
-    ending end = {good ? 0 : 1, good ? &result : NULL};
-    return session_finish(&state->session, &end) ? 0 : 1;
+    char *uncaught = good ? NULL : exception_text(context);
+    ending end = {good ? 0 : 1, good ? &result : NULL, uncaught};
+    int code = session_finish(&state->session, &end) ? 0 : 1;
+    free(uncaught);
+    return code;
 }
 
 int main(int count, char **arguments)

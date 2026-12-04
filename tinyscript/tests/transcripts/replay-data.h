@@ -81,6 +81,7 @@ typedef struct {
 typedef struct {
     int exit; /* 0 done, 1 uncaught exception, 2 the engine failed. */
     const value *result; /* NULL when the export returned nothing. */
+    const char *uncaught; /* The uncaught exception, printed when the exit differs. */
 } ending;
 
 void *replay_allocate(size_t size);
