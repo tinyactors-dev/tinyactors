@@ -68,6 +68,13 @@ test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/sets.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/maps.ts
 test "$("$binary" run "$scratch/build/maps.wasm")" = 0
+test "$("$binary" run tests/type-names.ts)" = 0
+for js in 'let name = typeof name;' 'let result = typeof (name); let name = 3;'; do
+    echo "export function main() { $js return 1; }" > "$scratch/tdz.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/tdz.js"
+    if "$binary" run "$scratch/build/tdz.wasm" > "$scratch/tdz-result" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/tdz-result"
+done
 "$binary" compile --out "$scratch/build/" tests/sets.js
 test "$("$binary" run "$scratch/build/sets.wasm")" = 0
 test "$("$binary" run examples/retry)" = 16

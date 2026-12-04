@@ -1211,6 +1211,10 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         view->storage = NULL;
         return true;
     }
+    if (reference >= TA_NAME_REFERENCE && reference < TA_NAME_REFERENCE + TA_NAME_COUNT) {
+        *view = (ta_string_view){.units = ta_type_name_units((unsigned)(reference - TA_NAME_REFERENCE))};
+        return true;
+    }
     if (reference < 0) {
         if (-reference > invocation->object_count) return false;
         const ta_object *object = &invocation->objects[(uint32_t)-reference - 1];
@@ -2086,6 +2090,11 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_set_instruction(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_MAP_NEW && intrinsic <= TA_INTRINSIC_MAP_CLEAR)
                     return ta_map_instruction(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_VALUE_TYPEOF) {
+                    unsigned name = ta_type_name(ta_tag_kind(invocation->values[--invocation->value_count].bits));
+                    return name == TA_NAME_COUNT ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :
+                        ta_push(invocation, TA_NAME_REFERENCE + (int32_t)name);
+                }
                 if (intrinsic == TA_INTRINSIC_VALUE_NUMBER) {
                     ta_binary64 *slot = &invocation->values[invocation->value_count - 1];
                     *slot = ta_pack_value(TA_NUMBER, slot->number);

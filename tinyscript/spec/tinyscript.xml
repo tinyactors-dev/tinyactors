@@ -317,7 +317,7 @@
     <feature name="null" area="operators" status="partial">Null literals and inferred locals support strict equality, truth tests, unary plus, Math conversion and nullish coalescing.</feature>
     <feature name="super" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="this" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="typeof" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="typeof" area="operators" status="partial">Evaluates operands once. Known primitive and collection types use shared type-name strings. Dynamic values select the name from their runtime tag. Bare undeclared names return undefined as a string, and visible function names return function. Function objects, Proxies and Symbols await their runtime representations.</feature>
     <feature name="void" area="operators" status="partial">Evaluates the supported operand once, discards its result and produces undefined.</feature>
     <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Resuming with return or throw unwinds through pending handlers.</feature>
     <feature name="yield*" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -464,7 +464,7 @@
     <module path="src/collection.h" layer="runtime" needs="src/internal.h">Canonical keys and insertion-ordered collection storage.</module>
     <module path="src/collection.c" layer="runtime" needs="src/collection.h src/common.c">Ordered Set and Map storage, SameValueZero lookup, dense Map values, promotion to keyed storage, compaction and deletion.</module>
     <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/collection.h src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
-    <module path="src/string.c" layer="runtime" needs="src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the UTF-8 boundary.</module>
+    <module path="src/string.c" layer="runtime" needs="build/instructions.inc src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the UTF-8 boundary.</module>
     <module path="src/number.h" layer="runtime" needs="src/internal.h">Numeric source and UTF-16 conversion interface.</module>
     <module path="src/number.c" layer="runtime" needs="src/number.h">Freestanding, correctly rounded binary64 conversion with bounded integer workspace.</module>
     <module path="src/bigint.c" layer="runtime" needs="src/bigint.h src/number.h src/number.c src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
@@ -505,6 +505,15 @@
     <method name="clock.now" arguments="[]" result="number">Return an integral epoch timestamp in milliseconds within the Date range.</method>
     <method name="random.next" arguments="[]" result="number">Return a value in the interval [0, 1).</method>
   </host-protocol>
+  <type-names>
+    <atom name="undefined" kinds="void"/>
+    <atom name="object" kinds="null set map"/>
+    <atom name="boolean" kinds="boolean"/>
+    <atom name="number" kinds="number"/>
+    <atom name="bigint" kinds="bigint"/>
+    <atom name="string" kinds="string"/>
+    <atom name="function"/>
+  </type-names>
   <export-abi>
     <type name="bigint" tag="1" wasm="i32">Value kind selects positive or CBOR negative. The payload is the minimal big-endian unsigned magnitude of n or -1-n, respectively. Zero magnitude takes zero bytes.</type>
     <type name="null" tag="2" wasm="i32">Pass an explicit null kind. The private WASM value is zero.</type>
@@ -596,6 +605,7 @@
     <intrinsic id="53" name="map_has" type="set-value" extension="map"/>
     <intrinsic id="54" name="map_delete" type="set-value" extension="map"/>
     <intrinsic id="55" name="map_clear" type="i32-to-void" extension="map"/>
+    <intrinsic id="56" name="value_typeof" type="value-to-test" extension="value"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
