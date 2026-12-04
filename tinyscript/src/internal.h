@@ -94,7 +94,7 @@ static inline uint8_t ta_wasm_type(uint8_t type)
 }
 
 /* Source-only TypeScript spans from the generated parse tree. */
-enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER, TA_LITERAL_LAYOUT, TA_LITERAL_MEMBER };
+enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER, TA_LITERAL_LAYOUT, TA_LITERAL_MEMBER, TA_TS_PARAMETERS, TA_TS_PARAMETER, TA_TS_ARGUMENTS };
 
 typedef struct {
     ta_bytes text;
@@ -104,7 +104,10 @@ typedef struct {
     uint32_t source_end; /* Exclusive original byte offset, including any identifier escapes. */
     uint32_t statement_end; /* Exclusive end of a parsed statement or switch clause. */
     uint32_t case_colon; /* Source byte of the direct colon delimiting a case or default clause. */
-    uint32_t declarator_end; /* Exclusive end of a parsed variable declarator. */
+    union {
+        uint32_t declarator_end; /* Byte end on a parsed variable declarator. */
+        uint32_t type_scope_end; /* Byte end of the owner on a type-parameter list. */
+    };
     uint32_t type_end; /* Exclusive end of a TypeScript node starting at this token. */
     uint8_t type_fact;
     uint32_t inferred_name; /* One-based token index; UINT32_MAX means a runtime key. */
@@ -141,6 +144,7 @@ typedef struct ta_ts_declaration {
     struct ta_ts_declaration *next;
     ta_bytes name;
     const ta_token *target; /* Object body or another single named type. */
+    uint32_t scope_begin, scope_end; /* Zero end denotes a source-level name. */
 } ta_ts_declaration;
 
 typedef struct {
@@ -148,6 +152,15 @@ typedef struct {
     uint32_t count;
     ta_ts_declaration *type_names;
 } ta_tokens;
+
+/* End of one named (possibly parameterized) or inline record type. */
+static inline uint32_t ta_type_atom_end(const ta_tokens *source, const ta_token *value)
+{
+    if (value->type_fact == TA_TS_OBJECT) return value->type_end;
+    if (value + 1 < source->tokens + source->count && value[1].type_fact == TA_TS_ARGUMENTS)
+        return value[1].type_end;
+    return value->source_end;
+}
 
 enum { TA_JS_CALLABLE = 1, TA_JS_CONSTRUCTOR };
 
