@@ -12,21 +12,21 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 69,001,080 | 83,279,226 | 155,584,112 | 17.1% |
-| Numeric loop with a helper | 69,001,100 | 156,179,616 | 236,884,502 | 55.8% |
-| Branching reconnect policy | 215,301,360 | 328,454,104 | 576,553,938 | 34.5% |
-| Clamp a retry deadline with Math.min/max | 29,699,183 | 95,503,909 | 155,639,727 | 68.9% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,841,510 | 20,179,998 | 24,810,948 | 66.1% |
-| Append status lines and branch from a saved header | 1,869,597 | 2,601,207 | 3,445,453 | 28.1% |
-| Deduplicate message IDs within each batch | 35,049,562 | 35,740,055 | 93,969,295 | 1.9% |
-| Track the last offset for each of 64 partitions | 10,115,196 | 13,125,404 | 39,035,133 | 22.9% |
-| Maintain a rolling total in a 16-sample latency buffer | 7,238,770 | 8,699,925 | 15,294,250 | 16.8% |
-| Sum pending counts across live partition records | 6,189,726 | 8,454,660 | 11,364,454 | 26.8% |
-| Read inherited and overridden session retry delays | 6,269,387 | 7,929,299 | 13,001,222 | 20.9% |
-| Select a delivery policy for each event | 5,408,336 | 9,702,991 | 14,758,176 | 44.3% |
-| Advance a captured high-water mark per delivered offset | 6,765,755 | 10,630,073 | 15,740,653 | 36.4% |
-| Fold delivered byte counts across telemetry batches | 3,860,655 | 4,074,794 | 4,068,815 | 5.3% |
-| Keep the latest cyclic request receipt per partition | 30,856,359 | 31,491,346 | 44,157,837 | 2.0% |
+| Numeric loop | 69,001,087 | 83,279,226 | 155,584,112 | 17.1% |
+| Numeric loop with a helper | 69,001,107 | 156,179,616 | 236,884,502 | 55.8% |
+| Branching reconnect policy | 215,301,367 | 328,454,104 | 576,553,938 | 34.5% |
+| Clamp a retry deadline with Math.min/max | 29,699,190 | 95,503,909 | 155,639,725 | 68.9% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,751,506 | 20,179,998 | 24,810,948 | 66.5% |
+| Append status lines and branch from a saved header | 1,851,151 | 2,601,207 | 3,445,453 | 28.8% |
+| Deduplicate message IDs within each batch | 34,395,765 | 35,740,038 | 93,969,295 | 3.8% |
+| Track the last offset for each of 64 partitions | 10,017,399 | 13,125,404 | 39,035,131 | 23.7% |
+| Maintain a rolling total in a 16-sample latency buffer | 7,238,549 | 8,699,925 | 15,294,250 | 16.8% |
+| Sum pending counts across live partition records | 6,182,569 | 8,454,660 | 11,364,454 | 26.9% |
+| Read inherited and overridden session retry delays | 6,269,320 | 7,929,299 | 13,001,222 | 20.9% |
+| Select a delivery policy for each event | 5,408,343 | 9,702,991 | 14,758,176 | 44.3% |
+| Advance a captured high-water mark per delivered offset | 6,688,262 | 10,630,073 | 15,740,653 | 37.1% |
+| Fold delivered byte counts across telemetry batches | 3,849,524 | 4,074,794 | 4,068,815 | 5.5% |
+| Keep the latest cyclic request receipt per partition | 30,296,339 | 31,491,346 | 44,157,837 | 3.8% |
 
 ## Reproduce
 

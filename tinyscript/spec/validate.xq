@@ -38,6 +38,9 @@ return
   else if (count($instructions) != count(distinct-values($instructions/@code ! xs:integer(.)))) then error((), 'Duplicate opcode')
   else if (count($instructions) != count(distinct-values($instructions/@name))) then error((), 'Duplicate opcode name')
   else if (exists($instructions[not(matches(@name, '^[a-z][a-z0-9._]*$'))])) then error((), 'Invalid opcode spelling')
+  else if (exists($instructions[@operand = 'memory'][not(@lane and @align) or xs:integer(@align) gt 3]) or
+           exists($instructions[@operand != 'memory'][@lane or @align]))
+    then error((), 'Invalid scalar memory instruction descriptor')
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
            exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))
     then error((), 'Invalid Number member')

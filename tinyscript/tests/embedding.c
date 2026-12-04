@@ -607,6 +607,47 @@ static int exact_wasm_words(regions memory)
     return 1;
 }
 
+/* Two independent memories share one artifact. The second data segment
+ * overwrites the first at offset 5. A rooted guest string shares the
+ * invocation workspace with memory that grows across a page boundary. */
+static int wasm_memory(regions memory)
+{
+    static const uint8_t bytes[] = {
+        0,97,115,109,1,0,0,0,
+        0,17,14,'t','i','n','y','s','c','r','i','p','t','.','a','b','i',1,0,
+        1,5,1,96,0,1,124, 3,4,3,0,0,0, 5,4,1,1,1,2,
+        7,22,3,4,'t','i','c','k',0,0,4,'g','r','o','w',0,1,4,'s','p','a','n',0,2,
+        10,51,3,
+        21,0,65,5,65,5,45,0,0,65,1,106,58,0,0,65,5,45,0,0,184,11,
+        7,0,65,1,64,0,183,11,
+        19,0,65,255,255,3,65,42,54,0,0,65,255,255,3,40,0,0,184,11,
+        11,15,2,0,65,4,11,2,1,2,2,0,65,5,11,1,40,
+    };
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *a, *b;
+    ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
+    ta_tinyscript_outcome out;
+    static const uint8_t label[] = {'o',0,'k',0};
+    ta_tinyscript_value value = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {label, sizeof label}};
+    ta_tinyscript_collection gc;
+    return check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_open_realm(module.module, first, 1, &a) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_open_realm(module.module, second, 0, &b) == TA_TINYSCRIPT_OK &&
+                 run_export(a, "tick", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 41 &&
+                 run_export(a, "tick", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&
+                 run_export(b, "tick", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 41,
+                 "separate mutable WASM memories and overlapping data segments") &&
+           check(ta_tinyscript_write_slot(a, 0, &value) == TA_TINYSCRIPT_OK &&
+                 run_export(a, "grow", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 1 &&
+                 run_export(a, "span", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&
+                 run_export(a, "grow", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == -1 &&
+                 run_export(b, "span", NULL, 0, &out) == TA_TINYSCRIPT_TRAP &&
+                 ta_tinyscript_collect(a, second, &gc) == TA_TINYSCRIPT_OK && gc.live_handles == 1 &&
+                 run_export(a, "tick", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 43,
+                 "grow preserves live handles and bytes, and never grows another realm");
+}
+
 /* Each body takes one f64 and returns one f64. Construct the standard
  * WASM directly so these checks cover validation and execution as well
  * as the JavaScript compiler's choice of operators. */
@@ -779,7 +820,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

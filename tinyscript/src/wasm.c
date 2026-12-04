@@ -80,6 +80,8 @@ typedef struct {
 /* Tables in an image contain only immutable function references. A zero slot is null. */
 typedef struct { uint32_t *slots; uint32_t length; } ta_funcref_table;
 
+typedef struct { uint32_t offset; ta_bytes bytes; } ta_data_segment;
+
 struct ta_tinyscript_module {
     ta_funcref_table *tables;
     uint32_t table_count;
@@ -88,7 +90,10 @@ struct ta_tinyscript_module {
     ta_bytes data;
     uint32_t type_count;
     uint32_t function_count;
-    uint32_t pages;
+    uint32_t pages, maximum_pages;
+    const ta_data_segment *segments;
+    uint32_t segment_count;
+    bool memory_writable;
     uint32_t import_count;
     uint8_t imports[TA_ALL_INTRINSICS];
     ta_bytes abi_records;
@@ -133,6 +138,8 @@ struct ta_tinyscript_invocation {
     ta_bytes input;
     ta_wire_join cli_arguments;
     ta_arena managed;
+    uint8_t *workspace_end;
+    uint32_t pages;
     size_t collect_below;
     ta_object *objects;
     uint32_t object_count, free_head, kept_head;
@@ -494,6 +501,15 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
 {
     uint32_t argument = instruction->argument;
     uint8_t opcode = instruction->opcode;
+    if (opcode >= TA_OP_I32_LOAD && opcode <= TA_OP_I64_STORE32) {
+        uint8_t lane = ta_memory_ops[opcode - TA_OP_I32_LOAD].lane;
+        if (!state->module->memory_declared) return false;
+        if (opcode >= TA_OP_I32_STORE) {
+            state->module->memory_writable = true;
+            return ta_pop_type(state, lane) && ta_pop_type(state, TA_BOOLEAN);
+        }
+        return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, lane);
+    }
     if (opcode >= TA_OP_F32_EQ && opcode <= TA_OP_F32_GE)
         return ta_pop_type(state, TA_F32) && ta_pop_type(state, TA_F32) && ta_push_type(state, TA_BOOLEAN);
     if (opcode >= TA_OP_F32_ABS && opcode <= TA_OP_F32_SQRT)
@@ -561,8 +577,9 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
         case TA_OP_F64_CONST: return ta_push_type(state, TA_NUMBER);
         case TA_OP_I32_EQZ: case TA_OP_I32_CLZ: case TA_OP_I32_CTZ: case TA_OP_I32_POPCNT:
             return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_BOOLEAN);
-        case TA_OP_I32_LOAD: case TA_OP_I32_LOAD8_U:
-            return state->module->memory_declared && ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_MEMORY_SIZE: case TA_OP_MEMORY_GROW:
+            return state->module->memory_declared && !argument &&
+                (opcode == TA_OP_MEMORY_SIZE || ta_pop_type(state, TA_BOOLEAN)) && ta_push_type(state, TA_BOOLEAN);
         case TA_OP_I32_EQ: case TA_OP_I32_NE: case TA_OP_I32_LT_S: case TA_OP_I32_GT_S:
         case TA_OP_I32_LE_S: case TA_OP_I32_GE_S:
         case TA_OP_I32_ADD: case TA_OP_I32_SUB: case TA_OP_I32_MUL:
@@ -612,7 +629,7 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state)
             break;
         case TA_MEMORY: {
             uint32_t alignment = ta_unsigned(input);
-            if (alignment > (opcode == TA_OP_I32_LOAD ? 2u : 0u)) return false;
+            if (alignment > ta_memory_ops[opcode - TA_OP_I32_LOAD].align) return false;
             instruction.argument = ta_unsigned(input);
             break;
         }
@@ -1024,6 +1041,33 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
     return true;
 }
 
+/* Active segments initialize in source order. Keep the compiler's ordinary
+ * single segment at zero as a direct view into the immutable artifact. */
+static bool ta_decode_data(ta_input *section, ta_tinyscript_module *module, ta_arena *arena)
+{
+    uint32_t count = ta_unsigned(section);
+    if (!count) return !section->failed;
+    if (!module->memory_declared || count > (section->bytes.length - section->position) / 5 ||
+        count > (arena->capacity - arena->used) / sizeof(ta_data_segment)) return false;
+    ta_data_segment *segments = ta_allocate(arena, count * sizeof *segments, _Alignof(ta_data_segment));
+    if (!segments) return false;
+    module->segments = segments;
+    module->segment_count = count;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t flags = ta_unsigned(section);
+        if (flags != 0 && (flags != 2 || ta_unsigned(section) != 0)) return false;
+        if (ta_byte(section) != TA_OP_I32_CONST) return false;
+        uint32_t offset = (uint32_t)ta_signed(section);
+        if (ta_byte(section) != TA_OP_END) return false;
+        ta_bytes bytes = ta_read_name(section);
+        uint64_t limit = (uint64_t)module->pages * TA_PAGE_BYTES;
+        if (section->failed || offset > limit || bytes.length > limit - offset) return false;
+        segments[i] = (ta_data_segment){offset, bytes};
+    }
+    if (count == 1 && segments[0].offset == 0) module->data = segments[0].bytes;
+    return true;
+}
+
 static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
@@ -1054,8 +1098,8 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
                 uint32_t flags = ta_unsigned(&section);
                 if (flags > 1) return false;
                 module->pages = ta_unsigned(&section);
-                uint32_t maximum = flags == 1 ? ta_unsigned(&section) : 65536;
-                if (module->pages > maximum || maximum > 65536) return false;
+                module->maximum_pages = flags == 1 ? ta_unsigned(&section) : 65536;
+                if (module->pages > module->maximum_pages || module->maximum_pages > 65536) return false;
                 break;
             }
             case 7: if (!ta_decode_exports(&section, module)) return false; break;
@@ -1064,13 +1108,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
                 if (!ta_decode_code(&section, module, arena)) return false;
                 code = true;
                 break;
-            case 11:
-                if (!module->memory_declared || ta_unsigned(&section) != 1 || ta_unsigned(&section) != 0 ||
-                    ta_byte(&section) != TA_OP_I32_CONST || ta_signed(&section) != 0 ||
-                    ta_byte(&section) != TA_OP_END) return false;
-                module->data = ta_read_name(&section);
-                if (module->data.length > (uint64_t)module->pages * TA_PAGE_BYTES) return false;
-                break;
+            case 11: if (!ta_decode_data(&section, module, arena)) return false; break;
             default: return false;
         }
         if (section.failed || section.position != section.bytes.length) return false;
@@ -1133,8 +1171,47 @@ static const ta_prepared_function *ta_find_export(const ta_tinyscript_module *mo
     return NULL;
 }
 
+/* Logical page zero occupies the last page of the caller's workspace.
+ * Growing toward the heap leaves existing guest bytes in place. Only the
+ * table of stable handle IDs, if present, moves below the new pages. */
+static uint8_t *ta_linear_address(const ta_tinyscript_invocation *state, uint64_t address)
+{
+    size_t page = (size_t)(address / TA_PAGE_BYTES);
+    return state->workspace_end - (page + 1) * TA_PAGE_BYTES + address % TA_PAGE_BYTES;
+}
+
+static bool ta_grow_memory(ta_tinyscript_invocation *state, uint32_t delta)
+{
+    if (delta > state->module->maximum_pages - state->pages) return false;
+    if (delta && state->module->memory_writable) {
+        size_t free = state->managed.capacity - state->managed.used;
+        if (delta > free / TA_PAGE_BYTES) return false;
+        size_t bytes = (size_t)delta * TA_PAGE_BYTES;
+        size_t handles = state->object_count * sizeof *state->objects;
+        uint8_t *end = (uint8_t *)state->objects;
+        ta_copy(end - bytes - handles, end - handles, handles);
+        ta_zero(end - bytes, bytes);
+        state->objects = (ta_object *)(end - bytes);
+        state->managed.capacity -= bytes;
+    }
+    state->pages += delta;
+    return true;
+}
+
+static void ta_linear_copy(ta_tinyscript_invocation *state, uint64_t address, ta_bytes data)
+{
+    while (data.length) {
+        size_t n = TA_PAGE_BYTES - (size_t)(address % TA_PAGE_BYTES);
+        if (n > data.length) n = data.length;
+        ta_copy(ta_linear_address(state, address), data.data, n);
+        data.data += n;
+        data.length -= n;
+        address += n;
+    }
+}
+
 static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta_buffer workspace,
-                                          uint32_t slot_count, ta_tinyscript_invocation **invocation)
+                                          uint32_t slot_count, ta_bytes input, ta_tinyscript_invocation **invocation)
 {
     ta_arena arena = {workspace.data, workspace.capacity, 0};
     ta_tinyscript_invocation *state = ta_allocate(&arena, sizeof *state, _Alignof(ta_tinyscript_invocation));
@@ -1166,7 +1243,20 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta
     state->object_count = 0;
     state->free_head = 0;
     state->kept_head = 0;
-    state->input = ta_text("undefined");
+    state->input = input.data ? input : ta_text("undefined");
+    state->pages = 0;
+    state->workspace_end = (uint8_t *)state->objects;
+    if (!ta_grow_memory(state, module->pages)) return TA_TINYSCRIPT_LIMIT;
+    if (module->memory_writable) {
+        for (uint32_t i = 0; i < module->segment_count; ++i)
+            ta_linear_copy(state, module->segments[i].offset, module->segments[i].bytes);
+        if (module->input_memory) {
+            uint8_t length[4];
+            for (unsigned i = 0; i < 4; ++i) length[i] = (uint8_t)(state->input.length >> (8 * i));
+            ta_linear_copy(state, TA_INPUT_ADDRESS, (ta_bytes){length, 4});
+            ta_linear_copy(state, TA_INPUT_ADDRESS + 4, state->input);
+        }
+    }
     *invocation = state;
     return TA_TINYSCRIPT_OK;
 }
@@ -1178,7 +1268,7 @@ ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_module *module
     *realm = NULL;
     if (!module || !workspace.data) return TA_TINYSCRIPT_INVALID;
     if (!module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
-    return ta_open_state(module, workspace, slot_count, realm);
+    return ta_open_state(module, workspace, slot_count, (ta_bytes){0}, realm);
 }
 
 static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const ta_tinyscript_invoke_request *request,
@@ -1206,12 +1296,11 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
         if (argument.length != 0 && argument.data == NULL) return TA_TINYSCRIPT_INVALID;
     }
     ta_tinyscript_invocation *state;
-    ta_tinyscript_status init = ta_open_state(module, request->workspace, 0, &state);
+    ta_tinyscript_status init = ta_open_state(module, request->workspace, 0, request->input, &state);
     if (init != TA_TINYSCRIPT_OK) return init;
     state->status = TA_TINYSCRIPT_YIELD;
     state->result_type = function->source_signature ? function->source_signature[0] : function->type->result;
     state->cli_arguments = (ta_wire_join){request->cli_arguments, request->cli_argument_count};
-    state->input = request->input.data ? request->input : ta_text("undefined");
     for (uint32_t index = 0; index < request->argument_count; ++index) {
         if (arguments.typed) {
             uint8_t type = function->source_signature == NULL ? function->type->arguments[index] : function->source_signature[index + 1];
@@ -4052,29 +4141,51 @@ static bool ta_truncate_integer(ta_tinyscript_invocation *state, uint8_t opcode)
     return true;
 }
 
-static uint8_t ta_memory_byte(const ta_tinyscript_invocation *invocation, uint64_t address)
+static uint8_t ta_image_byte(const ta_tinyscript_invocation *state, uint64_t address)
 {
-    const ta_tinyscript_module *module = invocation->module;
+    const ta_tinyscript_module *module = state->module;
     if (address < module->data.length) return module->data.data[address];
-    if (!module->input_memory || address < TA_INPUT_ADDRESS) return 0;
-    address -= TA_INPUT_ADDRESS;
-    if (address < 4) return (uint8_t)((uint32_t)invocation->input.length >> (uint32_t)(8 * address));
-    address -= 4;
-    return address < invocation->input.length ? invocation->input.data[address] : 0;
+    if (module->input_memory && address >= TA_INPUT_ADDRESS &&
+        address < TA_INPUT_ADDRESS + 4 + state->input.length) {
+        address -= TA_INPUT_ADDRESS;
+        if (address < 4) return (uint8_t)((uint32_t)state->input.length >> (unsigned)(8 * address));
+        return state->input.data[address - 4];
+    }
+    for (uint32_t i = module->data.length ? 0 : module->segment_count; i; --i) {
+        const ta_data_segment *segment = &module->segments[i - 1];
+        if (address >= segment->offset && address - segment->offset < segment->bytes.length)
+            return segment->bytes.data[address - segment->offset];
+    }
+    return 0;
 }
 
-static bool ta_read_memory(ta_tinyscript_invocation *invocation, const ta_instruction *operation)
+static uint64_t ta_extend_sign(uint64_t value, unsigned width);
+
+static bool ta_access_memory(ta_tinyscript_invocation *state, const ta_instruction *operation)
 {
-    uint64_t address = (uint64_t)ta_integer_bits(ta_pop(invocation)) + operation->argument;
-    uint32_t width = operation->opcode == TA_OP_I32_LOAD ? 4u : 1u;
-    if (address + width > (uint64_t)invocation->module->pages * TA_PAGE_BYTES) {
-        invocation->status = TA_TINYSCRIPT_TRAP;
-        return false;
+    unsigned index = operation->opcode - TA_OP_I32_LOAD;
+    unsigned width = 1u << ta_memory_ops[index].align;
+    bool store = operation->opcode >= TA_OP_I32_STORE;
+    ta_binary64 value = {0};
+    if (store) value = state->values[--state->value_count];
+    uint64_t address = (uint64_t)ta_integer_bits(ta_pop(state)) + operation->argument;
+    if (address + width > (uint64_t)state->pages * TA_PAGE_BYTES)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool word = ta_memory_ops[index].lane == TA_BOOLEAN;
+    if (store) {
+        uint64_t bits = word ? ta_integer_bits(value.number) : value.bits;
+        for (unsigned i = 0; i < width; ++i)
+            *ta_linear_address(state, address + i) = (uint8_t)(bits >> (8 * i));
+        return true;
     }
-    uint32_t value = 0;
-    for (uint32_t index = 0; index < width; ++index)
-        value |= (uint32_t)ta_memory_byte(invocation, address + index) << (8 * index);
-    return ta_push(invocation, ta_integer_value(value));
+    for (unsigned i = 0; i < width; ++i) {
+        uint8_t byte = state->module->memory_writable ? *ta_linear_address(state, address + i) :
+            ta_image_byte(state, address + i);
+        value.bits |= (uint64_t)byte << (8 * i);
+    }
+    if (ta_memory_ops[index].sign_extend) value.bits = ta_extend_sign(value.bits, width * 8);
+    if (word) value.number = ta_integer_value((uint32_t)value.bits);
+    return ta_push_slot(state, value);
 }
 
 static bool ta_integer_comparison(uint8_t opcode, int32_t left, int32_t right)
@@ -4346,7 +4457,19 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_LOCAL_SET: frame->locals[operation->argument] = invocation->values[--invocation->value_count]; break;
         case TA_OP_I32_CONST: case TA_OP_F64_CONST: return ta_push(invocation, operation->number);
         case TA_OP_DROP: --invocation->value_count; break;
-        case TA_OP_I32_LOAD: case TA_OP_I32_LOAD8_U: return ta_read_memory(invocation, operation);
+        case TA_OP_I32_LOAD: case TA_OP_I64_LOAD: case TA_OP_F32_LOAD: case TA_OP_F64_LOAD:
+        case TA_OP_I32_LOAD8_S: case TA_OP_I32_LOAD8_U: case TA_OP_I32_LOAD16_S: case TA_OP_I32_LOAD16_U:
+        case TA_OP_I64_LOAD8_S: case TA_OP_I64_LOAD8_U: case TA_OP_I64_LOAD16_S: case TA_OP_I64_LOAD16_U:
+        case TA_OP_I64_LOAD32_S: case TA_OP_I64_LOAD32_U:
+        case TA_OP_I32_STORE: case TA_OP_I64_STORE: case TA_OP_F32_STORE: case TA_OP_F64_STORE:
+        case TA_OP_I32_STORE8: case TA_OP_I32_STORE16:
+        case TA_OP_I64_STORE8: case TA_OP_I64_STORE16: case TA_OP_I64_STORE32:
+            return ta_access_memory(invocation, operation);
+        case TA_OP_MEMORY_SIZE: return ta_push(invocation, invocation->pages);
+        case TA_OP_MEMORY_GROW: {
+            uint32_t delta = ta_integer_bits(ta_pop(invocation)), previous = invocation->pages;
+            return ta_push(invocation, ta_grow_memory(invocation, delta) ? (double)previous : -1);
+        }
         case TA_OP_I32_EQ: case TA_OP_I32_NE: case TA_OP_I32_LT_S: case TA_OP_I32_GT_S:
         case TA_OP_I32_LE_S: case TA_OP_I32_GE_S: {
             int32_t right = (int32_t)ta_pop(invocation);
@@ -4773,7 +4896,7 @@ ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_invocation *state, ta_t
         return TA_TINYSCRIPT_INVALID;
     uintptr_t start = (uintptr_t)scratch.data;
     if (scratch.capacity > UINTPTR_MAX - start ||
-        (start < (uintptr_t)state->objects && (uintptr_t)state < start + scratch.capacity))
+        (start < (uintptr_t)state->workspace_end && (uintptr_t)state < start + scratch.capacity))
         return TA_TINYSCRIPT_INVALID;
     return ta_collect_paused(state, scratch, result) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
 }
