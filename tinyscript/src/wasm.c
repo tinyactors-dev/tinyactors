@@ -2058,6 +2058,10 @@ static bool ta_array_lookup(const ta_tinyscript_invocation *state, const ta_arra
 
 static uint64_t ta_array_element(const ta_tinyscript_invocation *state, const ta_array *array, double index)
 {
+    /* Consecutive own indices occupy the value vector directly. Only a
+     * missing own element needs a property key and prototype traversal. */
+    if (array->elements.dense && index >= 0 && index < array->elements.size &&
+        (uint32_t)index == index) return array->elements.values[(uint32_t)index];
     uint64_t word = ta_tag_prefix(TA_VOID);
     ta_key key = ta_index_key(index);
     ta_array_lookup(state, array, &key, &word);
@@ -3695,7 +3699,7 @@ static bool ta_same_value(ta_tinyscript_invocation *state, ta_binary64 left, ta_
     return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
 }
 
-static bool ta_text_number(ta_tinyscript_invocation *, ta_binary64, double *);
+static bool ta_require_number(ta_tinyscript_invocation *, ta_binary64, double *);
 static uint32_t ta_number_word(double);
 
 static bool ta_number_predicate(ta_binary64 value, uint32_t predicate)
@@ -3712,19 +3716,11 @@ static bool ta_number_predicate(ta_binary64 value, uint32_t predicate)
     return exponent >= 1075 || (magnitude & ((UINT64_C(1) << (1075 - exponent)) - 1)) == 0;
 }
 
-static bool ta_numeric_argument(ta_tinyscript_invocation *state, ta_binary64 value, double *out)
-{
-    uint8_t kind = ta_tag_kind(value.bits);
-    if (kind == TA_SYMBOL || kind == TA_BIGINT)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert value to a Number");
-    return ta_text_number(state, value, out);
-}
-
 static bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 arg, ta_binary64 second)
 {
     double number;
     if (id == TA_NATIVE_GLOBAL_ISNAN || id == TA_NATIVE_GLOBAL_ISFINITE) {
-        if (!ta_numeric_argument(state, arg, &number)) return false;
+        if (!ta_require_number(state, arg, &number)) return false;
         bool result = id == TA_NATIVE_GLOBAL_ISNAN ? number != number :
             number > -ta_binary64_infinity() && number < ta_binary64_infinity();
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, result));
@@ -3735,7 +3731,7 @@ static bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_b
     ta_string_view text;
     if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (id == TA_NATIVE_GLOBAL_PARSEINT) {
-        if (!ta_numeric_argument(state, second, &number)) return false;
+        if (!ta_require_number(state, second, &number)) return false;
         number = ta_parse_integer(text.units, ta_number_word(number));
     } else if (!ta_parse_number(text.units, TA_NUMBER_DECIMAL_PREFIX, &number)) number = ta_binary64_nan();
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, number));
