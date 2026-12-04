@@ -70,6 +70,7 @@ for js in 'let a=1,a=2;' 'let a=1; var a;' 'let a=1,b=2; var b;' 'const a=1,b;' 
     echo "export function main(){ $js return 0; }" > "$scratch/invalid-list.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-list.js" > "$scratch/error" 2>&1; then exit 1; fi
 done
+test "$("$binary" run tests/uri.js)" = 0
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/debugger.js)" = 0
 # U+2028 and U+2029 separate a keyword from the next statement.
@@ -196,7 +197,7 @@ done
 echo 'export function main(){ return Reflect.apply(()=>1,null,Array(17)); }' > "$scratch/oversized-list.js"
 if "$binary" run "$scratch/oversized-list.js" > "$scratch/limit" 2>&1; then exit 1; fi
 grep -q 'limit' "$scratch/limit"
-for js in 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,{length:1n})' 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' 'Number(Symbol())' 'BigInt(Symbol())' '+Symbol()' 'Symbol() + ""' '"" + Symbol()' 'String([Symbol()])' '/x/.test(Symbol())' 'BigInt.asUintN(8,1)' 'BigInt.asIntN(-1,1n)' 'BigInt.asUintN(2n,0n)' 'BigInt.asIntN(Infinity,1n)' 'BigInt.asUintN(0,undefined)' '1n + 0'; do
+for js in 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,{length:1n})' 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' 'Number(Symbol())' 'BigInt(Symbol())' '+Symbol()' 'Symbol() + ""' '"" + Symbol()' '/x/.test(Symbol())' 'BigInt.asUintN(8,1)' 'BigInt.asIntN(-1,1n)' 'BigInt.asUintN(2n,0n)' 'BigInt.asIntN(Infinity,1n)' 'BigInt.asUintN(0,undefined)' '1n + 0'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi

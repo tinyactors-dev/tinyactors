@@ -220,6 +220,24 @@ bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_valid_utf8(ta_bytes text);
 bool ta_string_decode(ta_bytes literal, ta_buffer *units);
 bool ta_template_decode(ta_bytes text, ta_buffer *units);
+/* String iteration consumes a valid surrogate pair together. A lone
+ * surrogate is itself an element, including at the end of the string. */
+static inline uint32_t ta_next_codepoint(ta_bytes units, size_t *cursor)
+{
+    uint32_t high = (uint32_t)units.data[*cursor] | ((uint32_t)units.data[*cursor + 1] << 8);
+    *cursor += 2;
+    if (high < 0xd800 || high > 0xdbff || *cursor == units.length) return high;
+    uint32_t low = (uint32_t)units.data[*cursor] | ((uint32_t)units.data[*cursor + 1] << 8);
+    if (low < 0xdc00 || low > 0xdfff) return high;
+    *cursor += 2;
+    return 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00;
+}
+
+typedef enum { TA_URI_ENCODE, TA_URI_DECODE, TA_URI_ENCODE_COMPONENT, TA_URI_DECODE_COMPONENT,
+               TA_LEGACY_ESCAPE, TA_LEGACY_UNESCAPE } ta_escape_operation;
+/* If the input can be returned verbatim, output remains empty. */
+ta_tinyscript_status ta_string_uri(ta_escape_operation operation, ta_bytes input, ta_buffer *output);
+ta_tinyscript_status ta_string_legacy_escape(ta_escape_operation operation, ta_bytes input, ta_buffer *output);
 bool ta_string_utf8(ta_bytes units, ta_buffer *output);
 bool ta_compile_regex(ta_bytes pattern, bool ignore_case, ta_buffer *data, ta_regex_table *table);
 
