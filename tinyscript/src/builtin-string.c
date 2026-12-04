@@ -9,11 +9,7 @@ typedef struct { ta_binary64 receiver, first, second; } ta_text_arguments;
 
 static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call);
 
-/* A string written into the room at the heap's end: the main gap, or, when the text outgrows it,
- * a larger block from the overflow path, where the text is written again. */
-typedef struct { ta_buffer *storage; size_t before, room; ta_writer writer; } ta_text_builder;
-
-static bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder)
+bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder)
 {
     ta_arena *arena = ta_heap_arena(state);
     builder->before = arena->used;
@@ -27,7 +23,7 @@ static bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builde
 
 /* After a pass of writes: true when the text outgrew its room and a larger one is ready for the
  * next pass; false when it is written, or when no larger room is left (ta_end_text says which). */
-static bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builder)
+bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builder)
 {
     if (!builder->writer.failed) return false;
     *builder->storage = (ta_buffer){builder->storage->data, builder->room, 0};
@@ -38,7 +34,7 @@ static bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builde
 }
 
 /* Pushes the finished string's reference. */
-static bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder)
+bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder)
 {
     if (builder->writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_finish_string(state, builder->storage, builder->before);
@@ -637,7 +633,15 @@ static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_argum
         return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.replaceAll requires the RegExp's flags");
     if (regexp && !(flags & TA_REGEXP_GLOBAL))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.replaceAll requires a global RegExp");
-    if (!ta_pattern_protocol(state, &(ta_pattern_method){call->first, TA_WELL_KNOWN_REPLACE, 0, false})) return false;
+    uint8_t kind = ta_tag_kind(call->receiver.bits);
+    if (kind == TA_VOID || kind == TA_NULL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.replace requires a receiver");
+    ta_pattern_method method = {call->first, TA_WELL_KNOWN_REPLACE, TA_NATIVE_PROTO_REGEXP_REPLACE, false};
+    if (!ta_pattern_protocol(state, &method)) return false;
+    /* RegExp's @@replace pushes a packed string; this function's callers pack a reference. */
+    if (method.found)
+        return ta_regexp_method(state, &(ta_regexp_call){method.builtin, call->first, call->receiver, call->second}) &&
+               ta_push(state, ta_unpack_scalar(ta_pop_slot(state)));
     if (!ta_text_argument(state, call->receiver) || !ta_text_argument(state, call->first)) return false;
     if (ta_callable(call->second)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (!ta_text_argument(state, call->second)) return false;

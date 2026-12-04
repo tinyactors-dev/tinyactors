@@ -463,6 +463,13 @@ bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 rec
 
 /* builtin-string.c */
 bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first);
+/* A string written into the room at the heap's end: the main gap, or, when the text outgrows it,
+ * a larger block from the overflow path, where the text is written again. Write a pass after
+ * ta_begin_text while ta_text_again asks for another; ta_end_text pushes the string's reference. */
+typedef struct { ta_buffer *storage; size_t before, room; ta_writer writer; } ta_text_builder;
+bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder);
+bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builder);
+bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder);
 bool ta_string_codes(ta_tinyscript_executor *state, ta_native_arguments args, bool points);
 bool ta_string_concat_arguments(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args);
 bool ta_require_number(ta_tinyscript_executor *state, ta_binary64 value, double *out);

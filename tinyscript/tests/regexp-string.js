@@ -32,5 +32,19 @@ export function main() {
     const literal = /./g;
     Object.defineProperty(literal, Symbol.replace, {value: undefined});
     if ('aa /./g aa'.replaceAll(literal, 'z') !== 'aa z aa') return 21;
+
+    if ('2024-05'.replace(/(\d+)-(\d+)/, '$2/$1') !== '05/2024' || 'abc'.replace(/x/, 'y') !== 'abc') return 22;
+    if ('a-b-c'.replace(/-/g, '+') !== 'a+b+c' || 'a-b-c'.replaceAll(/-/g, '$$') !== 'a$b$c') return 23;
+    if ('xay'.replace(/a/, "[$`|$&|$']") !== 'x[x|a|y]y' || 'ab'.replace(/(a)/, '$2$1$01$10') !== '$2aaa0b') return 24;
+    if ('on 2024-05'.replace(/(?<y>\d+)-(?<m>\d+)/, '$<m>.$<y>$<none>') !== 'on 05.2024') return 25;
+    if ('ab'.replace(/(a)/, '$<y>') !== '$<y>b' || 'abc'.replace(/(?:)/g, '-') !== '-a-b-c-') return 26;
+    if ('\u{1F34F}'.replace(/(?:)/gu, '.') !== '.\u{1F34F}.' || 'aaa'.replace(/a/y, 'b') !== 'baa') return 27;
+    const tally = /o/g;
+    tally.lastIndex = 2;
+    if ('foo'.replace(tally, '0') !== 'f00' || tally.lastIndex !== 0) return 28;
+    const once = /o/y;
+    if ('oo'.replace(once, '0') !== '0o' || once.lastIndex !== 1) return 29;
+    if (RegExp.prototype[Symbol.replace].call(/(b)/, 'abc', '[$1]') !== 'a[b]c') return 30;
+    try { String.prototype.replace.call(null, /a/, 'b'); return 31; } catch (e) { if (!(e instanceof TypeError)) return 32; }
     return 0;
 }
