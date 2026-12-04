@@ -46,5 +46,21 @@ export function main() {
     if ('oo'.replace(once, '0') !== '0o' || once.lastIndex !== 1) return 29;
     if (RegExp.prototype[Symbol.replace].call(/(b)/, 'abc', '[$1]') !== 'a[b]c') return 30;
     try { String.prototype.replace.call(null, /a/, 'b'); return 31; } catch (e) { if (!(e instanceof TypeError)) return 32; }
+
+    if (!same('a1b22c'.split(/\d+/), ['a', 'b', 'c']) || !same('a1b2c'.split(/(\d)/), ['a', '1', 'b', '2', 'c'])) return 33;
+    if (!same('abc'.split(/(?:)/), ['a', 'b', 'c']) || !same(''.split(/x/), ['']) || !same(''.split(/(?:)/), [])) return 34;
+    if (!same('a,b,c'.split(/,/, 2), ['a', 'b']) || !same('a,b'.split(/,/, 0), []) || !same('a1b'.split(/(\d)/, 2), ['a', '1'])) return 35;
+    if (!same('\u{1F34F}\u{1F34F}'.split(/(?:)/u), ['\u{1F34F}', '\u{1F34F}']) || '\u{1F34F}'.split(/(?:)/).length !== 2) return 36;
+    if (!same('aXbxc'.split(/x/i), ['a', 'b', 'c']) || !same('ab'.split(/(x)?b/), ['a', undefined, ''])) return 37;
+    const keep = /,/g;
+    keep.lastIndex = 3;
+    if (!same('a,b'.split(keep), ['a', 'b']) || keep.lastIndex !== 3) return 38;
+    if (!same(RegExp.prototype[Symbol.split].call(/-/, 'x-y'), ['x', 'y'])) return 39;
+    const owned = /,/;
+    owned.constructor = undefined;
+    if (!same('a,b'.split(owned), ['a', 'b'])) return 40;
+    owned.constructor = 1;
+    try { 'a,b'.split(owned); return 41; } catch (e) { if (!(e instanceof TypeError)) return 42; }
+    try { String.prototype.split.call(undefined, /a/); return 43; } catch (e) { if (!(e instanceof TypeError)) return 44; }
     return 0;
 }

@@ -557,8 +557,13 @@ static bool ta_split_text(ta_tinyscript_executor *state, const ta_split_input *i
 static bool ta_string_split(ta_tinyscript_executor *state, const ta_text_arguments *call)
 {
     ta_binary64 separator = call->first, limit = call->second;
-    if (!ta_pattern_protocol(state, &(ta_pattern_method){separator, TA_WELL_KNOWN_SPLIT, 0, false}) ||
-        !ta_text_argument(state, call->receiver)) return false;
+    uint8_t kind = ta_tag_kind(call->receiver.bits);
+    if (kind == TA_VOID || kind == TA_NULL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.split requires a receiver");
+    ta_pattern_method method = {separator, TA_WELL_KNOWN_SPLIT, TA_NATIVE_PROTO_REGEXP_SPLIT, false};
+    if (!ta_pattern_protocol(state, &method)) return false;
+    if (method.found) return ta_regexp_method(state, &(ta_regexp_call){method.builtin, separator, call->receiver, limit});
+    if (!ta_text_argument(state, call->receiver)) return false;
     double text = ta_pop(state), number;
     uint32_t count = UINT32_MAX;
     if (ta_tag_kind(limit.bits) != TA_VOID) {
