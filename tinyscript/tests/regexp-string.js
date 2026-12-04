@@ -62,5 +62,26 @@ export function main() {
     owned.constructor = 1;
     try { 'a,b'.split(owned); return 41; } catch (e) { if (!(e instanceof TypeError)) return 42; }
     try { String.prototype.split.call(undefined, /a/); return 43; } catch (e) { if (!(e instanceof TypeError)) return 44; }
+
+    const dates = [...'2024-05 2025-06'.matchAll(/(?<y>\d+)-(\d+)/g)];
+    if (dates.length !== 2 || dates[0][0] !== '2024-05' || dates[1].index !== 8 || dates[1].groups.y !== '2025' || dates[1][2] !== '06') return 45;
+    const each = 'a1b2'.matchAll(/\d/g);
+    const tag = Object.prototype.toString.call(each);
+    if (tag !== '[object RegExp String Iterator]' || each[Symbol.iterator]() !== each) return 46;
+    const first = each.next();
+    if (first.done || first.value[0] !== '1' || each.next().value[0] !== '2' || !each.next().done || !each.next().done) return 47;
+    if (!same([...'abc'.matchAll(/(?:)/g)].map(m => m.index), [0, 1, 2, 3])) return 48;
+    if (!same([...'\u{1F34F}'.matchAll(/(?:)/gu)].map(m => m.index), [0, 2])) return 49;
+    const source = /o/g;
+    source.lastIndex = 2;
+    const later = [...'foo'.matchAll(source)];
+    if (later.length !== 1 || later[0].index !== 2 || source.lastIndex !== 2) return 50;
+    const single = [...RegExp.prototype[Symbol.matchAll].call(/o/, 'foo')];
+    if (single.length !== 1 || single[0].index !== 1) return 51;
+    try { 'a'.matchAll(/a/); return 52; } catch (e) { if (!(e instanceof TypeError)) return 53; }
+    try { each.next.call({}); return 54; } catch (e) { if (!(e instanceof TypeError)) return 55; }
+    let total = 0;
+    for (const m of 'x1y22'.matchAll(/\d+/g)) total += m[0].length;
+    if (total !== 3) return 56;
     return 0;
 }

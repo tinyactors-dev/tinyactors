@@ -77,6 +77,8 @@ typedef struct {
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
 } ta_array;
 
+/* A RegExp String Iterator (source TA_REGEXPSTRING) keeps its string in receiver, its matcher's
+ * tagged word in index and its ta_regexp_string bits in table.hint. */
 typedef struct {
     ta_table_cursor table;
     uint64_t current;
@@ -86,6 +88,8 @@ typedef struct {
     bool done, array_like;
     uint32_t properties; /* Own descriptors and prototype after exposure as a guest object. */
 } ta_iterator;
+
+enum ta_regexp_string { TA_REGEXP_STRING_GLOBAL = 1, TA_REGEXP_STRING_UNICODE = 2, TA_REGEXP_STRING_LAST = 4 };
 
 enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 6, TA_SHAPE_FIELDS = TA_LITERAL_FIELDS, TA_LAYOUT_BUCKETS = 32 };
 
@@ -196,7 +200,7 @@ enum {
     TA_WELL_KNOWN_FUNCTION_REGISTRY,
     TA_WELL_KNOWN_ITERATOR_PROTOTYPE,
     TA_WELL_KNOWN_ITERATOR_SPECIES, /* One per iterator family (ta_iterator_family). */
-    TA_WELL_KNOWN_NUMBER_PROTOTYPE = TA_WELL_KNOWN_ITERATOR_SPECIES + 4,
+    TA_WELL_KNOWN_NUMBER_PROTOTYPE = TA_WELL_KNOWN_ITERATOR_SPECIES + 5,
     TA_WELL_KNOWN_BIGINT_PROTOTYPE,
     TA_WELL_KNOWN_STRING_PROTOTYPE,
     TA_WELL_KNOWN_BOOLEAN_PROTOTYPE,
@@ -560,6 +564,7 @@ bool ta_regexp_object(ta_tinyscript_executor *state);
 /* A RegExp method by native id, and String.prototype.search; second is a method's second argument. */
 typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_regexp_call;
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);
+bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator, uint64_t *value);
 /* ToString(Get(R, "flags")) read as flag bits (ta_regexp_flag) and TA_REGEX_FLAGS_*. */
 bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags);
 

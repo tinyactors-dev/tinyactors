@@ -1,6 +1,6 @@
 /* Built-in RegExp: the prototype, objects over their image descriptors, and the native kernels that
  * run the backtracking engine (d-regexp-engine): exec, test, the flag getters, toString, @@search,
- * @@match, @@replace and @@split. */
+ * @@match, @@matchAll and its iterator, @@replace and @@split. */
 #include "builtin.h"
 #include "regexp.h"
 
@@ -41,7 +41,8 @@ bool ta_regexp_prototype(ta_tinyscript_executor *state)
     if (!ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SEARCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH)) ||
         !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_MATCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCH)) ||
         !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_REPLACE), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_REPLACE)) ||
-        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SPLIT), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SPLIT))) return false;
+        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SPLIT), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SPLIT)) ||
+        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_MATCHALL), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCHALL))) return false;
     ta_key source = ta_fixed_key(TA_FIELD_REGEX_SOURCE), flags = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
     source.read_only = true;
     flags.read_only = true;
@@ -774,6 +775,87 @@ static bool ta_regexp_split(ta_tinyscript_executor *state, const ta_regexp_call 
     return ta_push_slot(state, result);
 }
 
+/* ToLength (7.1.20) of the number on top, popped. */
+static double ta_regexp_length(ta_tinyscript_executor *state)
+{
+    double number = ta_pop(state);
+    return !(number > 0) ? 0 : number > 9007199254740991.0 ? 9007199254740991.0 : (double)(uint64_t)number;
+}
+
+/* RegExp.prototype[@@matchAll] (22.2.6.9). The matcher it constructs is %RegExp% over R's source and
+ * flags: a RegExp of R's descriptor when the flags, read through Get, are R's own; other flags need a
+ * program made at run time: UNSUPPORTED. */
+static bool ta_regexp_match_all(ta_tinyscript_executor *state, const ta_regexp_call *call)
+{
+    ta_binary64 regexp = call->receiver;
+    uint32_t flags;
+    if (!ta_regexp_receiver(state, regexp) || !ta_regexp_input(state, call->argument) ||
+        !ta_regexp_species(state, regexp) || !ta_regexp_flags(state, regexp, &flags)) return false;
+    ta_binary64 match = regexp;
+    ta_key match_key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
+    uint32_t descriptor = ta_regexp_descriptor(state, regexp);
+    if (!ta_regexp_species_field(state, &match, &match_key)) return false;
+    if (!descriptor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if ((flags & (TA_REGEX_FLAGS_IRREGULAR | TA_REGEX_FLAGS_NULLISH)) ||
+        (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) == (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS))
+        return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid regular expression flags");
+    if (flags != ta_descriptor_word(state, descriptor, TA_DESCRIPTOR_FLAGS)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (!ta_push(state, (double)descriptor) || !ta_regexp_object(state)) return false;
+    ta_binary64 matcher = ta_pack_value(TA_RECORD, ta_pop(state));
+    if (!ta_push_slot(state, matcher) || !ta_regexp_get(state, regexp, TA_FIELD_LAST_INDEX) ||
+        !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS) ||
+        !ta_regexp_set_last_index(state, matcher, ta_pack_value(TA_NUMBER, ta_regexp_length(state)))) return false;
+    /* The family's prototype is made on first use, so a realm without matchAll pays nothing for it. */
+    ta_iterator probe = {.source = TA_REGEXPSTRING};
+    if (!ta_ensure_iterator_species(state, ta_iterator_family(&probe))) return false;
+    ta_iterator *iterator = ta_allocate(ta_heap_arena(state), sizeof *iterator, _Alignof(ta_iterator));
+    if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    uint32_t bits = ((flags & TA_REGEXP_GLOBAL) ? TA_REGEXP_STRING_GLOBAL : 0) |
+                    ((flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) ? TA_REGEXP_STRING_UNICODE : 0);
+    *iterator = (ta_iterator){.receiver = ta_unpack_scalar(*ta_peek(state, 1)), .source = TA_REGEXPSTRING, .mode = TA_ITER_VALUES,
+                              .current = ta_tag_prefix(TA_VOID), .index = matcher.bits, .table = {.hint = bits}};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator})) return false;
+    ta_binary64 result = ta_pack_value(TA_ITERATOR, ta_pop(state));
+    ta_drop(state, 2);
+    return ta_push_slot(state, result);
+}
+
+/* %RegExpStringIteratorPrototype%.next (22.2.9.2.1) short of its result object: the match array in
+ * *value, or the iterator done. */
+bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator, uint64_t *value)
+{
+    if (iterator->table.hint & TA_REGEXP_STRING_LAST) {
+        iterator->done = true;
+        return true;
+    }
+    ta_binary64 matcher = {.bits = iterator->index};
+    double input = iterator->receiver;
+    uint32_t bits = iterator->table.hint;
+    if (!ta_regexp_builtin(state, matcher) || !ta_push_slot(state, ta_pack_value(TA_STRING, input)) ||
+        !ta_regexp_builtin_exec(state, matcher)) return false;
+    ta_binary64 match = *ta_peek(state, 0);
+    if (ta_tag_kind(match.bits) == TA_NULL) {
+        ta_drop(state, 1);
+        iterator->done = true;
+        return true;
+    }
+    ta_string_view text;
+    if (!(bits & TA_REGEXP_STRING_GLOBAL)) iterator->table.hint |= TA_REGEXP_STRING_LAST;
+    else if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_regexp_array_at(state, 0)->elements.values[0]}), &text))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    else if (!text.units.length) {
+        /* An empty match: lastIndex advances past it, by a code point under u or v. */
+        if (!ta_regexp_get(state, matcher, TA_FIELD_LAST_INDEX) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+        double index = ta_regexp_length(state);
+        if (!ta_string_view_at(state, input, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        double next = index >= (double)UINT32_MAX ? index + 1 :
+            (double)ta_regexp_advance(text.units, (uint32_t)index, (bits & TA_REGEXP_STRING_UNICODE) != 0);
+        if (!ta_regexp_set_last_index(state, matcher, ta_pack_value(TA_NUMBER, next))) return false;
+    }
+    *value = ta_pop_slot(state).bits;
+    return true;
+}
+
 /* String.prototype.search (22.1.3.22): an object's @@search, when it is RegExp's; a string pattern
  * needs a RegExp made at run time. */
 static bool ta_regexp_string_search(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 pattern)
@@ -800,6 +882,7 @@ bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call)
         case TA_NATIVE_PROTO_REGEXP_MATCH: return ta_regexp_match_method(state, call->receiver, call->argument);
         case TA_NATIVE_PROTO_REGEXP_REPLACE: return ta_regexp_replace(state, call);
         case TA_NATIVE_PROTO_REGEXP_SPLIT: return ta_regexp_split(state, call);
+        case TA_NATIVE_PROTO_REGEXP_MATCHALL: return ta_regexp_match_all(state, call);
         case TA_NATIVE_PROTO_STRING_SEARCH: return ta_regexp_string_search(state, call->receiver, call->argument);
         case TA_NATIVE_PROTO_REGEXP_TOSTRING: return ta_regexp_to_string(state, call->receiver);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* compile */

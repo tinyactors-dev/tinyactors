@@ -120,7 +120,10 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         case TA_OBJECT_ITERATOR: {
             const ta_iterator *it = object->value.iterator;
             ta_mark_id(trace, it->properties);
-            ta_mark_typed(trace, it->source, it->receiver);
+            if (it->source == TA_REGEXPSTRING) {
+                ta_mark_typed(trace, TA_STRING, it->receiver);
+                ta_mark_word(trace, it->index);
+            } else ta_mark_typed(trace, it->source, it->receiver);
             ta_mark_word(trace, it->current);
             break;
         }

@@ -216,7 +216,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
                 name = "Object";
             } else {
                 name = it->array_like || it->source == TA_ARRAY ? "Array Iterator" : it->source == TA_SET ? "Set Iterator" :
-                    it->source == TA_MAP ? "Map Iterator" : "String Iterator";
+                    it->source == TA_MAP ? "Map Iterator" : it->source == TA_REGEXPSTRING ? "RegExp String Iterator" : "String Iterator";
             }
             break;
         }
