@@ -89,6 +89,9 @@ static inline uint8_t ta_wasm_type(uint8_t type)
     return type == TA_SYMBOL || type == TA_BIGINT || type == TA_NULL || type == TA_STRING || ta_object_type(type) ? TA_BOOLEAN : type;
 }
 
+/* Source-only TypeScript spans from the generated parse tree. */
+enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER };
+
 typedef struct {
     ta_bytes text;
     uint32_t offset;
@@ -98,6 +101,8 @@ typedef struct {
     uint32_t statement_end; /* Exclusive end of a parsed statement or switch clause. */
     uint32_t case_colon; /* Source byte of the direct colon delimiting a case or default clause. */
     uint32_t declarator_end; /* Exclusive end of a parsed variable declarator. */
+    uint32_t type_end; /* Exclusive end of a TypeScript node starting at this token. */
+    uint8_t type_fact;
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
     uint8_t lexical; /* Kind on the first token of each lexical declarator. */
@@ -127,9 +132,16 @@ typedef struct {
     ta_tinyscript_status status;
 } ta_compilation;
 
+typedef struct ta_ts_declaration {
+    struct ta_ts_declaration *next;
+    ta_bytes name;
+    const ta_token *target; /* Object body or another single named type. */
+} ta_ts_declaration;
+
 typedef struct {
     ta_token *tokens;
     uint32_t count;
+    ta_ts_declaration *type_names;
 } ta_tokens;
 
 enum { TA_JS_CALLABLE = 1, TA_JS_CONSTRUCTOR };
@@ -138,6 +150,7 @@ typedef struct {
     ta_bytes name;
     ta_bytes parameters[TA_MAX_PARAMETERS];
     uint8_t parameter_types[TA_MAX_PARAMETERS];
+    const ta_token **parameter_shapes; /* Lazily allocated source-only layout suggestions. */
     uint8_t local_types[TA_MAX_LOCALS];
     uint32_t parameter_count;
     uint32_t inferred_parameters; /* Unannotated formals initially specialized as Numbers. */

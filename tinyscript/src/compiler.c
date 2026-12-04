@@ -112,6 +112,7 @@ typedef struct {
     uint32_t flag;
     bool imported;
     bool global; /* slot names an interned global object property. */
+    const ta_token *shape;
 } ta_binding;
 
 typedef struct ta_cleanup {
@@ -195,6 +196,8 @@ typedef struct {
     uint32_t count;
     uint32_t depth;
     bool wants_operand;
+    uint32_t shape_field; /* Token immediately after an annotated parameter and dot. */
+    const ta_token *shape;
 } ta_expression;
 
 static ta_token ta_peek(const ta_reader *reader)
@@ -260,6 +263,52 @@ static bool ta_collection_types(ta_reader *reader, bool map)
     return ta_expect(reader, ">");
 }
 
+static uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset);
+
+static const ta_ts_declaration *ta_type_name_lookup(const ta_tokens *source, ta_bytes name)
+{
+    for (const ta_ts_declaration *decl = source->type_names; decl; decl = decl->next)
+        if (ta_equal(decl->name, name)) return decl;
+    return NULL;
+}
+
+/* Alias chains, including forward references, end at the same parsed object
+ * layout. The list supplies a natural bound for cycles. Duplicate names can
+ * represent merging or shadowing, so neither provides a unique suggestion. */
+static const ta_token *ta_annotation_shape(const ta_reader *reader, const ta_token *type)
+{
+    const ta_ts_declaration *budget = reader->source->type_names;
+    while (type && type->type_fact != TA_TS_OBJECT) {
+        if (!budget || !type->identifier) return NULL;
+        const ta_ts_declaration *decl = ta_type_name_lookup(reader->source, type->text);
+        if (!decl) return NULL;
+        for (const ta_ts_declaration *other = decl->next; other; other = other->next)
+            if (ta_equal(other->name, decl->name)) return NULL;
+        type = decl->target;
+        budget = budget->next;
+    }
+    return type;
+}
+
+static int32_t ta_shape_slot(const ta_token *shape, ta_token field)
+{
+    int32_t slot = 0;
+    for (const ta_token *at = shape + 1; at->offset < shape->type_end;) {
+        if (at->type_fact != TA_TS_FIELD && at->type_fact != TA_TS_OTHER_MEMBER) {
+            if (at->source_end == shape->type_end) break;
+            ++at;
+            continue;
+        }
+        ta_bytes key = at->text;
+        if (at->kind == TA_LITERAL_STRING && key.length >= 2) key = (ta_bytes){key.data + 1, key.length - 2};
+        if (at->type_fact == TA_TS_FIELD && ta_equal(key, field.text)) return slot;
+        uint32_t end = at->type_end;
+        ++slot;
+        do { ++at; } while (at->offset < end);
+    }
+    return -1;
+}
+
 static uint8_t ta_annotation_atom(ta_reader *reader)
 {
     if (ta_take(reader, "Function")) return TA_DYNAMIC;
@@ -279,6 +328,15 @@ static uint8_t ta_annotation_atom(ta_reader *reader)
     if (ta_take(reader, "object")) return TA_DYNAMIC;
     if (ta_take(reader, "symbol")) return TA_SYMBOL;
     if (ta_take(reader, "string")) return TA_STRING;
+    ta_token type = ta_peek(reader);
+    if (type.type_fact == TA_TS_OBJECT) {
+        reader->position = ta_token_at_byte(reader, type.type_end);
+        return TA_DYNAMIC;
+    }
+    if (type.identifier && ta_type_name_lookup(reader->source, type.text)) {
+        ++reader->position;
+        return TA_DYNAMIC;
+    }
     ta_error(reader, "unsupported type annotation");
     return TA_VOID;
 }
@@ -311,6 +369,29 @@ static uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *argument
         uint8_t next = ta_annotation_member(reader, NULL);
         if (next != type) type = TA_DYNAMIC;
     }
+    return type;
+}
+
+static uint8_t ta_parameter_type(ta_reader *reader, ta_function *function, unsigned index,
+                                 uint8_t fallback, bool *arguments)
+{
+    uint32_t colon = reader->position;
+    uint8_t type = ta_annotation(reader, fallback, arguments);
+    if (type != TA_DYNAMIC || reader->position <= colon + 1) return type;
+    ta_reader start = *reader;
+    start.position = colon + 1;
+    const ta_token *token = &reader->source->tokens[start.position];
+    const ta_token *shape = ta_annotation_shape(&start, token);
+    if (!shape) return type;
+    uint32_t end = token->type_fact == TA_TS_OBJECT ? token->type_end : token->source_end;
+    if (reader->source->tokens[reader->position - 1].source_end != end) return type;
+    if (!function->parameter_shapes) {
+        size_t bytes = TA_SOURCE_PARAMETERS * sizeof *function->parameter_shapes;
+        function->parameter_shapes = ta_allocate(&reader->compilation->arena, bytes, _Alignof(const ta_token *));
+        if (!function->parameter_shapes) { ta_error(reader, "parameter shapes exceed workspace"); return 0; }
+        ta_zero(function->parameter_shapes, bytes);
+    }
+    function->parameter_shapes[index] = shape;
     return type;
 }
 
@@ -359,7 +440,7 @@ static bool ta_signature(ta_reader *reader, ta_function *function)
         if (index == 0 && !ta_is(ta_peek(reader), ":") &&
             ta_equal(function->parameters[index], ta_text("args"))) plain_arguments = true;
         if (!ta_is(ta_peek(reader), ":")) function->inferred_parameters |= 1u << index;
-        uint8_t type = ta_annotation(reader, TA_NUMBER, index == 0 && ta_equal(function->name, ta_text("main")) ? &arguments : NULL);
+        uint8_t type = ta_parameter_type(reader, function, index, TA_NUMBER, index == 0 && ta_equal(function->name, ta_text("main")) ? &arguments : NULL);
         if (reader->compilation->status != TA_TINYSCRIPT_OK) return false;
         if (arguments) {
             if (index != 0 || !ta_equal(function->name, ta_text("main")) || !ta_expect(reader, ")"))
@@ -654,6 +735,10 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
                 continue;
             }
             bool exported = ta_take(&reader, "export");
+            if (ta_peek(&reader).type_fact == TA_TS_DECLARATION) {
+                reader.position = ta_token_at_byte(&reader, ta_peek(&reader).type_end);
+                continue;
+            }
             if (ta_is(ta_peek(&reader), "let") || ta_is(ta_peek(&reader), "var") || ta_is(ta_peek(&reader), "const")) {
                 bool hoisted = ta_is(ta_peek(&reader), "var");
                 bool writable = !ta_take(&reader, "const");
@@ -744,7 +829,7 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
             return ta_error(reader, "unsupported callback parameter list");
         for (uint32_t j = 0; j < i; ++j)
             if (ta_equal(fn->source.parameters[i], fn->source.parameters[j])) return ta_error(reader, "duplicate parameter");
-        if (!ta_annotation(reader, TA_DYNAMIC, NULL)) return false;
+        if (!ta_parameter_type(reader, &fn->source, i, TA_DYNAMIC, NULL)) return false;
         ++fn->source.parameter_count;
         if (!grouped || !ta_take(reader, ",")) {
             if (grouped && !ta_expect(reader, ")")) return false;
@@ -2472,6 +2557,10 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 reader->position += 2;
                 return true;
             }
+            if (local->shape) {
+                expression->shape = local->shape;
+                expression->shape_field = reader->position + 2;
+            }
             ta_get_binding(body, local);
             expression->types[expression->depth++] = local->type;
             expression->wants_operand = false;
@@ -3763,7 +3852,12 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (!call && !ta_is(ta_peek(reader), "=")) {
                     if (receiver != TA_RECORD && receiver != TA_DYNAMIC) ta_box_value(body, receiver);
                     if (!ta_emit_string(reader, body, field)) return 0;
-                    ta_call_intrinsic(body, receiver == TA_RECORD ? TA_INTRINSIC_OBJECT_READ_FIELD : TA_INTRINSIC_VALUE_READ_FIELD);
+                    int32_t slot = receiver == TA_DYNAMIC && expression.shape && expression.shape_field == reader->position - 1 ?
+                        ta_shape_slot(expression.shape, field) : -1;
+                    if (slot >= 0) {
+                        ta_integer(&body->writer, (uint32_t)slot);
+                        ta_call_intrinsic(body, TA_INTRINSIC_SHAPE_READ);
+                    } else ta_call_intrinsic(body, receiver == TA_RECORD ? TA_INTRINSIC_OBJECT_READ_FIELD : TA_INTRINSIC_VALUE_READ_FIELD);
                     expression.types[expression.depth - 1] = TA_DYNAMIC;
                     continue;
                 }
@@ -4513,6 +4607,10 @@ static bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type)
 
 static bool ta_simple_statement(ta_reader *reader, ta_body *body)
 {
+    if (ta_peek(reader).type_fact == TA_TS_DECLARATION) {
+        reader->position = ta_token_at_byte(reader, ta_peek(reader).type_end);
+        return true;
+    }
     if (ta_take(reader, ";")) return true;
     if (ta_take(reader, "debugger")) return ta_end_statement(reader);
     ta_token head = ta_peek(reader);
@@ -4755,7 +4853,6 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     return true;
 }
 
-static uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset);
 
 /* A for-let initializer and each iteration have distinct environments.
  * Only captured writable bindings require a new runtime cell. */
@@ -4778,7 +4875,8 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_is(reader->source->tokens[reader->position + 2], "of")) return ta_for_of(reader, body, scope);
     ta_token head = ta_peek(reader);
     if ((ta_is(head, "let") || ta_is(head, "const")) && head.statement_end) {
-        ta_tokens header = {reader->source->tokens, ta_token_at_byte(reader, head.statement_end)};
+        ta_tokens header = *reader->source;
+        header.count = ta_token_at_byte(reader, head.statement_end);
         ta_reader declarations = *reader;
         declarations.source = &header;
         if (!ta_scope_cells(&declarations, body)) return false;
@@ -4948,7 +5046,8 @@ static bool ta_switch_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_token clause = ta_peek(&at);
         if (i != fallback) {
             uint32_t colon = ta_token_at_byte(&at, clause.case_colon);
-            ta_tokens span = {at.source->tokens, colon};
+            ta_tokens span = *at.source;
+            span.count = colon;
             ta_reader selector = at;
             selector.source = &span;
             ++selector.position;
@@ -5036,7 +5135,8 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 static bool ta_for_update(ta_reader *reader, ta_body *body, const ta_scope *scope)
 {
     if (scope->update_start == scope->update_end) return true;
-    ta_tokens tokens = {reader->source->tokens, scope->update_end};
+    ta_tokens tokens = *reader->source;
+    tokens.count = scope->update_end;
     ta_reader update = *reader;
     update.source = &tokens;
     update.position = scope->update_start;
@@ -5270,7 +5370,8 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
         body->bindings[body->binding_count++] = (ta_binding){
             .name = source->parameters[index], .slot = index + (body->generic_source != NULL),
-            .type = body->generic_source ? TA_DYNAMIC : function->parameter_types[index], .writable = true};
+            .type = body->generic_source ? TA_DYNAMIC : function->parameter_types[index], .writable = true,
+            .shape = source->parameter_shapes ? source->parameter_shapes[index] : NULL};
     }
     for (uint32_t i = first; i < body->binding_count; ++i) {
         ta_binding *b = &body->bindings[i];
@@ -5281,7 +5382,8 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         if (!ta_store_cell_local(reader, body, b)) return false;
     }
     if (lexical && lexical->expression) {
-        ta_tokens limited = {.tokens = reader->source->tokens, .count = source->end};
+        ta_tokens limited = *reader->source;
+        limited.count = source->end;
         ta_reader at = *reader;
         at.source = &limited;
         uint8_t type = ta_compile_expression(&at, body);
@@ -5465,7 +5567,8 @@ static void ta_prepare_worker(ta_compilation *compilation, ta_program *p, uint32
     ta_emission_mark mark = ta_mark_emission(&body);
     bool ok;
     if (site->expression) {
-        ta_tokens limited = {.tokens = tokens->tokens, .count = fn->end};
+        ta_tokens limited = *tokens;
+        limited.count = fn->end;
         reader.source = &limited;
         fn->result_type = ta_compile_expression(&reader, &body);
         ok = reader.position == fn->end;

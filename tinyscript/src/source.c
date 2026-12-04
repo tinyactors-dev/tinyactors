@@ -202,6 +202,37 @@ static bool ta_parent_is(tinyparse_tree_cursor *cursor, const tinyparse_tree *tr
     return ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text(name));
 }
 
+/* Build the source-local index after decoding names. The token array stays
+ * contiguous and forward alias references cost nothing in generated code. */
+static bool ta_index_types(ta_compilation *compilation, ta_tokens *source)
+{
+    for (uint32_t i = 0; i + 2 < source->count; ++i) {
+        const ta_token *decl = &source->tokens[i];
+        if (decl->type_fact != TA_TS_DECLARATION) continue;
+        ta_ts_declaration *name = ta_allocate(&compilation->arena, sizeof *name, _Alignof(ta_ts_declaration));
+        if (!name) return false;
+        *name = (ta_ts_declaration){.next = source->type_names, .name = decl[1].text};
+        source->type_names = name;
+        uint32_t target = i + 2;
+        if (ta_equal(decl->text, ta_text("type")) && ta_equal(source->tokens[target].text, ta_text("="))) ++target;
+        if (target >= source->count) continue;
+        const ta_token *value = &source->tokens[target];
+        if (value->type_fact != TA_TS_OBJECT && !value->identifier) continue;
+        const ta_token *tail = value;
+        if (value->type_fact == TA_TS_OBJECT) while (tail->source_end < value->type_end) ++tail;
+        if (tail->source_end == decl->type_end ||
+            (tail + 1 < source->tokens + source->count && ta_equal(tail[1].text, ta_text(";")) &&
+             tail[1].source_end == decl->type_end)) name->target = value;
+    }
+    return true;
+}
+
+static bool ta_typescript_source(const ta_tinyscript_source *source)
+{
+    size_t n = source->name.length;
+    return n >= 3 && ta_equal((ta_bytes){source->name.data + n - 3, 3}, ta_text(".ts"));
+}
+
 static bool ta_scan_one(ta_scan_operation operation)
 {
     ta_compilation *compilation = operation.compilation;
@@ -211,6 +242,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     tinyparse_tree_cursor_init(&storage, tree);
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
     const ta_bytes text = compilation->sources[operation.index].text;
+    bool typescript = ta_typescript_source(&compilation->sources[operation.index]);
     output->tokens = ta_allocate(&compilation->arena, 0, _Alignof(ta_token));
     if (output->tokens == NULL) return false;
     /* The generated parser has already resolved nested holes, braces in
@@ -223,7 +255,9 @@ static bool ta_scan_one(ta_scan_operation operation)
     uint32_t declarator_end = 0, statement_end = 0, case_colon = 0;
     uint8_t try_clauses = 0;
     uint32_t depth = 0, function_end = 0;
-    uint8_t form = TA_FORM_NONE;
+    uint8_t form = TA_FORM_NONE, type_fact = TA_TS_NONE;
+    uint32_t type_start = 0, type_end = 0;
+    bool has_types = false;
     for (;;) {
         tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
         ta_bytes name = {symbol.pointer, symbol.length};
@@ -286,6 +320,21 @@ static bool ta_scan_one(ta_scan_operation operation)
                 if (end == begin + 1 && text.data[begin] == ':') { case_colon = begin; break; }
             } while (tinyparse_tree_cursor_goto_next_sibling(child));
         }
+        if (typescript && (ta_equal(name, ta_text("type_alias_declaration")) || ta_equal(name, ta_text("interface_declaration")) ||
+            ta_equal(name, ta_text("object_type")) || ta_equal(name, ta_text("object_type_member")))) {
+            type_start = tinyparse_tree_cursor_start_byte(cursor);
+            type_end = tinyparse_tree_cursor_end_byte(cursor);
+            type_fact = ta_equal(name, ta_text("object_type")) ? TA_TS_OBJECT :
+                ta_equal(name, ta_text("object_type_member")) ? TA_TS_OTHER_MEMBER : TA_TS_DECLARATION;
+        } else if (typescript && ta_equal(name, ta_text("property_signature"))) {
+            tinyparse_tree_cursor_storage direct = storage;
+            tinyparse_tree_cursor *field = (tinyparse_tree_cursor *)&direct;
+            if (tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){(const uint8_t *)"name", 4})) {
+                type_start = tinyparse_tree_cursor_start_byte(field);
+                type_end = tinyparse_tree_cursor_end_byte(cursor);
+                type_fact = TA_TS_FIELD;
+            }
+        }
         bool declarator = ta_equal(name, ta_text("variable_declarator"));
         if (declarator) declarator_end = tinyparse_tree_cursor_end_byte(cursor);
         if (declarator || (ta_equal(name, ta_text("binding_target")) && output->count &&
@@ -336,6 +385,12 @@ static bool ta_scan_one(ta_scan_operation operation)
                 .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
                 .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
+            if (type_fact && start == type_start) {
+                has_types = has_types || type_fact == TA_TS_DECLARATION;
+                token->type_fact = type_fact;
+                token->type_end = type_end;
+                type_fact = TA_TS_NONE;
+            }
             if (bytes.length == 1 && bytes.data[0] == ',') {
                 tinyparse_tree_cursor_storage parent = storage;
                 tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
@@ -364,7 +419,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             ++output->count;
         }
         while (!tinyparse_tree_cursor_goto_next_sibling(cursor)) {
-            if (depth == 0) return ta_decode_names(compilation, output);
+            if (depth == 0) return ta_decode_names(compilation, output) && (!has_types || ta_index_types(compilation, output));
             tinyparse_tree_cursor_goto_parent(cursor);
             --depth;
         }
@@ -390,8 +445,7 @@ static bool ta_wrapped_expression(const tinyparse_tree *tree, uint32_t length)
 static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,
                                              bool expression, tinyparse_parser **out, ta_tinyscript_diagnostic *diagnostic)
 {
-    bool typescript = source->name.length >= 3 &&
-        ta_equal((ta_bytes){source->name.data + source->name.length - 3, 3}, ta_text(".ts"));
+    bool typescript = ta_typescript_source(source);
     tinyparse_grammar **grammar = typescript ? &scanner->typescript : &scanner->javascript;
     tinyparse_parser *parser = NULL;
     tinyparse_result status = TINYPARSE_OK;
