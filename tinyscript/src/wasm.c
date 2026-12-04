@@ -1050,7 +1050,7 @@ static bool ta_managed_store(ta_tinyscript_invocation *invocation, const ta_bigi
     return ta_store_object(invocation, (ta_object){.kind = TA_OBJECT_BIGINT, .value.bigint = value});
 }
 
-static ta_tinyscript_status ta_import_value(ta_tinyscript_invocation *state, uint8_t expected,
+static ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_invocation *state, uint8_t expected,
                                             const ta_tinyscript_value *value)
 {
     if (value->bytes.length != 0 && value->bytes.data == NULL) return TA_TINYSCRIPT_INVALID;
@@ -1107,6 +1107,43 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_invocation *state, uin
         default: return TA_TINYSCRIPT_INVALID;
     }
     return ta_push(state, scalar) ? TA_TINYSCRIPT_OK : (ta_tinyscript_status)state->status;
+}
+
+static ta_binary64 ta_pack_value(uint8_t kind, double scalar)
+{
+    if (kind == TA_NUMBER)
+        return (ta_binary64){.number = scalar == scalar ? scalar : ta_binary64_nan()};
+    return (ta_binary64){.bits = ta_tag_prefix(kind) | (uint32_t)(int32_t)scalar};
+}
+
+static double ta_unpack_scalar(ta_binary64 word)
+{
+    if (ta_tag_kind(word.bits) == TA_NUMBER) return word.number;
+    uint32_t bits = (uint32_t)word.bits;
+    return bits <= INT32_MAX ? (double)bits : (double)bits - 4294967296.0;
+}
+
+static ta_tinyscript_status ta_import_value(ta_tinyscript_invocation *state, uint8_t expected,
+                                            const ta_tinyscript_value *value)
+{
+    if (expected != TA_DYNAMIC) return ta_import_concrete_value(state, expected, value);
+    uint8_t kind;
+    switch (value->kind) {
+        case TA_TINYSCRIPT_NUMBER_VALUE: kind = TA_NUMBER; break;
+        case TA_TINYSCRIPT_BOOLEAN_VALUE: kind = TA_BOOLEAN; break;
+        case TA_TINYSCRIPT_NULL_VALUE: kind = TA_NULL; break;
+        case TA_TINYSCRIPT_BIGINT_POSITIVE_VALUE: case TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE: kind = TA_BIGINT; break;
+        case TA_TINYSCRIPT_STRING_VALUE: kind = TA_STRING; break;
+        case TA_TINYSCRIPT_UNDEFINED_VALUE:
+            return ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
+        default: return TA_TINYSCRIPT_INVALID;
+    }
+    ta_tinyscript_status status = ta_import_concrete_value(state, kind, value);
+    if (status == TA_TINYSCRIPT_OK) {
+        ta_binary64 *top = &state->values[state->value_count - 1];
+        *top = ta_pack_value(kind, top->number);
+    }
+    return status;
 }
 
 static bool ta_bigint_constant(ta_tinyscript_invocation *invocation)
@@ -1300,12 +1337,110 @@ static bool ta_construct_set(ta_tinyscript_invocation *state, uint32_t intrinsic
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_SET, .value.set = set});
 }
 
+/* Resolve references in the invocation that owns the tagged word. Forged
+ * words from independently produced WASM take the usual trap path. */
+static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    ta_binary64 right = state->values[--state->value_count];
+    bool comparing = intrinsic == TA_INTRINSIC_VALUE_EQUAL;
+    ta_binary64 left = comparing ? state->values[--state->value_count] : right;
+    uint8_t type = ta_tag_kind(left.bits);
+    if (comparing && type != ta_tag_kind(right.bits)) return ta_push(state, 0);
+    double a = ta_unpack_scalar(left);
+    double b = ta_unpack_scalar(right);
+    bool result;
+    switch (type) {
+        case TA_VOID: case TA_NULL:
+            if (a != 0 || b != 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = comparing;
+            break;
+        case TA_BOOLEAN:
+            if ((a != 0 && a != 1) || (b != 0 && b != 1)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = comparing ? a == b : a != 0;
+            break;
+        case TA_NUMBER: result = comparing ? a == b : a != 0 && a == a; break;
+        case TA_BIGINT: {
+            const ta_bigint *x = ta_bigint_at(state, a);
+            const ta_bigint *y = comparing ? ta_bigint_at(state, b) : x;
+            if (x == NULL || y == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = comparing ? ta_bigint_compare(x, y) == 0 : x->count != 0;
+            break;
+        }
+        case TA_STRING: {
+            ta_string_view x, y;
+            if (!ta_string_view_at(state, a, &x) || (comparing && !ta_string_view_at(state, b, &y)))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = comparing ? ta_equal(x.units, y.units) : x.units.length != 0;
+            break;
+        }
+        case TA_SET:
+            if (ta_set_at(state, a) == NULL || (comparing && ta_set_at(state, b) == NULL))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = !comparing || a == b;
+            break;
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    return ta_push(state, result);
+}
+
+static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    ta_binary64 value = state->values[--state->value_count];
+    uint8_t kind = ta_tag_kind(value.bits);
+    double scalar = ta_unpack_scalar(value);
+    if (intrinsic == TA_INTRINSIC_VALUE_TO_BIGINT) {
+        if (kind == TA_BIGINT) return ta_bigint_at(state, scalar) ? ta_push(state, scalar) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (kind != TA_NUMBER && kind != TA_BOOLEAN && kind != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_push(state, scalar)) return false;
+        return ta_convert_bigint(state, kind == TA_STRING ? TA_INTRINSIC_BIGINT_FROM_STRING : TA_INTRINSIC_BIGINT_FROM_NUMBER);
+    }
+    switch (kind) {
+        case TA_NULL: case TA_NUMBER: case TA_BOOLEAN: return ta_push(state, scalar);
+        case TA_VOID: case TA_SET: return ta_push(state, ta_binary64_nan());
+        case TA_BIGINT:
+            if (intrinsic == TA_INTRINSIC_VALUE_NUMERIC_PLUS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (!ta_push(state, scalar)) return false;
+            return ta_convert_bigint(state, TA_INTRINSIC_BIGINT_TO_NUMBER);
+        case TA_STRING: {
+            ta_string_view text;
+            if (!ta_string_view_at(state, scalar, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            double result;
+            if (!ta_parse_number(text.units, TA_NUMBER_STRING, &result)) result = ta_binary64_nan();
+            return ta_push(state, result);
+        }
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
+static bool ta_value_predicate(ta_tinyscript_invocation *state)
+{
+    int32_t predicate = (int32_t)ta_pop(state);
+    ta_binary64 value = state->values[--state->value_count];
+    if (ta_tag_kind(value.bits) != TA_NUMBER) return ta_push(state, 0);
+    uint64_t magnitude = value.bits & (UINT64_MAX >> 1);
+    uint64_t infinity = UINT64_C(0x7ff0000000000000);
+    if (predicate == TA_NUMBER_ISFINITE) return ta_push(state, magnitude < infinity);
+    if (predicate == TA_NUMBER_ISNAN) return ta_push(state, magnitude > infinity);
+    if (predicate != TA_NUMBER_ISINTEGER && predicate != TA_NUMBER_ISSAFEINTEGER)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    unsigned exponent = (unsigned)(magnitude >> 52);
+    if (magnitude == 0) return ta_push(state, 1);
+    if (exponent < 1023 || exponent == 2047 || (predicate == TA_NUMBER_ISSAFEINTEGER && exponent >= 1076))
+        return ta_push(state, 0);
+    return ta_push(state, exponent >= 1075 || (magnitude & ((UINT64_C(1) << (1075 - exponent)) - 1)) == 0);
+}
+
 static bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
-    if (intrinsic == TA_INTRINSIC_SET_NEW || intrinsic >= TA_INTRINSIC_SET_FROM_SET)
+    if (intrinsic == TA_INTRINSIC_SET_NEW || intrinsic == TA_INTRINSIC_SET_FROM_SET || intrinsic == TA_INTRINSIC_SET_FROM_STRING)
         return ta_construct_set(state, intrinsic);
     ta_key key;
-    if (intrinsic >= TA_INTRINSIC_SET_ADD && intrinsic <= TA_INTRINSIC_SET_DELETE) {
+    if (intrinsic >= TA_INTRINSIC_SET_ADD_VALUE && intrinsic <= TA_INTRINSIC_SET_DELETE_VALUE) {
+        ta_binary64 value = state->values[--state->value_count];
+        key = (ta_key){.type = ta_tag_kind(value.bits), .value = ta_unpack_scalar(value)};
+        if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        intrinsic = TA_INTRINSIC_SET_ADD + (intrinsic - TA_INTRINSIC_SET_ADD_VALUE);
+    } else if (intrinsic >= TA_INTRINSIC_SET_ADD && intrinsic <= TA_INTRINSIC_SET_DELETE) {
         uint32_t type = (uint32_t)(int32_t)ta_pop(state);
         key = (ta_key){.type = (uint8_t)type, .value = ta_pop(state)};
         if (type > UINT8_MAX || !ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -1343,7 +1478,19 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
     storage->length = 0;
     if (!invocation->effect.has_result) return TA_TINYSCRIPT_OK;
     double result = invocation->effect.number;
-    switch (invocation->result_type) {
+    uint8_t kind = invocation->result_type;
+    if (kind == TA_DYNAMIC) {
+        ta_binary64 word = {.bits = invocation->result_bits};
+        kind = ta_tag_kind(word.bits);
+        result = ta_unpack_scalar(word);
+        if (kind == TA_VOID)
+            return result == 0 ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_TRAP;
+        if (kind == TA_SET)
+            return ta_set_at(invocation, result) ? TA_TINYSCRIPT_UNSUPPORTED : TA_TINYSCRIPT_TRAP;
+        if (kind != TA_NUMBER && kind != TA_BOOLEAN && kind != TA_BIGINT && kind != TA_NULL && kind != TA_STRING)
+            return TA_TINYSCRIPT_TRAP;
+    }
+    switch (kind) {
         case TA_I64: {
             uint8_t bytes[8];
             for (unsigned i = 0; i < 8; ++i) bytes[i] = (uint8_t)(invocation->result_bits >> (8 * i));
@@ -1538,7 +1685,7 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
     if (invocation->frame_count == 0) {
         invocation->result_bits = value.bits;
         invocation->effect = (ta_tinyscript_outcome){.has_result = has_result,
-            .number = invocation->result_type == TA_I64 ? 0 : value.number};
+            .number = (invocation->result_type == TA_I64 || invocation->result_type == TA_DYNAMIC) ? 0 : value.number};
         invocation->status = TA_TINYSCRIPT_DONE;
         return false;
     }
@@ -1898,6 +2045,18 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     intrinsic == TA_INTRINSIC_BIGINT_NONZERO || intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ||
                     intrinsic == TA_INTRINSIC_BIGINT_REMAINDER)
                     return ta_bigint_instruction(invocation, intrinsic);
+                if (intrinsic >= TA_INTRINSIC_VALUE_TO_NUMBER && intrinsic <= TA_INTRINSIC_VALUE_TO_BIGINT)
+                    return ta_value_convert(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_VALUE_NUMBER_PREDICATE) return ta_value_predicate(invocation);
+                if (intrinsic >= TA_INTRINSIC_SET_ADD_VALUE && intrinsic <= TA_INTRINSIC_SET_DELETE_VALUE)
+                    return ta_set_instruction(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_VALUE_NUMBER) {
+                    ta_binary64 *slot = &invocation->values[invocation->value_count - 1];
+                    *slot = ta_pack_value(TA_NUMBER, slot->number);
+                    return true;
+                }
+                if (intrinsic == TA_INTRINSIC_VALUE_TRUTH || intrinsic == TA_INTRINSIC_VALUE_EQUAL)
+                    return ta_value_test(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_NUMBER_REMAINDER) {
                     double right = ta_pop(invocation);
                     double *left = &invocation->values[invocation->value_count - 1].number;

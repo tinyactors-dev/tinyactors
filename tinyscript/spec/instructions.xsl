@@ -2,7 +2,7 @@
                 xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:wasm="urn:tinyscript:wasm">
   <xsl:function name="wasm:type" as="xs:string">
     <xsl:param name="name" as="xs:string"/>
-    <xsl:sequence select="map { 'i32': 'TA_BOOLEAN', 'f64': 'TA_NUMBER', 'void': 'TA_VOID' }($name)"/>
+    <xsl:sequence select="map { 'i32': 'TA_BOOLEAN', 'i64': 'TA_I64', 'f64': 'TA_NUMBER', 'void': 'TA_VOID' }($name)"/>
   </xsl:function>
   <xsl:output method="text"/>
   <xsl:template match="/tinyscript">

@@ -287,12 +287,49 @@ static int generator_cleanup(regions memory)
     return 1;
 }
 
+static int dynamic_roundtrip(const ta_tinyscript_module *module, regions memory)
+{
+    const uint8_t lone_surrogate[] = {0, 0xd8};
+    const uint8_t magnitude[] = {1, 0, 0, 0, 0, 0, 0, 0, 1};
+    ta_tinyscript_value cases[] = {
+        {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = -0.0},
+        {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = (ta_binary64){.bits = ta_tag_prefix(TA_STRING) | 2}.number},
+        {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {lone_surrogate, sizeof lone_surrogate}},
+        {.kind = TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE, .bytes = {magnitude, sizeof magnitude}},
+        {.kind = TA_TINYSCRIPT_BOOLEAN_VALUE, .number = 1},
+        {.kind = TA_TINYSCRIPT_UNDEFINED_VALUE}, {.kind = TA_TINYSCRIPT_NULL_VALUE}
+    };
+    ta_tinyscript_invoke_request request = {
+        .name = ta_text("delayed"), .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        ta_tinyscript_invocation *state;
+        ta_tinyscript_outcome event;
+        if (!check(ta_tinyscript_invoke_values(module, &request, &cases[i], &state) == TA_TINYSCRIPT_OK &&
+                   ta_tinyscript_run(state, 64, &event) == TA_TINYSCRIPT_EFFECT &&
+                   reply(state, (ta_wire_reply){1, {TA_WIRE_NUMBER, 0, {0}}}) == TA_TINYSCRIPT_OK &&
+                   ta_tinyscript_run(state, 64, &event) == TA_TINYSCRIPT_DONE, "carry tagged input through effect")) return 0;
+        uint8_t scratch[16];
+        ta_buffer storage = {scratch, sizeof scratch, 0};
+        ta_tinyscript_value result;
+        if (!check(ta_tinyscript_read_result(state, &storage, &result) == TA_TINYSCRIPT_OK &&
+                   result.kind == cases[i].kind && ta_equal(result.bytes, cases[i].bytes),
+                   "typed result retains JS kind and payload")) return 0;
+        if (cases[i].number != cases[i].number) {
+            if (!check(result.number != result.number, "NaN with tag-shaped payload remains a Number")) return 0;
+        } else if (!check((ta_binary64){.number = result.number}.bits == (ta_binary64){.number = cases[i].number}.bits,
+                          "preserve signed zero and scalar payload")) return 0;
+    }
+    return 1;
+}
+
 static int typed_exports(regions memory)
 {
     ta_tinyscript_source input = {ta_text("values.ts"), ta_text(
         "export function append(s: string): string { Date.now(); return s + '!'; } "
         "export function twice(n: bigint): bigint { return n + n; } "
-        "export function passthrough(n: null): null { return n; }")};
+        "export function passthrough(n: null): null { return n; } "
+        "export function delayed(x: unknown): unknown { Date.now(); return x; }")};
     ta_tinyscript_compile_request request = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
@@ -300,6 +337,7 @@ static int typed_exports(regions memory)
     ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, RUN_BYTES, 0}};
     ta_tinyscript_prepare_result image;
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "validate typed export ABI")) return 0;
+    if (!dynamic_roundtrip(image.module, memory)) return 0;
     ta_tinyscript_invoke_request call = {.name = ta_text("append"), .argument_count = 1,
                                          .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *state;

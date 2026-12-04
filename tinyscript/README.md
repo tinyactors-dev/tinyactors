@@ -208,3 +208,12 @@ interpreter binds numeric operands to registers and groups arithmetic,
 local writes and branches into blocks. A small fuel grant can still step
 through individual WASM instructions. See the [benchmark results and
 reproduction commands](bench/RESULTS.md).
+
+
+A JavaScript function with mixed returns, or a TypeScript parameter annotated
+with `unknown`, `any`, or a union of supported primitive types, can carry its
+actual type through calls and suspension. For example, `return ready ? 200 :
+"pending"` returns a Number on one path and a string on the other. The C
+embedder uses `ta_tinyscript_invoke_values` and `ta_tinyscript_read_result` to
+pass and receive the concrete kinds. Sets retain their identity inside an
+invocation. The current public API exchanges primitives.
