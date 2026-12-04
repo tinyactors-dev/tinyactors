@@ -50,9 +50,9 @@ An embedder can also map separate script sources to named WASM exports using
 the compile request’s `scripts` array. Calling an export runs that script in
 the current realm. A script can declare `var queue` and another script can
 use it on a later call. Functions are available from the beginning of their
-script, and top-level `this` refers to the realm’s global object. Script
-exports can run repeatedly. Script-level `let` and `const` currently produce
-a compile diagnostic.
+script, and top-level `this` refers to the realm’s global object. Global `let` and `const` declarations live in a separate traced environment.
+Later calls see their values by name. Evaluating a script that redeclares a
+lexical name throws SyntaxError before it installs any declarations.
 
 A named function can be passed to another function, selected at runtime, or
 stored as an object method. Property calls supply the receiver as `this`.

@@ -5503,6 +5503,16 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                     entry->position = program->closures[token.closure - 1]->after;
                     continue;
                 }
+                /* A property access accepts an arbitrary receiver. Inferring a
+                 * numeric export ABI here would reject records at the host
+                 * boundary just because Number also has prototype methods. */
+                if (function->inferred_parameters && token.identifier &&
+                    (ta_is(source->tokens[at + 1], ".") || ta_is(source->tokens[at + 1], "["))) {
+                    for (uint32_t j = 0; j < function->parameter_count; ++j) {
+                        if ((function->inferred_parameters & (1u << j)) && ta_equal(token.text, function->parameters[j]))
+                            function->parameter_types[j] = TA_DYNAMIC;
+                    }
+                }
                 if (token.kind != TA_WORD || !ta_is(source->tokens[at + 1], "(") ||
                     (at > function->body && ta_is(source->tokens[at - 1], "."))) continue;
                 uint32_t target = ta_callable(program, function->source, token.text);
