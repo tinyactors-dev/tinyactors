@@ -450,6 +450,24 @@ static int script_lexicals(regions memory)
         "validate every declaration before creating global properties");
 }
 
+static int retained_session_records(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/record-layouts.js");
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection gc;
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
+    const uint32_t slot = 0;
+    const ta_tinyscript_value count = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 256};
+    return check(module && ta_tinyscript_open_realm(module, workspace, 1, &realm) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realm, slot, &count) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "sessions", &slot, 1, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(realm, slot) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_collect(realm, scratch, &gc) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "inspect", &slot, 1, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
+        "retained records share a layout while each keeps its own values and prototype after collection");
+}
+
 static int function_property_roots(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/function-properties.js");
@@ -1333,7 +1351,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !function_property_roots(memory) || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !function_property_roots(memory) || !retained_session_records(memory) || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
