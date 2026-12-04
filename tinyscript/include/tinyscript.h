@@ -115,6 +115,24 @@ ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *mod
                                                 const ta_tinyscript_invoke_request *request,
                                                 const ta_tinyscript_value *arguments,
                                                 ta_tinyscript_invocation **invocation);
+/* A realm runs one export at a time. Its prepared image and exclusive
+ * workspace outlive every call. Slots initially hold JavaScript undefined.
+ * Saved guest objects retain identity across calls and explicit collection. */
+ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_module *module, ta_tinyscript_buffer workspace,
+                                              uint32_t slot_count, ta_tinyscript_invocation **realm);
+/* Between calls, copy a primitive into a slot. NULL releases the previous
+ * value and sets the slot to undefined. */
+ta_tinyscript_status ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                              const ta_tinyscript_value *value);
+ta_tinyscript_status ta_tinyscript_save_result(ta_tinyscript_invocation *realm, uint32_t slot);
+typedef struct {
+    ta_tinyscript_bytes name;
+    const uint32_t *slots;
+    uint32_t argument_count;
+} ta_tinyscript_call_request;
+/* Call by slot index, then drive run/reply/resume normally. A rejected
+ * call preserves the preceding result. Job boundaries are explicit. */
+ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const ta_tinyscript_call_request *request);
 /* Read a DONE result. For byte-valued results, storage.length reports the
  * required size on LIMIT. Retry with a larger buffer without rerunning. */
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,

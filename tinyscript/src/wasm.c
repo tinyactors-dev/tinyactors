@@ -119,6 +119,8 @@ struct ta_tinyscript_invocation {
     const ta_tinyscript_module *module;
     ta_frame frames[TA_FRAME_DEPTH];
     ta_binary64 values[TA_VALUE_DEPTH];
+    ta_binary64 *slots;
+    uint32_t slot_count;
     uint64_t result_bits;
     ta_tinyscript_outcome effect;
     uint8_t result_type;
@@ -1097,47 +1099,34 @@ typedef struct {
     bool typed;
 } ta_invocation_arguments;
 
-static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const ta_tinyscript_invoke_request *request,
-                                    ta_invocation_arguments arguments, ta_tinyscript_invocation **invocation)
+static const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, ta_bytes name)
 {
-    if (invocation == NULL) return TA_TINYSCRIPT_INVALID;
-    *invocation = NULL;
-    if (module == NULL || request == NULL ||
-        request->workspace.data == NULL || request->name.length == 0 || request->name.data == NULL ||
-        (arguments.typed && request->arguments != NULL) ||
-        (request->argument_count != 0 && request->arguments == NULL && arguments.values == NULL) ||
-        (request->input.length != 0 && request->input.data == NULL) ||
-        request->input.length > TA_PAGE_BYTES - 4 ||
-        (request->cli_argument_count != 0 && request->cli_arguments == NULL)) return TA_TINYSCRIPT_INVALID;
-    const ta_prepared_function *function = NULL;
-    for (uint32_t index = module->import_count; index < module->function_count; ++index)
-        if (ta_equal(module->functions[index].name, request->name)) {
-            function = &module->functions[index];
-            break;
-        }
-    if (function == NULL || function->type->count != request->argument_count) return TA_TINYSCRIPT_INVALID;
-    if (!arguments.typed && function->source_signature != NULL) return TA_TINYSCRIPT_UNSUPPORTED;
-    if (!arguments.typed) {
-        if (function->type->result == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
-        for (uint32_t i = 0; i < function->type->count; ++i)
-            if (function->type->arguments[i] == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
-    }
-    ta_arena arena = {request->workspace.data, request->workspace.capacity, 0};
+    if (!name.data || !name.length) return NULL;
+    for (uint32_t i = module->import_count; i < module->function_count; ++i)
+        if (ta_equal(module->functions[i].name, name)) return &module->functions[i];
+    return NULL;
+}
+
+static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta_buffer workspace,
+                                          uint32_t slot_count, ta_tinyscript_invocation **invocation)
+{
+    ta_arena arena = {workspace.data, workspace.capacity, 0};
     ta_tinyscript_invocation *state = ta_allocate(&arena, sizeof *state, _Alignof(ta_tinyscript_invocation));
     if (state == NULL) return TA_TINYSCRIPT_LIMIT;
+    if (slot_count > (arena.capacity - arena.used) / sizeof *state->slots) return TA_TINYSCRIPT_LIMIT;
+    state->slots = ta_allocate(&arena, slot_count * sizeof *state->slots, _Alignof(ta_binary64));
+    if (!state->slots) return TA_TINYSCRIPT_LIMIT;
+    state->slot_count = slot_count;
+    for (uint32_t i = 0; i < slot_count; ++i) state->slots[i].bits = ta_tag_prefix(TA_VOID);
     state->module = module;
     state->value_count = 0;
-    state->result_type = function->source_signature == NULL ? function->type->result : function->source_signature[0];
+    state->result_type = TA_VOID;
     state->frame_count = 0;
-    state->status = TA_TINYSCRIPT_YIELD;
+    state->status = TA_TINYSCRIPT_OK;
     state->effect = (ta_tinyscript_outcome){0};
     state->next_request = 1;
     state->resume_kind = TA_TINYSCRIPT_NEXT;
-    state->cli_arguments = (ta_wire_join){request->cli_arguments, request->cli_argument_count};
-    for (uint32_t index = 0; index < request->cli_argument_count; ++index) {
-        ta_bytes argument = request->cli_arguments[index];
-        if (argument.length != 0 && argument.data == NULL) return TA_TINYSCRIPT_INVALID;
-    }
+    state->cli_arguments = (ta_wire_join){0};
     uintptr_t end = (uintptr_t)(arena.data + arena.capacity);
     size_t padding = end % _Alignof(ta_object);
     if (padding > arena.capacity - arena.used) return TA_TINYSCRIPT_LIMIT;
@@ -1151,7 +1140,52 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
     state->object_count = 0;
     state->free_head = 0;
     state->kept_head = 0;
-    state->input = request->input.data == NULL ? ta_text("undefined") : request->input;
+    state->input = ta_text("undefined");
+    *invocation = state;
+    return TA_TINYSCRIPT_OK;
+}
+
+ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_module *module, ta_tinyscript_buffer workspace,
+                                              uint32_t slot_count, ta_tinyscript_invocation **realm)
+{
+    if (!realm) return TA_TINYSCRIPT_INVALID;
+    *realm = NULL;
+    if (!module || !workspace.data) return TA_TINYSCRIPT_INVALID;
+    if (!module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
+    return ta_open_state(module, workspace, slot_count, realm);
+}
+
+static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const ta_tinyscript_invoke_request *request,
+                                    ta_invocation_arguments arguments, ta_tinyscript_invocation **invocation)
+{
+    if (invocation == NULL) return TA_TINYSCRIPT_INVALID;
+    *invocation = NULL;
+    if (module == NULL || request == NULL ||
+        request->workspace.data == NULL || request->name.length == 0 || request->name.data == NULL ||
+        (arguments.typed && request->arguments != NULL) ||
+        (request->argument_count != 0 && request->arguments == NULL && arguments.values == NULL) ||
+        (request->input.length != 0 && request->input.data == NULL) ||
+        request->input.length > TA_PAGE_BYTES - 4 ||
+        (request->cli_argument_count != 0 && request->cli_arguments == NULL)) return TA_TINYSCRIPT_INVALID;
+    const ta_prepared_function *function = ta_find_export(module, request->name);
+    if (function == NULL || function->type->count != request->argument_count) return TA_TINYSCRIPT_INVALID;
+    if (!arguments.typed && function->source_signature != NULL) return TA_TINYSCRIPT_UNSUPPORTED;
+    if (!arguments.typed) {
+        if (function->type->result == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+        for (uint32_t i = 0; i < function->type->count; ++i)
+            if (function->type->arguments[i] == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+    }
+    for (uint32_t index = 0; index < request->cli_argument_count; ++index) {
+        ta_bytes argument = request->cli_arguments[index];
+        if (argument.length != 0 && argument.data == NULL) return TA_TINYSCRIPT_INVALID;
+    }
+    ta_tinyscript_invocation *state;
+    ta_tinyscript_status init = ta_open_state(module, request->workspace, 0, &state);
+    if (init != TA_TINYSCRIPT_OK) return init;
+    state->status = TA_TINYSCRIPT_YIELD;
+    state->result_type = function->source_signature ? function->source_signature[0] : function->type->result;
+    state->cli_arguments = (ta_wire_join){request->cli_arguments, request->cli_argument_count};
+    state->input = request->input.data ? request->input : ta_text("undefined");
     for (uint32_t index = 0; index < request->argument_count; ++index) {
         if (arguments.typed) {
             uint8_t type = function->source_signature == NULL ? function->type->arguments[index] : function->source_signature[index + 1];
@@ -1347,6 +1381,66 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_invocation *state, uin
         *top = ta_pack_value(kind, top->number);
     }
     return status;
+}
+
+/* A terminal call has no resumable stack. Its result and the realm's
+ * slots remain observable until the next successful call. */
+static bool ta_between_calls(const ta_tinyscript_invocation *realm)
+{
+    return realm && (realm->status == TA_TINYSCRIPT_OK || realm->status == TA_TINYSCRIPT_DONE ||
+                     realm->status == TA_TINYSCRIPT_THROWN || realm->status == TA_TINYSCRIPT_TRAP);
+}
+
+ta_tinyscript_status ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                              const ta_tinyscript_value *value)
+{
+    if (!ta_between_calls(realm) || slot >= realm->slot_count) return TA_TINYSCRIPT_INVALID;
+    if (!value) {
+        realm->slots[slot].bits = ta_tag_prefix(TA_VOID);
+        return TA_TINYSCRIPT_OK;
+    }
+    /* A primitive import allocates at most one handle, as its final step.
+     * Reserve a stack lane up front, so failure cannot consume a handle. */
+    size_t used = realm->managed.used;
+    uint32_t previous = realm->status;
+    realm->value_count = 0;
+    ta_tinyscript_status status = ta_import_value(realm, TA_DYNAMIC, value);
+    if (status == TA_TINYSCRIPT_OK) realm->slots[slot] = realm->values[0];
+    else realm->managed.used = used;
+    realm->value_count = 0;
+    realm->status = previous;
+    return status;
+}
+
+ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const ta_tinyscript_call_request *request)
+{
+    if (!ta_between_calls(realm) || !request || (request->argument_count && !request->slots))
+        return TA_TINYSCRIPT_INVALID;
+    if (!realm->module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
+    const ta_prepared_function *function = ta_find_export(realm->module, request->name);
+    if (!function || function->type->count != request->argument_count) return TA_TINYSCRIPT_INVALID;
+    for (uint32_t i = 0; i < request->argument_count; ++i) {
+        if (request->slots[i] >= realm->slot_count) return TA_TINYSCRIPT_INVALID;
+        uint8_t expected = function->source_signature ? function->source_signature[i + 1] : function->type->arguments[i];
+        if (expected != TA_DYNAMIC && ta_tag_kind(realm->slots[request->slots[i]].bits) != expected)
+            return TA_TINYSCRIPT_INVALID;
+    }
+    /* All arguments have been checked. Starting the frame cannot allocate. */
+    realm->frame_count = 0;
+    realm->value_count = request->argument_count;
+    for (uint32_t i = 0; i < request->argument_count; ++i) {
+        ta_binary64 value = realm->slots[request->slots[i]];
+        realm->values[i] = function->type->arguments[i] == TA_I64 ? value : (ta_binary64){.number = ta_unpack_scalar(value)};
+    }
+    realm->result_type = function->source_signature ? function->source_signature[0] : function->type->result;
+    realm->result_bits = 0;
+    realm->effect = (ta_tinyscript_outcome){0};
+    realm->input = ta_text("undefined");
+    realm->cli_arguments = (ta_wire_join){0};
+    realm->resume_kind = TA_TINYSCRIPT_NEXT;
+    realm->status = TA_TINYSCRIPT_YIELD;
+    ta_start_frame(realm, function);
+    return TA_TINYSCRIPT_OK;
 }
 
 static bool ta_bigint_constant(ta_tinyscript_invocation *invocation)
@@ -2076,6 +2170,20 @@ static bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrins
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set});
 }
 
+static bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kind, double scalar)
+{
+    switch (kind) {
+        case TA_SYMBOL: return ta_read_symbol(state, scalar, &(ta_symbol){0});
+        case TA_ITERATOR: case TA_ITER_RESULT: return ta_iterator_object(state, scalar, kind) != NULL;
+        case TA_FUNCTION: return ta_function_target(state, scalar) != 0;
+        case TA_NATIVE: return scalar >= 1 && scalar < TA_NATIVE_COUNT;
+        case TA_RECORD: return ta_record_at(state, scalar) != NULL;
+        case TA_WEAK_REF: return ta_object_at(state, scalar, TA_OBJECT_WEAK_REF) != NULL;
+        case TA_ARRAY: return ta_array_at(state, scalar) != NULL;
+        default: return (ta_collection_type(kind) || ta_weak_collection_type(kind)) && ta_table_at(state, scalar, kind);
+    }
+}
+
 /* Resolve references in the invocation that owns the tagged word. Forged
  * words from independently produced WASM take the usual trap path. */
 static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
@@ -2112,48 +2220,37 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             result = comparing ? ta_equal(x.units, y.units) : x.units.length != 0;
             break;
         }
-        case TA_SYMBOL: {
-            ta_symbol symbol;
-            if (!ta_read_symbol(state, a, &symbol) || (comparing && !ta_read_symbol(state, b, &symbol)))
+        default:
+            if (!ta_identity_valid(state, type, a) || (comparing && !ta_identity_valid(state, type, b)))
                 return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
             break;
-        }
-        case TA_ITERATOR: case TA_ITER_RESULT:
-            if (!ta_iterator_object(state, a, type) || (comparing && !ta_iterator_object(state, b, type))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            result = !comparing || a == b;
-            break;
-        case TA_FUNCTION:
-            if (!ta_function_target(state, a) || (comparing && !ta_function_target(state, b)))
-                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            result = !comparing || a == b;
-            break;
-        case TA_NATIVE:
-            if (!(a >= 1 && a < TA_NATIVE_COUNT) || (comparing && !(b >= 1 && b < TA_NATIVE_COUNT)))
-                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            result = !comparing || a == b;
-            break;
-        case TA_RECORD:
-            if (!ta_record_at(state, a) || (comparing && !ta_record_at(state, b))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            result = !comparing || a == b;
-            break;
-        case TA_WEAK_REF:
-            if (!ta_object_at(state, a, TA_OBJECT_WEAK_REF) || (comparing && !ta_object_at(state, b, TA_OBJECT_WEAK_REF)))
-                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            result = !comparing || a == b;
-            break;
-        case TA_ARRAY:
-            if (!ta_array_at(state, a) || (comparing && !ta_array_at(state, b))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            result = !comparing || a == b;
-            break;
-        case TA_WEAK_MAP: case TA_WEAK_SET: case TA_SET: case TA_MAP:
-            if (ta_table_at(state, a, type) == NULL || (comparing && ta_table_at(state, b, type) == NULL))
-                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            result = !comparing || a == b;
-            break;
-        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     return ta_push(state, result);
+}
+
+static ta_binary64 ta_terminal_value(const ta_tinyscript_invocation *state)
+{
+    if (!state->effect.has_result) return (ta_binary64){.bits = ta_tag_prefix(TA_VOID)};
+    if (state->result_type == TA_DYNAMIC) return (ta_binary64){.bits = state->result_bits};
+    return ta_pack_value(state->result_type, state->effect.number);
+}
+
+ta_tinyscript_status ta_tinyscript_save_result(ta_tinyscript_invocation *realm, uint32_t slot)
+{
+    if (!realm || realm->status != TA_TINYSCRIPT_DONE || slot >= realm->slot_count) return TA_TINYSCRIPT_INVALID;
+    if (realm->result_type == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+    ta_binary64 value = ta_terminal_value(realm);
+    /* Check host-facing results even for hand-authored WASM carrying ABI
+     * metadata. Never pin a stale handle that could gain a new identity. */
+    if (!ta_push_slot(realm, value) || !ta_value_test(realm, TA_INTRINSIC_VALUE_TRUTH)) {
+        realm->value_count = 0;
+        realm->status = TA_TINYSCRIPT_DONE;
+        return TA_TINYSCRIPT_TRAP;
+    }
+    --realm->value_count;
+    realm->slots[slot] = value;
+    return TA_TINYSCRIPT_OK;
 }
 
 typedef struct ta_join_frame {
@@ -3074,11 +3171,9 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
         result = ta_unpack_scalar(word);
         if (kind == TA_VOID)
             return result == 0 ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_TRAP;
-        if (ta_object_type(kind))
-            return ta_table_at(invocation, result, kind) ? TA_TINYSCRIPT_UNSUPPORTED : TA_TINYSCRIPT_TRAP;
-        if (kind != TA_NUMBER && kind != TA_BOOLEAN && kind != TA_BIGINT && kind != TA_NULL && kind != TA_STRING)
-            return TA_TINYSCRIPT_TRAP;
     }
+    if (ta_object_type(kind) || kind == TA_SYMBOL)
+        return ta_identity_valid(invocation, kind, result) ? TA_TINYSCRIPT_UNSUPPORTED : TA_TINYSCRIPT_TRAP;
     switch (kind) {
         case TA_I64: {
             uint8_t bytes[8];
@@ -3114,7 +3209,8 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
                 return TA_TINYSCRIPT_OK;
             }
             break;
-        default: break;
+        case TA_NUMBER: break;
+        default: return TA_TINYSCRIPT_TRAP;
     }
     value->kind = TA_TINYSCRIPT_NUMBER_VALUE;
     value->number = result;
@@ -4170,6 +4266,8 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
         .free_head = state->free_head, .root = state->root, .symbols = state->symbols};
     ta_heap_trace trace;
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
+    for (uint32_t i = 0; i < state->slot_count; ++i)
+        if (ta_tag_kind(state->slots[i].bits) != TA_NUMBER) ta_heap_root(&trace, state->slots[i]);
     for (uint32_t id = state->kept_head; id && id != UINT32_MAX; id = state->objects[-(ptrdiff_t)id].kept_next)
         ta_heap_root(&trace, (ta_binary64){.number = id});
     for (uint32_t i = 0; i < state->frame_count; ++i) {
@@ -4177,8 +4275,10 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
         for (uint32_t j = 0; j < frame->function->local_count; ++j) ta_heap_root(&trace, frame->locals[j]);
     }
     for (uint32_t i = 0; i < state->value_count; ++i) ta_heap_root(&trace, state->values[i]);
-    if (state->status == TA_TINYSCRIPT_DONE && state->effect.has_result)
-        ta_heap_root(&trace, (ta_binary64){.bits = state->result_bits});
+    if (state->status == TA_TINYSCRIPT_DONE && state->effect.has_result && state->result_type != TA_I64) {
+        ta_binary64 terminal = ta_terminal_value(state);
+        if (ta_tag_kind(terminal.bits) != TA_NUMBER) ta_heap_root(&trace, terminal);
+    }
     if (!ta_heap_compact(&trace)) return false;
     state->managed = trace.heap.payload;
     state->object_count = trace.heap.count;
@@ -4212,7 +4312,7 @@ ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_invocation *state, ta_t
 {
     if (!state || !scratch.data || !result ||
         (state->status != TA_TINYSCRIPT_YIELD && state->status != TA_TINYSCRIPT_EFFECT &&
-         state->status != TA_TINYSCRIPT_SUSPENDED && state->status != TA_TINYSCRIPT_DONE))
+         state->status != TA_TINYSCRIPT_SUSPENDED && !ta_between_calls(state)))
         return TA_TINYSCRIPT_INVALID;
     uintptr_t start = (uintptr_t)scratch.data;
     if (scratch.capacity > UINTPTR_MAX - start ||

@@ -1,0 +1,21 @@
+export function initialize() {
+    const session = {attempts: 0, deadline: 0};
+    session.self = session;
+    return session;
+}
+export function disconnected(session: any, at: number) {
+    session.attempts = session.attempts + 1;
+    session.deadline = at + 30;
+}
+export function retry(session: any, at: number) {
+    return session.self === session && session.attempts > 0 && at >= session.deadline;
+}
+export function monitor(session: any) {
+    return () => session.attempts;
+}
+export function inspect(probe: any) {
+    return probe();
+}
+export function subscribe() { return new Map([[1, 21]]); }
+export function offset(table: Map<number, number>) { return table.get(1); }
+export function clock() { return Date.now(); }

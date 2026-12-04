@@ -290,6 +290,84 @@ static int weak_collection(regions memory)
                  "trace a reverse-ordered chain of ephemerons through a suspended key");
 }
 
+static ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, const char *name,
+                                       const uint32_t *slots, uint32_t count, ta_tinyscript_outcome *out)
+{
+    ta_tinyscript_call_request call = {ta_text(name), slots, count};
+    ta_tinyscript_status status = ta_tinyscript_call(realm, &call);
+    return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, 100000, out) : status;
+}
+
+static int retained_realm(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/realm.ts");
+    if (!module) return 0;
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0}, empty = {0};
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_value value, instant = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 7};
+    ta_tinyscript_collection before, after;
+    const uint32_t inputs[] = {0, 1};
+    if (!check(ta_tinyscript_open_realm(module, workspace, UINT32_MAX, &realm) == TA_TINYSCRIPT_LIMIT && !realm &&
+               ta_tinyscript_open_realm(module, workspace, 4, &realm) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "initialize", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_UNSUPPORTED &&
+               ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK,
+               "retain a cyclic guest record in an isolated realm")) return 0;
+    if (!check(ta_tinyscript_write_slot(realm, 1, &instant) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "disconnected", inputs, 2, &out) == TA_TINYSCRIPT_DONE &&
+               run_export(realm, "monitor", inputs, 1, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_save_result(realm, 2) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "subscribe", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_save_result(realm, 3) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_collect(realm, scratch, &before) == TA_TINYSCRIPT_OK,
+               "preserve a guest closure, map and action state through compaction")) return 0;
+    ta_tinyscript_invocation *other;
+    ta_tinyscript_value bad = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {NULL, 2}};
+    if (!check(ta_tinyscript_open_realm(module, scratch, 2, &other) == TA_TINYSCRIPT_OK &&
+               run_export(other, "initialize", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_save_result(other, 0) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_write_slot(other, 1, &instant) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_write_slot(other, 1, &bad) == TA_TINYSCRIPT_INVALID &&
+               run_export(other, "retry", inputs, 2, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(other, &empty, &value) == TA_TINYSCRIPT_OK &&
+               value.kind == TA_TINYSCRIPT_BOOLEAN_VALUE && value.number == 0,
+               "two realms share an image and keep separate state at identical slot indices")) return 0;
+    /* The second realm is finished. Its workspace can be reused as scratch. */
+    for (unsigned t = 36; t <= 37; ++t) {
+        instant.number = t;
+        if (!check(ta_tinyscript_write_slot(realm, 1, &instant) == TA_TINYSCRIPT_OK &&
+                   run_export(realm, "retry", inputs, 2, &out) == TA_TINYSCRIPT_DONE &&
+                   ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK &&
+                   value.kind == TA_TINYSCRIPT_BOOLEAN_VALUE && value.number == (t == 37),
+                   "a later guard observes the same record and the updated retry deadline")) return 0;
+    }
+    const uint32_t map = 3, closure = 2;
+    if (!check(run_export(realm, "offset", &map, 1, &out) == TA_TINYSCRIPT_DONE &&
+               run_export(realm, "offset", inputs, 1, &out) == TA_TINYSCRIPT_INVALID &&
+               ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 21,
+               "slot type checking preserves the preceding result on a rejected call")) return 0;
+    if (!check(ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "inspect", &closure, 1, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 1,
+               "a saved closure retains its record after the original host slot is cleared")) return 0;
+    for (uint64_t id = 1; id <= 2; ++id) {
+        if (!check(run_export(realm, "clock", NULL, 0, &out) == TA_TINYSCRIPT_EFFECT &&
+                   run_export(realm, "initialize", NULL, 0, &out) == TA_TINYSCRIPT_INVALID &&
+                   ta_tinyscript_write_slot(realm, 2, NULL) == TA_TINYSCRIPT_INVALID &&
+                   check_request(out, "clock.now", (ta_wire_reply){.id = id}) &&
+                   reply(realm, (ta_wire_reply){id, {TA_WIRE_NUMBER, 100, {0}}}) == TA_TINYSCRIPT_OK &&
+                   ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_DONE && out.number == 100,
+                   "parked calls retain their roots and request identifiers remain unique across calls")) return 0;
+    }
+    return check(ta_tinyscript_write_slot(realm, 2, NULL) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_write_slot(realm, 3, NULL) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+                 after.live_handles < before.live_handles,
+                 "clearing the final host roots reclaims the closure, payload and cycle");
+}
+
 static int weak_reference_jobs(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/weak-refs.ts");
@@ -650,7 +728,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !retained_realm(memory) || !indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

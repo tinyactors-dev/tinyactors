@@ -229,6 +229,28 @@ those targets. A later collection clears unreachable references. Fuel
 pauses and synchronous host replies stay within the current job.
 Finalization callbacks remain in scope.
 
+## Keep guest state across calls
+
+A host can prepare one image and open a separate realm for each session.
+`ta_tinyscript_open_realm` takes caller-owned memory and a slot count. Each
+slot starts as `undefined`. A slot can retain any JavaScript value,
+including an object graph, a symbol, a map, or a closure. The collector
+traces these values until the host overwrites or clears the slot.
+
+In `tests/realm.ts`, the embedder calls `initialize()` and saves the returned
+session in slot 0 with `ta_tinyscript_save_result`. It writes the disconnect
+time into slot 1 with `ta_tinyscript_write_slot` and passes the indices
+`{0, 1}` to `ta_tinyscript_call` for `disconnected(session, at)`. Calling
+`retry(session, at)` with the same session then observes the updated
+deadline. The embedding test also retains a closure that reads the session
+after slot 0 has been cleared and the heap compacted.
+
+Calls use the usual fuel, yield, and CBOR reply APIs. One call must finish
+before the next starts. A failed argument check preserves the preceding
+result. Clearing a slot sets it to `undefined`; ending a JavaScript job
+releases WeakRef keep-alives independently. All slot indices refer to the
+realm supplied on that call.
+
 ## Query language coverage
 
 The reference catalog records MDN JavaScript feature paths, including constructor
