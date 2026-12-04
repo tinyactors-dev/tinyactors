@@ -106,6 +106,8 @@ race rejected true
 own iterator 40
 replaced patched
 restored 40,15'
+# for await, over a sync and an async iterable (p2-async).
+test "$("$binary" run tests/for-await.js)" = '10,20,30,order-1,order-2,order-1,closed,caught declined,settled'
 # A built-in's refusal carries its reason too.
 echo 'export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }' > "$scratch/collection.js"
 if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

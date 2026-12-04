@@ -532,6 +532,29 @@ static bool ta_yield(ta_reader *reader, ta_body *body, ta_expression *expression
     return true;
 }
 
+/* Await (27.7.5.3) of the boxed value on the stack, for a statement of an async body (for await):
+ * the generator's yield, resumed with the fulfilled value or thrown into with the reason; the
+ * driver never resumes an await with return. */
+void ta_await_value(ta_body *body)
+{
+    ta_writer *w = &body->writer;
+    uint32_t self = body->generator - 1, value = self + 1;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, self);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_YIELD);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
+    ta_integer(w, TA_TINYSCRIPT_THROW);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    body->program->exception_tag = true;
+    ta_index_instruction(w, TA_OP_THROW, 0);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+}
+
 /* yield* (15.5.5): GetIterator of the operand, then each resumption forwarded to the inner
  * iterator's next, throw or return as it came; a result that is not done goes to next's caller
  * as it is (generator_delegate), a done one ends the expression with its value, or, for return,
@@ -593,7 +616,7 @@ static bool ta_yield_star(ta_reader *reader, ta_body *body, ta_expression *expre
     ta_integer(w, TA_TINYSCRIPT_THROW);
     ta_write_byte(w, TA_OP_I32_EQ);
     ta_open_label(body, TA_OP_IF);
-    if (!ta_close_iterator(reader, body, (ta_iterator_slots){iterator, method}) ||
+    if (!ta_close_iterator(reader, body, (ta_iterator_slots){iterator, method, false}) ||
         !ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("The iterator yield* delegates to has no throw method"))) return false;
     ta_close_label(body);
     ta_index_instruction(w, TA_OP_LOCAL_GET, received);

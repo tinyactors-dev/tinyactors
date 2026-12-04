@@ -193,6 +193,7 @@ bool ta_close_iterator(ta_reader *reader, ta_body *body, ta_iterator_slots slots
     ta_write_byte(w, TA_OP_I32_AND);
     ta_empty_block(w, TA_OP_IF);
     ta_dispatch_no_arguments(body, slots.iterator, slots.method);
+    if (slots.awaits) ta_await_value(body); /* AsyncIteratorClose (7.4.13) */
     ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_write_byte(w, TA_OP_DROP);
     ta_write_byte(w, TA_OP_END);
@@ -205,7 +206,7 @@ static bool ta_close_array(ta_reader *reader, ta_body *body, const ta_pattern_fr
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, frame->done);
     ta_write_byte(&body->writer, TA_OP_I32_EQZ);
     ta_empty_block(&body->writer, TA_OP_IF);
-    if (!ta_close_iterator(reader, body, (ta_iterator_slots){frame->iterator, frame->next})) return false;
+    if (!ta_close_iterator(reader, body, (ta_iterator_slots){frame->iterator, frame->next, false})) return false;
     ta_write_byte(&body->writer, TA_OP_END);
     return true;
 }
