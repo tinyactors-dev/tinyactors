@@ -454,6 +454,9 @@
     <member path="Array.concat" status="partial" evidence="tests/concat.ts">Concatenate after evaluating arguments and resolving the method. Preserve holes and element identity, honor overrides and Symbol.isConcatSpreadable on arrays and records. Custom species and accessors remain planned.</member>
     <member path="Array.push" status="partial" evidence="tests/array-mutator-dispatch.js">First-class variadic method on the mutable Array.prototype. Appends arguments in order to arrays and borrowed ordinary records, returns the new length, and preserves index writes on array-length overflow. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.pop" status="partial" evidence="tests/array-mutator-dispatch.js">First-class method on the mutable Array.prototype. Reads inherited indices, removes own tail storage, decrements length, and returns the prior value on arrays and borrowed ordinary records. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
+    <member path="Array.indexOf" status="partial" evidence="tests/array-search.js">Generic forward strict-equality search on dense or sparse arrays, ordinary array-like records and strings. Inherited indices participate, holes are skipped. Proxy and accessor descriptors depend on their respective object protocols.</member>
+    <member path="Array.lastIndexOf" status="partial" evidence="tests/array-search.js">Generic reverse strict-equality search. An absent fromIndex starts at the end and explicit undefined starts at zero. Proxy and accessor descriptors depend on their respective object protocols.</member>
+    <member path="Array.includes" status="partial" evidence="tests/array-search.js">Generic SameValueZero search. Missing entries compare as undefined, NaN matches NaN, and signed zeros compare equal. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.forEach" status="partial" evidence="tests/array-visitors.ts">Invokes the callback on each present index in ascending order.</member>
     <member path="Array.map" status="partial" evidence="tests/array-visitors.ts">Preserves holes and length while collecting callback results.</member>
     <member path="Array.filter" status="partial" evidence="tests/array-visitors.ts">Collects the visited values selected by the callback in a dense array.</member>
@@ -722,6 +725,11 @@
     <method id="4" name="isPrototypeOf"/>
     <method id="5" name="propertyIsEnumerable"/>
   </object-prototype>
+  <native-methods>
+    <method name="array_index_of" member="Array.indexOf" function-length="1" result-kind="number"/>
+    <method name="array_last_index_of" member="Array.lastIndexOf" function-length="1" result-kind="number"/>
+    <method name="array_includes" member="Array.includes" function-length="1" result-kind="boolean"/>
+  </native-methods>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
     <symbol id="2" name="hasInstance"/>

@@ -90,6 +90,8 @@ test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
 test "$("$binary" run "$scratch/build/array-methods.wasm")" = 0
 "$binary" compile --out "$scratch/build/" tests/array-mutator-dispatch.js
 test "$("$binary" run "$scratch/build/array-mutator-dispatch.wasm")" = 0
+"$binary" compile --out "$scratch/build/" tests/array-search.js
+test "$("$binary" run "$scratch/build/array-search.wasm")" = 0
 test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts

@@ -62,7 +62,7 @@
     <xsl:for-each select="object-prototype/method">
       <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:variable name="callable-methods" select="(wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'String.')], wasm-intrinsics/intrinsic[@function-length][not(starts-with(@member, 'String.') or starts-with(@member, 'Array.'))], wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'Array.')])"/>
+    <xsl:variable name="callable-methods" select="(wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'String.')], wasm-intrinsics/intrinsic[@function-length][not(starts-with(@member, 'String.') or starts-with(@member, 'Array.'))], wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'Array.')], native-methods/method)"/>
     <xsl:text>    TA_NATIVE_ERROR_TOSTRING,&#10;</xsl:text>
     <xsl:for-each select="$callable-methods">
       <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ',&#10;'"/>
@@ -83,7 +83,7 @@
     </xsl:for-each>
     <xsl:for-each select="$callable-methods">
       <xsl:variable name="name" select="substring-after(@member, '.')"/>
-      <xsl:value-of select="'    [TA_NATIVE_' || upper-case(@name) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @function-length || ', ' || @id || ', TA_' || upper-case(@result-kind) || ', TA_' || upper-case(replace(substring-before(@member, '.'), '^Weak', 'Weak_')) || ' },&#10;'"/>
+      <xsl:value-of select="'    [TA_NATIVE_' || upper-case(@name) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @function-length || ', ' || (if (@id) then @id else 0) || ', TA_' || upper-case(@result-kind) || ', TA_' || upper-case(replace(substring-before(@member, '.'), '^Weak', 'Weak_')) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:for-each select="$global-functions">
       <xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}, ' || @native-length || ', 0, 0, 0 },&#10;'"/>
