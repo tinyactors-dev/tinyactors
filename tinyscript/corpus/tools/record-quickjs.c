@@ -22,6 +22,7 @@
 #define _GNU_SOURCE
 #include "quickjs.h"
 #include "transcripts/replay-data.h"
+#include "transcripts/thrown-quickjs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -326,10 +327,8 @@ static JSValue host_request(JSContext *context, JSValueConst self, int count, JS
     }
     record_request(state, &(recorded_request){method, call_arguments, answer});
     take_advances(state);
-    JSValue envelope = JS_NewArray(context);
-    JS_SetPropertyUint32(context, envelope, 0, JS_NewInt32(context, answer->throws ? 1 : 0));
-    JS_SetPropertyUint32(context, envelope, 1, to_javascript(context, &answer->reply));
-    return envelope;
+    JSValue reply = to_javascript(context, &answer->reply);
+    return answer->throws ? throw_reply(context, reply) : reply;
 }
 
 static int host_module(JSContext *context, JSModuleDef *module)

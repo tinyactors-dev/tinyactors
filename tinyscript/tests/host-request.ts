@@ -14,3 +14,9 @@ export function invalid():string {
     catch (e) { return String(e.name); }
     return "sent";
 }
+
+export function refused():string {
+    try { ask("payments.refund", ["pay_1"]); }
+    catch (e) { return `${e instanceof RangeError} ${e.name} ${e.message} ${e.code} ${Object.keys(e).length}`; }
+    return "refunded";
+}

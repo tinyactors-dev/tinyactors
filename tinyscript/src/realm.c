@@ -1547,6 +1547,21 @@ static ta_tinyscript_status ta_executor_set_host_buffers(ta_tinyscript_executor 
     return TA_TINYSCRIPT_OK;
 }
 
+/* A thrown reply (d-thrown-reply): the request throws the error the reply carries. The reply is
+ * taken either way; an error no handler takes ends the run as THROWN at the next run. */
+static ta_tinyscript_status ta_thrown_reply(ta_tinyscript_executor *invocation, ta_binary64 data)
+{
+    invocation->hot.status = TA_TINYSCRIPT_YIELD;
+    invocation->effect = (ta_tinyscript_outcome){0};
+    if (!ta_error_from_reply(invocation, data)) {
+        ta_tinyscript_status status = (ta_tinyscript_status)invocation->hot.status;
+        invocation->hot.status = TA_TINYSCRIPT_EFFECT;
+        return status == TA_TINYSCRIPT_YIELD ? TA_TINYSCRIPT_LIMIT : status;
+    }
+    if (ta_throw_value(invocation, ta_pop_slot(invocation))) invocation->hot.status = TA_TINYSCRIPT_YIELD;
+    return TA_TINYSCRIPT_OK;
+}
+
 static ta_tinyscript_status ta_executor_reply(ta_tinyscript_executor *invocation, ta_bytes message)
 {
     ta_heap_safe_point(invocation);
@@ -1555,12 +1570,14 @@ static ta_tinyscript_status ta_executor_reply(ta_tinyscript_executor *invocation
     ta_wire_reply reply;
     if (intrinsic == TA_INTRINSIC_HOST_REQUEST) {
         uint64_t id;
-        if (!ta_wire_read_prefix(&message, 3, &id) || id != invocation->next_request - 1 || !message.length)
+        bool thrown;
+        if (!ta_wire_read_reply_head(&message, &id, &thrown) || id != invocation->next_request - 1 || !message.length)
             return TA_TINYSCRIPT_INVALID;
         if (invocation->hot.value_count == TA_VALUE_DEPTH) return TA_TINYSCRIPT_LIMIT;
         ta_binary64 value;
         ta_tinyscript_status status = ta_import_cbor(invocation, message, invocation->host_scratch, &value);
         if (status != TA_TINYSCRIPT_OK) return status;
+        if (thrown) return ta_thrown_reply(invocation, value);
         invocation->hot.values[invocation->hot.value_count++] = value;
     } else if (!ta_wire_read_reply(message, &reply) || reply.id != invocation->next_request - 1) {
         return TA_TINYSCRIPT_INVALID;

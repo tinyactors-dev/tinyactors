@@ -4,6 +4,9 @@
 #include "internal.h"
 
 enum { TA_WIRE_REPLY_BYTES = 20 };
+/* A host reply's first field: the protocol version for a value the request returns, or
+ * TA_WIRE_THROWN for an error it throws (d-thrown-reply). */
+enum { TA_WIRE_THROWN = 2 };
 enum { TA_WIRE_NULL, TA_WIRE_NUMBER, TA_WIRE_BYTES, TA_WIRE_BIGINT_POSITIVE, TA_WIRE_BIGINT_NEGATIVE, TA_WIRE_TEXT };
 
 typedef struct {
@@ -45,5 +48,7 @@ bool ta_wire_write_request(ta_buffer *output, const ta_wire_request *request, co
 bool ta_wire_read_request(ta_bytes input, ta_wire_request *request);
 bool ta_wire_write_reply(ta_buffer *output, const ta_wire_reply *reply);
 bool ta_wire_read_reply(ta_bytes input, ta_wire_reply *reply);
+/* Reads [version, id, ...] or [TA_WIRE_THROWN, id, ...] up to the reply's value. */
+bool ta_wire_read_reply_head(ta_bytes *input, uint64_t *id, bool *thrown);
 
 #endif

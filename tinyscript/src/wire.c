@@ -204,6 +204,17 @@ bool ta_wire_read_prefix(ta_bytes *input, uint32_t fields, uint64_t *id)
         ta_cbor_read_head(input, TA_CBOR_UNSIGNED, id) && *id != 0;
 }
 
+bool ta_wire_read_reply_head(ta_bytes *input, uint64_t *id, bool *thrown)
+{
+    uint64_t count, kind;
+    if (input->data == NULL || !ta_cbor_read_head(input, TA_CBOR_ARRAY, &count) || count != 3 ||
+        !ta_cbor_read_head(input, TA_CBOR_UNSIGNED, &kind) ||
+        (kind != TA_HOST_PROTOCOL_VERSION && kind != TA_WIRE_THROWN) ||
+        !ta_cbor_read_head(input, TA_CBOR_UNSIGNED, id) || *id == 0) return false;
+    *thrown = kind == TA_WIRE_THROWN;
+    return true;
+}
+
 bool ta_wire_read_request(ta_bytes input, ta_wire_request *request)
 {
     uint64_t count;

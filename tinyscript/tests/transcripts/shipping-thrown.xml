@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="shipping-thrown">
+  <description>A host request whose reply throws the TypeError a failed fetch throws; the
+    program catches it as a TypeError on both engines.</description>
+  <program root="shipping" entry="main.ts" export="main"/>
+  <request method="shipping.quote">
+    <string>ord_77</string>
+    <throw>
+      <map>
+        <entry key="name">
+          <string>TypeError</string>
+        </entry>
+        <entry key="message">
+          <string>fetch failed</string>
+        </entry>
+        <entry key="code">
+          <string>ECONNREFUSED</string>
+        </entry>
+      </map>
+    </throw>
+  </request>
+  <result>
+    <string>TypeError (code): fetch failed</string>
+  </result>
+</transcript>

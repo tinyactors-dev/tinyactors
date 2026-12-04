@@ -96,3 +96,39 @@ bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     if (!ta_make_error(state, ta_pack_value(TA_RECORD, prototype), message)) return false;
     return ta_error_cause(state, ta_new_record_at(state, ta_peek(state, 0)->number), options, NULL);
 }
+
+/* The error kind a name gives, or TA_ERROR_NONE when no built-in error class has it. */
+static unsigned ta_error_kind_named(const ta_tinyscript_executor *state, ta_binary64 name)
+{
+    ta_string_view view;
+    if (ta_tag_kind(name.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(name), &view))
+        return TA_ERROR_NONE;
+    for (unsigned kind = TA_ERROR_ERROR; kind < TA_ERROR_COUNT; ++kind)
+        if (ta_equal(view.units, (ta_bytes){ta_error_names[kind].units, ta_error_names[kind].length})) return kind;
+    return TA_ERROR_NONE;
+}
+
+/* A host's thrown reply (d-thrown-reply): the imported map is made the error itself, an instance of
+ * the built-in error class its name names (that name then left to the prototype), else an Error
+ * keeping its name; a string message becomes the error's own message, as the constructor makes
+ * it, and its other fields stay its own. Anything but a map is thrown as it came. Pushes the value. */
+bool ta_error_from_reply(ta_tinyscript_executor *state, ta_binary64 data)
+{
+    if (ta_tag_kind(data.bits) != TA_RECORD) return ta_push_slot(state, data);
+    double handle = ta_unpack_scalar(data);
+    ta_record *error = ta_new_record_at(state, handle);
+    ta_key name = ta_fixed_key(TA_FIELD_NAME), message = ta_fixed_key(TA_FIELD_MESSAGE);
+    ta_binary64 value = ta_pack_value(TA_VOID, 0);
+    unsigned kind = ta_record_own(error, &name, &value.bits) ? ta_error_kind_named(state, value) : TA_ERROR_NONE;
+    if (kind != TA_ERROR_NONE && !ta_remove_own_record(state, error, &name)) return false;
+    if (!ta_ensure_error_prototype(state, kind != TA_ERROR_NONE ? kind : TA_ERROR_ERROR)) return false;
+    error = ta_new_record_at(state, handle);
+    error->prototype = ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE +
+        (kind != TA_ERROR_NONE ? kind : TA_ERROR_ERROR)));
+    if (ta_record_own(error, &message, &value.bits)) {
+        if (!ta_remove_own_record(state, error, &message)) return false;
+        if (ta_tag_kind(value.bits) == TA_STRING && !ta_hidden_field(state, error, message, value)) return false;
+    }
+    ta_handle_slot(state, (uint32_t)handle)->value.ordinary.error = true;
+    return ta_push_slot(state, data);
+}
