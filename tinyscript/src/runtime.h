@@ -256,6 +256,8 @@ typedef struct { const ta_binary64 *values; uint32_t count; } ta_native_argument
 
 typedef struct { unsigned fields; ta_binary64 values[TA_DESC_COUNT]; } ta_descriptor_input;
 
+typedef struct { ta_own_source own; ta_property_order order; } ta_json_object_members;
+
 
 /* wasm.c */
 uint8_t ta_byte(ta_input *input);
@@ -274,8 +276,6 @@ bool ta_script_environment(ta_tinyscript_invocation *state);
 bool ta_read_intrinsic_binding(ta_tinyscript_invocation *state);
 bool ta_constructor_original(ta_tinyscript_invocation *state);
 bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_parse_json(ta_tinyscript_invocation *state);
-bool ta_stringify_json(ta_tinyscript_invocation *state);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function);
@@ -525,6 +525,10 @@ bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind);
 bool ta_error_cause(ta_tinyscript_invocation *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred);
 bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype);
 bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
+
+/* builtin-json.c */
+bool ta_parse_json(ta_tinyscript_invocation *state);
+bool ta_stringify_json(ta_tinyscript_invocation *state);
 
 /* Small helpers the run loop and the built-ins inline. */
 
