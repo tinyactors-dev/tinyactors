@@ -132,8 +132,10 @@ bool ta_accessor_pair(const ta_tinyscript_executor *state, uint64_t raw, ta_acce
     }
     if (ta_tag_kind(raw) != 0) return false;
     bool parent = raw == ta_tag_prefix(0);
-    unsigned get = parent ? TA_NATIVE_GET_OBJECT_PROTO : (uint32_t)raw == TA_REGEX_SOURCE_GETTER ?
-        TA_NATIVE_GET_REGEXP_SOURCE : TA_NATIVE_GET_REGEXP_FLAGS;
+    uint32_t getter = (uint32_t)raw;
+    unsigned get = parent ? TA_NATIVE_GET_OBJECT_PROTO : getter == TA_REGEX_SOURCE_GETTER ? TA_NATIVE_GET_REGEXP_SOURCE :
+        getter == TA_REGEX_FLAGS_GETTER ? TA_NATIVE_GET_REGEXP_FLAGS :
+        getter == TA_REGEX_FLAG_GETTER ? TA_NATIVE_GET_REGEXP_HASINDICES : TA_NATIVE_GET_REGEXP_GLOBAL + getter - TA_REGEX_FLAG_GETTER - 1;
     *out = (ta_accessor_descriptor){ta_pack_value(TA_NATIVE, get),
         parent ? ta_pack_value(TA_NATIVE, TA_NATIVE_SET_OBJECT_PROTO) : ta_pack_value(TA_VOID, 0)};
     return true;
@@ -186,6 +188,8 @@ bool ta_complete_access(ta_tinyscript_executor *state, const ta_accessor_call *c
 
 bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits)
 {
+    /* Any value but a raw getter (tag 0 and a payload below the last regexp getter's) is itself. */
+    if (*bits - ta_tag_prefix(0) >= (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS) return true;
     if (*bits == ta_tag_prefix(0)) {
         uint8_t kind = ta_tag_kind(receiver.bits);
         if (kind == TA_NULL || kind == TA_VOID)
@@ -200,19 +204,25 @@ bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_
         *bits = parent.bits;
         return true;
     }
-    bool source = *bits == (ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER);
-    if (!source && *bits != (ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER)) return true;
+    uint32_t getter = (uint32_t)*bits;
+    bool source = getter == TA_REGEX_SOURCE_GETTER, flag = getter >= TA_REGEX_FLAG_GETTER;
     if (ta_tag_kind(receiver.bits) != TA_RECORD)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
     if (receiver.bits == ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_REGEXP_PROTOTYPE]).bits) {
-        *bits = ta_pack_value(TA_STRING, source ? TA_FIELD_EMPTY_REGEX : INT32_MIN).bits;
+        *bits = flag ? ta_pack_value(TA_VOID, 0).bits : ta_pack_value(TA_STRING, source ? TA_FIELD_EMPTY_REGEX : INT32_MIN).bits;
         return true;
     }
     const ta_object *entry = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD);
     if (!entry || !entry->value.ordinary.regexp)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
     uint32_t descriptor = entry->value.ordinary.regexp;
-    *bits = ta_pack_value(TA_STRING, ta_regex_word(state->module->data.data + descriptor + (source ? 0u : 4u))).bits;
+    const uint8_t *words = state->module->data.data + descriptor;
+    if (flag) {
+        uint32_t set = ta_regex_word(words + TA_REGEX_DESCRIPTOR_FLAGS);
+        *bits = ta_pack_value(TA_BOOLEAN, (set >> (getter - TA_REGEX_FLAG_GETTER)) & 1u).bits;
+        return true;
+    }
+    *bits = ta_pack_value(TA_STRING, ta_regex_word(words + (source ? 0u : 4u))).bits;
     return true;
 }
 

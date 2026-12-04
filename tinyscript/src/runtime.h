@@ -12,6 +12,7 @@ enum {
     TA_FRAME_DEPTH = 128,
     TA_REGION_OPERATIONS = 8,
     TA_REGION_INSTRUCTIONS = 24,
+    TA_REGEXP_WORDS = 8192,
 };
 static const uint32_t TA_NO_TARGET = UINT32_MAX;
 static const uint32_t TA_TABLE_TARGET = UINT32_MAX - 1;
@@ -137,6 +138,10 @@ struct ta_tinyscript_module {
     uint32_t import_count;
     uint8_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
     ta_bytes abi_records, callable_records, source_records, layout_records, coercion_records;
+    ta_bytes regexp_records; /* tinyscript.regexp after its version: each program, checked at prepare. */
+    const uint32_t *regexp_offsets; /* Each program's offset in regexp_records and its length. */
+    uint32_t regexp_count;
+    ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
     uint32_t array_visitor;
@@ -223,6 +228,8 @@ struct ta_tinyscript_executor {
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_DEPTH];
+    /* A regular expression match's captures, registers and backtrack stack (ta_regexp_workspace). */
+    uint32_t regexp_words[TA_REGEXP_WORDS];
 };
 
 enum {

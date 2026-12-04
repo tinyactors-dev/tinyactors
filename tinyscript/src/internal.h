@@ -66,7 +66,7 @@ enum {
 typedef enum { TA_HINT_STRING, TA_HINT_NUMBER, TA_HINT_DEFAULT, TA_HINT_TEXT } ta_primitive_hint;
 
 enum { TA_PROTO_NAME_REFERENCE = TA_NATIVE_NAME_REFERENCE + 65536, /* Native ids are 16 bits (d-native-block-globals). */
-    TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_FIELD_PROTOTYPE, TA_FIELD_CONSTRUCTOR, TA_FIELD_MATH, TA_FIELD_LAST_INDEX, TA_FIELD_REGEX_SOURCE, TA_FIELD_REGEX_FLAGS, TA_FIELD_EMPTY_REGEX, TA_FIELD_WRITABLE, TA_FIELD_ENUMERABLE, TA_FIELD_CONFIGURABLE, TA_FIELD_GET, TA_FIELD_SET, TA_FIELD_ERROR, TA_FIELD_SUPPRESSED, TA_FIELD_ERRORS, TA_FIELD_NEXT, TA_FIELD_CALLEE, TA_ERROR_NAME_REFERENCE };
+    TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_FIELD_PROTOTYPE, TA_FIELD_CONSTRUCTOR, TA_FIELD_MATH, TA_FIELD_LAST_INDEX, TA_FIELD_REGEX_SOURCE, TA_FIELD_REGEX_FLAGS, TA_FIELD_EMPTY_REGEX, TA_FIELD_WRITABLE, TA_FIELD_ENUMERABLE, TA_FIELD_CONFIGURABLE, TA_FIELD_GET, TA_FIELD_SET, TA_FIELD_ERROR, TA_FIELD_SUPPRESSED, TA_FIELD_ERRORS, TA_FIELD_NEXT, TA_FIELD_CALLEE, TA_FIELD_INDEX, TA_FIELD_INPUT, TA_FIELD_GROUPS, TA_FIELD_INDICES, TA_ERROR_NAME_REFERENCE };
 
 /* The other own-value modes are intrinsic ids for values, entries and spread. */
 enum { TA_VISIT_DEFINE = 0, TA_VISIT_ASSIGN_SOURCES, TA_VISIT_ASSIGN_KEYS };
@@ -280,6 +280,7 @@ typedef struct {
     const ta_image_layout *layouts;
     const uint16_t *imports;
     uint32_t import_count;
+    ta_bytes regexps; /* tinyscript.regexp's body after its version: the count, then each program. */
 } ta_image;
 
 void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);
@@ -363,6 +364,7 @@ typedef struct {
 typedef struct {
     ta_bytes pattern;
     bool ignore_case, reverse;
+    uint32_t flags; /* The literal's flags as regexp.h's ta_regexp_flag set. */
 } ta_regex_request;
 bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_valid_utf8(ta_bytes text);

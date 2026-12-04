@@ -74,9 +74,13 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTORS:
         case TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR:
             return ta_descriptors(state, id, (ta_property_query){arg, second});
-        case TA_NATIVE_GET_OBJECT_PROTO: case TA_NATIVE_GET_REGEXP_SOURCE: case TA_NATIVE_GET_REGEXP_FLAGS: {
+        case TA_NATIVE_GET_OBJECT_PROTO: case TA_NATIVE_GET_REGEXP_SOURCE: case TA_NATIVE_GET_REGEXP_FLAGS:
+        case TA_NATIVE_GET_REGEXP_GLOBAL: case TA_NATIVE_GET_REGEXP_IGNORECASE: case TA_NATIVE_GET_REGEXP_MULTILINE:
+        case TA_NATIVE_GET_REGEXP_DOTALL: case TA_NATIVE_GET_REGEXP_UNICODE: case TA_NATIVE_GET_REGEXP_UNICODESETS:
+        case TA_NATIVE_GET_REGEXP_STICKY: case TA_NATIVE_GET_REGEXP_HASINDICES: {
             uint32_t getter = id == TA_NATIVE_GET_OBJECT_PROTO ? 0u :
-                id == TA_NATIVE_GET_REGEXP_SOURCE ? TA_REGEX_SOURCE_GETTER : TA_REGEX_FLAGS_GETTER;
+                id == TA_NATIVE_GET_REGEXP_SOURCE ? TA_REGEX_SOURCE_GETTER : id == TA_NATIVE_GET_REGEXP_FLAGS ? TA_REGEX_FLAGS_GETTER :
+                id == TA_NATIVE_GET_REGEXP_HASINDICES ? TA_REGEX_FLAG_GETTER : TA_REGEX_FLAG_GETTER + 1 + id - TA_NATIVE_GET_REGEXP_GLOBAL;
             uint64_t value = ta_tag_prefix(0) | getter;
             return ta_read_getter(state, receiver, &value) && ta_push_slot(state, (ta_binary64){.bits = value});
         }
@@ -198,8 +202,11 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
     }
     if (ta_native_methods[id].owner == TA_BIGINT) return ta_bigint_method(state, id, receiver, arg);
     if (ta_native_methods[id].owner == TA_NUMBER) return ta_number_method(state, id, receiver, arg);
-    if (id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TEST)
-        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* Image lacks the compiled protocol. */
+    if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH) {
+        if (id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TEST)
+            return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* Image lacks the compiled protocol. */
+        return ta_regexp_method(state, &(ta_regexp_call){id, receiver, arg});
+    }
     if (ta_native_methods[id].owner == TA_STRING) return ta_invoke_text_method(state, id, receiver, arg, second);
     if (ta_native_methods[id].intrinsic) return ta_invoke_collection_method(state, id, receiver, arg, second);
     switch (id) {

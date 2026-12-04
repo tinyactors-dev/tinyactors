@@ -104,6 +104,29 @@ bool ta_primitive_receiver(ta_tinyscript_executor *state, ta_binary64 receiver, 
         expected == TA_BOOLEAN ? "Boolean method requires a Boolean receiver" : "BigInt method requires a BigInt receiver");
 }
 
+/* RegExp.prototype.toString as ToPrimitive meets it: "/" + source + "/" + flags, each read through
+ * the record's chain. A guest getter or an object in either is not run here: false. */
+static bool ta_regexp_record_text(ta_tinyscript_executor *state, const ta_record *record, ta_binary64 *result)
+{
+    ta_binary64 receiver = ta_pack_value(TA_RECORD, record->identity);
+    uint64_t parts[2];
+    for (unsigned index = 0; index < 2; ++index) {
+        ta_key key = ta_fixed_key(index ? TA_FIELD_REGEX_FLAGS : TA_FIELD_REGEX_SOURCE);
+        parts[index] = ta_pack_value(TA_VOID, 0).bits;
+        ta_record_lookup(state, record, &key, &parts[index]);
+        if (!ta_read_getter(state, receiver, &parts[index])) return false;
+        uint8_t kind = ta_tag_kind(parts[index]);
+        if (kind == 0 || kind == TA_ACCESSOR || kind == TA_SYMBOL || ta_object_type(kind)) return false;
+    }
+    uint32_t first = ta_stack_depth(state);
+    double slash = (double)INT32_MIN + 1 + '/';
+    if (!ta_push(state, slash) || !ta_value_string(state, (ta_binary64){.bits = parts[0]}) ||
+        !ta_push(state, slash) || !ta_value_string(state, (ta_binary64){.bits = parts[1]}) ||
+        !ta_join_text_parts(state, first)) return false;
+    *result = ta_pop_slot(state);
+    return true;
+}
+
 bool ta_record_primitive(ta_tinyscript_executor *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result)
 {
     if (!record) return false;
@@ -134,6 +157,7 @@ bool ta_record_primitive(ta_tinyscript_executor *state, const ta_record *record,
             case TA_NATIVE_VALUEOF: break; /* The receiver is still an object. */
             case TA_NATIVE_ERROR_TOSTRING: *result = ta_pack_value(TA_ERROR_TEXT, record->identity); return true;
             case TA_NATIVE_TOSTRING: *result = ta_pack_value(TA_OBJECT_TAG_TEXT, record->identity); return true;
+            case TA_NATIVE_PROTO_REGEXP_TOSTRING: return ta_regexp_record_text(state, record, result);
             case TA_NATIVE_ISPROTOTYPEOF: *result = ta_pack_value(TA_BOOLEAN, 0); return true;
             case TA_NATIVE_PROPERTYISENUMERABLE: case TA_NATIVE_HASOWNPROPERTY: {
                 static const uint8_t def[] = "d\0e\0f\0a\0u\0l\0t";

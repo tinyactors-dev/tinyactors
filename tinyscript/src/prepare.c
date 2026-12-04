@@ -541,6 +541,20 @@ ta_bytes ta_module_data(const ta_tinyscript_executor *state)
     return state->module->data;
 }
 
+bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_bytes *program)
+{
+    const ta_tinyscript_module *module = state->module;
+    if (index >= module->regexp_count) return false;
+    *program = (ta_bytes){module->regexp_records.data + module->regexp_offsets[2 * index], module->regexp_offsets[2 * index + 1]};
+    return true;
+}
+
+uint32_t *ta_regexp_workspace(ta_tinyscript_executor *state, uint32_t *words)
+{
+    *words = TA_REGEXP_WORDS;
+    return state->regexp_words;
+}
+
 /* The slot names a guest function (ta_guest_function_reference, ta_function_target). */
 ta_guest_function ta_module_function(const ta_tinyscript_executor *state, uint32_t slot)
 {

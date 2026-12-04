@@ -363,6 +363,7 @@ static ta_step_result ta_vm_step(ta_machine *machine)
                 found -= TA_REGEXP_FRAME_WORDS;
                 if (state->stack[found] == TA_FRAME_LOOK) break;
             }
+            if (!state->stack_count || state->stack[found] != TA_FRAME_LOOK) return TA_STEP_FAIL; /* Not in a lookaround. */
             uint32_t *look = state->stack + found;
             uint32_t after = look[1], start = look[2], kind = look[3];
             if (kind & TA_REGEXP_LOOK_NEGATIVE) {
@@ -426,4 +427,117 @@ ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *st
                 continue;
         }
     }
+}
+
+/* The operand bytes of the instruction at code[pc] past its opcode, or UINT32_MAX when it is not one
+ * the compiler writes or does not fit. */
+static uint32_t ta_vm_instruction_length(ta_bytes code, uint32_t pc)
+{
+    uint32_t left = (uint32_t)code.length - pc;
+    const uint8_t *instruction = code.data + pc;
+    uint32_t length;
+    switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
+        case TA_REGEXP_OP_MATCH: case TA_REGEXP_OP_ANY: case TA_REGEXP_OP_ANY_ALL: case TA_REGEXP_OP_LOOK_END: return 1;
+        case TA_REGEXP_OP_CHAR: case TA_REGEXP_OP_CHAR_FOLD: case TA_REGEXP_OP_GOTO:
+        case TA_REGEXP_OP_SPLIT_NEXT: case TA_REGEXP_OP_SPLIT_JUMP: case TA_REGEXP_OP_RESET: return 5;
+        case TA_REGEXP_OP_LINE_START: case TA_REGEXP_OP_LINE_END: return 2;
+        case TA_REGEXP_OP_WORD_BOUNDARY: case TA_REGEXP_OP_SAVE: case TA_REGEXP_OP_INCREMENT: return 3;
+        case TA_REGEXP_OP_SET: return 7;
+        case TA_REGEXP_OP_CHECK: return 9;
+        case TA_REGEXP_OP_LOOP: return 16;
+        case TA_REGEXP_OP_LOOK: return 6;
+        case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD:
+            if (left < 6 || ta_regexp_u32(instruction + 2) > (left - 6) / 8) return UINT32_MAX;
+            return 6 + 8 * ta_regexp_u32(instruction + 2);
+        case TA_REGEXP_OP_BACKREF: case TA_REGEXP_OP_BACKREF_FOLD:
+            if (left < 3) return UINT32_MAX;
+            return 3 + 2 * ta_regexp_u16(instruction + 1);
+        case TA_REGEXP_OP_STAR: {
+            if (left < 15) return UINT32_MAX;
+            /* The atom: one character, whose length ta_vm_atom_length gives once its count fits. */
+            length = ta_regexp_u32(instruction + 10);
+            uint32_t kind = instruction[14] & ~(uint32_t)TA_REGEXP_BACKWARD;
+            bool single = kind == TA_REGEXP_OP_CHAR || kind == TA_REGEXP_OP_CHAR_FOLD || kind == TA_REGEXP_OP_ANY ||
+                          kind == TA_REGEXP_OP_ANY_ALL || kind == TA_REGEXP_OP_CLASS || kind == TA_REGEXP_OP_CLASS_FOLD;
+            bool counted = kind != TA_REGEXP_OP_CLASS && kind != TA_REGEXP_OP_CLASS_FOLD ?
+                left - 14 >= 5 || kind == TA_REGEXP_OP_ANY || kind == TA_REGEXP_OP_ANY_ALL :
+                left - 14 >= 6 && ta_regexp_u32(instruction + 16) <= (left - 20) / 8;
+            return single && counted && ta_vm_atom_length(instruction + 14) == length ? 14 + length : UINT32_MAX;
+        }
+        default: return UINT32_MAX;
+    }
+}
+
+/* The jump target of a checked instruction, or UINT32_MAX when it has none. */
+static uint32_t ta_vm_jump_target(const uint8_t *instruction, uint32_t pc)
+{
+    switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
+        case TA_REGEXP_OP_GOTO: case TA_REGEXP_OP_SPLIT_NEXT: case TA_REGEXP_OP_SPLIT_JUMP:
+            return pc + 5 + ta_regexp_u32(instruction + 1);
+        case TA_REGEXP_OP_LOOP: return pc + 16 + ta_regexp_u32(instruction + 12);
+        case TA_REGEXP_OP_LOOK: return pc + 6 + ta_regexp_u32(instruction + 2);
+        default: return UINT32_MAX;
+    }
+}
+
+/* Whether an instruction's slots are in range: captures' groups for a back-reference, registers for
+ * what writes a number that is not a position. */
+static bool ta_vm_slots_valid(const uint8_t *instruction, const ta_regexp_program *program)
+{
+    uint32_t slots = 2 * program->captures + program->registers, first_register = 2 * program->captures;
+    switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
+        case TA_REGEXP_OP_SAVE: return ta_regexp_u16(instruction + 1) < slots;
+        case TA_REGEXP_OP_RESET:
+            return ta_regexp_u16(instruction + 1) <= ta_regexp_u16(instruction + 3) && ta_regexp_u16(instruction + 3) <= slots;
+        case TA_REGEXP_OP_SET: case TA_REGEXP_OP_INCREMENT: case TA_REGEXP_OP_LOOP: {
+            uint32_t slot = ta_regexp_u16(instruction + 1);
+            return slot >= first_register && slot < slots;
+        }
+        case TA_REGEXP_OP_CHECK:
+            return ta_regexp_u16(instruction + 1) < slots && ta_regexp_u16(instruction + 7) < slots;
+        case TA_REGEXP_OP_BACKREF: case TA_REGEXP_OP_BACKREF_FOLD:
+            for (uint32_t index = 0; index < ta_regexp_u16(instruction + 1); ++index)
+                if (ta_regexp_u16(instruction + 3 + 2 * index) >= program->captures) return false;
+            return true;
+        default: return true;
+    }
+}
+
+bool ta_regexp_program_check(ta_bytes bytes, ta_buffer *scratch)
+{
+    ta_regexp_program program;
+    if (!ta_regexp_program_read(bytes, &program) || !program.captures || !program.code.length ||
+        program.code.length > UINT32_MAX - 64) return false;
+    ta_bytes names = program.name_table;
+    size_t at = 0;
+    for (uint32_t index = 0; index < program.names; ++index) {
+        if (names.length - at < 4) return false;
+        uint32_t group = ta_regexp_u16(names.data + at), units = ta_regexp_u16(names.data + at + 2);
+        if (!group || group >= program.captures || (names.length - at - 4) / 2 < units) return false;
+        at += 4 + 2 * (size_t)units;
+    }
+    if (at != names.length) return false;
+    /* One bit per code byte: set where an instruction begins. */
+    size_t bitmap = program.code.length / 8 + 1;
+    if (scratch->capacity - scratch->length < bitmap) return false;
+    uint8_t *starts = scratch->data + scratch->length;
+    for (size_t index = 0; index < bitmap; ++index) starts[index] = 0;
+    uint32_t pc = 0, last = 0;
+    while (pc < program.code.length) {
+        uint32_t length = ta_vm_instruction_length(program.code, pc);
+        if (length == UINT32_MAX || length > program.code.length - pc ||
+            !ta_vm_slots_valid(program.code.data + pc, &program)) return false;
+        starts[pc / 8] = (uint8_t)(starts[pc / 8] | (1u << (pc % 8)));
+        last = pc;
+        pc += length;
+    }
+    /* The VM never runs off the end: the last instruction ends the match or jumps. */
+    uint32_t final = program.code.data[last] & ~(uint32_t)TA_REGEXP_BACKWARD;
+    if (final != TA_REGEXP_OP_MATCH && final != TA_REGEXP_OP_GOTO) return false;
+    for (pc = 0; pc < program.code.length; pc += ta_vm_instruction_length(program.code, pc)) {
+        uint32_t target = ta_vm_jump_target(program.code.data + pc, pc);
+        if (target == UINT32_MAX) continue;
+        if (target >= program.code.length || !(starts[target / 8] & (1u << (target % 8)))) return false;
+    }
+    return true;
 }
