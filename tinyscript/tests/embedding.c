@@ -707,6 +707,38 @@ static int exact_wasm_words(regions memory)
     return 1;
 }
 
+/* Globals belong to the instance. 'step' increments a mutable i32 by
+ * an immutable i32. Reusing the image and workspace reinitializes it. */
+static int wasm_globals(regions memory)
+{
+    uint8_t bytes[] = {
+        0,97,115,109,1,0,0,0,
+        0,17,14,'t','i','n','y','s','c','r','i','p','t','.','a','b','i',1,0,
+        1,5,1,96,0,1,124,3,2,1,0,
+        6,11,2,127,0,65,3,11,127,1,65,40,11,
+        7,8,1,4,'s','t','e','p',0,0,
+        10,14,1,12,0,35,0,35,1,106,36,1,35,1,183,11
+    };
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *a, *b;
+    ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_open_realm(module.module, first, 0, &a) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_open_realm(module.module, second, 0, &b) == TA_TINYSCRIPT_OK &&
+               run_export(a, "step", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 43 &&
+               run_export(b, "step", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 43 &&
+               run_export(a, "step", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 46 &&
+               ta_tinyscript_open_realm(module.module, first, 0, &a) == TA_TINYSCRIPT_OK &&
+               run_export(a, "step", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 43,
+               "WASM globals are private per realm and reinitialize on reuse")) return 0;
+    bytes[sizeof bytes - 5] = 0; /* global.set immutable */
+    if (!check(ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK, "immutable global write rejected")) return 0;
+    bytes[sizeof bytes - 5] = 2;
+    return check(ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK, "unknown global index rejected");
+}
+
 /* Two independent memories share one artifact. The second data segment
  * overwrites the first at offset 5. A rooted guest string shares the
  * invocation workspace with memory that grows across a page boundary. */
@@ -945,7 +977,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

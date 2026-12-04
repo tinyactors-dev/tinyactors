@@ -146,6 +146,31 @@ function checkMemory() {
     console.log(`${results} memory results and ${faults} bounds traps matched V8 WebAssembly`);
 }
 
+function checkGlobals() {
+    let count = 0;
+    for (const lane of [I32,I64,F32,F64]) {
+        const bits = edges[size(lane)].map(BigInt);
+        for (let i = 0; i < 32; ++i) bits.push(BigInt.asUintN(size(lane),random()));
+        const fields = bits.flatMap((b,i) => [lane,i % 2,...constant(lane,b),11]);
+        const globals = section(6, [...leb(bits.length),...fields]);
+        const body = [65,1];
+        for (let i = 0; i < bits.length; ++i) {
+            body.push(35,...leb(i),...intoBits(lane),...constant(rawLane(lane),bits[i]),eq(lane),113);
+            if (i % 2) {
+                body.push(...constant(lane,bits[0]),36,...leb(i),35,...leb(i),...intoBits(lane),
+                    ...constant(rawLane(lane),bits[0]),eq(lane),113);
+            }
+            ++count;
+        }
+        const bytes = moduleBytes([],F64,[...body,183],globals);
+        writeFileSync(artifact,bytes);
+        const run = spawnSync(runner,["run",artifact],{encoding:"utf8"});
+        if (new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.main() !== 1 ||
+            run.status !== 0 || run.stdout.trim() !== "1") throw new Error(`global lane ${lane}: ${run.stderr}`);
+    }
+    console.log(`${count} scalar global initializers and their reads/writes matched V8 WebAssembly`);
+}
+
 try {
     for (const [lane, comparisons, unary, binary] of [[F32,91,139,146],[F64,97,153,160]]) {
         for (let i = 0; i < 6; ++i) compare(comparisons+i, [lane,lane], I32);
@@ -161,4 +186,5 @@ try {
     ]) compare(op,[from],to,op >= 188);
     console.log(`${checked} numeric results and ${traps} traps matched V8 WebAssembly`);
     checkMemory();
+    checkGlobals();
 } finally { rmSync(directory, {recursive:true, force:true}); }
