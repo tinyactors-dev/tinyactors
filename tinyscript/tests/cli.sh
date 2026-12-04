@@ -72,6 +72,7 @@ for js in 'let a=1,a=2;' 'let a=1; var a;' 'let a=1,b=2; var b;' 'const a=1,b;' 
 done
 test "$("$binary" run tests/uri.js)" = 0
 test "$("$binary" run tests/numeric-globals.js)" = 0
+test "$("$binary" run tests/numeric-formatting.js)" = 0
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/unicode-identifiers.js)" = 27
 test "$("$binary" run tests/debugger.js)" = 0

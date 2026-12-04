@@ -56,6 +56,8 @@ return
   else if (exists($claims[@static-length][not(matches(@path, '^[A-Za-z][A-Za-z0-9]*[.][A-Za-z][A-Za-z0-9]*$')) or xs:integer(@static-length) gt 255])
            or exists($root/number-members/method[@implementation='global-alias'][not(@name = $features[@native-length]/@name)]))
     then error((), 'Invalid callable static member or alias')
+  else if (exists($claims[@prototype-length][not(matches(@path, '^Number[.][A-Za-z]+$')) or xs:integer(@prototype-length) gt 255 or @static-length]))
+    then error((), 'Invalid callable Number prototype member')
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
            exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))
     then error((), 'Invalid Number member')

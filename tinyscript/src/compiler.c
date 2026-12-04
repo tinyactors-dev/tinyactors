@@ -1509,6 +1509,12 @@ static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *ex
     if (!ta_expect(reader, ".")) return false;
     ta_token name = ta_peek(reader);
     ++reader->position;
+    if (ta_is(name, "prototype")) {
+        ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_PROTOTYPE);
+        expression->types[expression->depth++] = TA_RECORD;
+        expression->wants_operand = false;
+        return true;
+    }
     for (uint32_t i = 0; i < sizeof ta_number_predicates / sizeof ta_number_predicates[0]; ++i) {
         if (!ta_is(name, ta_number_predicates[i])) continue;
         if (!ta_expect(reader, "(")) return false;
@@ -3738,7 +3744,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                                  (builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size")));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length") &&
                 !(next_call && (ta_is(ta_peek(reader), "keys") || ta_is(ta_peek(reader), "values") || ta_is(ta_peek(reader), "entries")));
-            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || array_field || (builtin_field && !next_call) ||
+            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_NUMBER || array_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty")) {
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
