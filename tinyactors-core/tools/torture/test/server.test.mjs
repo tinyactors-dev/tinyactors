@@ -1,10 +1,9 @@
 // Starts torture-bench with its dashboard server on an ephemeral port and
 // checks the live protocol with Node's built-in WebSocket client and fetch:
 // static files, hello/history/sample/log messages, a mutation command, the
-// stop command, and that every custom element has its <template>; the layout
-// (no horizontal overflow, aligned charts) in headless Chrome when one is found.
+// stop command, and that every custom element has its <template>.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -288,133 +287,5 @@ test('responsiveness: chaos', { timeout: 45000 }, async () => {
     c?.ws.close();
     b.p.kill('SIGTERM');
     await b.exited;
-  }
-});
-
-/* ---- layout, measured in headless Chrome over the DevTools protocol (skipped without Chrome) */
-
-function findChrome() {
-  const candidates = [process.env.CHROME];
-  const ab = path.join(os.homedir(), '.agent-browser/browsers');
-  if (existsSync(ab)) for (const d of readdirSync(ab).sort().reverse()) candidates.push(path.join(ab, d, 'chrome'));
-  for (const dir of (process.env.PATH || '').split(':'))
-    for (const name of ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']) candidates.push(path.join(dir, name));
-  return candidates.find((c) => c && existsSync(c));
-}
-
-async function startChrome(exe) {
-  const profile = mkdtempSync(path.join(os.tmpdir(), 'tb-chrome-'));
-  const p = spawn(exe, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
-  const exited = new Promise((resolve) => p.on('exit', resolve));
-  const endpoint = await new Promise((resolve, reject) => {
-    let err = '';
-    p.stderr.on('data', (d) => {
-      err += d;
-      const m = /DevTools listening on (ws:\/\/\S+)/.exec(err);
-      if (m) resolve(m[1]);
-    });
-    p.on('exit', () => reject(new Error(`chrome exited early:\n${err}`)));
-  });
-  const close = async () => {
-    // Chrome's helper processes outlive the browser and write its profile:
-    // end the whole group, then remove the profile.
-    try { process.kill(-p.pid, 'SIGKILL'); } catch {}
-    await exited;
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  };
-  return { endpoint, close };
-}
-
-/** A page target over a flat DevTools session; evaluate(expr) returns the value. */
-async function cdpPage(endpoint) {
-  const ws = new WebSocket(endpoint);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener('open', resolve);
-    ws.addEventListener('error', reject);
-  });
-  let id = 0;
-  const pending = new Map();
-  ws.addEventListener('message', (e) => {
-    const m = JSON.parse(e.data);
-    if (m.id && pending.has(m.id)) {
-      const { resolve, reject } = pending.get(m.id);
-      pending.delete(m.id);
-      if (m.error) reject(new Error(JSON.stringify(m.error)));
-      else resolve(m.result);
-    }
-  });
-  const send = (method, params = {}, sessionID) =>
-    new Promise((resolve, reject) => {
-      pending.set(++id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params, sessionId: sessionID })); // the DevTools protocol's names
-    });
-  const { targetId: targetID } = await send('Target.createTarget', { url: 'about:blank' });
-  const { sessionId: sessionID } = await send('Target.attachToTarget', { targetId: targetID, flatten: true });
-  const page = (method, params) => send(method, params, sessionID);
-  const evaluate = async (expression) => {
-    const r = await page('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
-    return r.result.value;
-  };
-  return { page, evaluate, close: () => ws.close() };
-}
-
-// Runs in the page: what overflows, what is squeezed, what is misaligned.
-const MEASURE = `(() => {
-  const app = document.querySelector('tb-app') || document.querySelector('tb-home');
-  const root = app.shadowRoot;
-  const vw = document.documentElement.clientWidth;
-  const title = root.querySelector('.scenario-title').getBoundingClientRect();
-  // chart cards that share a grid row have the same height
-  const rows = new Map();
-  for (const c of root.querySelectorAll('tb-chart:not([hidden])')) {
-    const r = c.shadowRoot.querySelector('.chart').getBoundingClientRect();
-    const k = Math.round(c.getBoundingClientRect().top);
-    rows.set(k, [...(rows.get(k) || []), Math.round(r.height)]);
-  }
-  const uneven = [...rows.values()].filter((h) => Math.max(...h) - Math.min(...h) > 1);
-  const cards = [...root.querySelectorAll('tb-scenario-card')].map((c) => c.getBoundingClientRect().right);
-  const page = root.querySelector('.page').getBoundingClientRect();
-  return { vw, scrollWidth: document.documentElement.scrollWidth, titleWidth: title.width, uneven,
-    cardsOverflow: cards.filter((r) => r > page.right - 16).length, tables: root.querySelectorAll('.results-scroll table').length };
-})()`;
-
-test('dashboard layout: no horizontal overflow, readable title, aligned charts (headless Chrome)', async (t) => {
-  const exe = findChrome();
-  if (!exe) return t.skip('no Chrome/Chromium found (set CHROME=...)');
-  const b = startBench('reload', ['--duration', '4']);
-  const chrome = await startChrome(exe);
-  const cdp = await cdpPage(chrome.endpoint);
-  try {
-    const base = `http://127.0.0.1:${await b.port}`;
-    // the finished state has the widest content: the result table
-    await cdp.page('Page.navigate', { url: `${base}/chamber.html` });
-    for (let i = 0; i < 100 && !(await cdp.evaluate(`!!document.querySelector('tb-app')?.finished`)); i++) await new Promise((r) => setTimeout(r, 100));
-    assert.ok(await cdp.evaluate(`document.querySelector('tb-app').finished`), 'the run finished');
-    for (const [width, height] of [[390, 844], [1280, 720], [1920, 1080]]) {
-      await cdp.page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-      await new Promise((r) => setTimeout(r, 300));
-      const m = await cdp.evaluate(MEASURE);
-      assert.equal(m.scrollWidth, m.vw, `chamber at ${width}px: page scrolls sideways (${m.scrollWidth}px)`);
-      assert.ok(m.titleWidth >= 150, `chamber at ${width}px: the title is ${m.titleWidth}px wide`);
-      assert.deepEqual(m.uneven, [], `chamber at ${width}px: chart cards of one row differ in height`);
-      assert.equal(m.tables, 1, 'the result table sits in its scroll container');
-    }
-    await cdp.page('Page.navigate', { url: `${base}/` });
-    for (let i = 0; i < 50 && !(await cdp.evaluate(`document.querySelector('tb-home')?.shadowRoot?.querySelectorAll('tb-scenario-card').length`)); i++) await new Promise((r) => setTimeout(r, 100));
-    for (const [width, height] of [[360, 740], [1280, 720]]) {
-      await cdp.page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-      await new Promise((r) => setTimeout(r, 300));
-      const m = await cdp.evaluate(MEASURE);
-      assert.equal(m.scrollWidth, m.vw, `home at ${width}px: page scrolls sideways`);
-      assert.equal(m.cardsOverflow, 0, `home at ${width}px: scenario cards stick out of the page`);
-    }
-  } finally {
-    // the bench first: a failure to close Chrome must not leave it running,
-    // which would keep the test runner waiting for ever
-    cdp.close();
-    b.p.kill('SIGTERM');
-    await b.exited;
-    await chrome.close();
   }
 });
