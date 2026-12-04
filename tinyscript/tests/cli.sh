@@ -64,6 +64,12 @@ echo 'export function main() { return Number("1.25e2"); }' > "$scratch/constant-
 test "$(grep '^func ' "$scratch/constant-number.txt")" = 'func 0 main'
 test "$("$binary" run "$scratch/build/constant-number.wasm")" = 125
 test "$("$binary" run tests/numbers.js)" = 0
+test "$("$binary" run tests/declaration-lists.js)" = 0
+for js in 'let a=1,a=2;' 'let a=1; var a;' 'let a=1,b=2; var b;' 'const a=1,b;' \
+          'for(let a=1,a=2;false;){}'; do
+    echo "export function main(){ $js return 0; }" > "$scratch/invalid-list.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-list.js" > "$scratch/error" 2>&1; then exit 1; fi
+done
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/heap.ts)" = 45
 test "$("$binary" run tests/sets.js)" = 0

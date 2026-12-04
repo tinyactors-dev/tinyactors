@@ -4035,12 +4035,12 @@ static bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scop
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     bool function_scope = reader->position == source->body;
     uint32_t first = body->binding_count, depth = 0;
-    for (uint32_t i = reader->position; i < body->function->end; ++i) {
+    for (uint32_t i = reader->position; i < reader->source->count && i < body->function->end; ++i) {
         ta_token token = reader->source->tokens[i];
         bool declaration = token.form == TA_FORM_DECLARATION && token.closure;
-        if (!depth && (declaration || ta_is(token, "let") || ta_is(token, "const"))) {
+        if (!depth && (declaration || token.lexical)) {
             ta_bytes name = declaration ? body->program->closures[token.closure - 1]->source.name :
-                reader->source->tokens[i + 1].text;
+                token.text;
             if (function_scope && body->function->script) {
                 if (!declaration) return ta_error(reader, "global lexical declarations require a realm lexical environment");
                 ta_token ident = {.kind = TA_WORD, .text = name};
@@ -4053,6 +4053,9 @@ static bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scop
                 continue;
             }
             if (!declaration && function_scope) {
+                const ta_binding *local = ta_local(body, name);
+                if (local && local->declaration == UINT32_MAX)
+                    return ta_error(reader, "lexical declaration redeclares a var");
                 for (uint32_t j = 0; j < source->parameter_count; ++j)
                     if (ta_equal(source->parameters[j], name)) return ta_error(reader, "lexical declaration redeclares a parameter");
             }
@@ -4067,7 +4070,7 @@ static bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scop
                 for (uint32_t j = first; j < body->binding_count; ++j)
                     if (ta_equal(body->bindings[j].name, name)) return ta_error(reader, "duplicate lexical binding");
                 ta_binding *b = &body->bindings[body->binding_count++];
-                *b = (ta_binding){.name = name, .writable = declaration || ta_is(token, "let"), .declaration = i + 1};
+                *b = (ta_binding){.name = name, .writable = declaration || token.lexical == TA_LEXICAL_LET, .declaration = i + 1};
                 ta_write_byte(&body->writer, TA_OP_I64_CONST);
                 ta_write_signed64(&body->writer, ta_tag_prefix(0));
                 ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
@@ -4107,18 +4110,18 @@ static bool ta_scope_cells(ta_reader *reader, ta_body *body)
     return ta_scope_bindings(reader, body, false);
 }
 
-static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
+static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
 {
     ta_bytes name;
     if (!ta_identifier(reader, &name)) return false;
     ta_binding *pending = ta_local(body, name);
-    bool predeclared = pending && pending->declaration == reader->position - 1;
+    bool predeclared = pending && pending->declaration == reader->position;
     if ((pending && !predeclared) ||
         ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
         ta_equal(name, ta_text("console")) ||
         (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
         return ta_error(reader, "shadowing is outside the initial profile");
-    uint32_t declaration = reader->position - 1; /* let or const keyword */
+    uint32_t declaration = reader->position; /* One-based binding identifier. */
     uint8_t expected = ta_annotation(reader, 0, NULL);
     bool inferred_local = writable && !expected;
     if (inferred_local && reader->source->tokens[declaration - 1].widened) expected = TA_DYNAMIC;
@@ -4137,7 +4140,7 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     if (predeclared) {
         ta_box_value(body, type);
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_INIT);
-        return ta_end_statement(reader);
+        return true;
     }
     if (ta_captured(body, name)) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many captured bindings");
@@ -4145,10 +4148,10 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
         *b = (ta_binding){.name = name, .writable = writable};
         ta_box_value(body, type);
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
-        return ta_store_cell_local(reader, body, b) && ta_end_statement(reader);
+        return ta_store_cell_local(reader, body, b);
     }
     if (!writable && !expected && type == TA_FUNCTION && ta_private_environment(reader, body, start, name))
-        return ta_end_statement(reader);
+        return true;
     if (expected == TA_DYNAMIC) { ta_box_value(body, type); type = TA_DYNAMIC; }
     if (type != TA_DYNAMIC && type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL && type != TA_STRING && type != TA_SYMBOL && !ta_object_type(type))
         return ta_error(reader, "local must hold a Number, BigInt, boolean, string or null");
@@ -4164,6 +4167,14 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = slot, .type = type, .writable = writable, .targets = targets,
         .declaration = inferred_local ? declaration : 0};
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
+    return true;
+}
+
+static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
+{
+    do {
+        if (!ta_declarator(reader, body, writable)) return false;
+    } while (ta_take(reader, ","));
     return ta_end_statement(reader);
 }
 
@@ -4602,17 +4613,41 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     return true;
 }
 
+static uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset);
+
+/* A for-let initializer and each iteration have distinct environments.
+ * Only captured writable bindings require a new runtime cell. */
+static void ta_next_iteration(ta_body *body, const ta_scope *scope)
+{
+    for (uint32_t i = scope->binding_count; i < scope->body_bindings; ++i) {
+        const ta_binding *b = &body->bindings[i];
+        if (!b->cell || !b->writable) continue;
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, b->slot);
+        ta_call_intrinsic(body, TA_INTRINSIC_CELL_READ);
+        ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, b->slot);
+    }
+}
+
 static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     if (!ta_expect(reader, "(")) return false;
     if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "var")) && reader->position + 2 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 2], "of")) return ta_for_of(reader, body, scope);
+    ta_token head = ta_peek(reader);
+    if ((ta_is(head, "let") || ta_is(head, "const")) && head.statement_end) {
+        ta_tokens header = {reader->source->tokens, ta_token_at_byte(reader, head.statement_end)};
+        ta_reader declarations = *reader;
+        declarations.source = &header;
+        if (!ta_scope_cells(&declarations, body)) return false;
+    }
     if (!ta_take(reader, ";")) {
         if (!ta_simple_statement(reader, body) ||
             !ta_is(reader->source->tokens[reader->position - 1], ";"))
             return ta_error(reader, "for initializer needs a semicolon");
     }
     scope->body_bindings = body->binding_count;
+    ta_next_iteration(body, scope);
     ta_open_label(body, TA_OP_BLOCK);
     ta_open_label(body, TA_OP_LOOP);
     if (!ta_take(reader, ";")) {
@@ -4866,8 +4901,16 @@ static bool ta_for_update(ta_reader *reader, ta_body *body, const ta_scope *scop
     if (ta_is(ta_peek(&update), "let") || ta_is(ta_peek(&update), "const") ||
         ta_is(ta_peek(&update), "return") || ta_is(ta_peek(&update), ";"))
         return ta_error(&update, "for update requires an expression or assignment");
-    return ta_simple_statement(&update, body) &&
-        (update.position == scope->update_end || ta_error(&update, "unparsed for update"));
+    while (update.position < scope->update_end) {
+        uint32_t end = update.position;
+        while (end < scope->update_end && !tokens.tokens[end].for_separator) ++end;
+        tokens.count = end;
+        if (!ta_simple_statement(&update, body) || update.position != end)
+            return ta_error(&update, "unparsed for update");
+        if (end == scope->update_end) break;
+        ++update.position;
+    }
+    return true;
 }
 
 static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
@@ -5023,16 +5066,7 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
     if (scope->kind == TA_SCOPE_FOR) {
         ta_close_label(body);
         body->binding_count = scope->body_bindings;
-        /* Classic for-let starts its next lexical environment before the
-         * update, even on continue. for-of creates one at iterator advance. */
-        for (uint32_t i = scope->binding_count; scope->update_start && i < scope->body_bindings; ++i) {
-            const ta_binding *b = &body->bindings[i];
-            if (!b->cell || !b->writable) continue;
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, b->slot);
-            ta_call_intrinsic(body, TA_INTRINSIC_CELL_READ);
-            ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, b->slot);
-        }
+        if (scope->update_start) ta_next_iteration(body, scope);
         if (!ta_for_update(reader, body, scope)) return false;
         body->binding_count = scope->binding_count;
     }
