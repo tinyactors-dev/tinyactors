@@ -1762,7 +1762,7 @@
           <check kind="measure">The gate task prints every workload's instructions for both engines and fails when Tinyscript retires more on any.</check>
         </done-when>
       </packet>
-      <packet id="p0-memory" status="todo" after="p0-land" decisions="d-memory">
+      <packet id="p0-memory" status="done" after="p0-land" decisions="d-memory" landed="8b6964b0">
         <title>Bytes per session beside QuickJS</title>
         <covers case="managed-heap-and-weak-reachability"/>
         <now>A realm needs more than 128 KiB of workspace to open for the W3C charts (it opens with 256 KiB, the adapter gives 512 KiB); no measurement compares it with QuickJS.</now>
@@ -1830,7 +1830,7 @@
           <step>Open a session heap at its live size and grow it by doubling.</step>
           <step>Build the image's intrinsics once into a read-only heap, with tagged ids and copy on write.</step>
           <step>Compile a per-chart slot map for data and system variables, and move the SCXML adapter to it.</step>
-        </work>
+        <step>Make a chart's expression functions once per chart, taking the session as an argument as QuickJS's datamodel does, instead of one closure per expression per session (76 B each, 10,864 B for the job-scheduler chart; docs/memory.md), and share _ioprocessors and the In table or make them at first read.</step></work>
         <done-when>
           <check kind="measure">g-memory holds on the charts of p0-memory.</check>
           <check kind="suite">g-w3c holds.</check>

@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+#MISE description="Bytes per SCXML session, Tinyscript beside QuickJS (docs/memory.md); needs tinyactors-core's release build"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+
+Dir.chdir(Tinyscript::ROOT) do
+  exec({ 'SXML' => Tinyscript.sxml }, 'sh', 'bench/memory/run.sh', *ARGV)
+end
