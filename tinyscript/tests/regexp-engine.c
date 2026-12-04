@@ -1,6 +1,7 @@
 /* The regular expression engine against fixed vectors (tests/regexp-vectors.txt, made from V8 by
  * tools/regexp-vectors.mjs). Each vector runs twice: with fuel to spare and a large stack, and
- * resumed after every 2 to 5 steps with a stack that starts at 8 words and grows on SHORT. */
+ * resumed after every 2 to 5 steps with a stack that starts at 8 words and grows on SHORT. The second
+ * run compiles in scratch that starts at an odd address, as the executor's workspace may lend it. */
 #include <stdio.h>
 #include <string.h>
 #include "regexp.h"
@@ -64,11 +65,12 @@ static void ta_test_run(const ta_test_vector *vector, ta_test_memory *memory, ui
     char *answer = memory->answer;
     uint32_t flags;
     ta_buffer program_buffer = {memory->program, sizeof memory->program, 0};
-    ta_buffer scratch_buffer = {memory->scratch, sizeof memory->scratch, 0};
+    ta_buffer scratch_buffer = {memory->scratch + slice % 2, sizeof memory->scratch - slice % 2, 0};
     ta_regexp_output output = {&program_buffer, &scratch_buffer, NULL};
     if (!ta_regexp_parse_flags(vector->flag_units, &flags)) { strcpy(answer, "SyntaxError"); return; }
     ta_regexp_source source = {vector->pattern_units, flags};
     ta_regexp_status status = ta_regexp_compile(&source, &output);
+    if (scratch_buffer.length) { strcpy(answer, "scratch not released"); return; }
     if (status != TA_REGEXP_OK) {
         sprintf(answer, status == TA_REGEXP_SYNTAX ? "SyntaxError" : "compile status %d", (int)status);
         return;
@@ -128,7 +130,7 @@ int main(int count, char **arguments)
             ta_test_run(&vector, &memory, slice);
             if (strcmp(memory.answer, vector.expected) == 0) continue;
             fprintf(stderr, "%s:%u: %s: got %s, want %s\n", arguments[1], number,
-                    slice ? "resumed every 2 to 5 steps, stack from 8 words" : "at once", memory.answer, vector.expected);
+                    slice ? "resumed every 2 to 5 steps, stack from 8 words, scratch at an odd address" : "at once", memory.answer, vector.expected);
             ++failures;
         }
     }

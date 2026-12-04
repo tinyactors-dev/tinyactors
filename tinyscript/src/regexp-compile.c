@@ -1445,21 +1445,38 @@ static bool ta_pattern_parse(ta_parser *parser)
     return false;
 }
 
+/* Scratch holds groups, ranges and name paths read in place, and the lent buffer may start anywhere
+ * (the executor lends a slice of its workspace): its base is aligned for them, and every record pushed
+ * on it is a whole number of that alignment, so each offset above the base stays aligned. */
+enum { TA_SCRATCH_ALIGN = _Alignof(ta_group) };
+_Static_assert(_Alignof(ta_range) <= TA_SCRATCH_ALIGN && _Alignof(ta_name_path_step) <= TA_SCRATCH_ALIGN,
+               "scratch records align as groups do");
+_Static_assert(sizeof(ta_group) % TA_SCRATCH_ALIGN == 0 && sizeof(ta_range) % TA_SCRATCH_ALIGN == 0 &&
+               sizeof(ta_name_path_step) % TA_SCRATCH_ALIGN == 0 && sizeof(ta_name_record) % TA_SCRATCH_ALIGN == 0,
+               "scratch records keep the offsets above them aligned");
+
 ta_regexp_status ta_regexp_compile(const ta_regexp_source *source, ta_regexp_output *output)
 {
     ta_buffer *code = output->program;
     size_t program_start = code->length, scratch_mark = output->scratch->length;
+    size_t misalignment = (size_t)((uintptr_t)(output->scratch->data + scratch_mark) % TA_SCRATCH_ALIGN);
+    size_t padding = misalignment ? TA_SCRATCH_ALIGN - misalignment : 0;
+    if (output->scratch->capacity - scratch_mark < padding) return TA_REGEXP_SHORT;
+    output->scratch->length += padding;
     ta_parser parser = {
         .pattern = source->pattern, .length = source->pattern.length / 2, .flags = source->flags,
         .unicode = (source->flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0,
         .sets = (source->flags & TA_REGEXP_UNICODE_SETS) != 0,
         .code = code, .scratch = output->scratch, .status = TA_REGEXP_OK,
     };
-    if (code->capacity - code->length < TA_REGEXP_HEADER_BYTES) return TA_REGEXP_SHORT;
+    if (code->capacity - code->length < TA_REGEXP_HEADER_BYTES) {
+        output->scratch->length = scratch_mark;
+        return TA_REGEXP_SHORT;
+    }
     code->length += TA_REGEXP_HEADER_BYTES;
     parser.names_start = code->length;
     bool good = ta_pattern_scan(&parser);
-    output->scratch->length = scratch_mark;
+    output->scratch->length = scratch_mark + padding;
     size_t code_start = code->length;
     if (good) good = ta_pattern_parse(&parser);
     output->scratch->length = scratch_mark;
