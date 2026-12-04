@@ -1492,7 +1492,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 }
 
 typedef enum {
-    TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY,
+    TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY,
 } ta_scope_kind;
 typedef struct {
     uint32_t binding_count;
@@ -1504,6 +1504,7 @@ typedef struct {
     ta_loop loop;
     bool returns;
     bool first_returns;
+    bool single; /* Close when one complete statement has been emitted. */
 } ta_scope;
 
 static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
@@ -1739,7 +1740,7 @@ static bool ta_condition(ta_reader *reader, ta_body *body)
     if (!ta_expect(reader, "(")) return false;
     uint8_t type = ta_compile_expression(reader, body);
     if (!ta_truth(reader, body, type)) return false;
-    return ta_expect(reader, ")") && ta_expect(reader, "{");
+    return ta_expect(reader, ")");
 }
 
 static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
@@ -1768,7 +1769,6 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
     }
     if (depth != 0) return ta_error(reader, "unclosed for update");
     scope->update_end = reader->position - 1;
-    if (!ta_expect(reader, "{")) return false;
     ta_open_label(body, TA_OP_BLOCK);
     return true;
 }
@@ -1795,6 +1795,7 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
     } else if (ta_take(reader, "if")) {
         if (!ta_condition(reader, body)) return false;
         scope->kind = TA_SCOPE_IF;
+        scope->single = !ta_take(reader, "{");
         ta_open_label(body, TA_OP_IF);
     } else if (ta_take(reader, "while")) {
         scope->kind = TA_SCOPE_WHILE;
@@ -1803,9 +1804,17 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         if (!ta_condition(reader, body)) return false;
         ta_write_byte(&body->writer, TA_OP_I32_EQZ);
         ta_index_instruction(&body->writer, TA_OP_BR_IF, 1);
+        scope->single = !ta_take(reader, "{");
+    } else if (ta_take(reader, "do")) {
+        scope->kind = TA_SCOPE_DO;
+        ta_open_label(body, TA_OP_BLOCK);
+        ta_open_label(body, TA_OP_LOOP);
+        ta_open_label(body, TA_OP_BLOCK);
+        scope->single = !ta_take(reader, "{");
     } else if (ta_take(reader, "for")) {
         scope->kind = TA_SCOPE_FOR;
         if (!ta_for_start(reader, body, scope)) return false;
+        scope->single = !ta_take(reader, "{");
     }
     return true;
 }
@@ -1897,7 +1906,7 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         return true;
     }
     if (scope->kind == TA_SCOPE_IF && ta_take(reader, "else")) {
-        if (!ta_expect(reader, "{")) return false;
+        scope->single = !ta_take(reader, "{");
         ta_write_byte(&body->writer, TA_OP_ELSE);
         scope->kind = TA_SCOPE_ELSE;
         scope->first_returns = scope->returns;
@@ -1910,8 +1919,13 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         if (!ta_for_update(reader, body, scope)) return false;
         body->binding_count = scope->binding_count;
     }
-    if (scope->kind == TA_SCOPE_WHILE || scope->kind == TA_SCOPE_FOR) {
-        ta_index_instruction(&body->writer, TA_OP_BR, 0);
+    if (scope->kind == TA_SCOPE_WHILE || scope->kind == TA_SCOPE_DO || scope->kind == TA_SCOPE_FOR) {
+        if (scope->kind == TA_SCOPE_DO) {
+            ta_close_label(body); /* continue reaches the condition */
+            if (!ta_expect(reader, "while") || !ta_condition(reader, body)) return false;
+            ta_take(reader, ";");
+            ta_index_instruction(&body->writer, TA_OP_BR_IF, 0);
+        } else ta_index_instruction(&body->writer, TA_OP_BR, 0);
         ta_close_label(body);
         body->loop = scope->loop.parent;
     }
@@ -1934,15 +1948,20 @@ static bool ta_compile_body(ta_reader *reader, ta_body *body)
             function->parameters[index], index, function->parameter_types[index], true,
         };
     }
-    while (reader->position < function->end) {
-        if (ta_take(reader, "}")) {
+    bool complete = false;
+    while (reader->position < function->end || (scopes[depth - 1].single && complete)) {
+        if (scopes[depth - 1].single ? complete : ta_take(reader, "}")) {
             if (depth < 2 || !ta_block_end(reader, body, &scopes[depth - 1])) return false;
-            if (scopes[depth - 1].kind == TA_SCOPE_FUNCTION) {
+            complete = scopes[depth - 1].kind == TA_SCOPE_FUNCTION;
+            if (complete) {
                 bool returns = scopes[--depth].returns;
                 scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
             }
             continue;
         }
+        complete = true;
+        if (scopes[depth - 1].single && (ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "let")))
+            return ta_error(reader, "lexical declarations require a block here");
         if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
             if (body->loop == NULL) return ta_error(reader, "loop branch outside a loop");
             bool stop = ta_is(ta_peek(reader), "break");
@@ -1959,10 +1978,11 @@ static bool ta_compile_body(ta_reader *reader, ta_body *body)
             scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
         } else {
             if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
+            complete = false;
             scopes[depth] = scope;
             if (scope.kind == TA_SCOPE_TRY) body->cleanup = &scopes[depth].cleanup;
-            if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_FOR) {
-                uint32_t width = scope.kind == TA_SCOPE_FOR ? 3u : 2u;
+            if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_DO || scope.kind == TA_SCOPE_FOR) {
+                uint32_t width = scope.kind == TA_SCOPE_WHILE ? 2u : 3u;
                 scopes[depth].loop = (ta_loop){body->loop, body->labels - width + 1, body->labels};
                 body->loop = &scopes[depth].loop;
             }

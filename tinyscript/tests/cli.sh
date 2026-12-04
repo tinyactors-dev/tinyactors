@@ -41,6 +41,7 @@ JS
 cp "$scratch/words.js" "$scratch/words.ts"
 test "$("$binary" run "$scratch/words.js")" = 4
 test "$("$binary" run "$scratch/words.ts")" = 4
+test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/sets.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/sets.js
 test "$("$binary" run "$scratch/build/sets.wasm")" = 0
