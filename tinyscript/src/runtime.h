@@ -272,14 +272,7 @@ bool ta_iter_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, ta_binary64 element);
 bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kind, double scalar);
-bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_boolean_result(ta_tinyscript_invocation *state);
-bool ta_tagged_yield(const ta_tinyscript_invocation *state);
-ta_binary64 ta_terminal_value(const ta_tinyscript_invocation *state);
-bool ta_record_primitive(ta_tinyscript_invocation *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result);
-bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value);
 bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic);
 uint32_t ta_regex_word(const uint8_t *p);
 bool ta_argument_length(ta_tinyscript_invocation *state, bool checked);
 bool ta_ascii_value(ta_tinyscript_invocation *state, ta_bytes ascii);
@@ -324,15 +317,6 @@ bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic
 bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_apply_text_method(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
 bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
-bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value);
-bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result);
-bool ta_value_negate(ta_tinyscript_invocation *state);
-bool ta_value_update(ta_tinyscript_invocation *state);
-bool ta_loose_equal(ta_tinyscript_invocation *state);
-bool ta_value_relational(ta_tinyscript_invocation *state);
-bool ta_value_bits(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right, uint8_t opcode);
-bool ta_value_arithmetic(ta_tinyscript_invocation *state);
-bool ta_value_add(ta_tinyscript_invocation *state);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function);
@@ -445,6 +429,30 @@ bool ta_remove_own_record(ta_tinyscript_invocation *state, ta_record *record, co
 bool ta_delete_own(ta_tinyscript_invocation *state, ta_binary64 receiver, const ta_key *key, bool *deleted);
 bool ta_delete_property(ta_tinyscript_invocation *state, ta_property_query query, bool strict);
 bool ta_own_test(ta_tinyscript_invocation *state, unsigned method, ta_property_query query);
+
+/* value.c */
+bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_boolean_result(ta_tinyscript_invocation *state);
+bool ta_tagged_yield(const ta_tinyscript_invocation *state);
+ta_binary64 ta_terminal_value(const ta_tinyscript_invocation *state);
+const ta_binary64 *ta_boxed_primitive(const ta_tinyscript_invocation *state, ta_binary64 receiver);
+bool ta_primitive_receiver(ta_tinyscript_invocation *state, ta_binary64 receiver, uint8_t expected,
+                                  ta_binary64 *value);
+bool ta_record_primitive(ta_tinyscript_invocation *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result);
+bool ta_write_object_tag(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_writer *writer);
+bool ta_finish_string(ta_tinyscript_invocation *state, ta_buffer *storage, size_t before);
+bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value);
+bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_same_value(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right);
+bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value);
+bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result);
+bool ta_value_negate(ta_tinyscript_invocation *state);
+bool ta_value_update(ta_tinyscript_invocation *state);
+bool ta_loose_equal(ta_tinyscript_invocation *state);
+bool ta_value_relational(ta_tinyscript_invocation *state);
+bool ta_value_bits(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right, uint8_t opcode);
+bool ta_value_arithmetic(ta_tinyscript_invocation *state);
+bool ta_value_add(ta_tinyscript_invocation *state);
 
 /* Small helpers the run loop and the built-ins inline. */
 
