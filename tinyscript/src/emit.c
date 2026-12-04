@@ -298,6 +298,12 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write(&body, image->regexps);
         ta_section(&module, 0, &body);
     }
+    if (image->namespaces.length) {
+        ta_name(&body, ta_text("tinyscript.namespace"));
+        ta_write_byte(&body, 1);
+        ta_write(&body, image->namespaces);
+        ta_section(&module, 0, &body);
+    }
     ta_import_types types = {0};
     ta_types(&body, image, &types);
     ta_section(&module, 1, &body);

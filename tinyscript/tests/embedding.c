@@ -1892,6 +1892,77 @@ static int wasm_globals(regions memory)
     return check(ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK, "unknown global index rejected");
 }
 
+/* A module namespace object (d-namespace-object) kept in a module binding reads its exports live
+ * across a collection and a park that packs its session's heap; prepare refuses a namespace
+ * descriptor of another version, or one whose counts do not match its section. */
+/* An export called with no arguments, run until it ends. */
+static ta_tinyscript_status run_whole(ta_tinyscript_invocation *realm, const char *name, ta_tinyscript_outcome *out)
+{
+    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){ta_text(name), NULL, 0});
+    if (status != TA_TINYSCRIPT_OK) return status;
+    do status = ta_tinyscript_run(realm, 1000000, out);
+    while (status == TA_TINYSCRIPT_YIELD);
+    return status;
+}
+
+static int module_namespace(regions memory)
+{
+    const ta_tinyscript_source inputs[] = {
+        {ta_text("index.js"), ta_text(
+            "import * as orders from \"./orders.js\";\n"
+            "let book = null;\n"
+            "export function keep() { book = orders; return 0; }\n"
+            "export function churn() { let rows = []; for (let i = 0; i < 300; i++) rows.push({i}); return rows.length; }\n"
+            "export function total() { book.place(); return book.placed * 10 + Object.keys(book).length; }\n")},
+        {ta_text("orders.js"), ta_text("export let placed = 0;\nexport function place() { placed++; }\n")},
+    };
+    ta_tinyscript_compile_request request = {
+        .sources = inputs, .source_count = 2, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
+    ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile a module that imports a namespace")) return 0;
+    ta_bytes section = ta_text("tinyscript.namespace");
+    size_t body = image_pattern(code.image, section) + section.length;
+    if (!check(body + 3 < code.image.length && code.image.data[body] == 1 && code.image.data[body + 1] == 1 &&
+               code.image.data[body + 2] == 2, "locate the namespace section: version 1, one descriptor of two exports")) return 0;
+    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result image;
+    struct { size_t position; uint8_t byte; bool named; } invalid[] = {{body, 2, false}, {body + 1, 2, true}, {body + 2, 3, true}};
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        uint8_t *at = code.image.data + invalid[i].position;
+        uint8_t saved = *at;
+        *at = invalid[i].byte;
+        ta_tinyscript_status status = ta_tinyscript_prepare(&prepare, &image);
+        *at = saved;
+        if (!check(status == TA_TINYSCRIPT_INVALID && (!invalid[i].named || (image.diagnostic.message &&
+                   strcmp(image.diagnostic.message, "invalid module namespace descriptor in the image") == 0)),
+                   "prepare refuses a corrupted namespace section")) return 0;
+    }
+    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare the namespace image")) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
+        {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i)
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = image.module,
+                .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection gc;
+    int ok = run_whole(realms[0], "keep", &out) == TA_TINYSCRIPT_DONE &&
+        run_whole(realms[0], "total", &out) == TA_TINYSCRIPT_DONE && out.number == 12 &&
+        run_whole(realms[0], "churn", &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_collect(realms[0], (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+        run_whole(realms[0], "total", &out) == TA_TINYSCRIPT_DONE && out.number == 22 &&
+        run_whole(realms[0], "churn", &out) == TA_TINYSCRIPT_DONE;
+    /* Session 1 runs while session 0 is parked with a gap: session 0's heap is packed. */
+    size_t unpacked = count.bytes;
+    ok = ok && run_whole(realms[1], "keep", &out) == TA_TINYSCRIPT_DONE &&
+        run_whole(realms[1], "total", &out) == TA_TINYSCRIPT_DONE && out.number == 12 && count.bytes * 4 < unpacked &&
+        run_whole(realms[0], "total", &out) == TA_TINYSCRIPT_DONE && out.number == 32;
+    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    return check(ok && count.blocks == 0, "a namespace in a module binding survives a collection and a park");
+}
+
 /* An image section of Tinyscript's that this runtime does not know is refused with its name, since
  * the image may need what it says; a custom section of another tool's is skipped. */
 static int image_sections(regions memory)
@@ -2288,7 +2359,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

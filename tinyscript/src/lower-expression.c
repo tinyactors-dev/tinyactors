@@ -219,6 +219,25 @@ bool ta_widen_binding(ta_reader *reader, ta_body *body, const ta_binding *bindin
     return ta_error(reader, reason);
 }
 
+/* A generated namespace module's __namespace__(): the module's namespace object, from its
+ * descriptor (d-namespace-object). Only that module's text names it; elsewhere the name is an
+ * ordinary unresolved identifier. Exported functions become addressed, as a reference makes them. */
+static bool ta_lower_module_namespace(ta_reader *reader, ta_body *body)
+{
+    const ta_namespace_plan *plan = ta_namespace_plan_of(body->program, reader->source_index);
+    const ta_token *tokens = reader->source->tokens;
+    if (!plan || !plan->exports || reader->position + 2 >= reader->source->count ||
+        !ta_is(tokens[reader->position + 1], "(") || !ta_is(tokens[reader->position + 2], ")"))
+        return ta_error(reader, "malformed module namespace");
+    for (uint32_t i = 0; i < plan->count; ++i)
+        if (plan->exports[i].function != UINT32_MAX && !ta_address_definition(body->program, plan->exports[i].function))
+            body->writer.failed = true;
+    ta_integer(&body->writer, plan->index);
+    ta_call_intrinsic(body, TA_INTRINSIC_NAMESPACE_NEW);
+    reader->position += 2;
+    return true;
+}
+
 void ta_check_initialized(ta_body *body, uint32_t flag)
 {
     if (!flag) return;
@@ -700,7 +719,10 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 else if (ta_is(token, "Infinity")) ta_number_constant(&body->writer, ta_binary64_infinity());
                 else if (ta_is(token, "undefined")) type = TA_VOID;
                 else if (ta_is(token, "this")) { ta_box_value(body, TA_VOID); type = TA_DYNAMIC; }
-                else {
+                else if (ta_is(token, "__namespace__") && body->program->namespace_target[reader->source_index]) {
+                    if (!ta_lower_module_namespace(reader, body)) return false;
+                    type = TA_DYNAMIC;
+                } else {
                     if (!token.identifier) return ta_error(reader, "unsupported expression");
                     if (ta_global_type(token) >= 0 && !ta_is(token, "globalThis"))
                         return ta_error(reader, "first-class access to this global is not implemented");

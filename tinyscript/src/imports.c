@@ -885,10 +885,9 @@ static void ta_put_number(ta_buffer *text, uint32_t number)
     ta_put(text, (ta_bytes){digits, width});
 }
 
-/* The text of the namespace module of a module (ECMA-262 10.4.6): an
- * object of null prototype with a getter for each exported value, sorted,
- * so it reads the live binding (and throws before it is initialized), its
- * @@toStringTag "Module", sealed. */
+/* The text of the namespace module of a module (ECMA-262 10.4.6): its exports, sorted, imported so
+ * the module is evaluated first, and the namespace object, whose exports the plan holds and the
+ * image's tinyscript.namespace describes (d-namespace-object). */
 static void ta_write_namespace(ta_buffer *text, const ta_name_list *names, ta_bytes specifier)
 {
     ta_put(text, ta_text("import {"));
@@ -900,16 +899,14 @@ static void ta_write_namespace(ta_buffer *text, const ta_name_list *names, ta_by
     }
     ta_put(text, ta_text("} from \""));
     ta_put(text, specifier);
-    ta_put(text, ta_text("\";\nconst ns = {__proto__: null"));
-    for (uint32_t i = 0; i < names->count; ++i) {
-        ta_put(text, ta_text(", get \""));
-        ta_put(text, names->names[i]);
-        ta_put(text, ta_text("\"() { return a"));
-        ta_put_number(text, i);
-        ta_put(text, ta_text("; }"));
-    }
-    ta_put(text, ta_text("};\nObject.defineProperty(ns, Symbol.toStringTag, {value: \"Module\"});\n"
-                         "export const namespace = Object.seal(ns);\n"));
+    ta_put(text, ta_text("\";\nexport const namespace = __namespace__();\n"));
+}
+
+const ta_namespace_plan *ta_namespace_plan_of(const ta_program *program, uint32_t module)
+{
+    for (const ta_namespace_plan *plan = program->namespaces; plan; plan = plan->next)
+        if (plan->module == module) return plan;
+    return NULL;
 }
 
 bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_t module)
@@ -959,5 +956,12 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
     text.length = 0;
     ta_write_namespace(&text, &names, specifier);
     compilation->sources[module].text = (ta_bytes){text.data, text.length};
+    ta_namespace_plan *plan = ta_allocate(program->scratch, sizeof *plan, _Alignof(ta_namespace_plan));
+    if (!plan) return ta_error(&at, "module namespace exceeds workspace");
+    *plan = (ta_namespace_plan){.module = module, .target = target, .index = program->namespace_count++,
+        .count = names.count, .names = names.names};
+    if (program->last_namespace) program->last_namespace->next = plan;
+    else program->namespaces = plan;
+    program->last_namespace = plan;
     return true;
 }

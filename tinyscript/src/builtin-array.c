@@ -304,7 +304,7 @@ static bool ta_array_search(ta_tinyscript_executor *state, uint32_t id, ta_binar
     while (ta_tag_kind(owner.bits) != TA_VOID) {
         ta_own_source data = {0};
         if (!ta_own_source_for(state, owner, &data)) {
-            if (ta_tag_kind(owner.bits) != TA_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (ta_tag_kind(owner.bits) != TA_FUNCTION) return ta_own_source_refused(state, owner, "an array search over a module namespace object");
         }
         bool ordered = (data.table && data.table->dense) || ta_tag_kind(owner.bits) == TA_STRING;
         uint64_t low = ordered ? first : 0, high = ordered ? (end < data.slots ? end : data.slots) : (uint64_t)data.named + data.slots;

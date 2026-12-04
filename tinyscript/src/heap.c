@@ -144,7 +144,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         case TA_OBJECT_LAYOUT:
             if (object->value.shape->parent <= INT32_MAX) ta_mark_id(trace, object->value.shape->parent);
             break;
-        case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: break;
+        case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: case TA_OBJECT_NAMESPACE: break;
     }
 }
 
@@ -237,7 +237,8 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             return ta_span(p, c, sizeof *c + c->capacity * sizeof *c->cells, _Alignof(ta_closure), false);
         }
         case TA_OBJECT_ITERATOR: return ta_span(p, obj->value.iterator, sizeof(ta_iterator), _Alignof(ta_iterator), false);
-        case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: return true;
+        case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
+        case TA_OBJECT_NAMESPACE: return true;
     }
     return false;
 }
@@ -348,7 +349,8 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
                 if (key->tail.length) key->tail.data = ta_moved(p, key->tail.data);
             }
             break;
-        case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: break;
+        case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
+        case TA_OBJECT_NAMESPACE: break;
     }
 }
 

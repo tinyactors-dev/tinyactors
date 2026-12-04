@@ -442,6 +442,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
     if (!program->data.data) return TA_TINYSCRIPT_LIMIT;
     if (!ta_collect_regexes(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
+    if (!ta_collect_namespaces(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     for (ta_module_binding *b = program->bindings; b; b = b->next) {
         if (program->evaluate_modules || b->literal.kind != TA_LITERAL_STRING) continue;
         ta_reader at = {&compilation, program->sources[b->source], b->source, 0};
@@ -493,7 +494,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .array_visitor = program->array_visitor, .wide_visitor = program->array_visitor && program->extended_visitors,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
-        .regexps = program->regexps,
+        .regexps = program->regexps, .namespaces = program->namespace_section,
     };
     if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;
     if (!ta_emit(&image, &result->image, &compilation.arena)) {

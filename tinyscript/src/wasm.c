@@ -761,6 +761,11 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         module->regexp_records = ta_slice(section, section->bytes.length - section->position);
         return !section->failed;
     }
+    if (ta_equal(name, ta_text("tinyscript.namespace"))) {
+        if (module->namespace_records.data || ta_byte(section) != 1) return false;
+        module->namespace_records = ta_slice(section, section->bytes.length - section->position);
+        return !section->failed && module->namespace_records.length != 0;
+    }
     /* Every tinyscript.* section is required knowledge (d-image-sections): one this runtime does
      * not know refuses the image, named in the diagnostic. */
     static const char prefix[] = "tinyscript.";
@@ -955,6 +960,68 @@ static bool ta_index_regexps(ta_tinyscript_module *module, ta_arena *arena)
     return true;
 }
 
+/* UTF-16 code-unit order of two keys' units. */
+static int ta_compare_units(ta_bytes left, ta_bytes right)
+{
+    size_t count = (left.length < right.length ? left.length : right.length) / 2;
+    for (size_t i = 0; i < count; ++i) {
+        unsigned a = left.data[2 * i] | (unsigned)left.data[2 * i + 1] << 8;
+        unsigned b = right.data[2 * i] | (unsigned)right.data[2 * i + 1] << 8;
+        if (a != b) return a < b ? -1 : 1;
+    }
+    return left.length == right.length ? 0 : left.length < right.length ? -1 : 1;
+}
+
+/* A namespace export's global holds what its type boxes: an i64 for a dynamic value, an f64 for a
+ * number, an i32 for the other tags. */
+static bool ta_namespace_type(uint8_t type, uint8_t lane)
+{
+    if (type == TA_DYNAMIC) return lane == TA_I64;
+    if (type == TA_NUMBER) return lane == TA_NUMBER;
+    return (type == TA_BOOLEAN || (type >= 1 && type <= TA_NAMESPACE)) && ta_wasm_type(type) == TA_BOOLEAN && lane == TA_BOOLEAN;
+}
+
+/* tinyscript.namespace version 1 (d-namespace-object): every descriptor checked before anything
+ * runs, so a namespace's [[Get]] reads only globals and slots that exist, of the type it boxes,
+ * and finds its keys by a binary search over strictly ascending code units. */
+static bool ta_index_namespaces(ta_tinyscript_module *module, ta_arena *arena)
+{
+    if (!module->namespace_records.data) return true;
+    ta_input input = {module->namespace_records, 0, false};
+    uint32_t count = ta_unsigned(&input);
+    if (input.failed || count > input.bytes.length) return false;
+    ta_namespace_descriptor *descriptors = ta_allocate(arena, (size_t)count * sizeof *descriptors + 1, _Alignof(ta_namespace_descriptor));
+    if (!descriptors) return false;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t exports = ta_unsigned(&input);
+        if (input.failed || exports > input.bytes.length - input.position) return false;
+        ta_namespace_entry *entries = ta_allocate(arena, (size_t)exports * sizeof *entries + 1, _Alignof(ta_namespace_entry));
+        if (!entries) return false;
+        for (uint32_t i = 0; i < exports; ++i) {
+            ta_namespace_entry *entry = &entries[i];
+            entry->key = ta_unsigned(&input);
+            entry->binding = ta_unsigned(&input);
+            entry->flag = ta_unsigned(&input);
+            entry->slot = ta_unsigned(&input);
+            entry->type = ta_byte(&input);
+            if (input.failed || entry->key > INT32_MAX || !ta_literal_utf16_at(module->data, entry->key, &entry->units) ||
+                (i && ta_compare_units(entries[i - 1].units, entry->units) >= 0)) return false;
+            if (entry->binding) {
+                if (entry->slot || entry->binding > module->global_count ||
+                    !ta_namespace_type(entry->type, module->globals[entry->binding - 1].type)) return false;
+            } else if (entry->flag || !entry->slot || !module->table_count || entry->slot >= module->tables[0].length ||
+                       !module->tables[0].slots[entry->slot]) return false;
+            if (entry->flag && (entry->flag > module->global_count || module->globals[entry->flag - 1].type != TA_BOOLEAN))
+                return false;
+        }
+        descriptors[index] = (ta_namespace_descriptor){entries, exports};
+    }
+    if (input.position != input.bytes.length) return false;
+    module->namespaces = descriptors;
+    module->namespace_count = count;
+    return true;
+}
+
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
                                           ta_tinyscript_prepare_result *result)
 {
@@ -972,6 +1039,10 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
     }
     if (!ta_index_regexps(module, &arena)) {
         result->diagnostic = (ta_tinyscript_diagnostic){"invalid regular expression program in the image", 0, 0};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    if (!ta_index_namespaces(module, &arena)) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid module namespace descriptor in the image", 0, 0};
         return TA_TINYSCRIPT_INVALID;
     }
     for (uint32_t i = module->import_count; i < module->function_count; ++i)

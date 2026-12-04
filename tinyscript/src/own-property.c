@@ -108,7 +108,7 @@ bool ta_object_spread(ta_tinyscript_executor *state)
         return ta_begin_own_visits(state, value, TA_INTRINSIC_OBJECT_SPREAD, (ta_property_output){target->identity, {.number = target->identity}});
     }
     ta_own_source source = {0};
-    if (!ta_own_source_for(state, value, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_own_source_for(state, value, &source)) return ta_own_source_refused(state, value, "object spread of a module namespace object");
     ta_record *writable = ta_writable_record(state, target);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
@@ -182,7 +182,7 @@ bool ta_concat_item(ta_tinyscript_executor *state)
     bool inherited = false;
     do {
         ta_own_source source = {0};
-        if (!ta_own_source_for(state, item, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_own_source_for(state, item, &source)) return ta_own_source_refused(state, item, "Array.prototype.concat of a module namespace object");
         for (uint32_t i = 0; i < source.slots + source.named; ++i) {
             ta_map_pair p = ta_own_slot(&source, i);
             if (ta_own_group(&p.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY || p.key.value >= (double)length) continue;
@@ -270,7 +270,10 @@ bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
     if (ta_tag_kind(receiver.bits) == TA_VOID || ta_tag_kind(receiver.bits) == TA_NULL)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot enumerate null or undefined");
     if ((op == TA_INTRINSIC_REFLECT_KEYS && !ta_object_type(ta_tag_kind(receiver.bits))) ||
-        !ta_own_source_for(state, receiver, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        !ta_own_source_for(state, receiver, &source)) {
+        if (ta_tag_kind(receiver.bits) == TA_NAMESPACE) return ta_module_namespace_keys(state, receiver, op);
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
     ta_property_order order;
     if (!ta_order_properties(state, &source, op, &order)) return false;
     ta_array *array = ta_allocate(&state->hot.managed, sizeof *array, _Alignof(ta_array));
@@ -398,6 +401,8 @@ ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_b
         if (!ta_identity_valid(state, kind, ref)) return TA_PROPERTY_INVALID;
         return key->type == TA_STRING && (ta_equals_ascii(key->tail, ta_text("length")) ||
             ta_equals_ascii(key->tail, ta_text("name"))) ? TA_PROPERTY_HIDDEN : TA_PROPERTY_ABSENT;
+    } else if (kind == TA_NAMESPACE) {
+        return ta_module_namespace_attributes(state, (ta_namespace_query){receiver, key}, flags);
     } else {
         return TA_PROPERTY_ABSENT;
     }
@@ -483,6 +488,8 @@ bool ta_own_test(ta_tinyscript_executor *state, unsigned method, ta_property_que
     if (!ta_function_properties(state, &query.receiver)) return false;
     ta_own_attributes attributes = ta_own_attributes_of(state, query.receiver, &key, &(ta_property_flags){0});
     if (attributes == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (attributes == TA_PROPERTY_ENUMERABLE && kind == TA_NAMESPACE &&
+        !ta_module_namespace_initialized(state, query.receiver, &key)) return false;
     bool result = method == TA_NATIVE_PROPERTYISENUMERABLE ? attributes == TA_PROPERTY_ENUMERABLE : attributes != TA_PROPERTY_ABSENT;
     return ta_push(state, result);
 }

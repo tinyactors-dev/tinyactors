@@ -167,7 +167,7 @@ static ta_json_step ta_json_property_list(ta_tinyscript_executor *state, ta_bina
     ta_own_source own = {0};
     ta_property_order order;
     if (!ta_own_source_for(state, replacer, &own)) {
-        ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_own_source_refused(state, replacer, "a JSON.stringify replacer that is a module namespace object");
         return TA_JSON_FAILED;
     }
     if (!ta_order_properties(state, &own, TA_INTRINSIC_OBJECT_KEYS, &order)) return TA_JSON_FAILED;
@@ -242,7 +242,7 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
         if (!frame->members) frame->members = ta_allocate(ta_heap_arena(state), sizeof *frame->members, _Alignof(ta_json_object_members));
         if (!frame->members) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *frame->members = (ta_json_object_members){0};
-        if (!ta_own_source_for(state, value, &frame->members->own)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_own_source_for(state, value, &frame->members->own)) return ta_own_source_refused(state, value, "JSON.stringify of a module namespace object");
         if (keys) frame->length = keys->size;
         else {
             if (!ta_order_properties(state, &frame->members->own, TA_INTRINSIC_OBJECT_KEYS, &frame->members->order)) return false;

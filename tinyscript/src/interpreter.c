@@ -347,6 +347,10 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
             .bytes = {offset == 0 ? data.data : data.data + (size_t)offset, (size_t)count},
         };
         if (intrinsic == TA_INTRINSIC_LOG_ARGUMENTS) join = &invocation->cli_arguments;
+    } else if (intrinsic == TA_INTRINSIC_NAMESPACE_NEW) {
+        /* Not an effect: the run loop's chain ends here, and past the yields it costs them nothing. */
+        --invocation->next_request;
+        return ta_module_namespace_new(invocation);
     } else if (intrinsic == TA_INTRINSIC_PLANNED_GLOBAL) {
         --invocation->next_request; /* Off the path of every other effect: a refusal takes no request. */
         return ta_refuse_planned_global(invocation);
