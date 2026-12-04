@@ -698,16 +698,37 @@ static inline ta_array *ta_array_at(const ta_tinyscript_invocation *state, doubl
     return slot ? slot->value.array : NULL;
 }
 
-/* A record or array to change: today the payload itself. Under copy on write an intrinsic of the
- * image's read-only heap is first copied into the session's heap, which may fail with LIMIT. */
-static inline ta_record *ta_writable_record(ta_tinyscript_invocation *state, double ref)
+/* A record or array to change, from the pointer ta_record_at or ta_array_at gave (the array with its
+ * handle): today that payload itself. Under copy on write an intrinsic of the image's read-only heap
+ * is first copied into the session's heap and its handle (the record's identity, the array's `ref`)
+ * rebound to the copy, which may fail: NULL then means LIMIT, and the caller returns
+ * ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) before it has changed anything. Once it has the
+ * writable pointer, the caller reads through it too. */
+static inline ta_record *ta_writable_record(ta_tinyscript_invocation *state, const ta_record *record)
 {
-    return ta_record_at(state, ref);
+    (void)state;
+    return (ta_record *)(uintptr_t)record;
 }
 
-static inline ta_array *ta_writable_array(ta_tinyscript_invocation *state, double ref)
+static inline ta_array *ta_writable_array(ta_tinyscript_invocation *state, const ta_array *array, double ref)
 {
-    return ta_array_at(state, ref);
+    (void)state;
+    (void)ref;
+    return (ta_array *)(uintptr_t)array;
+}
+
+/* A record or array the current operation created itself (ta_new_record, ta_new_boxed_record,
+ * ta_store_object), to fill in before control returns to the run loop. It is in the session's heap,
+ * so it needs no copy and cannot fail; every other record or array a built-in changes goes through
+ * ta_writable_record or ta_writable_array. */
+static inline ta_record *ta_new_record_at(ta_tinyscript_invocation *state, double ref)
+{
+    return ta_handle_slot(state, (uint32_t)ref)->value.ordinary.record;
+}
+
+static inline ta_array *ta_new_array_at(ta_tinyscript_invocation *state, double ref)
+{
+    return ta_handle_slot(state, (uint32_t)ref)->value.array;
 }
 
 static inline ta_key ta_index_key(double index)
