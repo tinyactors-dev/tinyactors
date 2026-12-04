@@ -36,6 +36,23 @@ uint32_t ta_json_route(const ta_tokens *source, uint32_t position, bool stringif
     return TA_JSON_GUEST;
 }
 
+/* Whether ta_read_builtin lowers what starts at the reader's position: a static function's
+ * member, JSON.parse( and JSON.stringify(, Reflect.apply(, Reflect.construct( and
+ * Reflect.ownKeys(, Date.now(). Any other use of the name reads the global binding. */
+bool ta_lowered_builtin(const ta_reader *reader)
+{
+    const ta_token *tokens = reader->source->tokens + reader->position;
+    size_t left = reader->source->count - reader->position;
+    if (left < 3 || !ta_is(tokens[1], ".")) return false;
+    for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i)
+        if (ta_is(tokens[0], ta_static_functions[i].owner) && ta_is(tokens[2], ta_static_functions[i].member)) return true;
+    if (left < 4 || !ta_is(tokens[3], "(")) return false;
+    if (ta_is(tokens[0], "JSON")) return ta_is(tokens[2], "parse") || ta_is(tokens[2], "stringify");
+    if (ta_is(tokens[0], "Reflect"))
+        return ta_is(tokens[2], "apply") || ta_is(tokens[2], "construct") || ta_is(tokens[2], "ownKeys");
+    return ta_is(tokens[0], "Date") && ta_is(tokens[2], "now");
+}
+
 bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);

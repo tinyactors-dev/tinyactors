@@ -432,6 +432,7 @@ bool ta_template_sites(ta_compilation *compilation, ta_program *program);
 
 /* lower-builtin.c */
 bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_lowered_builtin(const ta_reader *reader);
 bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *expr);
 bool ta_builtin_member(ta_reader *reader, ta_body *body, ta_expression *expression);
 int ta_collection_arity(uint32_t method);
