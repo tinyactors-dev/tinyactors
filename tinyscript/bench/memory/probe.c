@@ -1,0 +1,132 @@
+/* The measurement's view of a Tinyscript realm: what its workspace holds,
+ * read from the runtime's private state (src/runtime.h), and what each of
+ * the adapter's calls adds to it while a session is created. The program
+ * links with -Wl,--wrap= for ta_tinyscript_call, ta_tinyscript_run,
+ * ta_tinyscript_bind_global, ta_tinyscript_write_slot and
+ * ta_tinyscript_write_cbor_slot, so the adapter's calls come here first;
+ * the library's calls of its own functions do not. */
+#include "runtime.h"
+#include "count.h"
+
+ta_tinyscript_status __real_ta_tinyscript_call(ta_tinyscript_invocation *realm,
+                                               const ta_tinyscript_call_request *request);
+ta_tinyscript_status __real_ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
+                                              ta_tinyscript_outcome *outcome);
+ta_tinyscript_status __real_ta_tinyscript_bind_global(ta_tinyscript_invocation *realm,
+                                                      uint32_t name_slot, uint32_t value_slot);
+ta_tinyscript_status __real_ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                     const ta_tinyscript_value *value);
+ta_tinyscript_status __real_ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm,
+                                                          const ta_tinyscript_cbor_write *request);
+ta_tinyscript_status __wrap_ta_tinyscript_call(ta_tinyscript_invocation *realm,
+                                               const ta_tinyscript_call_request *request);
+ta_tinyscript_status __wrap_ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
+                                              ta_tinyscript_outcome *outcome);
+ta_tinyscript_status __wrap_ta_tinyscript_bind_global(ta_tinyscript_invocation *realm,
+                                                      uint32_t name_slot, uint32_t value_slot);
+ta_tinyscript_status __wrap_ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                     const ta_tinyscript_value *value);
+ta_tinyscript_status __wrap_ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm,
+                                                          const ta_tinyscript_cbor_write *request);
+
+static struct {
+    int watching, running;
+    char pending[TA_MEMORY_NAME_BYTES];
+    ta_memory_calls calls;
+} probe;
+
+ta_memory_realm ta_memory_realm_of(const ta_tinyscript_invocation *realm) {
+    return (ta_memory_realm){
+        .header = (size_t)(realm->managed.data - (const uint8_t *)realm),
+        .heap = realm->managed.used,
+        .handles = (size_t)realm->object_count * sizeof *realm->objects,
+    };
+}
+
+size_t ta_memory_realm_bytes(const ta_tinyscript_invocation *realm) {
+    ta_memory_realm parts = ta_memory_realm_of(realm);
+    return parts.header + parts.heap + parts.handles;
+}
+
+size_t ta_memory_invocation_bytes(void) { return sizeof(ta_tinyscript_invocation); }
+
+static void copy_name(char *out, const uint8_t *name, size_t length) {
+    if (length >= TA_MEMORY_NAME_BYTES) length = TA_MEMORY_NAME_BYTES - 1;
+    for (size_t i = 0; i < length; ++i) out[i] = (char)name[i];
+    out[length] = 0;
+}
+
+static int same_name(const char *a, const char *b) {
+    while (*a && *a == *b) ++a, ++b;
+    return *a == *b;
+}
+
+/* Adds what one call added to the realm to the call's bucket; a run
+ * continues the call before it and is not counted as a call of its own. */
+static void add(const char *name, const ta_tinyscript_invocation *realm, size_t before) {
+    int continued = name == probe.pending && probe.running;
+    int64_t added = (int64_t)ta_memory_realm_bytes(realm) - (int64_t)before;
+    ta_memory_calls *calls = &probe.calls;
+    uint32_t i = 0;
+    while (i < calls->count && !same_name(calls->names[i], name)) ++i;
+    if (i == calls->count) {
+        if (calls->count == TA_MEMORY_CALLS) return;
+        copy_name(calls->names[i], (const uint8_t *)name, TA_MEMORY_NAME_BYTES);
+        ++calls->count;
+    }
+    calls->bytes[i] += added;
+    if (!continued) ++calls->times[i];
+}
+
+ta_tinyscript_status __wrap_ta_tinyscript_call(ta_tinyscript_invocation *realm,
+                                               const ta_tinyscript_call_request *request) {
+    probe.pending[0] = 0;
+    if (request) copy_name(probe.pending, request->name.data, request->name.length);
+    if (!probe.watching || !realm) return __real_ta_tinyscript_call(realm, request);
+    size_t before = ta_memory_realm_bytes(realm);
+    ta_tinyscript_status status = __real_ta_tinyscript_call(realm, request);
+    add(probe.pending, realm, before);
+    return status;
+}
+
+ta_tinyscript_status __wrap_ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
+                                              ta_tinyscript_outcome *outcome) {
+    if (!probe.watching || !invocation) return __real_ta_tinyscript_run(invocation, fuel, outcome);
+    size_t before = ta_memory_realm_bytes(invocation);
+    ta_tinyscript_status status = __real_ta_tinyscript_run(invocation, fuel, outcome);
+    probe.running = 1;
+    add(probe.pending, invocation, before);
+    probe.running = 0;
+    return status;
+}
+
+ta_tinyscript_status __wrap_ta_tinyscript_bind_global(ta_tinyscript_invocation *realm,
+                                                      uint32_t name_slot, uint32_t value_slot) {
+    if (!probe.watching || !realm) return __real_ta_tinyscript_bind_global(realm, name_slot, value_slot);
+    size_t before = ta_memory_realm_bytes(realm);
+    ta_tinyscript_status status = __real_ta_tinyscript_bind_global(realm, name_slot, value_slot);
+    add("(bind_global)", realm, before);
+    return status;
+}
+
+ta_tinyscript_status __wrap_ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                     const ta_tinyscript_value *value) {
+    if (!probe.watching || !realm) return __real_ta_tinyscript_write_slot(realm, slot, value);
+    size_t before = ta_memory_realm_bytes(realm);
+    ta_tinyscript_status status = __real_ta_tinyscript_write_slot(realm, slot, value);
+    add("(write_slot)", realm, before);
+    return status;
+}
+
+ta_tinyscript_status __wrap_ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm,
+                                                          const ta_tinyscript_cbor_write *request) {
+    if (!probe.watching || !realm) return __real_ta_tinyscript_write_cbor_slot(realm, request);
+    size_t before = ta_memory_realm_bytes(realm);
+    ta_tinyscript_status status = __real_ta_tinyscript_write_cbor_slot(realm, request);
+    add("(write_cbor_slot)", realm, before);
+    return status;
+}
+
+void ta_memory_calls_watch(int on) { probe.watching = on; }
+
+const ta_memory_calls *ta_memory_calls_now(void) { return &probe.calls; }

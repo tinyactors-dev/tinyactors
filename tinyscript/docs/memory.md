@@ -1,0 +1,218 @@
+# Bytes per session: Tinyscript's SCXML adapter beside QuickJS
+
+*2026-12-04, packet p0-memory. Program: `bench/memory/` (`run.sh`,
+`sessions.c`, `probe.c`, `count.c`), run as `bench/memory/run.sh 10000
+100000` from `tinyscript/`.*
+
+## The answer
+
+At 100,000 sessions, a Tinyscript session in the SCXML adapter holds
+**43.6 to 64.0 KB resident** and reserves **1.03 MB** of malloc, where the
+same chart's session in tinyactors-core's QuickJS datamodel holds **0.66 to
+2.45 KB resident**: 26 to 43 times more resident memory, about 400 to 1600
+times more reserved. The 10,000 and 100,000 sessions give the same bytes
+per session to within 0.1 %. g-memory ("at most QuickJS's") does not hold
+today, as p1-sessions expects.
+
+The gap is not the values. A Tinyscript `_event` (328 B) and the policy
+chart's `<data>` values (272 B) cost about what QuickJS's do (365 B,
+362 B). The gap is what every session repeats: the realm's
+interpreter stacks, the built-ins each realm builds, one closure per
+expression of the chart, and the adapter's own per-session buffers.
+
+## Method
+
+Each run is one process: one engine, one chart, one population N. The
+harness (`sessions.c`) includes the adapter's source, `tests/scxml.c`,
+whole, so the Tinyscript datamodel measured is the adapter as it is; the
+QuickJS side is `ta_datamodel_ecmascript` with its default config (no
+memory limit). Both run in one `ta_system` of core, sized up front for
+N + 1 sessions, 4 events and 2 timers per session, tracing off, with no
+clock advanced.
+
+1. A warm-up session is spawned and sent the event, so the fixed costs
+   (the chart's compiled code, QuickJS's shared realm, the adapter's
+   per-chart buffers) are paid before the baseline.
+2. Baseline. Then N sessions are spawned in batches of 4096 and run until
+   idle: **idle**. Each is sent one event and run until idle again:
+   **after one event**. Every session is checked to still exist, with no
+   `error.execution`, adapter error or guest exception.
+3. Every number is (sample − baseline) / N.
+
+What is counted, alike on both engines:
+
+| Column | How |
+|---|---|
+| resident | `RssAnon` of `/proc/self/status`: the process's anonymous pages, touched memory only |
+| malloc | every `malloc`/`calloc`/`realloc`/`free` of the program and its static libraries, through `-Wl,--wrap` (`count.c`): each chunk as glibc holds it, usable size plus its 8 B header |
+| core region | `ta_system_layout` at N + 1 sessions less at 1, divided by N: what core reserves; the same for both engines (it depends on the harness's pool sizes, not on the engine) |
+| engine heap | QuickJS: its counting allocator (`ta_datamodel_ecmascript_heap_bytes` and 16 B per block). Tinyscript: each realm's workspace in use, read from the runtime's private state (`probe.c`): the invocation header with slots and globals, the managed arena's bump pointer, the handle table |
+| by vtable entry | a measuring datamodel vtable wraps the engine's: what `create` (scope or realm, system variables), `init_data` (`<data>` values), `bind_event` (`_event`) and the evaluations add to the engine heap and to malloc |
+| by adapter call | Tinyscript's `create` split by the adapter's calls into the realm (`--wrap` of `ta_tinyscript_call`, `_run`, `_bind_global`, `_write_slot`, `_write_cbor_slot`) |
+| after collection | QuickJS: `JS_RunGC`. Tinyscript: `ta_tinyscript_collect` on every realm with the adapter's own scratch |
+
+`_event` and the system variables live in the engine heap on both sides,
+the datamodel's rows in malloc beside it, core's region apart: nothing is
+left out of either total. The QuickJS figure of about 240 B of
+`../docs/research/quickjs-session-globals.md` is a patched QuickJS with a
+global object per session and counts neither `_event`, the system
+variables, the rows nor the region; it is not this datamodel.
+
+### The charts
+
+| Chart | Source | Expressions | `<data>` | Event sent |
+|---|---|---|---|---|
+| counter | the bindings' memory example (`tinyactors-napi/examples/memory/main.mjs`) | 4 | 1 | `message` |
+| policy | `bench/policy.js` as a chart: a session object whose prototype is the defaults, a tick adding its delay | 9 | 3 | `tick` with `{tick: 1}` |
+| user | `tinyactors-napi/examples/chat-tutorial/2-presence/charts/user.scxml` (a send to `chat:client` at start, a 300 s timer once connected) | 9 | 1 | `connect` |
+| job | `tinyactors-napi/examples/job-scheduler/charts/job.scxml` | 143 | 25 | `result` |
+
+The two real charts are copied unchanged into `bench/memory/charts/`. No
+W3C chart is among them: a W3C test runs to its pass or fail state and
+ends, so it leaves no session to measure. None of the four has a
+`<script>`, so QuickJS runs each in its shared realm (`REALM_AUTO`); a
+chart whose scripts declare top-level names gets a context per session
+there (about 58 KB resident for a small chart, by that research note; not measured here). The job's `due` timer of 0 ms
+fires while it is spawned, so its idle sessions already hold an `_event`
+and its event replaces it.
+
+### The machine
+
+Intel Xeon Processor @ 2.30GHz (family 6, model 173), 4 CPUs, 16,087 MiB,
+no swap, KVM; Linux 6.18.44 x86_64; glibc 2.39 (Ubuntu); clang 22.1.8
+(the pinned one), `-O2 -g`; QuickJS-ng 0.17.0 as vendored in
+tinyactors-core; tinyscript, tinyparse and tinyactors-core at commit
+2d2178ae, built from a clean export of it (core's release layers with its
+own `mise run build --release`, Tinyscript with `make
+BUILD=build/memory`). The runs took 48 s, one after another. Beside them
+ran one, then two `sxml xquery` processes of other agents (about one CPU
+each, 20 to 26 MB resident); no build. The counts do not depend on load;
+the resident column could only through memory pressure, and 12 GB was
+free.
+
+## Results
+
+Bytes per session. Region is core's, reserved, and the same for both
+engines; malloc is beside it. Resident counts the touched pages of both.
+
+### 10,000 sessions
+
+| Chart | Engine | Resident idle | Resident after one event | Malloc idle | Malloc after | Engine heap idle | Engine heap after | Region |
+|---|---|---|---|---|---|---|---|---|
+| counter | QuickJS | 648 | 1,015 | 654 | 1,020 | 527 | 892 | 517 |
+| counter | Tinyscript | 43,553 | 43,937 | 1,052,816 | 1,052,816 | 187,480 | 187,864 | 517 |
+| policy | QuickJS | 1,048 | 1,590 | 1,055 | 1,606 | 927 | 1,437 | 517 |
+| policy | Tinyscript | 46,802 | 47,507 | 1,052,816 | 1,052,864 | 188,640 | 189,214 | 517 |
+| user | QuickJS | 835 | 1,202 | 841 | 1,207 | 714 | 1,079 | 517 |
+| user | Tinyscript | 45,166 | 46,417 | 1,052,816 | 1,052,816 | 188,876 | 190,132 | 517 |
+| job | QuickJS | 2,468 | 2,468 | 2,440 | 2,440 | 2,270 | 2,269 | 517 |
+| job | Tinyscript | 63,732 | 64,004 | 1,052,816 | 1,052,816 | 205,288 | 205,616 | 517 |
+
+### 100,000 sessions
+
+| Chart | Engine | Resident idle | Resident after one event | Malloc idle | Malloc after | Engine heap idle | Engine heap after | Region |
+|---|---|---|---|---|---|---|---|---|
+| counter | QuickJS | 660 | 1,027 | 651 | 1,017 | 527 | 892 | 513 |
+| counter | Tinyscript | 43,579 | 43,962 | 1,052,816 | 1,052,816 | 187,494 | 187,878 | 513 |
+| policy | QuickJS | 1,056 | 1,593 | 1,046 | 1,590 | 921 | 1,432 | 513 |
+| policy | Tinyscript | 46,826 | 47,530 | 1,052,816 | 1,052,864 | 188,654 | 189,228 | 513 |
+| user | QuickJS | 848 | 1,214 | 838 | 1,204 | 714 | 1,079 | 513 |
+| user | Tinyscript | 45,194 | 46,442 | 1,052,816 | 1,052,816 | 188,890 | 190,146 | 513 |
+| job | QuickJS | 2,451 | 2,451 | 2,438 | 2,437 | 2,270 | 2,269 | 513 |
+| job | Tinyscript | 63,754 | 64,040 | 1,052,816 | 1,052,816 | 205,310 | 205,638 | 513 |
+
+After collection, at 100,000: QuickJS's heap does not change (892, 1,432,
+1,079 and 2,269 B: reference counting freed everything already).
+Tinyscript's live heap and handles are 11,446, 12,732, 13,282 and
+24,390 B, from 17,686, 19,036, 19,954 and 35,446 B before; its resident
+grows to 46,043, 50,074, 49,098 and 73,144 B, because the collection
+touches each realm's scratch.
+
+## Tinyscript's bytes, part by part
+
+At 100,000 sessions, after one event, per session:
+
+| Part | counter | policy | user | job | QuickJS's counterpart (counter / job) |
+|---|---|---|---|---|---|
+| workspace and scratch, reserved (2 × 512 KiB) | 1,048,608 | 1,048,608 | 1,048,608 | 1,048,608 | none |
+| adapter row (`chart_instance`, its 4 KiB log buffer; membership) | 4,208 | 4,208 | 4,208 | 4,208 | about 124 (instance, slot) |
+| invocation header (128 frames, a 4,096-value stack, caches), slots | 170,192 | 170,192 | 170,192 | 170,192 | none (one C stack) |
+| built-ins forced by the glue: `bind_global` of the system variables (the global object and its table) | 10,836 | 10,836 | 10,836 | 10,836 | 0 (shared realm) |
+| built-ins forced by `dictionary` (`Object.create`: Object's statics and prototypes) | 5,002 | 5,004 | 5,000 | 5,002 | 0 |
+| system variables' own objects (`addProcessor`, `membership`, the text written to slots) | 948 | 946 | 1,702 | 2,276 | in create: 527 / 1,517 with the scope |
+| `<data>` declared as global properties (`$tsData`) | 140 | 620 | 140 | 3,500 | in create |
+| one closure per expression (`create`) | 376 | 784 | 704 | 10,864 | 0 (compiled once per chart) |
+| `<data>` values (`init_data`) and what evaluations leave in the heap | 56 | 334 | 0 | 1,058 | 0 / 0 |
+| `_event` (`bind_event`; the job's first at spawn, 603, then 328) | 328 | 512 | 332 | 931 | 365 / 682 |
+| sends' data captured (`capture`; garbage until collected) | 0 | 0 | 1,240 | 978 | 0 / 0 (freed at release) |
+| core region, reserved | 513 | 513 | 513 | 513 | 513 |
+| **resident** | **43,962** | **47,530** | **46,442** | **64,040** | **1,027 / 2,451** |
+
+Resident is what the pages touched add up to: about 18 to 35 KB of the
+realm's heap and handles, the 4.2 KB adapter row, and about 21 KB of the
+invocation header (the pages of its first fields, the first frame, the
+bottom of the value stack and the caches past it); the rest of the
+reservation is never touched.
+
+What dominates, in order:
+
+1. **The interpreter's stacks in every realm.** 169,496 B reserved per
+   session, about 21 KB of it resident. QuickJS has none per session.
+2. **Built-ins made per realm**, about 15.8 KB before collection and 9 KB
+   after, forced by the adapter's glue: binding `_sessionid`, `_name`,
+   `_ioprocessors`, `In` and `_event` as globals creates the global object
+   (10,836 B), and the prelude's `Object.create` and `Object.hasOwn` make
+   Object's statics and prototypes (5,002 B).
+3. **One closure per expression, per session**: 76 B for each of the
+   job's 143 expressions, 10,864 B, more than the whole QuickJS session
+   (2,269 B of heap). QuickJS compiles each expression once per chart and
+   calls it with the session's scope.
+4. **`<data>` as properties of the global object**: 140 B a variable
+   (3,500 B for the job's 25), where QuickJS's scope holds them in its
+   own shape.
+5. **The adapter's buffers**: a 512 KiB CBOR scratch per session
+   (untouched until a payload or a collection: 2.5 to 9 KB resident after
+   one collection) and a 4 KiB log buffer in each row.
+
+What does not: `_event` (328 to 931 B against QuickJS's 365 to 682 B) and
+the values themselves (policy's `<data>`: 272 B against 362 B).
+
+## Against d-session-shape's predictions
+
+- **Stacks in an executor, per host thread:** the measurement agrees.
+  They are the largest reservation (169,496 B) and about half of the
+  resident bytes of a small session.
+- **Intrinsics once per image, read-only, copy on write:** agrees. The
+  built-ins are the largest part of the live heap (about 9 KB of the
+  11.4 KB a counter session keeps after collection, as the design's
+  section "Sessions: what a realm holds" measured for a W3C session).
+- **Data and system variables in 8 B session slots:** agrees for data:
+  140 B a variable today, so 25 variables cost 3.5 KB.
+- **A session heap sized at its live size, grown by doubling:** agrees:
+  a realm's live heap is 11 to 24 KB after collection in a 512 KiB
+  workspace; and the per-realm scratch is a second 512 KiB the executor
+  should own.
+- **Not in the prediction: the expressions.** "A session costs a few
+  hundred bytes plus its own values" does not follow from the four work
+  items: the adapter's `create()` makes one closure per expression in
+  every session (76 B each; 10.9 KB for the job chart), and none of the
+  work items moves them out. Meeting g-memory on the job chart needs the
+  expression functions made once per chart (in the image, taking the
+  session as an argument, as QuickJS's datamodel does), and the
+  adapter's per-session dictionaries (`_ioprocessors`, the active-state
+  table behind `In`) shared or made lazily. Unverified: what a session
+  costs once all of it is done; the target is QuickJS's 0.9 to 2.3 KB of
+  heap after one event, not 240 B.
+
+## Rerunning
+
+From `tinyscript/`, on an otherwise idle machine:
+
+```sh
+(cd ../tinyactors-core && mise run build --release)   # core's layers, in a checkout of your own
+SXML=/path/to/sxml bench/memory/run.sh 10000 100000
+```
+
+It prints one table per run and writes every row to
+`build/memory/memory.csv` (`BUILD` changes the directory, `CORE_LIB` the
+core libraries). The 100,000 Tinyscript runs need about 7.5 GB free.
