@@ -22,6 +22,6 @@ export function main(): number {
         cursor = result.next;
     } while (cursor !== null);
     const receipt = request("ledger.append", ["open-orders", {count: count, total: total}, true]) as {entry: number};
-    console.log(`ledger entry ${receipt.entry} after ${Date.now() - started} ms`);
+    console.log(`ledger entry ${receipt.entry} after ${Date.now() - started} ms, batch ${Math.floor(Math.random() * 1000)}`);
     return total;
 }

@@ -2,7 +2,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="orders">
   <description>Pages through open orders and appends their total to a ledger.</description>
   <program root="orders" entry="main.ts" export="main"/>
-  <clock start="1764806400000"/>
+  <clock start="1764806400000" seed="42"/>
   <request method="orders.list">
     <map>
       <entry key="status"><string>open</string></entry>
@@ -52,7 +52,7 @@
   <stdout>ord_1001 19.50 EUR
 ord_1002 5.00 EUR
 ord_1003 120.25 EUR
-ledger entry 7 after 65 ms
+ledger entry 7 after 65 ms, batch 339
 </stdout>
   <result><number>144.75</number></result>
   <exit>0</exit>
