@@ -21,6 +21,7 @@
     <section title="Deployment">Native-function references embedded in an image use the stable native-abi table. The assignments are pinned starting at revision 126f6be9. Earlier experimental images that used different implicit ordinals must be recompiled from source. An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from the syntax of calls, declared parameters and the arguments passed by built-in callbacks. Each guest table entry receives the receiver, positional arguments, callee identity, new.target and supplied argument count in distinct lanes. Ordinary calls supply undefined for new.target. Reflect.apply reserves the supported width and reports a resource limit for a longer argument list. A native call borrows the live lanes of one statically typed WebAssembly import specialized to that image width. Its frame signature inserts one i64 per positional lane between the i64 receiver/callee pair and the final i32 argument count. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. The generic frame receives the callee. One table entry invokes all supported native methods, and each user closure receives its own environment. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construction reads the current constructor prototype, supplies new.target and respects returned objects and bound constructors. Map, Set, WeakMap, WeakSet and WeakRef methods are also callable through computed keys and Reflect.apply. Each method checks its receiver's brand before accessing storage. Collection expandos and mutable collection prototypes remain pending.</section>
     <section title="Array visitor dispatch">The optional tinyscript.array-visitor section contains version byte 1 and the unsigned LEB128 index of a defined WASM function taking receiver, callback, option, provided flag and method mode. Its validated guest frame runs borrowed and dynamically selected methods with ordinary suspension, callback and exception semantics. Direct array calls use the corresponding typed loop only while property lookup resolves to that exact native function. Array map and filter resolve the receiver’s constructor and well-known species before visiting elements. Their callbacks and species constructor use ordinary resumable guest frames.</section>
+    <section title="Object coercion">An optional tinyscript.coercion version 1 section maps import slots to one-based WASM functions with the same signature. When an operator receives an ordinary object, its adapter resolves Symbol.toPrimitive or the ordinary valueOf and toString methods in order. The receiver and earlier operands remain in guest locals across getters, callbacks, host effects and throws. The existing native kernel consumes the primitive results. Images without this section retain the previous native coercion paths. Native library argument conversions and mutable exotic receivers are tracked separately.</section>
     <section title="Property accessors">An accessor descriptor stores two callable identities in a traced heap cell. Ordinary and reflective property reads and writes enter the same WASM dispatcher used for JavaScript calls. The optional tinyscript.dispatch custom section locates its validated signature and the descriptor-conversion driver. A getter on a descriptor can mutate later fields or throw before the definition commits. The receiver and the assignment result remain rooted in VM lanes across effects, exceptions and nested calls.</section>
     <section title="Array callback methods">The compiler generates private traversal bodies from the iteration policy of each method and links them on demand. The callback and traversal both run on resumable WASM frames. A proven scalar reducer can execute in the traversal frame over bounded spans of numbers. A hole or mixed value resumes the ordinary callback at the same index.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
@@ -64,7 +65,7 @@
       <constraint>Represent holes separately from undefined. Handle array-index keys, ordinary string keys, prototypes, property attributes and the side effects of writing length.</constraint>
       <witness>Map over a hole with an inherited indexed getter. Shorten an array past a nonconfigurable index and observe the retained length and the elements already deleted.</witness>
     </case>
-    <case name="coercion-and-reentry" state="planned">
+    <case name="coercion-and-reentry" state="partial">
       <constraint>Conversions, accessors and proxy traps can execute arbitrary JavaScript. Evaluate references and arguments in ECMAScript order. Preserve managed roots across callbacks and recheck facts that a callback can invalidate.</constraint>
       <witness>A computed property key changes its target's prototype inside Symbol.toPrimitive. A setter reenters the caller before a compound assignment completes.</witness>
     </case>
@@ -1177,9 +1178,9 @@
     <intrinsic id="38" name="value_number" type="number-to-value" extension="value" preserves-intrinsics="true"/>
     <intrinsic id="39" name="value_truth" type="value-to-test" extension="value" preserves-intrinsics="true"/>
     <intrinsic id="40" name="value_equal" type="values-to-test" extension="value" preserves-intrinsics="true"/>
-    <intrinsic id="41" name="value_to_number" type="tagged-to-f64" extension="value" preserves-intrinsics="true"/>
-    <intrinsic id="42" name="value_numeric_plus" type="tagged-to-f64" extension="value" preserves-intrinsics="true"/>
-    <intrinsic id="43" name="value_to_bigint" type="value-to-test" extension="value" preserves-intrinsics="true"/>
+    <intrinsic id="41" name="value_to_number" coerce-hint="number" coerce-mask="1" type="tagged-to-f64" extension="value" preserves-intrinsics="true"/>
+    <intrinsic id="42" name="value_numeric_plus" coerce-hint="number" coerce-mask="1" type="tagged-to-f64" extension="value" preserves-intrinsics="true"/>
+    <intrinsic id="43" name="value_to_bigint" coerce-hint="number" coerce-mask="1" type="value-to-test" extension="value" preserves-intrinsics="true"/>
     <intrinsic id="44" name="value_number_predicate" type="value-predicate" extension="value"/>
     <intrinsic id="45" name="set_add_value" type="set-value" extension="set" preserves-intrinsics="true"/>
     <intrinsic id="46" name="set_has_value" type="set-value" extension="set" preserves-intrinsics="true"/>
@@ -1216,14 +1217,14 @@
     <intrinsic id="77" name="iter_result_value" type="handle-to-value" extension="iterator"/>
     <intrinsic id="78" name="map_consume" type="table-consume" extension="iterator"/>
     <intrinsic id="79" name="set_consume" type="table-consume" extension="iterator"/>
-    <intrinsic id="80" name="value_to_string" type="value-to-test" extension="string" preserves-intrinsics="true"/>
-    <intrinsic id="81" name="value_add" type="value-pair" extension="value"/>
+    <intrinsic id="80" name="value_to_string" coerce-hint="text" coerce-mask="1" type="value-to-test" extension="string" preserves-intrinsics="true"/>
+    <intrinsic id="81" name="value_add" coerce-hint="default" coerce-mask="3" type="value-pair" extension="value"/>
     <intrinsic id="82" name="symbol_new" type="value-to-test" extension="symbol"/>
     <intrinsic id="83" name="symbol_for" type="value-to-test" extension="symbol"/>
     <intrinsic id="84" name="symbol_key_for" type="tagged-to-tagged" extension="symbol"/>
     <intrinsic id="85" name="symbol_description" type="handle-to-value" extension="symbol"/>
-    <intrinsic id="86" name="property_read" type="value-pair" extension="property"/>
-    <intrinsic id="87" name="property_write" type="three-values" extension="property"/>
+    <intrinsic id="86" name="property_read" coerce-hint="string" coerce-mask="2" type="value-pair" extension="property"/>
+    <intrinsic id="87" name="property_write" coerce-hint="string" coerce-mask="2" type="three-values" extension="property"/>
     <intrinsic id="88" name="property_has" type="values-to-test" extension="property"/>
     <intrinsic id="89" name="object_create" type="values-to-test" extension="object"/>
     <intrinsic id="90" name="object_prototype" type="tagged-to-tagged" extension="object"/>
@@ -1234,7 +1235,7 @@
     <intrinsic id="95" name="object_root" type="void-to-i32" extension="object"/>
     <intrinsic id="96" name="object_define" type="record-init" extension="object" preserves-intrinsics="true"/>
     <intrinsic id="97" name="object_literal_proto" type="record-init" extension="object" preserves-intrinsics="true"/>
-    <intrinsic id="98" name="property_name" type="tagged-to-tagged" extension="object"/>
+    <intrinsic id="98" name="property_name" coerce-hint="string" coerce-mask="1" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="99" name="call_native" type="three-values" extension="object"/>
     <intrinsic id="100" name="object_keys" type="value-to-test" extension="object"/>
     <intrinsic id="101" name="object_values" type="value-to-test" extension="object"/>
@@ -1243,7 +1244,7 @@
     <intrinsic id="104" name="object_symbols" type="value-to-test" extension="object"/>
     <intrinsic id="105" name="reflect_keys" type="value-to-test" extension="object"/>
     <intrinsic id="106" name="function_slot" type="value-to-test" extension="object"/>
-    <intrinsic id="107" name="value_arithmetic" type="numeric-operation" extension="value"/>
+    <intrinsic id="107" name="value_arithmetic" coerce-hint="number" coerce-mask="3" type="numeric-operation" extension="value"/>
     <intrinsic id="108" name="cell_new" type="value-to-test" extension="closure"/>
     <intrinsic id="109" name="cell_read" type="handle-to-value" extension="closure"/>
     <intrinsic id="110" name="cell_write" type="table-consume" extension="closure"/>
@@ -1251,8 +1252,8 @@
     <intrinsic id="112" name="closure_capture" type="pair-to-i32" extension="closure"/>
     <intrinsic id="113" name="closure_cell" type="value-predicate" extension="closure"/>
     <intrinsic id="114" name="cell_init" type="table-consume" extension="closure"/>
-    <intrinsic id="115" name="value_update" type="tagged-step" extension="value"/>
-    <intrinsic id="116" name="value_relational" type="ordered-comparison" extension="value"/>
+    <intrinsic id="115" name="value_update" coerce-hint="number" coerce-mask="1" type="tagged-step" extension="value"/>
+    <intrinsic id="116" name="value_relational" coerce-hint="number" coerce-mask="3" type="ordered-comparison" extension="value"/>
     <intrinsic id="117" name="array_lookup_method" type="value-pair" extension="array"/>
     <intrinsic id="118" name="array_number_span" type="numeric-span" extension="array"/>
     <intrinsic id="119" name="argument_length" type="value-to-test" extension="object"/>
@@ -1275,7 +1276,7 @@
     <intrinsic id="136" name="string_coerce" type="value-to-test" extension="string"/>
     <intrinsic id="137" name="bigint_as_int_n" type="values-to-test" extension="bigint"/>
     <intrinsic id="138" name="bigint_as_uint_n" type="values-to-test" extension="bigint"/>
-    <intrinsic id="139" name="value_loose_equal" type="values-to-test" extension="value"/>
+    <intrinsic id="139" name="value_loose_equal" coerce-hint="default" coerce-mask="3" type="values-to-test" extension="value"/>
     <intrinsic id="140" name="json_parse" type="value-pair" extension="object"/>
     <intrinsic id="141" name="json_stringify" type="three-values" extension="object"/>
     <intrinsic id="142" name="string_at" member="String.at" function-length="1" result-kind="dynamic" type="text-at" extension="string"/>
@@ -1293,7 +1294,7 @@
     <intrinsic id="154" name="string_is_well_formed" member="String.isWellFormed" function-length="0" result-kind="boolean" type="i32-to-i32" extension="string"/>
     <intrinsic id="155" name="string_to_well_formed" member="String.toWellFormed" function-length="0" result-kind="string" type="i32-to-i32" extension="string"/>
     <intrinsic id="156" name="number_int32" type="number-to-handle" extension="conversion" preserves-intrinsics="true"/>
-    <intrinsic id="157" name="value_bit_not" type="tagged-to-tagged" extension="arithmetic"/>
+    <intrinsic id="157" name="value_bit_not" coerce-hint="number" coerce-mask="1" type="tagged-to-tagged" extension="arithmetic"/>
     <intrinsic id="158" name="error_new" type="record-init" extension="error"/>
     <intrinsic id="159" name="error_prototype" type="i32-to-i32" extension="error"/>
     <intrinsic id="160" name="error_is_error" type="value-to-test" extension="error"/>
@@ -1314,7 +1315,7 @@
     <intrinsic id="175" name="call_native_frame" type="counted-frame" extension="object"/>
     <intrinsic id="176" name="bounded_argument_length" type="bounded-list-length" extension="object"/>
     <intrinsic id="177" name="builtin_function" type="handle-to-value" extension="object"/>
-    <intrinsic id="178" name="value_negate" type="tagged-to-tagged" extension="arithmetic"/>
+    <intrinsic id="178" name="value_negate" coerce-hint="number" coerce-mask="1" type="tagged-to-tagged" extension="arithmetic"/>
     <intrinsic id="179" name="array_prototype" type="void-to-i32" extension="array"/>
     <intrinsic id="180" name="script_environment" type="record-field" extension="object"/>
     <intrinsic id="181" name="initialize_lexical" type="named-value-write" extension="object"/>
@@ -1342,7 +1343,7 @@
     <intrinsic id="203" name="construct_with_target" type="value-pair" extension="object"/>
     <intrinsic id="204" name="construct_native_frame" type="counted-frame" extension="object"/>
     <intrinsic id="205" name="class_method" type="install-method" extension="object"/>
-    <intrinsic id="206" name="property_delete" type="ordered-comparison" extension="object"/>
+    <intrinsic id="206" name="property_delete" coerce-hint="string" coerce-mask="2" type="ordered-comparison" extension="object"/>
     <intrinsic id="207" name="class_extends" type="tagged-and-handle" extension="object"/>
     <intrinsic id="208" name="super_constructor" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="209" name="bind_super" type="handle-then-value" extension="object"/>

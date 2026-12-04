@@ -262,6 +262,22 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write_unsigned(&body, image->iterable_driver);
         ta_section(&module, 0, &body);
     }
+    unsigned adapters = 0;
+    for (unsigned i = 0; i < image->import_count; ++i)
+        if (image->coercions && image->imports[i] < TA_ALL_INTRINSICS && image->coercions[image->imports[i]]) ++adapters;
+    if (adapters) {
+        ta_name(&body, ta_text("tinyscript.coercion"));
+        ta_write_byte(&body, 1);
+        ta_write_unsigned(&body, adapters);
+        for (unsigned i = 0; i < image->import_count; ++i) {
+            if (image->imports[i] >= TA_ALL_INTRINSICS) continue;
+            unsigned adapter = image->coercions[image->imports[i]];
+            if (!adapter) continue;
+            ta_write_unsigned(&body, i);
+            ta_write_unsigned(&body, image->import_count + adapter);
+        }
+        ta_section(&module, 0, &body);
+    }
     if (image->table_count > TA_FIRST_GUEST_SLOT) {
         ta_name(&body, ta_text("tinyscript.functions"));
         ta_write_byte(&body, 1);

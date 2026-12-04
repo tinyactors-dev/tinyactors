@@ -80,6 +80,7 @@ test "$("$binary" run tests/numeric-radix.js)" = 0
 test "$("$binary" run tests/numeric-boxes.js)" = 0
 test "$("$binary" run tests/booleans.js)" = 0
 test "$("$binary" run tests/symbol-boxes.js)" = 0
+test "$("$binary" run tests/guest-coercion.js)" = 0
 test "$("$binary" run tests/construct.js)" = 0
 test "$("$binary" run tests/new-target.js)" = 0
 test "$("$binary" run tests/classes.js)" = 0

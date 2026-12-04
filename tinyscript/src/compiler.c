@@ -109,6 +109,7 @@ typedef struct {
     uint32_t table_count;
     uint32_t arity;
     uint32_t dispatch, construct, definition_driver, own_value_driver, iterable_driver;
+    uint16_t coercions[TA_ALL_INTRINSICS];
     ta_arena *scratch;
     uint32_t literal_offsets[256]; /* One-based offsets of interned UTF-16 records. */
     const ta_image_layout *layouts, *layout_buckets[64];
@@ -7978,6 +7979,184 @@ static bool ta_build_iterable_driver(ta_program *program)
     return !w->failed;
 }
 
+/* Each lookup is a guest property read and each conversion is an ordinary
+ * call. A getter can replace the next method, throw, or suspend the realm. */
+static void ta_coercion_call(ta_body *body, uint32_t method, uint32_t hint)
+{
+    ta_writer *w = &body->writer;
+    bool exotic = hint != UINT32_MAX;
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, method);
+    for (unsigned i = 0; i < body->program->arity; ++i) {
+        if (exotic && !i) {
+            ta_index_instruction(w, TA_OP_LOCAL_GET, hint);
+            ta_box_value(body, TA_STRING);
+        } else ta_box_value(body, TA_VOID);
+    }
+    ta_integer(w, exotic ? 1u : 0u);
+    ta_call_definition(body, TA_MAX_FUNCTIONS);
+}
+
+static bool ta_coercion_result(ta_reader *reader, ta_body *body, uint32_t result, bool exotic)
+{
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, result);
+    ta_search_type(body, result, TA_NAME_FUNCTION);
+    ta_search_type(body, result, TA_NAME_OBJECT);
+    ta_nullish_local(body, result);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_write_byte(w, TA_OP_I32_AND);
+    ta_write_byte(w, TA_OP_I32_OR);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
+    ta_integer(w, TA_HINT_TEXT);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_search_type(body, result, TA_NAME_SYMBOL);
+    ta_write_byte(w, TA_OP_I32_AND);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Cannot convert a Symbol to a string"))) return false;
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, result);
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+    return !exotic || ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Symbol.toPrimitive returned an object"));
+}
+
+static void ta_string_hint(ta_writer *w)
+{
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
+    ta_integer(w, TA_HINT_STRING);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
+    ta_integer(w, TA_HINT_TEXT);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_write_byte(w, TA_OP_I32_OR);
+}
+
+static bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
+{
+    bool needed = false;
+    for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot)
+        if (program->intrinsics[slot] < TA_ALL_INTRINSICS && ta_intrinsics[program->intrinsics[slot]].coerce_mask) needed = true;
+    if (!needed) return true;
+    uint32_t driver = program->function_count;
+    ta_function *fn = ta_generic_entry(program, 2);
+    if (!fn) return false;
+    ta_body body = {.function=fn, .program=program, .writer={&program->code, false}};
+    ta_writer *w = &body.writer;
+    ta_reader reader = {compilation, program->sources, 0, 0};
+    uint32_t method = ta_frame_local(fn, TA_DYNAMIC), result = ta_frame_local(fn, TA_DYNAMIC);
+    uint32_t hint = ta_frame_local(fn, TA_STRING), default_name;
+    if (!ta_intern_string(&reader, &body, (ta_token){.kind=TA_WORD, .text=ta_text("default")}, &default_name, NULL))
+        return false;
+    size_t start = program->code.length;
+    /* An adapter can receive both an object and a primitive. Leave the
+     * primitive (and the native kernels' other existing object kinds) alone. */
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, UINT64_C(0xffffffff00000000));
+    ta_write_byte(w, TA_OP_I64_AND);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_RECORD));
+    ta_write_byte(w, TA_OP_I64_NE);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_integer(w, (uint32_t)TA_WELL_KNOWN_TOPRIMITIVE);
+    ta_box_value(&body, TA_SYMBOL);
+    ta_call_intrinsic(&body, TA_INTRINSIC_PROPERTY_READ);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_nullish_local(&body, method);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_search_type(&body, method, TA_NAME_FUNCTION);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_throw_error(&reader, &body, TA_ERROR_TYPEERROR, ta_text("Symbol.toPrimitive is not callable"))) return false;
+    ta_write_byte(w, TA_OP_END);
+    ta_string_hint(w);
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_BOOLEAN);
+    ta_emit_type_name(w, TA_NAME_STRING);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
+    ta_integer(w, TA_HINT_DEFAULT);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_BOOLEAN);
+    ta_integer(w, default_name);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_emit_type_name(w, TA_NAME_NUMBER);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, hint);
+    ta_coercion_call(&body, method, hint);
+    if (!ta_coercion_result(&reader, &body, result, true)) return false;
+    ta_write_byte(w, TA_OP_END);
+    for (unsigned second = 0; second < 2; ++second) {
+        ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+        ta_string_hint(w);
+        ta_write_byte(w, TA_OP_IF);
+        ta_write_byte(w, TA_BOOLEAN);
+        ta_integer(w, (uint32_t)(TA_NATIVE_NAME_REFERENCE + (second ? TA_NATIVE_VALUEOF : TA_NATIVE_TOSTRING)));
+        ta_write_byte(w, TA_OP_ELSE);
+        ta_integer(w, (uint32_t)(TA_NATIVE_NAME_REFERENCE + (second ? TA_NATIVE_TOSTRING : TA_NATIVE_VALUEOF)));
+        ta_write_byte(w, TA_OP_END);
+        ta_box_value(&body, TA_STRING);
+        ta_call_intrinsic(&body, TA_INTRINSIC_PROPERTY_READ);
+        ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+        ta_search_type(&body, method, TA_NAME_FUNCTION);
+        ta_empty_block(w, TA_OP_IF);
+        ta_coercion_call(&body, method, UINT32_MAX);
+        if (!ta_coercion_result(&reader, &body, result, false)) return false;
+        ta_write_byte(w, TA_OP_END);
+    }
+    if (!ta_throw_error(&reader, &body, TA_ERROR_TYPEERROR, ta_text("Cannot convert object to a primitive"))) return false;
+    ta_write_byte(w, TA_OP_END);
+    fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
+
+    for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot) {
+        unsigned id = program->intrinsics[slot];
+        if (id >= TA_ALL_INTRINSICS) continue;
+        unsigned mask = ta_intrinsics[id].coerce_mask;
+        if (!mask) continue;
+        unsigned signature = ta_intrinsics[id].type, count = ta_signatures[signature].count;
+        if (!count || !(fn = ta_generic_entry(program, count))) return false;
+        program->coercions[id] = (uint16_t)program->function_count;
+        fn->result_type = ta_signatures[signature].result;
+        ta_copy(fn->parameter_types, ta_signatures[signature].arguments, count);
+        body.function = fn;
+        start = program->code.length;
+        for (unsigned i = 0; i < count; ++i) {
+            ta_index_instruction(w, TA_OP_LOCAL_GET, i);
+            if (!(mask & (1u << i))) continue;
+            ta_integer(w, ta_intrinsics[id].coerce_hint);
+            ta_call_definition(&body, driver);
+            if (id == TA_INTRINSIC_VALUE_ARITHMETIC && i == 0) {
+                /* ToNumeric(lhs) can throw before any coercion of rhs. */
+                unsigned number = ta_frame_local(fn, TA_DYNAMIC);
+                ta_index_instruction(w, TA_OP_LOCAL_SET, number);
+                ta_search_type(&body, number, TA_NAME_BIGINT);
+                ta_write_byte(w, TA_OP_IF);
+                ta_write_byte(w, TA_I64);
+                ta_index_instruction(w, TA_OP_LOCAL_GET, number);
+                ta_write_byte(w, TA_OP_ELSE);
+                ta_index_instruction(w, TA_OP_LOCAL_GET, number);
+                ta_call_intrinsic(&body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
+                ta_box_value(&body, TA_NUMBER);
+                ta_write_byte(w, TA_OP_END);
+            }
+        }
+        ta_call_intrinsic(&body, id);
+        ta_write_byte(w, TA_OP_END);
+        fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
+    }
+    return !w->failed;
+}
+
 static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
 {
     uint32_t definitions = program->function_count;
@@ -8226,6 +8405,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     program->data = (ta_buffer){ta_allocate(&compilation.arena, capacity, 1), capacity, 0};
     program->arity = compilation.supplied_arguments < TA_SOURCE_PARAMETERS ?
         compilation.supplied_arguments : TA_SOURCE_PARAMETERS;
+    if (!program->arity) program->arity = 1;
     for (uint32_t i = 0; i < compilation.source_count; ++i) {
         const ta_tokens *source = &program->sources[i];
         for (uint32_t j = 0; j + 2 < source->count; ++j) {
@@ -8265,7 +8445,8 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     }
     if (!ta_inventory_closures(&compilation, program) || !ta_compile_program(&compilation, program) ||
         !ta_compile_initializers(&compilation, program) || !ta_build_dispatch(&compilation, program) ||
-        (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_build_visitors(&compilation, program, compiler, capacity_sources))
+        (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_build_visitors(&compilation, program, compiler, capacity_sources) ||
+        (program->dispatch && !ta_build_coercion_driver(&compilation, program)))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS + TA_LITERAL_FIELDS <= (1 << 14), "two-byte call index");
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
@@ -8291,6 +8472,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .exception_tag = program->exception_tag, .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
         .own_value_driver = program->own_value_driver ? program->own_value_driver + program->intrinsic_count : 0,
         .iterable_driver = program->iterable_driver ? program->iterable_driver + program->intrinsic_count : 0,
+        .coercions = program->coercions,
         .definition_driver = program->definition_driver ? program->definition_driver + program->intrinsic_count : 0,
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
         .array_visitor = program->array_visitor,

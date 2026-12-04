@@ -67,6 +67,9 @@ return
     then error((), 'Invalid scalar memory instruction descriptor')
   else if (exists($features[@native-length][@global-type != 'function' or xs:integer(@native-length) gt 255]))
     then error((), 'Invalid callable global descriptor')
+  else if (exists($intrinsics[boolean(@coerce-hint) != boolean(@coerce-mask) or
+           (@coerce-hint and (not(@coerce-hint=('default','string','number','text')) or not(@coerce-mask=('1','2','3'))))]))
+    then error((), 'Invalid operation coercion')
   else if (exists($features[@prototype-kind][not(@native-length and @constructible) or not(@prototype-kind=('array','bigint','boolean','function','number','record','string','symbol'))]))
     then error((), 'Invalid intrinsic constructor descriptor')
   else if (exists($claims[@static-intrinsic][not(@static-length) or not(@static-intrinsic=$root/wasm-intrinsics/intrinsic/@name)]))
