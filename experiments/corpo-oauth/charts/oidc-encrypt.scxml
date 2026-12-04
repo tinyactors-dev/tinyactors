@@ -26,13 +26,22 @@
     <state id="keySource">
       <!-- OIDC Core 10.2: with "dir" the content key is derived from the
            client_secret; a secret shorter than the key is never used (16.19). -->
-      <transition cond="alg==='dir' &amp;&amp; offers(cfg,'client-secret-jose') &amp;&amp; secretKeyStrong(clientSecretKey(client),contentKeyOctets(enc || 'A128CBC-HS256'))" target="encryptDirect" />
+      <transition cond="alg==='dir' &amp;&amp; offers(cfg,'client-secret-jose')" target="secretCheck" />
       <transition cond="alg==='dir'" target="unavailable" />
       <transition cond="client.jwks &amp;&amp; Array.isArray(client.jwks.keys)" target="selectKey">
         <assign location="keys" expr="client.jwks.keys" />
       </transition>
       <transition cond="typeof client.jwks_uri==='string'" target="fetchKeys" />
       <transition target="unavailable" />
+    </state>
+    <state id="secretCheck">
+      <onentry>
+        <send type="urn:corpo:crypto" event="secret-strength" id="secretCheck">
+          <content expr="({secret:clientSecretKey(client),enc:enc || 'A128CBC-HS256'})" />
+        </send>
+      </onentry>
+      <transition event="secret-strength.ok" cond="_event.data.strong" target="encryptDirect" />
+      <transition event="secret-strength.ok" target="unavailable" />
     </state>
     <state id="fetchKeys">
       <onentry>

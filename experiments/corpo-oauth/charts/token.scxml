@@ -767,8 +767,13 @@
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0816">oidc-core-b0816</h:a></h:p></h:aside>
     </state>
     <state id="macIdentity">
-      <transition cond="!secretKeyStrong(clientSecretKey(client),32)" target="failure" />
-      <transition target="macSign" />
+      <onentry>
+        <send type="urn:corpo:crypto" event="secret-strength" id="macIdentity">
+          <content expr="({secret:clientSecretKey(client)})" />
+        </send>
+      </onentry>
+      <transition event="secret-strength.ok" cond="!_event.data.strong" target="failure" />
+      <transition event="secret-strength.ok" target="macSign" />
     </state>
     <state id="macSign">
       <onentry>

@@ -741,6 +741,114 @@
     </xs:complexContent>
   </xs:complexType>
 
+  <xs:complexType name="crypto-image-check" id="crypto-image-check">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="image-check"/></xs:appinfo>
+      <xs:documentation>An image as its media type and its bytes in base64: whether it is a PNG, JPEG, GIF or WebP of that type, by its signature, at most 64 KiB (CIMD 03, "Displaying Logos to End-Users").</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('type', 'data')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'type' and */@key = 'data'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'image-check'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-image-check-ok" id="crypto-image-check-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="image-check.ok"/></xs:appinfo>
+      <xs:documentation>valid: the bytes are an image of the type claimed.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'valid'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'valid'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'image-check.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-secret-strength" id="crypto-secret-strength">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="secret-strength"/></xs:appinfo>
+      <xs:documentation>A client secret used as a MAC key (HS256), or with enc as the key of "dir" encryption: whether its UTF-8 octets are at least the key size (OIDC Core 16.19).</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="string">
+                  <xs:alternative test="@key = ('secret', 'enc')" type="j:string"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'secret'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'secret-strength'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="crypto-secret-strength-ok" id="crypto-secret-strength-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:crypto" event="secret-strength.ok"/></xs:appinfo>
+      <xs:documentation>strong: the secret is long enough for the algorithm.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="boolean">
+                  <xs:alternative test="@key = 'strong'" type="j:boolean"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'strong'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:crypto' and j:string[@key = 'event'] = 'secret-strength.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
   <xs:complexType name="crypto-sign" id="crypto-sign">
     <xs:annotation>
       <xs:appinfo><c:message processor="urn:corpo:crypto" event="sign"/></xs:appinfo>

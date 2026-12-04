@@ -648,32 +648,7 @@ function negotiatedDecryption(d,cfg) {
 // RFC 9470: the most seconds since the End-User's authentication a step-up tool
 // of the resource accepts.
 function stepUpMaxAge(cfg){return Number.isSafeInteger(cfg.stepUpMaxAge) && cfg.stepUpMaxAge>=0?cfg.stepUpMaxAge:300;}
-// The first bytes of a base64 string, as numbers (chart code has no atob everywhere).
-function base64Prefix(data,count) {
-  var alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',bits=0,value=0,out=[];
-  for(var i=0;i<data.length && out.length<count;i++){var c=alphabet.indexOf(data[i]);if(c<0)break;value=value<<6|c;bits+=6;if(bits>=8){bits-=8;out.push(value>>bits&255);}}
-  return out;
-}
-// CIMD 03 "Displaying Logos to End-Users": a logo is shown only when its bytes
-// are a valid raster image of the type it claims (PNG, JPEG, GIF or WebP, by
-// their signatures), at most 64 KiB, and never SVG, which can carry script and
-// so would not satisfy this issuer's content security policy.
-function logoImage(document) {
-  if(!document || typeof document.type!=='string' || typeof document.data!=='string' || !document.data || document.data.length>87384 || !/^[A-Za-z0-9+/]+={0,2}$/.test(document.data))return false;
-  var b=base64Prefix(document.data,12),starts=function(bytes){return bytes.every(function(x,i){return b[i]===x;});};
-  if(document.type==='image/png')return starts([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
-  if(document.type==='image/jpeg')return starts([0xff,0xd8,0xff]);
-  if(document.type==='image/gif')return starts([0x47,0x49,0x46,0x38]) && (b[4]===0x37 || b[4]===0x39) && b[5]===0x61;
-  if(document.type==='image/webp')return starts([0x52,0x49,0x46,0x46]) && b[8]===0x57 && b[9]===0x45 && b[10]===0x42 && b[11]===0x50;
-  return false;
-}
 // ---- OIDC Core 10.1, 10.2, 16.19: JOSE keyed by the client_secret ----
-function utf8Length(value) {return typeof value==='string'?unescape(encodeURIComponent(value)).length:0;}
-// "client_secret values MUST also contain at least the minimum of number of
-// octets required for MAC keys for the particular algorithm used": 32 for HS256,
-// and for "dir" the content key's size (16, 32 or 64 octets).
-function secretKeyStrong(secret,octets) {return utf8Length(secret)>=Math.max(32,octets || 0);}
-function contentKeyOctets(enc) {return ({A128GCM:16,A256GCM:32,'A128CBC-HS256':32,'A256CBC-HS512':64})[enc] || 0;}
 function clientSecretKey(client) {return client && typeof client.client_secret_key==='string'?client.client_secret_key:'';}
 // OIDC Core 10.1: an ID token MAC-signed (HS256) with the client_secret, for a
 // client that registered id_token_signed_response_alg HS256.

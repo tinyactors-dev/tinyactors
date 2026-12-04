@@ -36,12 +36,23 @@
         <content expr="({url:url,representation:'image'})" />
       </send>
     </onentry>
-    <transition event="http.documented" cond="_event.data.status===200 &amp;&amp; logoImage(_event.data.body)" target="digest">
+    <transition event="http.documented" cond="_event.data.status===200 &amp;&amp; _event.data.body &amp;&amp; typeof _event.data.body.type==='string' &amp;&amp; typeof _event.data.body.data==='string'" target="imageCheck">
       <assign location="image" expr="({type:_event.data.body.type,data:_event.data.body.data})" />
     </transition>
     <transition event="http.documented" target="none" />
     <transition event="error.communication error.execution" target="none" />
     <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#cimd-03-b0120">cimd-03-b0120</h:a> <h:a rel="specification" href="../claims/registry.xml#cimd-03-b0121">cimd-03-b0121</h:a></h:p></h:aside>
+  </state>
+  <!-- The bytes are checked by the crypto processor (image-check). -->
+  <state id="imageCheck">
+    <onentry>
+      <send type="urn:corpo:crypto" event="image-check" id="imageCheck">
+        <content expr="({type:image.type,data:image.data})" />
+      </send>
+    </onentry>
+    <transition event="image-check.ok" cond="_event.data.valid" target="digest" />
+    <transition event="image-check.ok" target="none" />
+    <transition event="error.communication error.execution" target="none" />
   </state>
   <state id="digest">
     <onentry>
@@ -80,10 +91,20 @@
         <content expr="({namespace:'logos',key:typeof req.key==='string'?req.key:''})" />
       </send>
     </onentry>
-    <transition event="get.ok" cond="offers(cfg,'logo-display') &amp;&amp; _event.data.found &amp;&amp; logoImage(_event.data.value)" target="served">
-      <assign location="image" expr="_event.data.value" />
+    <transition event="get.ok" cond="offers(cfg,'logo-display') &amp;&amp; _event.data.found &amp;&amp; _event.data.value &amp;&amp; typeof _event.data.value.type==='string' &amp;&amp; typeof _event.data.value.data==='string'" target="serveCheck">
+      <assign location="image" expr="({type:_event.data.value.type,data:_event.data.value.data})" />
     </transition>
     <transition event="get.ok" target="missing" />
+    <transition event="error.communication error.execution" target="missing" />
+  </state>
+  <state id="serveCheck">
+    <onentry>
+      <send type="urn:corpo:crypto" event="image-check" id="serveCheck">
+        <content expr="({type:image.type,data:image.data})" />
+      </send>
+    </onentry>
+    <transition event="image-check.ok" cond="_event.data.valid" target="served" />
+    <transition event="image-check.ok" target="missing" />
     <transition event="error.communication error.execution" target="missing" />
   </state>
   <final id="served">

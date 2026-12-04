@@ -156,12 +156,12 @@
     <text class="ta-name" x="5201.1" y="8578">signIdentity</text>
     <rect class="ta-leaf" x="5139.1" y="8402" width="388" height="34" rx="7"/>
     <text class="ta-name" x="5150.1" y="8422">identityCodeHash</text>
-    <rect class="ta-leaf" x="5055.4" y="8558" width="107.6" height="34" rx="7"/>
-    <text class="ta-name" x="5066.4" y="8578">macIdentity</text>
+    <rect class="ta-leaf" x="5006.3" y="8558" width="153" height="34" rx="7"/>
+    <text class="ta-name" x="5017.3" y="8578">macIdentity</text>
     <rect class="ta-leaf" x="4940.1" y="8684" width="374" height="34" rx="7"/>
     <text class="ta-name" x="4951.1" y="8704">macSign</text>
-    <rect class="ta-leaf" x="4952.5" y="8820" width="330" height="34" rx="7"/>
-    <text class="ta-name" x="4963.5" y="8840">encryptIdentity</text>
+    <rect class="ta-leaf" x="4960" y="8820" width="330" height="34" rx="7"/>
+    <text class="ta-name" x="4971" y="8840">encryptIdentity</text>
     <rect class="ta-leaf" x="7337.4" y="4048" width="306" height="34" rx="7"/>
     <text class="ta-name" x="7348.4" y="4068">refreshReplayTime</text>
     <rect class="ta-leaf" x="6046.6" y="6358" width="272" height="34" rx="7"/>
@@ -346,21 +346,21 @@
     <path class="ta-edge" d="M4827.7,7932 L4827.7,7938 L8560.5,7938 L8560.5,9116 L4323,9116 L4323,9176" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M5606.7,8080 L5606.7,8204 L5468.4,8204 L5468.4,8214" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M5414.7,8080 L5414.7,8184 L5731.4,8184 L5731.4,8372 L5387.8,8372 L5387.8,8402" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M5318.7,8080 L5318.7,8174 L5213.4,8174 L5213.4,8352 L5104.1,8352 L5104.1,8518 L5109.2,8518 L5109.2,8558" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M5318.7,8080 L5318.7,8174 L5213.4,8174 L5213.4,8352 L5104.1,8352 L5104.1,8558" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M5510.7,8080 L5510.7,8194 L5751.4,8194 L5751.4,8382 L5570.1,8382 L5570.1,8538 L5420.1,8538 L5420.1,8558" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M5468.4,8248 L5468.4,8402" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M5348.4,8248 L5348.4,8362 L5124.1,8362 L5124.1,8558" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M5588.4,8248 L5588.4,8392 L5550.1,8392 L5550.1,8548 L5500.1,8548 L5500.1,8558" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M5386.1,8592 L5386.1,8674 L5357.1,8674 L5357.1,8810 L5272.5,8810 L5272.5,8820" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M5229.1,8592 L5229.1,8664 L5337.1,8664 L5337.1,8800 L4937.5,8800 L4937.5,8936 L4828.9,8936 L4828.9,8946" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M5149.1,8436 L5149.1,8508 L5099.2,8508 L5099.2,8558" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M5386.1,8592 L5386.1,8674 L5357.1,8674 L5357.1,8810 L5280,8810 L5280,8820" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M5229.1,8592 L5229.1,8664 L5337.1,8664 L5337.1,8800 L4945,8800 L4945,8926 L4828.9,8926 L4828.9,8946" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M5149.1,8436 L5149.1,8508 L5072.8,8508 L5072.8,8558" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M5340.1,8436 L5340.1,8558" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M5091.3,8592 L5091.3,8602 L8575.5,8602 L8575.5,9136 L4335,9136 L4335,9176" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M5127.1,8592 L5127.1,8684" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M5162.5,8718 L5162.5,8820" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M4978.5,8718 L4978.5,8770 L4893.9,8770 L4893.9,8896 L4794.9,8896 L4794.9,8946" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M5228.5,8854 L5228.5,8926 L4782.9,8926 L4782.9,8946" marker-end="url(#tinyactors-arrow)"/>
-    <path class="ta-edge" d="M4962.5,8854 L4962.5,9126 L4347,9126 L4347,9176" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M5057.3,8592 L5057.3,8602 L8575.5,8602 L8575.5,9136 L4335,9136 L4335,9176" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M5108.3,8592 L5108.3,8634 L5127.1,8634 L5127.1,8684" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M5170,8718 L5170,8820" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M4986,8718 L4986,8770 L4893.9,8770 L4893.9,8896 L4794.9,8896 L4794.9,8946" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M5236,8854 L5236,8936 L4782.9,8936 L4782.9,8946" marker-end="url(#tinyactors-arrow)"/>
+    <path class="ta-edge" d="M4970,8854 L4970,9126 L4347,9126 L4347,9176" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M7522.9,4082 L7522.9,4354 L7061.6,4354 L7061.6,4810 L6825.7,4810 L6825.7,5276 L6771,5276 L6771,5742 L6515,5742 L6515,6218 L6308.6,6218 L6308.6,6358" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M7372.9,4082 L7372.9,4344 L7081.6,4344 L7081.6,4790 L6863.3,4790 L6863.3,5266 L6791,5266 L6791,5732 L6535,5732 L6535,6208 L6401.6,6208 L6401.6,6674 L6119.9,6674 L6119.9,7130 L5828.2,7130 L5828.2,7270" marker-end="url(#tinyactors-arrow)"/>
     <path class="ta-edge" d="M6208.1,6392 L6208.1,6444 L6324.9,6444 L6324.9,6814" marker-end="url(#tinyactors-arrow)"/>
@@ -1009,27 +1009,31 @@
     <text class="ta-event" x="5298.1" y="8501">
       <tspan>oidc-hash.ok</tspan>
     </text>
-    <rect class="ta-pill" x="6742.4" y="8592" width="182" height="20" rx="10"/>
-    <text class="ta-event" x="6750.4" y="8606">
-      <tspan>ε</tspan>
-      <tspan class="ta-condition">[!secretKeyStrong(clie…]</tspan>
+    <rect class="ta-pill" x="6671.4" y="8592" width="290" height="20" rx="10"/>
+    <text class="ta-event" x="6679.4" y="8606">
+      <tspan>secret-strength.ok</tspan>
+      <tspan class="ta-condition">[!_event.data.strong]</tspan>
     </text>
-    <rect class="ta-pill" x="5031" y="8730" width="263" height="20" rx="10"/>
-    <text class="ta-event" x="5039" y="8744">
+    <rect class="ta-pill" x="5037.8" y="8604" width="141" height="20" rx="10"/>
+    <text class="ta-event" x="5045.8" y="8618">
+      <tspan>secret-strength.ok</tspan>
+    </text>
+    <rect class="ta-pill" x="5038.5" y="8730" width="263" height="20" rx="10"/>
+    <text class="ta-event" x="5046.5" y="8744">
       <tspan>mac-sign.ok</tspan>
       <tspan class="ta-condition">[idTokenEncryption(cli…]</tspan>
     </text>
-    <rect class="ta-pill" x="4932" y="8730" width="93" height="20" rx="10"/>
-    <text class="ta-event" x="4940" y="8744">
+    <rect class="ta-pill" x="4939.5" y="8730" width="93" height="20" rx="10"/>
+    <text class="ta-event" x="4947.5" y="8744">
       <tspan>mac-sign.ok</tspan>
     </text>
-    <rect class="ta-pill ta-done" x="5069.5" y="8866" width="318" height="20" rx="10"/>
-    <text class="ta-event" x="5077.5" y="8880">
+    <rect class="ta-pill ta-done" x="5077" y="8866" width="318" height="20" rx="10"/>
+    <text class="ta-event" x="5085" y="8880">
       <tspan class="ta-done">done.invoke.encryptIdentity</tspan>
       <tspan class="ta-condition">[_event.data.ok]</tspan>
     </text>
-    <rect class="ta-pill ta-done" x="4861.5" y="8980" width="202" height="20" rx="10"/>
-    <text class="ta-event" x="4869.5" y="8994">
+    <rect class="ta-pill ta-done" x="4869" y="8980" width="202" height="20" rx="10"/>
+    <text class="ta-event" x="4877" y="8994">
       <tspan class="ta-done">done.invoke.encryptIdentity</tspan>
     </text>
     <rect class="ta-pill" x="7408.4" y="4094" width="229" height="20" rx="10"/>

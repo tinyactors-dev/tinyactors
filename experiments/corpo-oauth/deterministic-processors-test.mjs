@@ -39,6 +39,11 @@ try{
   assert.equal((await call('crypto','select-key',{keys:[],use:'enc',alg:'ECDH-ES'}))[1].found,false);
   assert.equal((await call('crypto','public-key-set',{jwks:{keys:signing}}))[1].valid,true);
   assert.equal((await call('crypto','public-key-set',{jwks:{keys:[signing[0],signing[0]]}}))[1].valid,false);}
+  // image-check (CIMD 03): a PNG's signature, not another type's; secret-strength (OIDC Core 16.19): 32 octets for HS256, 64 for A256CBC-HS512.
+  assert.equal((await call('crypto','image-check',{type:'image/png',data:'iVBORw0KGgoAAAANSUhEUg=='}))[1].valid,true);
+  assert.equal((await call('crypto','image-check',{type:'image/jpeg',data:'iVBORw0KGgoAAAANSUhEUg=='}))[1].valid,false);
+  assert.equal((await call('crypto','secret-strength',{secret:'x'.repeat(32)}))[1].strong,true);
+  assert.equal((await call('crypto','secret-strength',{secret:'x'.repeat(32),enc:'A256CBC-HS512'}))[1].strong,false);
   const signed=(await call('crypto','sign',{keyRef:'corpo',claims:{sub:'alice',iat:NOW},type:'JWT'}))[1].jwt;
   assert.equal((await call('crypto','verify',{keyRef:'corpo',jwt:signed}))[1].valid,true);
   assert.equal((await call('crypto','verify',{keyRef:'google',jwt:signed}))[1].valid,false);

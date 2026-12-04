@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, closeSync
 import {expectedReply} from './protocol/jwt-expect.mjs';
 import {jwkThumbprint,publicKeySet,selectKey} from './protocol/jwk.mjs';
 import {parseURIs} from './protocol/uri.mjs';
+import {imageValid,secretStrong} from './protocol/bytes.mjs';
 
 export const b64 = value => Buffer.from(value).toString('base64url');
 export const hash = value => createHash('sha256').update(value).digest('base64url');
@@ -189,6 +190,8 @@ export class Adapters {
       if(event==='select-key') return ['select-key.ok',selectKey(d)];
       if(event==='public-key-set') return ['public-key-set.ok',{valid:publicKeySet(d.jwks,{ec:d.ec===true,ecSignatures:d.ecSignatures===true})}];
       if(event==='jwk-thumbprint') return ['jwk-thumbprint.ok',await jwkThumbprint(d.jwk,hash)];
+      if(event==='image-check') return ['image-check.ok',{valid:imageValid(d)}];
+      if(event==='secret-strength') return ['secret-strength.ok',{strong:secretStrong(d)}];
       // es256-signing: only the issuer's own key signs ES256; an ES256 request for another key is refused, never signed RS256.
       if(event==='sign'&&d.algorithm==='ES256'){if(d.keyRef!=='corpo')throw Error('No ES256 key for '+d.keyRef);return ['sign.ok',{jwt:await es256JWT(this.signingKeys.ec.privateKey,{typ:d.type||'JWT',kid:this.signingKeys.ec.kid},d.claims)}]}
       if(event==='sign') return ['sign.ok',{jwt:this.jwt(d.keyRef,d.claims,d.type)}];

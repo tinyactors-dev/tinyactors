@@ -163,8 +163,13 @@
          used is the octets of the UTF-8 representation of the client_secret";
          a secret too short for the algorithm's key is never used (16.19). -->
     <state id="macIdentity">
-      <transition cond="!secretKeyStrong(clientSecretKey(client),32)" target="refused" />
-      <transition target="macSign" />
+      <onentry>
+        <send type="urn:corpo:crypto" event="secret-strength" id="macIdentity">
+          <content expr="({secret:clientSecretKey(client)})" />
+        </send>
+      </onentry>
+      <transition event="secret-strength.ok" cond="!_event.data.strong" target="refused" />
+      <transition event="secret-strength.ok" target="macSign" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0680">oidc-core-b0680</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0831">oidc-core-b0831</h:a></h:p></h:aside>
     </state>
     <state id="macSign">
