@@ -241,7 +241,7 @@
     <feature name="if...else" area="statements" status="partial">Braced and single-statement branches use ECMAScript truth conversion on supported values.</feature>
     <feature name="import" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="label" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="let" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="let" area="statements" status="partial">An unannotated local keeps its specialized lane while its uses agree. If a later assignment or numeric update requires another representation, the compiler re-emits the function with that binding tagged. Captured mutable bindings retain their shared identity.</feature>
     <feature name="return" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="switch" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="throw" area="statements" status="partial">Ordinary functions throw arbitrary guest values through direct and indirect calls using a standard WebAssembly exception tag. Uncaught values reach the embedder by identity. Generator bodies support numeric throws.</feature>
