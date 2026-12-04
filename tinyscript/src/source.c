@@ -47,6 +47,11 @@ static bool ta_scan_one(ta_scan_operation operation)
     const ta_bytes text = compilation->sources[operation.index].text;
     output->tokens = ta_allocate(&compilation->arena, 0, _Alignof(ta_token));
     if (output->tokens == NULL) return false;
+    /* The generated parser has already resolved nested holes, braces in
+     * strings, and regexp lexical goals. Record its delimiter positions
+     * so raw template text never becomes a binding or a block delimiter. */
+    struct { uint32_t begin, end, hole_begin, hole_end; } templates[TA_MAX_LOCALS];
+    unsigned template_depth = 0;
     uint32_t depth = 0, function_end = 0;
     uint8_t form = TA_FORM_NONE;
     for (;;) {
@@ -57,6 +62,19 @@ static bool ta_scan_one(ta_scan_operation operation)
         if (ta_equal(name, ta_text("arrow_function"))) node = TA_FORM_ARROW;
         else if (ta_equal(name, ta_text("function_expression"))) node = TA_FORM_FUNCTION;
         else if (ta_equal(name, ta_text("function_declaration"))) node = TA_FORM_DECLARATION;
+        if (ta_equal(name, ta_text("template_string"))) {
+            if (template_depth == TA_MAX_LOCALS) {
+                ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
+                    "template nesting exceeds workspace", operation.index, tinyparse_tree_cursor_start_byte(cursor)});
+                return false;
+            }
+            templates[template_depth].begin = tinyparse_tree_cursor_start_byte(cursor);
+            templates[template_depth].end = tinyparse_tree_cursor_end_byte(cursor);
+            templates[template_depth++].hole_end = 0;
+        } else if (template_depth && ta_equal(name, ta_text("template_substitution"))) {
+            templates[template_depth - 1].hole_begin = tinyparse_tree_cursor_start_byte(cursor);
+            templates[template_depth - 1].hole_end = tinyparse_tree_cursor_end_byte(cursor);
+        }
         if (node) {
             form = node;
             function_end = tinyparse_tree_cursor_end_byte(cursor);
@@ -73,6 +91,19 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
                 .function_end = function_end, .form = form};
+            if (template_depth) {
+                unsigned i = template_depth - 1;
+                if (start == templates[i].begin) token->kind = TA_TEMPLATE_BEGIN;
+                else if (end == templates[i].end) {
+                    token->kind = TA_TEMPLATE_END;
+                    --template_depth;
+                } else if (!templates[i].hole_end) token->kind = TA_TEMPLATE_CHUNK;
+                else if (start == templates[i].hole_begin) token->kind = TA_SUBSTITUTION_BEGIN;
+                else if (end == templates[i].hole_end) {
+                    token->kind = TA_SUBSTITUTION_END;
+                    templates[i].hole_end = 0;
+                }
+            }
             form = TA_FORM_NONE;
             function_end = 0;
             ++output->count;

@@ -127,7 +127,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -178,7 +178,7 @@ static ta_token ta_peek(const ta_reader *reader)
 
 static bool ta_is(ta_token token, const char *spelling)
 {
-    return ta_equal(token.text, ta_text(spelling));
+    return token.kind < TA_TEMPLATE_CHUNK && ta_equal(token.text, ta_text(spelling));
 }
 
 static bool ta_take(ta_reader *reader, const char *spelling)
@@ -1544,7 +1544,8 @@ static bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal,
     size_t start = data->length;
     if (data->capacity - start < 4) return ta_error(reader, "literal data workspace exhausted");
     data->length += 4;
-    bool decoded = literal.kind == TA_WORD ? ta_identifier_string(literal.text, data) : ta_string_decode(literal.text, data);
+    bool decoded = literal.kind == TA_WORD ? ta_identifier_string(literal.text, data) :
+        literal.kind == TA_TEMPLATE_CHUNK ? ta_template_decode(literal.text, data) : ta_string_decode(literal.text, data);
     if (!decoded) return ta_error(reader, "invalid string or literal data workspace exhausted");
     uint32_t units = (uint32_t)((data->length - start - 4) / 2);
     for (unsigned index = 0; index < 4; ++index)
@@ -2972,6 +2973,35 @@ static bool ta_conditional(ta_reader *reader, ta_body *body, ta_expression *expr
     return true;
 }
 
+/* A prefix stays on the WASM stack while the next substitution evaluates.
+ * Converting each result here preserves left-to-right ToString effects.
+ * Adjacent lexical text chunks share one cooked image literal. */
+static bool ta_template_part(ta_reader *reader, ta_body *body, ta_expression *expr, bool prefix)
+{
+    ta_token first = ta_peek(reader);
+    while (ta_peek(reader).kind == TA_TEMPLATE_CHUNK) ++reader->position;
+    ta_token delimiter = ta_peek(reader);
+    if (delimiter.kind != TA_SUBSTITUTION_BEGIN && delimiter.kind != TA_TEMPLATE_END)
+        return ta_error(reader, "expected a template delimiter");
+    if (delimiter.offset > first.offset || (!prefix && delimiter.kind == TA_TEMPLATE_END)) {
+        first.kind = TA_TEMPLATE_CHUNK;
+        first.text.length = delimiter.offset - first.offset;
+        if (!ta_emit_string(reader, body, first)) return false;
+        if (prefix) ta_call_intrinsic(body, TA_INTRINSIC_STRING_CONCAT);
+        prefix = true;
+    }
+    ++reader->position;
+    if (delimiter.kind == TA_TEMPLATE_END) {
+        expr->types[expr->depth++] = TA_STRING;
+        expr->wants_operand = false;
+    } else {
+        expr->operators[expr->count++] = (ta_operator){.kind = TA_TEMPLATE_GROUP,
+            .base = expr->depth, .value_type = prefix ? TA_STRING : 0};
+        expr->wants_operand = true;
+    }
+    return true;
+}
+
 static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 {
     ta_expression expression = {.wants_operand = true};
@@ -2982,6 +3012,32 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         }
         ta_token token = ta_peek(reader);
         bool has_group = ta_has_group(&expression);
+        if (token.kind == TA_TEMPLATE_BEGIN) {
+            if (!expression.wants_operand) {
+                ta_error(reader, "tagged template calls are not implemented");
+                return 0;
+            }
+            ++reader->position;
+            if (!ta_template_part(reader, body, &expression, false)) return 0;
+            continue;
+        }
+        if (token.kind == TA_SUBSTITUTION_END) {
+            if (!ta_flush(reader, body, &expression) || !expression.count) return 0;
+            ta_operator marker = expression.operators[--expression.count];
+            if (marker.kind != TA_TEMPLATE_GROUP || expression.depth != marker.base + 1) {
+                ta_error(reader, "expected one template substitution");
+                return 0;
+            }
+            uint8_t type = expression.types[--expression.depth];
+            if (type != TA_STRING) {
+                ta_box_value(body, type);
+                ta_call_intrinsic(body, TA_INTRINSIC_STRING_COERCE);
+            }
+            if (marker.value_type == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_CONCAT);
+            ++reader->position;
+            if (!ta_template_part(reader, body, &expression, true)) return 0;
+            continue;
+        }
         if (expression.count && expression.operators[expression.count - 1].kind == TA_OBJECT_LITERAL &&
             expression.operators[expression.count - 1].opcode == TA_LITERAL_NAME) {
             if (!ta_literal_name(reader, body, &expression)) return 0;

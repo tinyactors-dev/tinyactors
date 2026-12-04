@@ -186,7 +186,7 @@ numeric expressions, conditional expressions, nullish coalescing,
 direct function calls, named imports, if/else, while,
 do/while, classic for loops, single-statement bodies, break and continue, and host output. Conditions use JavaScript
 truth conversion for the supported primitives, Maps, and Sets.
-String literals retain their UTF-16 code units in the image. Internal functions
+String literals and the cooked text of untagged templates retain their UTF-16 code units in the image. Nested substitutions evaluate and convert to text in source order. Internal functions
 can accept and return strings, concatenate them, compare them, and read their length.
 The charAt and charCodeAt methods index UTF-16 code units. A concatenation can
 extend existing storage while earlier string values keep their original length and contents. Passing a

@@ -91,7 +91,8 @@ typedef struct {
 
 enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION };
 
-enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION };
+enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION, TA_TEMPLATE_CHUNK, TA_TEMPLATE_BEGIN,
+       TA_TEMPLATE_END, TA_SUBSTITUTION_BEGIN, TA_SUBSTITUTION_END };
 
 typedef struct {
     const ta_tinyscript_compile_request *request;
@@ -188,6 +189,7 @@ typedef struct {
 } ta_regex_table;
 bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_string_decode(ta_bytes literal, ta_buffer *units);
+bool ta_template_decode(ta_bytes text, ta_buffer *units);
 bool ta_string_utf8(ta_bytes units, ta_buffer *output);
 bool ta_compile_regex(ta_bytes pattern, bool ignore_case, ta_buffer *data, ta_regex_table *table);
 
