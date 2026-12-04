@@ -1,0 +1,288 @@
+/* Replay a transcript on Tinyscript.
+ *
+ *   replay [--source NAME] DATA.cbor
+ *
+ * DATA is a transcript compiled by tests/transcripts/compile.xq. The driver
+ * compiles its sources with the public API, starts the program, answers each
+ * tinyscript:host request from the transcript and checks the output, the
+ * result and the exit. A request that differs from the expected one stops
+ * the run with both shown. --source prints a source as the engine gets it.
+ * Exit status: 0 when the run matches the transcript, 1 when it does not. */
+#define _POSIX_C_SOURCE 200809L
+#include "tinyscript.h"
+#include "transcripts/replay-data.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    COMPILE_BYTES = 64 * 1024 * 1024,
+    IMAGE_BYTES = 16 * 1024 * 1024,
+    RUN_BYTES = 64 * 1024 * 1024,
+    PACKET_BYTES = 1024 * 1024,
+    SLICE = 100000000,
+    SLICES = 100,
+};
+
+typedef struct {
+    session session;
+    const replay *replay;
+    ta_tinyscript_source *sources;
+    ta_tinyscript_invocation *invocation;
+} driver;
+
+static ta_tinyscript_bytes engine_bytes(replay_bytes bytes)
+{
+    return (ta_tinyscript_bytes){bytes.data, bytes.length};
+}
+
+static void diagnose(const driver *state, ta_tinyscript_diagnostic diagnostic, const char *stage)
+{
+    if (diagnostic.message == NULL || diagnostic.source >= state->replay->source_count) {
+        fprintf(stderr, "%s failed\n", stage);
+        return;
+    }
+    const replay_source *source = &state->replay->sources[diagnostic.source];
+    size_t line = 1, column = 1;
+    for (size_t index = 0; index < diagnostic.offset && index < source->text.length; ++index) {
+        if (source->text.data[index] == '\n') { ++line; column = 1; }
+        else ++column;
+    }
+    fprintf(stderr, "%s: %.*s:%zu:%zu: %s (%.*s)\n", stage, (int)source->name.length,
+            (const char *)source->name.data, line, column, diagnostic.message,
+            (int)source->path.length, (const char *)source->path.data);
+}
+
+static ta_tinyscript_module *prepare(driver *state)
+{
+    const replay *data = state->replay;
+    state->sources = replay_allocate(data->source_count * sizeof(ta_tinyscript_source));
+    for (size_t index = 0; index < data->source_count; ++index)
+        state->sources[index] = (ta_tinyscript_source){engine_bytes(data->sources[index].name),
+                                                         engine_bytes(data->sources[index].text)};
+    ta_tinyscript_compile_request request = {
+        .sources = state->sources, .source_count = (uint32_t)data->source_count, .entry_source = 0,
+        .workspace = {replay_allocate(COMPILE_BYTES), COMPILE_BYTES, 0},
+    };
+    ta_tinyscript_compile_result compiled = {.image = {replay_allocate(IMAGE_BYTES), IMAGE_BYTES, 0}};
+    if (ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK) {
+        diagnose(state, compiled.diagnostic, "compile");
+        return NULL;
+    }
+    free(request.workspace.data);
+    size_t size = compiled.image.length * 32 + 131072;
+    ta_tinyscript_prepare_request preparation = {{compiled.image.data, compiled.image.length},
+                                                 {replay_allocate(size), size, 0}};
+    ta_tinyscript_prepare_result prepared = {0};
+    if (ta_tinyscript_prepare(&preparation, &prepared) != TA_TINYSCRIPT_OK) {
+        fprintf(stderr, "prepare: image byte %u: %s\n", prepared.diagnostic.offset,
+                prepared.diagnostic.message ? prepared.diagnostic.message : "invalid image");
+        return NULL;
+    }
+    return prepared.module;
+}
+
+static void write_head(text *output, uint8_t major, uint64_t argument)
+{
+    uint8_t bytes[9];
+    size_t length = 1;
+    if (argument < 24) bytes[0] = (uint8_t)((uint64_t)major << 5 | argument);
+    else {
+        size_t width = argument < 256 ? 1 : argument < 65536 ? 2 : argument <= UINT32_MAX ? 4 : 8;
+        bytes[0] = (uint8_t)((unsigned)major << 5 | (width == 1 ? 24 : width == 2 ? 25 : width == 4 ? 26 : 27));
+        for (size_t index = 0; index < width; ++index)
+            bytes[1 + index] = (uint8_t)(argument >> (8 * (width - 1 - index)));
+        length = 1 + width;
+    }
+    text_append(output, (const char *)bytes, length);
+}
+
+static void write_number(text *output, double number)
+{
+    if (number >= 0 && number < 9007199254740992.0 && number == (double)(uint64_t)number) {
+        write_head(output, 0, (uint64_t)number);
+        return;
+    }
+    uint64_t bits;
+    memcpy(&bits, &number, sizeof bits);
+    uint8_t bytes[9] = {0xfb};
+    for (size_t index = 0; index < 8; ++index) bytes[1 + index] = (uint8_t)(bits >> (8 * (7 - index)));
+    text_append(output, (const char *)bytes, sizeof bytes);
+}
+
+/* Reply [1, id, value]. A host request's value is the envelope host.js
+ * unwraps, [0, value] or [1, error]; an intrinsic's is the bare value. */
+typedef struct { uint64_t id; const step *answer; int intrinsic; double number; } reply_plan;
+
+static bool reply(driver *state, const reply_plan *plan)
+{
+    text message = {0};
+    write_head(&message, 4, 3);
+    write_head(&message, 0, 1);
+    write_head(&message, 0, plan->id);
+    if (plan->answer != NULL) {
+        write_head(&message, 4, 2);
+        write_head(&message, 0, plan->answer->throws ? 1 : 0);
+        text_append(&message, (const char *)plan->answer->reply.span.data, plan->answer->reply.span.length);
+    } else if (plan->intrinsic == 1) {
+        write_number(&message, plan->number);
+    } else {
+        text_string(&message, "\xf6");
+    }
+    ta_tinyscript_status status = ta_tinyscript_reply(state->invocation,
+        (ta_tinyscript_bytes){(const uint8_t *)message.data, message.length});
+    free(message.data);
+    if (status != TA_TINYSCRIPT_OK) session_fail(&state->session, "Tinyscript refused the reply");
+    return status == TA_TINYSCRIPT_OK;
+}
+
+static bool effect(driver *state, ta_tinyscript_bytes message)
+{
+    replay_bytes input = {message.data, message.length};
+    value packet;
+    if (!value_read(&input, &packet) || packet.kind != VALUE_ARRAY || packet.count != 4 ||
+        packet.items[1].kind != VALUE_NUMBER || packet.items[2].kind != VALUE_STRING ||
+        packet.items[3].kind != VALUE_ARRAY) {
+        session_fail(&state->session, "a host request that is not [1, id, method, arguments]");
+        return false;
+    }
+    reply_plan plan = {.id = (uint64_t)packet.items[1].number};
+    replay_bytes method = packet.items[2].bytes;
+    const value *arguments = &packet.items[3];
+    if (bytes_equal(method, bytes_of("console.write"))) {
+        if (arguments->count != 1) return false;
+        value logged = arguments->items[0];
+        if (logged.kind == VALUE_BYTES) logged.kind = VALUE_STRING; /* The CLI's text is UTF-8 bytes. */
+        session_log(&state->session, &logged);
+    } else if (bytes_equal(method, bytes_of("clock.now"))) {
+        plan.intrinsic = 1;
+        plan.number = session_now(&state->session);
+    } else if (bytes_equal(method, bytes_of("random.next"))) {
+        plan.intrinsic = 1;
+        plan.number = session_random(&state->session);
+    } else {
+        request_call call = {method, arguments};
+        if (!session_request(&state->session, &call, &plan.answer)) return false;
+    }
+    return reply(state, &plan);
+}
+
+static bool read_value(const driver *state, value *result)
+{
+    ta_tinyscript_value read;
+    ta_tinyscript_buffer storage = {0};
+    ta_tinyscript_status status = ta_tinyscript_read_result(state->invocation, &storage, &read);
+    if (status == TA_TINYSCRIPT_LIMIT && storage.length != 0) {
+        storage = (ta_tinyscript_buffer){replay_allocate(storage.length), storage.length, 0};
+        status = ta_tinyscript_read_result(state->invocation, &storage, &read);
+    }
+    if (status != TA_TINYSCRIPT_OK) return false;
+    *result = (value){0};
+    switch (read.kind) {
+    case TA_TINYSCRIPT_UNDEFINED_VALUE: result->kind = VALUE_UNDEFINED; break;
+    case TA_TINYSCRIPT_NULL_VALUE: result->kind = VALUE_NULL; break;
+    case TA_TINYSCRIPT_BOOLEAN_VALUE: result->kind = read.number != 0 ? VALUE_TRUE : VALUE_FALSE; break;
+    case TA_TINYSCRIPT_NUMBER_VALUE: result->kind = VALUE_NUMBER; result->number = read.number; break;
+    case TA_TINYSCRIPT_STRING_VALUE: {
+        ta_tinyscript_buffer utf8 = {replay_allocate(read.bytes.length * 2 + 1), read.bytes.length * 2 + 1, 0};
+        if (ta_tinyscript_encode_utf8(read.bytes, &utf8) != TA_TINYSCRIPT_OK) return false;
+        result->kind = VALUE_STRING;
+        result->bytes = (replay_bytes){utf8.data, utf8.length};
+        break;
+    }
+    case TA_TINYSCRIPT_BIGINT_POSITIVE_VALUE: case TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE: {
+        uint8_t *magnitude = replay_allocate(read.bytes.length);
+        memcpy(magnitude, read.bytes.data, read.bytes.length);
+        result->kind = VALUE_BIGINT;
+        result->negative = read.kind == TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE && read.bytes.length != 0;
+        result->bytes = (replay_bytes){magnitude, read.bytes.length};
+        break;
+    }
+    case TA_TINYSCRIPT_I64_VALUE: {
+        uint64_t bits = 0;
+        for (unsigned index = 0; index < 8; ++index) bits |= (uint64_t)read.bytes.data[index] << (8 * index);
+        result->kind = VALUE_NUMBER;
+        result->number = (double)(int64_t)bits;
+        break;
+    }
+    }
+    return true;
+}
+
+static int run(driver *state, const ta_tinyscript_module *module)
+{
+    const replay *data = state->replay;
+    ta_tinyscript_invoke_request request = {
+        .name = data->has_export ? engine_bytes(data->export_name) : (ta_tinyscript_bytes){0},
+        .workspace = {replay_allocate(RUN_BYTES), RUN_BYTES, 0},
+    };
+    if (ta_tinyscript_start_program(module, &request, &state->invocation) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_set_host_buffers(state->invocation,
+            (ta_tinyscript_buffer){replay_allocate(PACKET_BYTES), PACKET_BYTES, 0},
+            (ta_tinyscript_buffer){replay_allocate(PACKET_BYTES), PACKET_BYTES, 0}) != TA_TINYSCRIPT_OK) {
+        session_fail(&state->session, "could not start the program");
+        return 2;
+    }
+    ta_tinyscript_status status;
+    ta_tinyscript_outcome outcome;
+    for (unsigned slices = 0;;) {
+        status = ta_tinyscript_run(state->invocation, SLICE, &outcome);
+        if (status == TA_TINYSCRIPT_EFFECT) {
+            if (!effect(state, outcome.message)) return 1;
+        } else if (status != TA_TINYSCRIPT_YIELD || ++slices == SLICES) break;
+    }
+    value result;
+    if (status == TA_TINYSCRIPT_DONE) {
+        if (!outcome.has_result || !read_value(state, &result)) result = (value){.kind = VALUE_UNDEFINED};
+        ending end = {0, &result};
+        return session_finish(&state->session, &end) ? 0 : 1;
+    }
+    if (status == TA_TINYSCRIPT_THROWN) {
+        text message = {0};
+        text_string(&message, "uncaught exception");
+        if (read_value(state, &result)) {
+            text_string(&message, ": ");
+            value_print(&message, &result);
+        }
+        fprintf(stderr, "%s\n", message.data);
+        free(message.data);
+        ending end = {1, NULL};
+        return session_finish(&state->session, &end) ? 0 : 1;
+    }
+    static const char *const names[] = {"OK", "INVALID", "UNSUPPORTED", "LIMIT", "TRAP", "YIELD",
+                                        "EFFECT", "DONE", "SUSPENDED", "THROWN"};
+    char message[96];
+    snprintf(message, sizeof message, "the engine stopped with %s", (unsigned)status < 10 ? names[status] : "?");
+    session_fail(&state->session, message);
+    return 1;
+}
+
+int main(int count, char **arguments)
+{
+    const char *show = NULL;
+    const char *path = NULL;
+    for (int index = 1; index < count; ++index) {
+        if (strcmp(arguments[index], "--source") == 0 && index + 1 < count) show = arguments[++index];
+        else path = arguments[index];
+    }
+    replay data;
+    if (path == NULL || !replay_load(path, &data)) {
+        fprintf(stderr, "usage: replay [--source NAME] DATA.cbor (a transcript compiled by compile.xq)\n");
+        return 2;
+    }
+    if (show != NULL) {
+        for (size_t index = 0; index < data.source_count; ++index)
+            if (bytes_equal(data.sources[index].name, bytes_of(show)))
+                fwrite(data.sources[index].text.data, 1, data.sources[index].text.length, stdout);
+        return 0;
+    }
+    driver state = {.replay = &data};
+    session_start(&state.session, &data);
+    ta_tinyscript_module *module = prepare(&state);
+    if (module == NULL) {
+        session_fail(&state.session, "the program did not compile");
+        return 1;
+    }
+    return run(&state, module);
+}

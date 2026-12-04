@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="orders-wrong-cursor">
+  <description>A test of the drivers: the transcript's second page asks for cursor c3, the
+    program for the c2 the first page returned. The run stops there with both requests shown.</description>
+  <program root="../orders" entry="main.ts" export="main"/>
+  <request method="orders.list">
+    <map>
+      <entry key="status"><string>open</string></entry>
+      <entry key="cursor"><null/></entry>
+      <entry key="limit"><bigint>2</bigint></entry>
+    </map>
+    <return>
+      <map>
+        <entry key="rows"><array/></entry>
+        <entry key="next"><string>c2</string></entry>
+      </map>
+    </return>
+  </request>
+  <request method="orders.list">
+    <map>
+      <entry key="status"><string>open</string></entry>
+      <entry key="cursor"><string>c3</string></entry>
+      <entry key="limit"><bigint>2</bigint></entry>
+    </map>
+    <return><map><entry key="rows"><array/></entry><entry key="next"><null/></entry></map></return>
+  </request>
+  <stdout/>
+  <result><number>0</number></result>
+</transcript>
