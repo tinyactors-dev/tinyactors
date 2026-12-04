@@ -48,9 +48,15 @@ const STATUS = {
 const TA_RUN_IDLE = 0;
 const TA_RUN_EXHAUSTED = 3;
 const TA_RUN_FAULT = 4;
-// The driver's datamodel names; both are "ecmascript" on Node, so a host
-// holds only the one asked for (driver.md, "The chart language").
-const DATAMODELS = new Set(['native', 'quickjs']);
+// The driver's datamodel names (driver.md, "Datamodels"), each the Host's
+// option that picks it: "node", the runtime datamodel, and "quickjs". Both
+// are "ecmascript" on Node, so a host holds only the one asked for (driver.md,
+// "The chart language").
+const DATAMODELS = new Map([
+  ['node', 'native'],
+  ['quickjs', 'quickjs'],
+]);
+const REALMS = new Set(['shared', 'isolated']);
 // requests.md's methods a binding offers as typed methods (all but
 // actor.send, which is host.send), by their names in the message.
 const TYPED = new Map(
@@ -96,8 +102,11 @@ function datamodelOf(params) {
 // The Host options that pick the datamodel: quickjs's realm only for quickjs.
 function engine(params) {
   const datamodel = datamodelOf(params);
-  const options = { datamodel };
-  if (datamodel === 'quickjs' && params.realm !== undefined) options.quickjs = { realm: params.realm };
+  const options = { datamodel: DATAMODELS.get(datamodel) };
+  if (datamodel === 'quickjs' && params.realm !== undefined) {
+    if (!REALMS.has(params.realm)) throw new DriverError(-32602, 'range', 'params.realm', 'a realm is shared or isolated');
+    options.quickjs = { realm: params.realm };
+  }
   return options;
 }
 

@@ -187,7 +187,7 @@ class RunnerTest < Minitest::Test
 
   def test_the_language_is_the_datamodel_host_create_reports
     scenario('a', 'pass')
-    runner = Runner.new(FAKE, out: @out, datamodel: 'native', scenarios: File.join(@directory, 'scenarios'),
+    runner = Runner.new(FAKE, out: @out, datamodel: 'python', scenarios: File.join(@directory, 'scenarios'),
                               documents: File.join(@directory, 'converted'))
     assert runner.run(['scenarios']), @out.string
     assert_equal 'python', runner.language('scenarios')

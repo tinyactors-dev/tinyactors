@@ -13,7 +13,7 @@
 # Every vector file and every scenario is in some milestone: a new one gets
 # a line here in the change that adds it (test/milestones_test.rb checks it).
 # The datamodels are the binding's conform task's: it runs the set on its
-# native datamodel and on quickjs, and both must pass.
+# runtime datamodel and on quickjs, and both must pass.
 
 # M1, walking skeletons ("Gates"): every protocol vector (values.txt round
 # trips through the echo setup on each datamodel), the basics scenario, and

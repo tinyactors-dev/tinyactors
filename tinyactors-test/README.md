@@ -26,7 +26,7 @@ describes, and answers the outcome.
 
     mise run //tinyactors-test:run -- <command…>
     mise run //tinyactors-test:run -- <command…> --suite protocol --suite scenarios
-    mise run //tinyactors-test:run -- <command…> --datamodel native
+    mise run //tinyactors-test:run -- <command…> --datamodel python
     mise run //tinyactors-test:run -- <command…> --kind reference
     mise run //tinyactors-test:run -- <command…> --milestone M1
 
@@ -38,7 +38,7 @@ length-prefixed CBOR calls and replies in JSON-RPC 2.0's shape. Options:
 | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--milestone M1\|…\|M5`               | every case           | the set of one milestone of the bindings' plan ([`suites/milestones.txt`](suites/milestones.txt)): its vector files, scenarios and suites and those of the milestones before it; `--suite` narrows it |
 | `--suite protocol\|scenarios\|w3c`    | all three            | repeat it for several                                                                                                                                               |
-| `--datamodel quickjs\|native\|<name>` | `quickjs`            | the datamodel scenarios, W3C tests and `values.txt` run on; an implementation may offer others by name (`ta-conform`: `test`, core's tests' datamodel)              |
+| `--datamodel quickjs\|node\|browser\|python\|<name>` | `quickjs` | the datamodel scenarios, W3C tests and `values.txt` run on: quickjs, or the implementation's runtime datamodel; an implementation may offer others by name (`ta-conform`: `test`, core's tests' datamodel) |
 | `--realm shared\|isolated`            | the implementation's | quickjs only                                                                                                                                                        |
 | `--skip <file>`                       | none                 | W3C test ids with reasons (the format of `suites/w3c/skip.txt`) skipped besides that list: what a datamodel that implements less cannot pass; repeat it for several |
 | `--kind binding\|reference`          | `binding`            | the methods the command must offer ([docs/driver.md](docs/driver.md), "Kinds"): `ta-conform` is the reference, a binding's adapter a binding                                     |
@@ -46,7 +46,7 @@ length-prefixed CBOR calls and replies in JSON-RPC 2.0's shape. Options:
 
 The scenarios and the W3C suite are converted for the language of the
 datamodel under test: the name `host.create` answers for it
-([docs/driver.md](docs/driver.md), "Datamodels"), so a run on a native
+([docs/driver.md](docs/driver.md), "Datamodels"), so a run on a runtime
 datamodel runs charts only that datamodel takes.
 
 Each case prints `pass`, `fail` (with why: a diff for bytes, the outcome

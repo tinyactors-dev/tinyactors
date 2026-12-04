@@ -90,7 +90,7 @@ class Runner
   # The chart language of the datamodel under test: the name its vtable
   # gives (`datamodel` in host.create's result, docs/driver.md), which is
   # the datamodel a stylesheet writes ("ecmascript", "python"). The charts
-  # are converted for it, so a run that asks for a native datamodel gets
+  # are converted for it, so a run that asks for a runtime datamodel gets
   # charts only that datamodel runs. Nil, with the suite's case failed,
   # when host.create refuses or names a datamodel no stylesheet writes.
   def language(suite)
@@ -483,7 +483,7 @@ class Runner
 
   def with_datamodel(params)
     params['datamodel'] = @datamodel
-    params['realm'] = @realm if @realm
+    params['realm'] = @realm if @realm && @datamodel == 'quickjs'
     params
   end
 

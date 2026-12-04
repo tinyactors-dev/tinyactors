@@ -52,9 +52,9 @@ Every method names the core calls behind it; header references are to
 
 | Method | Params | Result | Core |
 |---|---|---|---|
-| `scenario.run` | `documents`: array of `{"name", "text"}`, SCXML; `steps` (below); `datamodel` (`"quickjs"` or `"native"`, default `"quickjs"`, or another name the implementation offers); `realm` (`"shared"` or `"isolated"`, quickjs only) | `outcome`: `"pass"`, `"fail"`, `"compile"` or `"timeout"` | a host of its own in the scenario environment (below): `ta_host_create`, then each step's calls, each followed by the loop until idle |
+| `scenario.run` | `documents`: array of `{"name", "text"}`, SCXML; `steps` (below); `datamodel` (`"quickjs"`, the default, or a runtime datamodel the implementation offers: `"node"`, `"browser"`, `"python"`); `realm` (`"shared"` or `"isolated"`, quickjs only) | `outcome`: `"pass"`, `"fail"`, `"compile"` or `"timeout"` | a host of its own in the scenario environment (below): `ta_host_create`, then each step's calls, each followed by the loop until idle |
 | `w3c.run` | `documents`: the test's start document first, then its dependencies: charts (`.scxml`) and the files a `src` reads (`.txt`); `datamodel`, `realm` | `outcome`, as `scenario.run` | one W3C IRP test in the W3C environment (below) |
-| `host.create` | `config` (bytes); `datamodel`, `realm` | `status`; `datamodel`: the vtable's `name` (`datamodel.h`); `error` (bytes) when refused | `ta_host_create` (`host.h`) with `environment->error` set; quickjs: `ta_datamodel_ecmascript_new` with `realm` (`datamodel_ecmascript.h`); native: the implementation's own vtable, or -32602 `range` when it has none |
+| `host.create` | `config` (bytes); `datamodel`, `realm` | `status`; `datamodel`: the vtable's `name` (`datamodel.h`); `error` (bytes) when refused | `ta_host_create` (`host.h`) with `environment->error` set; quickjs: `ta_datamodel_ecmascript_new` with `realm` (`datamodel_ecmascript.h`); a runtime datamodel: the implementation's own vtable, or -32602 `range` when it has none |
 | `host.free` | — | `{}` | `ta_host_free` |
 | `host.post` | `message` (bytes); `refuse` (bool) | `status`; when it is 0, `reply` (bytes): the `TA_HOST_EFFECT_REPLY`'s WIRE, left out when the post appended none (a message without an id), and `notifications`: array of bytes, the WIRE of each `TA_HOST_EFFECT_NOTIFICATION` the batch holds that no call answered yet, in order | `ta_host_post`, then `ta_host_effects`: the REPLY is the batch's last effect (`host.h`); its bytes and the notifications' are copied at once. Every successful post drains and acknowledges all pending batches; a refused post leaves pending effects untouched. With `refuse`, the host's allocator refuses every block during the call: `TA_ERROR_NO_MEMORY`, nothing applied and no REPLY |
 | `image.add` | `charts`: array of `{"name", "text"}` | `status`; `segment` | `ta_compile_charts`, `ta_compile_image` (`compile.h`), `ta_host_add_image` with the image's bytes (the host copies them; the compile result is freed once added) |
@@ -65,10 +65,15 @@ Every method names the core calls behind it; header references are to
 | `value.encode` | `expression` (text, ECMAScript) | `status`; `cbor` (bytes) | ECMAScript datamodels only: the expression's value, then `to_wire` (quickjs: `ta_datamodel_ecmascript_payload_eval`); an expression that throws is `TA_ERROR_EXECUTION`, another datamodel `TA_ERROR_UNSUPPORTED` |
 
 **Datamodels.** `datamodel` names one the implementation offers:
-`"quickjs"` (`ta_datamodel_ecmascript`), `"native"` (the binding's own),
-or another name it documents; `ta-conform` offers `"quickjs"` and
-`"test"` (core's tests' datamodel, `tinyactors-core/tests/support/datamodel_test.h`),
-and no native one. A name it does not offer answers -32602 `range`.
+`"quickjs"` (`ta_datamodel_ecmascript`, every implementation's), or the
+runtime datamodel it has, named for its runtime: `"node"` (Node.js and
+Bun), `"browser"` (`@tinyactors/wasm`), `"python"`. `ta-conform` offers
+`"quickjs"` and `"test"` (core's tests' datamodel,
+`tinyactors-core/tests/support/datamodel_test.h`), and no runtime one. A
+name an implementation does not offer answers -32602 `range`; there is no
+generic name for "the binding's own". `realm` is `"shared"` (the default)
+or `"isolated"`, read for quickjs only; another value answers -32602
+`range`.
 
 **The chart language** is the datamodel's own name, the vtable's `name`
 that `host.create` answers as `datamodel` (`"ecmascript"`, `"python"`).
@@ -76,11 +81,11 @@ Before the scenarios and the W3C suite, the runner creates a host on the
 datamodel under test, reads that name, frees the host, and converts the
 charts with the stylesheet that writes that datamodel (README.md,
 "Languages"); a name no stylesheet writes fails the suite. So the charts
-of a run on a native datamodel name it (`datamodel="python"`), and a host
-that holds quickjs beside it cannot run them on quickjs. Where the native
-datamodel is ECMAScript too (Node's), both are `"ecmascript"`: there the
-adapter's `host.create` puts only the datamodel asked for in the host's
-environment.
+of a run on a runtime datamodel name it (`datamodel="python"`), and a host
+that holds quickjs beside it cannot run them on quickjs. Where a runtime
+datamodel answers `"ecmascript"` too (Node's, until it is named
+`"node"`), the adapter's `host.create` puts only the datamodel asked for
+in the host's environment.
 
 ## Kinds
 

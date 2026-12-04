@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Run the suites against an implementation: run -- <command…> [--milestone M1|M2|…] [--suite protocol|scenarios|w3c]… [--datamodel quickjs|native|<name>] [--realm shared|isolated] [--kind binding|reference] [--skip <file>]… [--timeout <s>]"
+#MISE description="Run the suites against an implementation: run -- <command…> [--milestone M1|M2|…] [--suite protocol|scenarios|w3c]… [--datamodel quickjs|node|browser|python|<name>] [--realm shared|isolated] [--kind binding|reference] [--skip <file>]… [--timeout <s>]"
 # vim:ft=ruby
 
 # The command is every argument that is not one of the options below, or
@@ -28,7 +28,7 @@ OPTIONS = %w[--milestone --suite --datamodel --realm --kind --skip --timeout].fr
 def usage(message)
   abort "run: #{message}\nusage: mise run //tinyactors-test:run -- <command…> [--milestone M1|M2|…] " \
         '[--suite protocol|scenarios|w3c]… ' \
-        '[--datamodel quickjs|native|<name>] [--realm shared|isolated] [--kind binding|reference] [--skip <file>]… [--timeout <s>]'
+        '[--datamodel quickjs|node|browser|python|<name>] [--realm shared|isolated] [--kind binding|reference] [--skip <file>]… [--timeout <s>]'
 end
 
 arguments = ARGV.dup

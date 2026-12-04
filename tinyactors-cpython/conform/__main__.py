@@ -26,10 +26,25 @@ STATUS = {
     "TA_ERROR_FATAL": -8, "TA_ERROR_ABORTED": -9,
 }
 TA_RUN_IDLE, TA_RUN_FAULT, TA_RUN_EXHAUSTED = 0, 4, 3
-# The driver's datamodel names, and the vtable names a Host answers for them.
-DATAMODELS = {"native": "python", "quickjs": "ecmascript"}
+# The driver's datamodel names (driver.md, "Datamodels"), and the vtable
+# names a Host answers for them: "python", the runtime datamodel, and
+# "quickjs", in its default realm (the Host has no realm option; the driver's
+# realm is checked, then not used).
+DATAMODELS = {"python": "python", "quickjs": "ecmascript"}
+REALMS = {"shared", "isolated"}
 # The datamodels every host of the adapter registers: a case's charts name either.
 HOST_DATAMODELS = {"python": {}, "ecmascript": {}}
+
+
+def datamodel_of(params):
+    """The driver's datamodel a call names, refused with -32602 range when
+    the adapter offers none of that name or the realm is not one."""
+    datamodel = params.get("datamodel", "quickjs")
+    if datamodel not in DATAMODELS:
+        raise DriverError(-32602, "range", "params.datamodel", "no such datamodel")
+    if datamodel == "quickjs" and params.get("realm", "shared") not in REALMS:
+        raise DriverError(-32602, "range", "params.realm", "a realm is shared or isolated")
+    return datamodel
 TYPED = {"actor.state", "actor.context", "actor.list", "actor.get", "host.stats", "host.config",
          "trace.configure", "trace.watch", "trace.unwatch", "trace.end", "trace.spans.decode"}
 
@@ -144,9 +159,7 @@ class Adapter:
     def host_create(self, params):
         if self.host is not None:
             raise DriverError(-32002, "state", "", "a host already: call host.free first")
-        datamodel = params.get("datamodel", "quickjs")
-        if datamodel not in DATAMODELS:
-            raise DriverError(-32602, "range", "params.datamodel", "no such datamodel")
+        datamodel = datamodel_of(params)
         system, processors, config = host_arguments(tinyactors.decode(params["config"]))
         self.clock = tinyactors.SimulatedClock()
         self.sends = []
@@ -248,13 +261,11 @@ class Adapter:
     # ---- scenarios --------------------------------------------------------------
 
     def scenario_run(self, params):
-        if params.get("datamodel", "quickjs") not in DATAMODELS:
-            raise DriverError(-32602, "range", "params.datamodel", "no such datamodel")
+        datamodel_of(params)
         return {"outcome": Scenario(params["documents"]).run(params["steps"])}
 
     def w3c_run(self, params):
-        if params.get("datamodel", "quickjs") not in DATAMODELS:
-            raise DriverError(-32602, "range", "params.datamodel", "no such datamodel")
+        datamodel_of(params)
         return {"outcome": W3C(params["documents"]).run()}
 
 

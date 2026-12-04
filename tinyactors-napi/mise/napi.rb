@@ -40,11 +40,13 @@ module NodeAPI
   # The runtimes the package serves, each running the same addon.
   RUNTIMES = %w[node bun].freeze
   # What of that set `mise run test` runs now: the suites (`--suite`) and
-  # the datamodels (the differential run). M5 is the whole suite (it adds
-  # no case to M4): every protocol vector, every scenario and the W3C
-  # suite, on both datamodels, native and quickjs, and all of it passes
-  # under node and bun (docs/plan.xml, p2-w3c).
-  GATE = { suites: %w[protocol scenarios w3c], datamodels: %w[native quickjs] }.freeze
+  # the datamodels (the differential run), by the driver's names
+  # (tinyactors-test/docs/driver.md, "Datamodels"): "node", the runtime
+  # datamodel, and "quickjs". M5 is the whole suite (it adds no case to
+  # M4): every protocol vector, every scenario and the W3C suite, on both
+  # datamodels, and all of it passes under node and bun (docs/plan.xml,
+  # p2-w3c).
+  GATE = { suites: %w[protocol scenarios w3c], datamodels: %w[node quickjs] }.freeze
   # The datamodels `mise run conform` runs the suite on: both, unless
   # TA_NAPI_DATAMODELS names some (the test task's gate does).
   DATAMODELS = %w[native quickjs].freeze

@@ -5,7 +5,7 @@
 #
 # - host.create: status 0 for a config that is a map with "systemID", else
 #   -3 with an error naming systemID; its `datamodel` is "ecmascript" for
-#   quickjs, "python" for native, and the name asked for otherwise;
+#   quickjs, and the name asked for otherwise ("python" for python);
 #   host.free: {}.
 # - host.post: "echo" replies its params as the result, "wrong" replies
 #   {"n": 2}, "big" replies 300 bytes (with refuse: TA_ERROR_NO_MEMORY),
@@ -89,7 +89,7 @@ def answer(method, params)
     config = CBOR.load(params['config'].data)
     if config.is_a?(Hash) && config.key?('systemID')
       name = params['datamodel'] || 'quickjs'
-      { 'status' => 0, 'datamodel' => { 'quickjs' => 'ecmascript', 'native' => 'python' }.fetch(name, name) }
+      { 'status' => 0, 'datamodel' => { 'quickjs' => 'ecmascript' }.fetch(name, name) }
     else
       { 'status' => -3,
         'error' => CBOR::Bytes.new(CBOR.encode({ 'error' => error(-32_602, 'missing', 'systemID is missing', 'systemID') })) }

@@ -1,8 +1,9 @@
 /* ta-conform's datamodels (driver.md, the `datamodel` and `realm` params):
  * "quickjs" is ta_datamodel_ecmascript in the realm asked for, the default;
  * "test" is core's tests' datamodel (tests/support/datamodel_test.h), which
- * core's W3C check runs on too. ta-conform has no "native" datamodel of its
- * own: a call naming it, or any other, answers -32602 range. */
+ * core's W3C check runs on too. ta-conform has no runtime datamodel
+ * ("node", "browser", "python"): a call naming one, or any other name,
+ * answers -32602 range, as does a realm other than shared or isolated. */
 #include "conform.h"
 
 #include <stdio.h>
@@ -36,7 +37,7 @@ int conform_datamodel_open(conform_datamodel *datamodel, conform_call *call) {
     if (!conform_text(call, "datamodel", &name) || !conform_text(call, "realm", &realm)) return 0;
     if (!view_is(name, "quickjs") && !view_is(name, "test")) {
         conform_fail(call, &(conform_failure){CONFORM_INVALID_PARAMS, "range", "params.datamodel"},
-                     "ta-conform offers the datamodels quickjs and test, no native one");
+                     "ta-conform offers the datamodels quickjs and test, no runtime one");
         return 0;
     }
     if (view_is(name, "quickjs") && !view_is(realm, "shared") && !view_is(realm, "isolated")) {
