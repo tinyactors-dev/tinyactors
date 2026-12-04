@@ -178,7 +178,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_HERITAGE, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_SUPER_KEY, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_HERITAGE, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_SUPER_KEY, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_OPTIONAL_CHAIN, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -225,6 +225,7 @@ typedef struct {
     uint32_t shape_field; /* Token immediately after an annotated parameter and dot. */
     const ta_token *shape;
     const ta_tinyscript_record_layout *host_layout;
+    uint32_t reference_call; /* One-based opening parenthesis of a delayed method call. */
 } ta_expression;
 
 static ta_token ta_peek(const ta_reader *reader)
@@ -1525,21 +1526,29 @@ static ta_emission_mark ta_mark_emission(const ta_body *body)
     return mark;
 }
 
+/* Keep the tagged value in a reusable local while testing both nullish
+ * tags. A taken arm restores it before any guest expressions can run. */
+static bool ta_nullish_condition(ta_reader *reader, ta_body *body, uint32_t *saved)
+{
+    *saved = ta_scratch_slot(body, TA_DYNAMIC);
+    if (*saved == UINT32_MAX) return ta_error(reader, "nullish check exceeds local limit");
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, *saved);
+    ta_write_byte(&body->writer, TA_OP_I64_CONST);
+    ta_write_signed64(&body->writer, ta_tag_prefix(TA_VOID));
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, *saved);
+    ta_write_byte(&body->writer, TA_OP_I64_CONST);
+    ta_write_signed64(&body->writer, ta_tag_prefix(TA_NULL));
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+    ta_write_byte(&body->writer, TA_OP_I32_OR);
+    return true;
+}
+
 static bool ta_start_nullish(ta_reader *reader, ta_body *body, ta_operator *operator)
 {
     if (operator->value_type == TA_DYNAMIC) {
         operator->code_start = body->writer.output->length;
-        operator->saved_slot = ta_scratch_slot(body, TA_DYNAMIC);
-        if (operator->saved_slot == UINT32_MAX) return ta_error(reader, "expression exceeds local limit");
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, operator->saved_slot);
-        ta_write_byte(&body->writer, TA_OP_I64_CONST);
-        ta_write_signed64(&body->writer, ta_tag_prefix(TA_VOID));
-        ta_write_byte(&body->writer, TA_OP_I64_EQ);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, operator->saved_slot);
-        ta_write_byte(&body->writer, TA_OP_I64_CONST);
-        ta_write_signed64(&body->writer, ta_tag_prefix(TA_NULL));
-        ta_write_byte(&body->writer, TA_OP_I64_EQ);
-        ta_write_byte(&body->writer, TA_OP_I32_OR);
+        if (!ta_nullish_condition(reader, body, &operator->saved_slot)) return false;
         ta_write_byte(&body->writer, TA_OP_IF);
         ta_write_byte(&body->writer, TA_I64);
         operator->branch_end = body->writer.output->length;
@@ -3058,7 +3067,10 @@ static bool ta_initialize_fields(ta_reader *r, ta_body *body, const ta_class_fie
  * consumes it, so only the last member of the delete operand is removed. */
 static ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uint32_t count, uint32_t after)
 {
-    while (count && expr->operators[count - 1].kind == TA_GROUP) {
+    while (count) {
+        uint8_t kind = expr->operators[count - 1].kind;
+        if (kind == TA_OPTIONAL_CHAIN) { --count; continue; }
+        if (kind != TA_GROUP) break;
         if (after >= reader->source->count || !ta_is(reader->source->tokens[after], ")")) return NULL;
         --count;
         ++after;
@@ -3074,6 +3086,26 @@ static ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *ex
 
 /* Modules are strict. Scripts and their nested functions inherit a strict
  * directive from any enclosing body, including a Script containing arrows. */
+/* Grouping ends a short-circuit chain but preserves a property Reference
+ * for a subsequent call. Keep its evaluated receiver until that opening
+ * parenthesis, including an optional call after a getter. */
+static uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uint32_t count, uint32_t after)
+{
+    bool grouped = false;
+    while (count) {
+        uint8_t kind = expr->operators[count - 1].kind;
+        if (kind == TA_OPTIONAL_CHAIN) { --count; continue; }
+        if (kind != TA_GROUP || after >= reader->source->count || !ta_is(reader->source->tokens[after], ")")) break;
+        --count;
+        ++after;
+        grouped = true;
+    }
+    if (count && expr->operators[count - 1].kind == TA_NEW_TARGET) return 0;
+    bool optional = after < reader->source->count && ta_is(reader->source->tokens[after], "?.");
+    if (optional) ++after;
+    return (grouped || optional) && after < reader->source->count && ta_is(reader->source->tokens[after], "(") ? after + 1 : 0;
+}
+
 static bool ta_strict_delete(const ta_reader *reader, const ta_body *body)
 {
     const ta_program *p = body->program;
@@ -3137,6 +3169,16 @@ static bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr)
         return true;
     }
     if (!ta_super_reflect(r, body, false, false)) return false;
+    uint32_t delayed = ta_delayed_call(r, expr, expr->count, r->position);
+    if (delayed) {
+        if (!ta_argument_locals(r, body, 1)) return false;
+        ta_get_binding(body, self);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[0]);
+        expr->reference_call = delayed;
+        expr->types[expr->depth++] = TA_DYNAMIC;
+        expr->wants_operand = false;
+        return true;
+    }
     if (after < r->source->count && ta_is(r->source->tokens[after], "(")) {
         expr->count -= groups;
         r->position = after + 1;
@@ -3178,8 +3220,13 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     bool identifier = token.identifier || ta_is(token, "undefined") || ta_is(token, "NaN") || ta_is(token, "Infinity");
     /* Some builtin members have direct value lowerings. Deletion requires
      * the property reference on the live global object instead. */
-    if (reader->position + 2 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], ".") &&
-        ta_delete_subject(reader, expression, expression->count, reader->position + 3) &&
+    bool property_global = reader->position + 2 < reader->source->count &&
+        ta_is(reader->source->tokens[reader->position + 1], ".") &&
+        (ta_delete_subject(reader, expression, expression->count, reader->position + 3) ||
+         ta_delayed_call(reader, expression, expression->count, reader->position + 3));
+    bool optional_global = reader->position + 1 < reader->source->count &&
+        ta_is(reader->source->tokens[reader->position + 1], "?.");
+    if ((property_global || optional_global) &&
         token.identifier && !ta_local(body, token.text) &&
         !ta_module_name(body->program, reader->source_index, token.text) &&
         ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
@@ -3232,7 +3279,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             ta_binding *binding = ta_resolve_value(reader, body, prefix ? next.text : token.text, &location);
             if (prefix && reader->position + 2 < reader->source->count) {
                 ta_token tail = reader->source->tokens[reader->position + 2];
-                if (ta_is(tail, ".") || ta_is(tail, "[") || ta_is(tail, "("))
+                if (ta_is(tail, ".") || ta_is(tail, "[") || ta_is(tail, "(") || ta_is(tail, "?."))
                     return ta_error(reader, "member update is unsupported");
             }
             uint8_t opcode = ta_is(prefix ? token : next, "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB;
@@ -4545,7 +4592,10 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
         uint8_t opcode = 0;
         bool assignment = ta_assignment_opcode(follow, &opcode);
         ta_operator *deletion = ta_delete_subject(reader, expr, expr->count - 1, reader->position + 1);
-        bool indexed = !deletion && !call && !opcode && marker.value_type == TA_ARRAY && key == TA_NUMBER;
+        uint32_t delayed = ta_delayed_call(reader, expr, expr->count - 1, reader->position + 1);
+        if (assignment && expr->count > 1 && expr->operators[expr->count - 2].kind == TA_OPTIONAL_CHAIN)
+            return ta_error(reader, "optional chain is not an assignment target");
+        bool indexed = !deletion && !delayed && !call && !opcode && marker.value_type == TA_ARRAY && key == TA_NUMBER;
         if (!indexed) {
             size_t previous = body->writer.output->length;
             if (!ta_box_prior_arm(body, marker.code_start, marker.value_type)) return ta_error(reader, "property access exceeds workspace");
@@ -4555,6 +4605,14 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
                 if (!ta_duplicate_receiver(reader, body) || !ta_insert_conversion(body, insert, end)) return false;
             }
             ta_box_value(body, key);
+        }
+        if (delayed) {
+            uint32_t saved = ta_scratch_slot(body, TA_DYNAMIC);
+            if (saved == UINT32_MAX || !ta_argument_locals(reader, body, 1)) return ta_error(reader, "method call exceeds local limit");
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, saved);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, body->argument_slots[0]);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, saved);
+            expr->reference_call = delayed;
         }
         if (call) {
             ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
@@ -5005,6 +5063,46 @@ static bool ta_begin_construct(ta_reader *reader, ta_body *body, ta_expression *
     return true;
 }
 
+static bool ta_begin_optional(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    if (!expr->depth || expr->wants_operand) return ta_error(reader, "optional chain requires a receiver");
+    if (expr->count + 1 >= TA_MAX_LOCALS) return ta_error(reader, "optional chain exceeds expression workspace");
+    uint32_t base = expr->depth - 1, saved;
+    ta_box_value(body, expr->types[base]);
+    if (!ta_nullish_condition(reader, body, &saved)) return false;
+    ta_write_byte(&body->writer, TA_OP_I32_EQZ);
+    ta_write_byte(&body->writer, TA_OP_IF);
+    ta_operator guard = {.kind = TA_OPTIONAL_CHAIN, .base = base, .code_start = body->writer.output->length};
+    ta_write_byte(&body->writer, TA_I64);
+    ++body->labels;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, saved);
+    expr->types[base] = TA_DYNAMIC;
+    expr->operators[expr->count++] = guard;
+    return true;
+}
+
+static bool ta_finish_optional(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    ta_operator guard = expr->operators[--expr->count];
+    if (expr->depth != guard.base + 1 || expr->wants_operand || body->writer.failed)
+        return ta_error(reader, "incomplete optional chain or exhausted code workspace");
+    ta_operator *subject = ta_delete_subject(reader, expr, expr->count, reader->position);
+    bool removed = subject && subject->function;
+    if (removed) body->writer.output->data[guard.code_start] = TA_BOOLEAN;
+    else ta_box_value(body, expr->types[guard.base]);
+    ta_write_byte(&body->writer, TA_OP_ELSE);
+    if (body->argument_slot_count) {
+        ta_box_value(body, TA_VOID);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[0]);
+    }
+    if (removed) ta_integer(&body->writer, 1);
+    else ta_box_value(body, TA_VOID);
+    ta_write_byte(&body->writer, TA_OP_END);
+    --body->labels;
+    expr->types[guard.base] = removed ? TA_BOOLEAN : TA_DYNAMIC;
+    return true;
+}
+
 static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 {
     ta_expression expression = {.wants_operand = true};
@@ -5015,6 +5113,21 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         }
         ta_token token = ta_peek(reader);
         bool new_target = !expression.wants_operand && ta_pending_construct(&expression);
+        bool optional_name = false;
+        if (ta_is(token, "?.")) {
+            if (new_target) { ta_error(reader, "cannot use an optional chain as a constructor"); return 0; }
+            if (!ta_begin_optional(reader, body, &expression)) return 0;
+            ++reader->position;
+            token = ta_peek(reader);
+            if (!ta_is(token, "[") && !ta_is(token, "(")) {
+                if (token.kind != TA_WORD) { ta_error(reader, "expected optional property or call"); return 0; }
+                optional_name = true;
+            }
+        } else if (expression.count && expression.operators[expression.count - 1].kind == TA_OPTIONAL_CHAIN &&
+                   !ta_is(token, ".") && !ta_is(token, "[") && !ta_is(token, "(")) {
+            if (!ta_finish_optional(reader, body, &expression)) return 0;
+            continue;
+        }
         if (new_target && !ta_is(token, ".") && !ta_is(token, "[")) {
             if (!ta_begin_construct(reader, body, &expression, ta_is(token, "("))) return 0;
             continue;
@@ -5147,10 +5260,21 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else if (ta_take(reader, "(")) {
             uint8_t callee = expression.types[--expression.depth];
             ta_box_value(body, callee);
+            bool method = expression.reference_call == reader->position;
+            if (method) {
+                uint32_t saved = ta_scratch_slot(body, TA_DYNAMIC);
+                if (saved == UINT32_MAX) { ta_error(reader, "method call exceeds local limit"); return 0; }
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, saved);
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[0]);
+                ta_box_value(body, TA_VOID);
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[0]);
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, saved);
+                expression.reference_call = 0;
+            }
             expression.operators[expression.count++] = (ta_operator){.kind = TA_METHOD_CALL, .base = expression.depth,
-                .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC, .bare_call = true};
+                .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC, .bare_call = !method};
             expression.wants_operand = true;
-        } else if (ta_take(reader, ".")) {
+        } else if (optional_name || ta_take(reader, ".")) {
             uint8_t receiver = expression.depth ? expression.types[expression.depth - 1] : 0;
             ta_operator *deletion = ta_delete_subject(reader, &expression, expression.count, reader->position + 1);
             if (deletion) {
@@ -5162,6 +5286,18 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 deletion->function = 1;
                 ++reader->position;
                 expression.types[expression.depth - 1] = TA_BOOLEAN;
+                continue;
+            }
+            uint32_t delayed = ta_delayed_call(reader, &expression, expression.count, reader->position + 1);
+            if (delayed) {
+                if (!ta_argument_locals(reader, body, 1)) return 0;
+                ta_box_value(body, receiver);
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, body->argument_slots[0]);
+                if (!ta_emit_string(reader, body, ta_peek(reader))) return 0;
+                ta_call_intrinsic(body, TA_INTRINSIC_VALUE_READ_FIELD);
+                ++reader->position;
+                expression.types[expression.depth - 1] = TA_DYNAMIC;
+                expression.reference_call = delayed;
                 continue;
             }
             if (!new_target && (receiver == TA_ARRAY || receiver == TA_DYNAMIC) && reader->position + 1 < reader->source->count &&
@@ -5188,6 +5324,10 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool next_call = !new_target && ta_is(follow, "(");
             uint8_t opcode = 0;
             bool assignment = ta_assignment_opcode(follow, &opcode);
+            if (assignment && expression.count && expression.operators[expression.count - 1].kind == TA_OPTIONAL_CHAIN) {
+                ta_error(reader, "optional chain is not an assignment target");
+                return 0;
+            }
             if (receiver == TA_STRING && next_call) {
                 unsigned method = 0;
                 for (unsigned i = 0; i < sizeof ta_builtin_members / sizeof ta_builtin_members[0]; ++i) {
@@ -5379,6 +5519,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             ++reader->position;
         }
     }
+    while (expression.count && expression.operators[expression.count - 1].kind == TA_OPTIONAL_CHAIN)
+        if (!ta_finish_optional(reader, body, &expression)) return 0;
     while (!expression.wants_operand && ta_pending_construct(&expression))
         if (!ta_begin_construct(reader, body, &expression, false)) return 0;
     if (expression.wants_operand || !ta_flush(reader, body, &expression) ||

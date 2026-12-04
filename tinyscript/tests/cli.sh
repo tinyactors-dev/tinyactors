@@ -323,6 +323,11 @@ for js in 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
     grep -q trap "$scratch/primitive-error"
 done
+test "$("$binary" run tests/optional-chaining.ts)" = 0
+for js in 'v?.x = 1' 'v?.x.y += 1' 'v?.[0] = 2' 'v?.x++' '++v?.x' 'new v?.x()'; do
+    printf 'export function main(){let v={x:1}; %s; return 0;}\n' "$js" > "$scratch/invalid-chain.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-chain.js" > "$scratch/chain-error" 2>&1; then exit 1; fi
+done
 test "$("$binary" run tests/exponentiation.js)" = 0
 for ext in js ts; do
     for expr in '-2 ** 2' '+1 ** 2' '2 ** -3 ** 1' '!true ** 2' 'typeof 2 ** 3'; do
