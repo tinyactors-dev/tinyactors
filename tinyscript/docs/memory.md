@@ -429,6 +429,25 @@ Callgrind: every workload unchanged but dispatch, +100,000 instructions
 (+0.29 %, one load per return-table lookup, which now reaches the
 function through the module's pointer to its table).
 
+## 2026-12-04: one log buffer per thread
+
+The SCXML adapter kept a 4 KiB buffer in every session for the text of
+a `<log>`. A datamodel's output lives only until its next call, so one
+buffer per thread serves every session. Same machine and method; 10,000
+sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|
+| counter | 5,986 (10,082) | 5,986 (10,082) | 5,984 (10,080) | 2,652 | 3,040 | 648 | 1,015 |
+| policy | 6,002 (10,098) | 6,050 (10,146) | 6,000 (10,096) | 2,944 | 3,518 | 1,048 | 1,590 |
+| user | 5,983 (10,079) | 5,983 (10,079) | 5,984 (10,080) | 3,724 | 4,708 | 835 | 1,202 |
+| job | 9,540 (13,650) | 9,540 (13,650) | 8,227 (12,322) | 6,680 | 7,008 | 2,468 | 2,468 |
+
+In parentheses, the previous section's. What remains of the counter's
+6 KB is the realm's workspace (5,872 B reserved: the session record and
+its header, 1,776 B, and 4,096 B of heap blocks). The engine and the
+interpreter are unchanged, so Callgrind's workloads are too.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

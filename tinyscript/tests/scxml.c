@@ -49,7 +49,6 @@ typedef struct {
     ta_tinyscript_invocation *realm;
     uint8_t *membership;
     uint32_t loops;
-    char log[4096];
 } chart_instance;
 
 typedef struct {
@@ -81,6 +80,7 @@ static ta_tinyscript_allocator heaps(void) {
 typedef struct {
     ta_tinyscript_executor *executor;
     ta_tinyscript_buffer memory, scratch;
+    char log[4096]; /* A <log>'s text: a datamodel's output lives until its next call. */
 } thread_runtime;
 
 static thread_runtime *runtime(void) {
@@ -779,7 +779,9 @@ static ta_status bind_event(const ta_datamodel_call *call, const ta_event_view *
 
 static ta_status log_text(const ta_datamodel_call *call, ta_expression expr, ta_string_view *out) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
-    uint8_t units[sizeof instance->log * 2];
+    thread_runtime *shared = runtime();
+    if (!shared) return TA_ERROR_EXECUTION;
+    uint8_t units[sizeof shared->log * 2];
     ta_tinyscript_buffer storage = {units, sizeof units, 0};
     ta_tinyscript_value result;
     if (evaluate(call, expr, 0) != TA_OK) return TA_ERROR_EXECUTION;
@@ -789,10 +791,10 @@ static ta_status log_text(const ta_datamodel_call *call, ta_expression expr, ta_
     if (ta_tinyscript_read_result(instance->realm, &storage, &result) != TA_TINYSCRIPT_OK ||
         result.kind != TA_TINYSCRIPT_STRING_VALUE)
         return TA_ERROR_EXECUTION;
-    ta_tinyscript_buffer utf8 = {(uint8_t *)instance->log, sizeof instance->log, 0};
+    ta_tinyscript_buffer utf8 = {(uint8_t *)shared->log, sizeof shared->log, 0};
     if (ta_tinyscript_encode_utf8(result.bytes, &utf8) != TA_TINYSCRIPT_OK)
         return TA_ERROR_EXECUTION;
-    *out = (ta_string_view){instance->log, (uint32_t)utf8.length};
+    *out = (ta_string_view){shared->log, (uint32_t)utf8.length};
     return TA_OK;
 }
 
