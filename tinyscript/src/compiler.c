@@ -1622,6 +1622,30 @@ static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *ex
 
 static bool ta_emit_string(ta_reader *, ta_body *, ta_token);
 
+static void ta_emit_box_object(ta_body *body, uint8_t input, uint8_t mode)
+{
+    if (!input && mode == TA_BOX_NEW_NUMBER) {
+        ta_number_constant(&body->writer, 0);
+        input = TA_NUMBER;
+    }
+    ta_box_value(body, input ? input : TA_VOID);
+    ta_integer(&body->writer, mode);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_BOX);
+}
+
+static bool ta_object_conversion(ta_reader *reader, ta_body *body, ta_expression *expr, uint8_t mode)
+{
+    if (ta_take(reader, "(")) {
+        expr->operators[expr->count++] = (ta_operator){.kind = TA_CONVERSION_CALL, .base = expr->depth,
+            .function = TA_DYNAMIC, .opcode = mode};
+    } else {
+        ta_emit_box_object(body, 0, mode);
+        expr->types[expr->depth++] = TA_DYNAMIC;
+        expr->wants_operand = false;
+    }
+    return true;
+}
+
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
@@ -1651,6 +1675,7 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
     }
     bool reflect = ta_take(reader, "Reflect");
     if (reflect || ta_take(reader, "Object")) {
+        if (!reflect && ta_is(ta_peek(reader), "(")) return ta_object_conversion(reader, body, expression, TA_BOX_TO_OBJECT);
         if (!ta_expect(reader, ".")) return false;
         if (!reflect && ta_take(reader, "prototype")) {
             ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_ROOT);
@@ -2447,6 +2472,13 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         return ta_array_factory(reader, body, expression);
     if (ta_take(reader, "new")) {
         ta_token name = ta_peek(reader);
+        if ((ta_is(name, "Number") || ta_is(name, "BigInt") || ta_is(name, "Object")) && !ta_local(body, name.text) &&
+            ta_callable(body->program, reader->source_index, name.text) == UINT32_MAX) {
+            ++reader->position;
+            uint8_t mode = ta_is(name, "Number") ? TA_BOX_NEW_NUMBER :
+                           ta_is(name, "BigInt") ? TA_BOX_NEW_BIGINT : TA_BOX_TO_OBJECT;
+            return ta_object_conversion(reader, body, expression, mode);
+        }
         if (ta_is(name, "WeakRef") && !ta_local(body, name.text) &&
             ta_callable(body->program, reader->source_index, name.text) == UINT32_MAX) {
             ++reader->position;
@@ -2923,7 +2955,9 @@ static bool ta_convert_value(ta_reader *reader, ta_body *body, const ta_operator
 {
     uint8_t input = call->value_type;
     ta_writer *writer = &body->writer;
-    if (call->function == TA_SYMBOL) {
+    if (call->function == TA_DYNAMIC) {
+        ta_emit_box_object(body, input, call->opcode);
+    } else if (call->function == TA_SYMBOL) {
         ta_box_value(body, input == 0 ? TA_VOID : input);
         ta_call_intrinsic(body, call->opcode);
     } else if (call->function == TA_STRING) {
