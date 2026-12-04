@@ -2,14 +2,14 @@
  * and their instructions. */
 #include "builtin.h"
 
-static bool ta_can_be_held_weakly(ta_tinyscript_invocation *state, const ta_key *key)
+static bool ta_can_be_held_weakly(ta_tinyscript_executor *state, const ta_key *key)
 {
     if (ta_object_type(key->type)) return true;
     ta_symbol symbol;
     return key->type == TA_SYMBOL && ta_read_symbol(state, key->value, &symbol) && !symbol.registered;
 }
 
-bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, ta_binary64 element)
+bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta_binary64 element)
 {
     ta_map_pair pair = {0};
     if (table->mapped) {
@@ -64,7 +64,7 @@ static bool ta_array_index_in_span(const ta_key *key, uint32_t first, uint32_t l
 
 /* Index data can be sparse at every level. Count and collect only inherited
  * indices in the uncovered range so billion-hole arrays stay cheap. */
-static size_t ta_inherited_array_indices(const ta_tinyscript_invocation *state, const ta_array *array,
+static size_t ta_inherited_array_indices(const ta_tinyscript_executor *state, const ta_array *array,
                                          uint32_t first, uint32_t *indices)
 {
     size_t count = 0;
@@ -101,7 +101,7 @@ static size_t ta_inherited_array_indices(const ta_tinyscript_invocation *state, 
 
 /* Array iteration visits numeric positions in ascending order. An entire
  * gap contributes one undefined Set key (or fails as a Map entry). */
-static bool ta_array_into_table(ta_tinyscript_invocation *state, ta_ordered_table *table, const ta_array *array)
+static bool ta_array_into_table(ta_tinyscript_executor *state, ta_ordered_table *table, const ta_array *array)
 {
     const ta_ordered_table *elements = &array->elements;
     ta_binary64 hole = {.bits = ta_tag_prefix(TA_VOID)};
@@ -150,7 +150,7 @@ static bool ta_array_into_table(ta_tinyscript_invocation *state, ta_ordered_tabl
     return ok;
 }
 
-bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_construct_table(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     ta_ordered_table *set = ta_allocate(ta_heap_arena(state), sizeof *set, _Alignof(ta_ordered_table));
     if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -180,7 +180,7 @@ bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic)
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set});
 }
 
-bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kind, double scalar)
+bool ta_identity_valid(const ta_tinyscript_executor *state, uint8_t kind, double scalar)
 {
     switch (kind) {
         case TA_SYMBOL: return ta_read_symbol(state, scalar, &(ta_symbol){0});
@@ -194,7 +194,7 @@ bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kind, doub
     }
 }
 
-bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_SET_NEW || intrinsic == TA_INTRINSIC_SET_FROM_SET || intrinsic == TA_INTRINSIC_SET_FROM_STRING)
         return ta_construct_table(state, intrinsic);
@@ -226,7 +226,7 @@ bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
     }
 }
 
-bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_map_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP)
         return ta_construct_table(state, intrinsic);
@@ -261,7 +261,7 @@ bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
 
 /* Construction and successful dereference keep the target alive until the
  * embedder ends the JS job. Holding a target adds no heap allocation. */
-bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_weak_ref_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     bool make = intrinsic == TA_INTRINSIC_WEAK_REF_NEW;
     ta_binary64 target;
@@ -280,7 +280,7 @@ bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic
         ta_push_slot(state, target);
 }
 
-bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_weak_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_WEAK_MAP_NEW || intrinsic == TA_INTRINSIC_WEAK_SET_NEW) return ta_construct_table(state, intrinsic);
     bool map = intrinsic <= TA_INTRINSIC_WEAK_MAP_DELETE || intrinsic == TA_INTRINSIC_WEAK_MAP_CONSUME;
@@ -314,7 +314,7 @@ bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
 
 /* Dynamic calls and compiled member calls use the same table operations.
  * Check the JavaScript receiver brand before consuming any handle. */
-bool ta_invoke_collection_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
+bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
                                         ta_binary64 first, ta_binary64 second)
 {
     uint8_t owner = ta_native_methods[id].owner;

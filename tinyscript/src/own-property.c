@@ -7,7 +7,7 @@ static ta_map_pair ta_fixed_property(int32_t name, uint64_t value)
     return (ta_map_pair){.key = {.type = TA_STRING, .value = name, .hidden = name == TA_FIELD_LENGTH || name == TA_FIELD_NAME}, .value = value};
 }
 
-bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_own_source *source)
+bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_own_source *source)
 {
     if (!ta_function_properties(state, &receiver)) return false;
     uint8_t kind = ta_tag_kind(receiver.bits);
@@ -80,7 +80,7 @@ ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
 /* With data descriptors the reads have no effects. Copy storage directly;
  * the receiver's own-key enumeration supplies index/string/symbol order.
  * This avoids a temporary key vector, including for sparse arrays. */
-bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary64 source)
+bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source)
 {
     if (!state->hot.has_guest_accessors) return false;
     uint8_t kind = ta_tag_kind(source.bits);
@@ -94,9 +94,9 @@ bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary64 sour
 }
 
 typedef struct { uint32_t handle; ta_binary64 result; } ta_property_output;
-static bool ta_begin_own_visits(ta_tinyscript_invocation *, ta_binary64, uint32_t, ta_property_output);
+static bool ta_begin_own_visits(ta_tinyscript_executor *, ta_binary64, uint32_t, ta_property_output);
 
-bool ta_object_spread(ta_tinyscript_invocation *state)
+bool ta_object_spread(ta_tinyscript_executor *state)
 {
     ta_binary64 value = state->hot.values[--state->hot.value_count];
     const ta_record *target = ta_record_at(state, state->hot.values[state->hot.value_count - 1].number);
@@ -134,7 +134,7 @@ unsigned ta_own_group(const ta_key *key, uint32_t op)
 /* Data properties have no read effects. Visit only present indices, even
  * when a sparse input has a length of several billion. An array-like
  * record may inherit indices, in which case the nearest owner wins. */
-bool ta_concat_item(ta_tinyscript_invocation *state)
+bool ta_concat_item(ta_tinyscript_executor *state)
 {
     ta_binary64 item = state->hot.values[--state->hot.value_count];
     double destination = ta_pop(state);
@@ -210,7 +210,7 @@ static void ta_sift_own_slots(uint64_t *slots, uint32_t count, uint32_t root)
     slots[root] = value;
 }
 
-bool ta_order_properties(ta_tinyscript_invocation *state, const ta_own_source *source, uint32_t op,
+bool ta_order_properties(ta_tinyscript_executor *state, const ta_own_source *source, uint32_t op,
                                 ta_property_order *order)
 {
     uint32_t counts[4] = {0}, limit = source->named + source->slots;
@@ -263,7 +263,7 @@ ta_map_pair ta_ordered_own_slot(const ta_own_source *source, const ta_property_o
     return ta_own_slot(source, i < order->consecutive ? i + source->named : (uint32_t)order->slots[i]);
 }
 
-bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op)
+bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
 {
     ta_binary64 receiver = state->hot.values[--state->hot.value_count];
     ta_own_source source = {0};
@@ -298,7 +298,7 @@ bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op)
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
 }
 
-bool ta_start_own_driver(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t destination, uint32_t keys, uint32_t op)
+bool ta_start_own_driver(ta_tinyscript_executor *state, ta_binary64 source, uint32_t destination, uint32_t keys, uint32_t op)
 {
     if (!state->module->own_value_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     return ta_push_slot(state, source) && ta_push(state, destination) && ta_push(state, keys) && ta_push(state, op) &&
@@ -306,7 +306,7 @@ bool ta_start_own_driver(ta_tinyscript_invocation *state, ta_binary64 source, ui
          ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 
-bool ta_visit_source_keys(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, uint32_t destination)
+bool ta_visit_source_keys(ta_tinyscript_executor *state, ta_binary64 source, uint32_t op, uint32_t destination)
 {
     bool symbols = op == TA_INTRINSIC_OBJECT_SPREAD || op == TA_VISIT_DEFINE || op == TA_VISIT_ASSIGN_KEYS;
     if (!ta_push_slot(state, source) || !ta_enumerate(state, symbols && ta_object_type(ta_tag_kind(source.bits)) ?
@@ -316,13 +316,13 @@ bool ta_visit_source_keys(ta_tinyscript_invocation *state, ta_binary64 source, u
 
 /* The caller's result stays below the void driver frame, already in its
  * required representation. A thrown getter unwinds it with the original call. */
-static bool ta_begin_own_visits(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, ta_property_output output)
+static bool ta_begin_own_visits(ta_tinyscript_executor *state, ta_binary64 source, uint32_t op, ta_property_output output)
 {
     if (!ta_push_slot(state, output.result)) return false;
     return ta_visit_source_keys(state, source, op, output.handle);
 }
 
-bool ta_begin_values(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, bool tagged, bool truth)
+bool ta_begin_values(ta_tinyscript_executor *state, ta_binary64 source, uint32_t op, bool tagged, bool truth)
 {
     if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
     uint32_t id = (uint32_t)ta_pop(state);
@@ -332,7 +332,7 @@ bool ta_begin_values(ta_tinyscript_invocation *state, ta_binary64 source, uint32
 
 /* Staging lives in one private dense array. Row zero roots the target;
  * each following row retains the key, mask and every normalized field. */
-bool ta_begin_definitions(ta_tinyscript_invocation *state, ta_binary64 target, ta_binary64 descriptors, ta_binary64 result)
+bool ta_begin_definitions(ta_tinyscript_executor *state, ta_binary64 target, ta_binary64 descriptors, ta_binary64 result)
 {
     if (!ta_object_type(ta_tag_kind(target.bits)))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Property target must be an object");
@@ -345,7 +345,7 @@ bool ta_begin_definitions(ta_tinyscript_invocation *state, ta_binary64 target, t
     return ta_begin_own_visits(state, descriptors, TA_VISIT_DEFINE, (ta_property_output){log, result});
 }
 
-bool ta_collect_own_value(ta_tinyscript_invocation *state)
+bool ta_collect_own_value(ta_tinyscript_executor *state)
 {
     ta_binary64 value = state->hot.values[--state->hot.value_count], name = state->hot.values[--state->hot.value_count];
     unsigned op = (unsigned)(int32_t)ta_pop(state);
@@ -368,7 +368,7 @@ bool ta_collect_own_value(ta_tinyscript_invocation *state)
     return true;
 }
 
-ta_own_attributes ta_own_attributes_of(const ta_tinyscript_invocation *state, ta_binary64 receiver, const ta_key *key, ta_property_flags *flags)
+ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key, ta_property_flags *flags)
 {
     uint8_t kind = ta_tag_kind(receiver.bits);
     double ref = ta_unpack_scalar(receiver);
@@ -410,7 +410,7 @@ ta_own_attributes ta_own_attributes_of(const ta_tinyscript_invocation *state, ta
 /* A shape is shared by all records with the same insertion history. Promote
  * only the edited record and publish its dictionary after every surviving
  * entry has been copied in its original order. */
-bool ta_remove_own_record(ta_tinyscript_invocation *state, ta_record *record, const ta_key *key)
+bool ta_remove_own_record(ta_tinyscript_executor *state, ta_record *record, const ta_key *key)
 {
     if (record->field_count == TA_RECORD_SHAPED) {
         const ta_record_shape *shape = record->compact.shape;
@@ -436,7 +436,7 @@ bool ta_remove_own_record(ta_tinyscript_invocation *state, ta_record *record, co
     return true;
 }
 
-bool ta_delete_own(ta_tinyscript_invocation *state, ta_binary64 receiver, const ta_key *key, bool *deleted)
+bool ta_delete_own(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key, bool *deleted)
 {
     if (!ta_function_properties(state, &receiver)) return false;
     ta_property_flags flags = {0};
@@ -458,7 +458,7 @@ bool ta_delete_own(ta_tinyscript_invocation *state, ta_binary64 receiver, const 
     return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
 }
 
-bool ta_delete_property(ta_tinyscript_invocation *state, ta_property_query query, bool strict)
+bool ta_delete_property(ta_tinyscript_executor *state, ta_property_query query, bool strict)
 {
     uint8_t kind = ta_tag_kind(query.receiver.bits);
     if (kind == TA_NULL || kind == TA_VOID)
@@ -473,7 +473,7 @@ bool ta_delete_property(ta_tinyscript_invocation *state, ta_property_query query
 /* Object.hasOwn coerces its receiver before converting the key. Its two
  * prototype counterparts convert the key first. All three consult the same
  * own descriptor and never walk a prototype chain or iterate sparse arrays. */
-bool ta_own_test(ta_tinyscript_invocation *state, unsigned method, ta_property_query query)
+bool ta_own_test(ta_tinyscript_executor *state, unsigned method, ta_property_query query)
 {
     uint8_t kind = ta_tag_kind(query.receiver.bits);
     bool nullish = kind == TA_NULL || kind == TA_VOID;

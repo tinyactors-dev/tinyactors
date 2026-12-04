@@ -1,7 +1,7 @@
 /* Built-in JSON: parsing into records and arrays, stringifying with replacers and indentation. */
 #include "builtin.h"
 
-static bool ta_json_string_value(ta_tinyscript_invocation *state, const ta_json_token *token, ta_binary64 *value)
+static bool ta_json_string_value(ta_tinyscript_executor *state, const ta_json_token *token, ta_binary64 *value)
 {
     size_t bytes = token->decoded_bytes;
     if (bytes <= 2) {
@@ -28,7 +28,7 @@ typedef struct ta_json_frame {
     bool object;
 } ta_json_frame;
 
-static bool ta_json_member(ta_tinyscript_invocation *state, ta_json_reader *reader, ta_json_frame *frame,
+static bool ta_json_member(ta_tinyscript_executor *state, ta_json_reader *reader, ta_json_frame *frame,
                            ta_json_token *token)
 {
     if (!frame->object) return true;
@@ -41,7 +41,7 @@ static bool ta_json_member(ta_tinyscript_invocation *state, ta_json_reader *read
 
 /* JSON containers are built directly in the guest heap. Frames are reused
  * across siblings, so scratch space depends on nesting depth. */
-bool ta_parse_json(ta_tinyscript_invocation *state)
+bool ta_parse_json(ta_tinyscript_executor *state)
 {
     ta_binary64 reviver = ta_pop_slot(state), source = ta_pop_slot(state);
     if (ta_tag_kind(source.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
@@ -136,7 +136,7 @@ static bool ta_json_indent(ta_json_output *out, ta_bytes gap, uint32_t depth)
 
 /* Array replacers supply the property list for every object. Array holes
  * have no value in our array prototype and cannot name a property. */
-static bool ta_json_property_list(ta_tinyscript_invocation *state, ta_binary64 replacer, ta_ordered_table *keys)
+static bool ta_json_property_list(ta_tinyscript_executor *state, ta_binary64 replacer, ta_ordered_table *keys)
 {
     ta_own_source own = {0};
     ta_property_order order;
@@ -155,7 +155,7 @@ static bool ta_json_property_list(ta_tinyscript_invocation *state, ta_binary64 r
     return true;
 }
 
-static bool ta_json_primitive(ta_tinyscript_invocation *state, ta_json_output *out, ta_binary64 value)
+static bool ta_json_primitive(ta_tinyscript_executor *state, ta_json_output *out, ta_binary64 value)
 {
     uint8_t kind = ta_tag_kind(value.bits);
     bool ok;
@@ -176,7 +176,7 @@ static bool ta_json_primitive(ta_tinyscript_invocation *state, ta_json_output *o
     return ok || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
-static bool ta_json_open_container(ta_tinyscript_invocation *state, ta_json_container *frame, ta_binary64 value,
+static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_container *frame, ta_binary64 value,
                                    const ta_ordered_table *keys)
 {
     static const uint8_t name[] = "t\0o\0J\0S\0O\0N";
@@ -210,7 +210,7 @@ static bool ta_json_open_container(ta_tinyscript_invocation *state, ta_json_cont
     return true;
 }
 
-static ta_map_pair ta_json_select(const ta_tinyscript_invocation *state, const ta_json_container *frame, const ta_ordered_table *keys, uint32_t i)
+static ta_map_pair ta_json_select(const ta_tinyscript_executor *state, const ta_json_container *frame, const ta_ordered_table *keys, uint32_t i)
 {
     if (!keys) return ta_ordered_own_slot(&frame->members->own, &frame->members->order, i);
     ta_map_pair p = {.key = keys->entries[i].key, .value = ta_tag_prefix(TA_VOID)};
@@ -231,7 +231,7 @@ static ta_map_pair ta_json_select(const ta_tinyscript_invocation *state, const t
     return p;
 }
 
-static bool ta_json_key_text(ta_tinyscript_invocation *state, ta_json_output *out, const ta_key *key)
+static bool ta_json_key_text(ta_tinyscript_executor *state, ta_json_output *out, const ta_key *key)
 {
     if (key->type == TA_NUMBER) {
         uint8_t digits[32];
@@ -246,7 +246,7 @@ static bool ta_json_key_text(ta_tinyscript_invocation *state, ta_json_output *ou
     return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
-bool ta_stringify_json(ta_tinyscript_invocation *state)
+bool ta_stringify_json(ta_tinyscript_executor *state)
 {
     ta_binary64 space = ta_pop_slot(state), replacer = ta_pop_slot(state);
     ta_binary64 value = ta_pop_slot(state);

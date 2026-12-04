@@ -8,7 +8,7 @@
 #include "compile_util.h"
 #include "compile/xml.h"
 
-enum { IMAGE_SPACE = 512 * 1024, REALM_SPACE = 512 * 1024, COMPILE_SPACE = 16 * 1024 * 1024 };
+enum { IMAGE_SPACE = 512 * 1024, REALM_SPACE = 512 * 1024, EXECUTOR_SPACE = 256 * 1024, COMPILE_SPACE = 16 * 1024 * 1024 };
 enum {
     FUNCTIONS,
     EXPRESSION,
@@ -46,7 +46,6 @@ typedef struct {
 typedef struct {
     chart_code *code;
     void *memory;
-    ta_tinyscript_buffer scratch;
     bool has_initial_data, has_dom;
     ta_tinyscript_invocation *realm;
     uint8_t *membership;
@@ -70,6 +69,25 @@ static ta_tinyscript_bytes text(const char *s) {
 
 static ta_tinyscript_buffer region(size_t size) {
     return (ta_tinyscript_buffer){malloc(size), size, 0};
+}
+
+/* What every session of this thread shares: the executor its realms run on, and the scratch of
+ * their CBOR exchange. NULL when either cannot be had. */
+typedef struct {
+    ta_tinyscript_executor *executor;
+    ta_tinyscript_buffer memory, scratch;
+} thread_runtime;
+
+static thread_runtime *runtime(void) {
+    static thread_runtime shared;
+    if (!shared.executor) {
+        if (!shared.memory.data) shared.memory = region(EXECUTOR_SPACE);
+        if (!shared.scratch.data) shared.scratch = region(REALM_SPACE);
+        if (!shared.memory.data || !shared.scratch.data ||
+            ta_tinyscript_open_executor(shared.memory, &shared.executor) != TA_TINYSCRIPT_OK)
+            return NULL;
+    }
+    return &shared;
 }
 
 static int same(ta_string_view s, const char *name) {
@@ -445,14 +463,14 @@ static bool import_payload(chart_instance *instance, uint32_t slot, ta_payload i
     if (!id) return ta_tinyscript_write_slot(instance->realm, slot, NULL) == TA_TINYSCRIPT_OK;
     const message_data *message = (const message_data *)(uintptr_t)id;
     if (ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
-            .slot = slot, .message = {message->bytes, message->size}, .scratch = instance->scratch}) !=
+            .slot = slot, .message = {message->bytes, message->size}, .scratch = runtime()->scratch}) !=
         TA_TINYSCRIPT_OK)
         return false;
     if (!message->dom_size) return true;
     const uint32_t args[] = {DOM, slot, DOM_METADATA};
     return ensure_dom(instance) && ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
                .slot = DOM_METADATA, .message = {message->bytes + message->size, message->dom_size},
-               .scratch = instance->scratch}) == TA_TINYSCRIPT_OK &&
+               .scratch = runtime()->scratch}) == TA_TINYSCRIPT_OK &&
            run(instance, "unpackDocuments", args, 3) &&
            ta_tinyscript_save_result(instance->realm, slot) == TA_TINYSCRIPT_OK;
 }
@@ -473,17 +491,18 @@ static ta_status create(void *context, const ta_datamodel_start *start, uint64_t
     instance->code = start->chart_context;
     ta_tinyscript_buffer memory = region(REALM_SPACE);
     instance->memory = memory.data;
-    instance->scratch = region(REALM_SPACE);
     instance->has_initial_data = start->init != 0;
     instance->membership = calloc(instance->code->states, 1);
-    if (!instance->membership || !memory.data || !instance->scratch.data ||
+    thread_runtime *shared = runtime();
+    if (!instance->membership || !memory.data || !shared ||
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
-            .module = instance->code->module, .workspace = memory, .slot_count = SLOT_COUNT}, &instance->realm) !=
+            .module = instance->code->module, .workspace = memory, .slot_count = SLOT_COUNT,
+            .executor = shared->executor}, &instance->realm) !=
             TA_TINYSCRIPT_OK ||
         !import_payload(instance, INIT_DATA, start->init) ||
         !initialize_system(instance, start->system_variables)) {
         release(context, start->init);
-        free(instance->scratch.data);
+        if (instance->realm) ta_tinyscript_close_realm(instance->realm);
         free(instance->membership);
         free(instance->memory);
         free(instance);
@@ -496,7 +515,7 @@ static ta_status create(void *context, const ta_datamodel_start *start, uint64_t
 
 static void destroy(const ta_datamodel_call *call) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
-    free(instance->scratch.data);
+    ta_tinyscript_close_realm(instance->realm);
     free(instance->membership);
     free(instance->memory);
     free(instance);
@@ -566,7 +585,7 @@ static ta_status read_xml(chart_instance *instance, ta_string_view markup) {
         const uint32_t args[] = {DOM, DOM_WIRE};
         if (status == TA_OK && (!ensure_dom(instance) ||
             ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
-                .slot = DOM_WIRE, .message = {wire.pointer, wire.length}, .scratch = instance->scratch}) !=
+                .slot = DOM_WIRE, .message = {wire.pointer, wire.length}, .scratch = runtime()->scratch}) !=
                 TA_TINYSCRIPT_OK ||
             !run(instance, "readDocument", args, 2))) status = TA_ERROR_EXECUTION;
     }
@@ -851,12 +870,12 @@ static ta_status capture(const ta_datamodel_call *call, const ta_datamodel_captu
         ta_tinyscript_buffer bytes = {message->bytes, capacity, 0};
         ta_tinyscript_status status =
             ta_tinyscript_read_cbor_slot(instance->realm,
-                &(ta_tinyscript_cbor_read){.slot = CAPTURE, .scratch = instance->scratch}, &bytes);
+                &(ta_tinyscript_cbor_read){.slot = CAPTURE, .scratch = runtime()->scratch}, &bytes);
         message->dom_size = 0;
         if (status == TA_TINYSCRIPT_OK && instance->has_dom) {
             ta_tinyscript_buffer meta = {message->bytes + bytes.length, capacity - bytes.length, 0};
             status = ta_tinyscript_read_cbor_slot(instance->realm,
-                &(ta_tinyscript_cbor_read){.slot = DOM_METADATA, .scratch = instance->scratch}, &meta);
+                &(ta_tinyscript_cbor_read){.slot = DOM_METADATA, .scratch = runtime()->scratch}, &meta);
             /* The empty CBOR array has a one-byte encoding. Its side table
              * adds nothing to a plain payload, even in a realm that read XML. */
             if (meta.length > 1) message->dom_size = meta.length;

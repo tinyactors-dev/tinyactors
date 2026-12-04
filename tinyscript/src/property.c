@@ -5,7 +5,7 @@ static unsigned ta_iterator_alias(uint8_t kind, const ta_key *key);
 
 /* Index lanes already use Number keys. A string aliases that lane exactly
  * when spelling the Number again returns the original string. */
-bool ta_compute_property_key(ta_tinyscript_invocation *state, ta_binary64 value, ta_key *key)
+bool ta_compute_property_key(ta_tinyscript_executor *state, ta_binary64 value, ta_key *key)
 {
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_RECORD) {
@@ -39,7 +39,7 @@ bool ta_compute_property_key(ta_tinyscript_invocation *state, ta_binary64 value,
     return ta_make_key(state, key) || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
 
-bool ta_ancestor(const ta_tinyscript_invocation *state, ta_binary64 target, ta_binary64 current)
+bool ta_ancestor(const ta_tinyscript_executor *state, ta_binary64 target, ta_binary64 current)
 {
     while (ta_tag_kind(current.bits) != TA_NULL) {
         if (current.bits == target.bits) return true;
@@ -48,12 +48,12 @@ bool ta_ancestor(const ta_tinyscript_invocation *state, ta_binary64 target, ta_b
     return false;
 }
 
-bool ta_prepare_parent_change(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent)
+bool ta_prepare_parent_change(ta_tinyscript_executor *state, ta_binary64 object, ta_binary64 parent)
 {
     return ta_function_properties(state, &object) && ta_function_properties(state, &parent);
 }
 
-bool ta_try_change_parent(ta_tinyscript_invocation *state, ta_parent_change *change)
+bool ta_try_change_parent(ta_tinyscript_executor *state, ta_parent_change *change)
 {
     ta_binary64 object = change->object, parent = change->parent;
     change->rejection = NULL;
@@ -80,7 +80,7 @@ bool ta_try_change_parent(ta_tinyscript_invocation *state, ta_parent_change *cha
     return true;
 }
 
-bool ta_change_parent(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent)
+bool ta_change_parent(ta_tinyscript_executor *state, ta_binary64 object, ta_binary64 parent)
 {
     ta_parent_change change = {.object = object, .parent = parent};
     if (!ta_prepare_parent_change(state, object, parent) || !ta_try_change_parent(state, &change)) return false;
@@ -122,7 +122,7 @@ uint64_t *ta_guarded_writable_slot(ta_record *record, uint32_t slot, int32_t nam
     return (uint64_t *)(uintptr_t)ta_plain_own_slot(record, slot, name, true);
 }
 
-bool ta_accessor_pair(const ta_tinyscript_invocation *state, uint64_t raw, ta_accessor_descriptor *out)
+bool ta_accessor_pair(const ta_tinyscript_executor *state, uint64_t raw, ta_accessor_descriptor *out)
 {
     if (ta_tag_kind(raw) == TA_ACCESSOR) {
         const ta_object *entry = ta_object_at(state, (uint32_t)raw, TA_OBJECT_ACCESSOR);
@@ -139,7 +139,7 @@ bool ta_accessor_pair(const ta_tinyscript_invocation *state, uint64_t raw, ta_ac
     return true;
 }
 
-bool ta_enter_accessor(ta_tinyscript_invocation *state, const ta_accessor_call *call)
+bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
     if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
@@ -154,7 +154,7 @@ bool ta_enter_accessor(ta_tinyscript_invocation *state, const ta_accessor_call *
     return true;
 }
 
-bool ta_call_unary(ta_tinyscript_invocation *state)
+bool ta_call_unary(ta_tinyscript_executor *state)
 {
     ta_binary64 arg = state->hot.values[--state->hot.value_count];
     ta_binary64 target = state->hot.values[--state->hot.value_count];
@@ -169,7 +169,7 @@ bool ta_call_unary(ta_tinyscript_invocation *state)
     return ta_push(state, 1) && (ta_start_frame(state, fn) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 
-bool ta_set_plan(ta_tinyscript_invocation *state, ta_accessor_call *call, ta_binary64 receiver,
+bool ta_set_plan(ta_tinyscript_executor *state, ta_accessor_call *call, ta_binary64 receiver,
                         ta_binary64 setter, ta_binary64 argument, ta_binary64 outcome)
 {
     if (!call) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
@@ -177,14 +177,14 @@ bool ta_set_plan(ta_tinyscript_invocation *state, ta_accessor_call *call, ta_bin
     return ta_push_slot(state, outcome);
 }
 
-bool ta_complete_access(ta_tinyscript_invocation *state, const ta_accessor_call *call)
+bool ta_complete_access(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
     if (!call->target.bits) return true;
     --state->hot.value_count;
     return ta_enter_accessor(state, call);
 }
 
-bool ta_read_getter(ta_tinyscript_invocation *state, ta_binary64 receiver, uint64_t *bits)
+bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits)
 {
     if (*bits == ta_tag_prefix(0)) {
         uint8_t kind = ta_tag_kind(receiver.bits);
@@ -216,7 +216,7 @@ bool ta_read_getter(ta_tinyscript_invocation *state, ta_binary64 receiver, uint6
     return true;
 }
 
-bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
+bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
 {
     ta_field_read *cached = &state->hot.fields[(read->object ^ (uint32_t)read->name) % TA_FIELD_CACHE_SIZE];
     if (read->object && cached->object == read->object && cached->name == read->name) {
@@ -280,7 +280,7 @@ static unsigned ta_iterator_alias(uint8_t kind, const ta_key *key)
     return 0;
 }
 
-unsigned ta_member_function(const ta_tinyscript_invocation *state, uint8_t kind, const ta_key *key)
+unsigned ta_member_function(const ta_tinyscript_executor *state, uint8_t kind, const ta_key *key)
 {
     unsigned alias = ta_iterator_alias(kind, key);
     if (alias) return alias;
@@ -299,7 +299,7 @@ unsigned ta_member_function(const ta_tinyscript_invocation *state, uint8_t kind,
 
 /* Skip Object.prototype names that an intermediate built-in prototype
  * overrides. Object methods stay virtual until code requests the prototype. */
-bool ta_inherited_method(const ta_tinyscript_invocation *state, ta_property_reference field, ta_binary64 *value)
+bool ta_inherited_method(const ta_tinyscript_executor *state, ta_property_reference field, ta_binary64 *value)
 {
     if (field.key->type != TA_STRING) return false;
     ta_key constructor = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
@@ -321,7 +321,7 @@ bool ta_inherited_method(const ta_tinyscript_invocation *state, ta_property_refe
     return false;
 }
 
-bool ta_array_prototype(ta_tinyscript_invocation *state)
+bool ta_array_prototype(ta_tinyscript_executor *state)
 {
     if (state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]) return ta_push(state, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]);
     if (!ta_ensure_root(state) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
@@ -344,7 +344,7 @@ bool ta_array_prototype(ta_tinyscript_invocation *state)
     return ta_push(state, handle);
 }
 
-bool ta_parent_of(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 *parent)
+bool ta_parent_of(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 *parent)
 {
     if (ta_tag_kind(receiver.bits) == TA_ITERATOR && !ta_iterator_properties(state, &receiver)) return false;
     *parent = ta_parent_ref(state, receiver);
@@ -361,7 +361,7 @@ bool ta_parent_of(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_bina
 
 /* String exotic own indices name UTF-16 code units, even inside a
  * surrogate pair. Length and indices stay virtual and allocate no cells. */
-static bool ta_string_property(ta_tinyscript_invocation *state, ta_binary64 receiver,
+static bool ta_string_property(ta_tinyscript_executor *state, ta_binary64 receiver,
                                ta_binary64 name, bool write)
 {
     if (write) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a string primitive");
@@ -397,7 +397,7 @@ static bool ta_string_property(ta_tinyscript_invocation *state, ta_binary64 rece
 
 /* Original intrinsic IDs are stable in WASM images. Once a prototype is
  * materialized its current property is captured before argument evaluation. */
-bool ta_builtin_override(ta_tinyscript_invocation *state)
+bool ta_builtin_override(ta_tinyscript_executor *state)
 {
     uint32_t intrinsic = (uint32_t)(int32_t)ta_pop(state);
     ta_binary64 receiver = state->hot.values[--state->hot.value_count];
@@ -414,7 +414,7 @@ bool ta_builtin_override(ta_tinyscript_invocation *state)
     return ta_push_slot(state, value);
 }
 
-bool ta_readonly_property(const ta_tinyscript_invocation *state, ta_binary64 receiver, const ta_key *key)
+bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key)
 {
     if (!state->host_globals && !state->hot.has_read_only_fields) return false;
     ta_binary64 holder;
@@ -433,7 +433,7 @@ bool ta_readonly_property(const ta_tinyscript_invocation *state, ta_binary64 rec
 /* Function identity and callability remain on the tagged function. Ordinary
  * descriptors live on a private record, shared by every alias in this realm. */
 
-static bool ta_property_access_raw(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual, ta_accessor_call *call)
+static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual, ta_accessor_call *call)
 {
     bool has = intrinsic == TA_INTRINSIC_PROPERTY_HAS;
     bool write = intrinsic == TA_INTRINSIC_PROPERTY_WRITE;
@@ -571,7 +571,7 @@ static bool ta_property_access_raw(ta_tinyscript_invocation *state, uint32_t int
     return ta_push_slot(state, value);
 }
 
-bool ta_property_access_plan(ta_tinyscript_invocation *state, uint32_t intrinsic,
+bool ta_property_access_plan(ta_tinyscript_executor *state, uint32_t intrinsic,
                                     const ta_binary64 *actual, ta_accessor_call *call)
 {
     ta_binary64 receiver = actual ? *actual : state->hot.values[state->hot.value_count - 2];
@@ -580,23 +580,23 @@ bool ta_property_access_plan(ta_tinyscript_invocation *state, uint32_t intrinsic
         ta_get_plan(state, receiver, call);
 }
 
-static bool ta_property_access_on(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual)
+static bool ta_property_access_on(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual)
 {
     return ta_property_access_plan(state, intrinsic, actual, NULL);
 }
 
-bool ta_vm_property_on(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual)
+bool ta_vm_property_on(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual)
 {
     ta_accessor_call call = {0};
     return ta_property_access_plan(state, intrinsic, actual, &call) && ta_complete_access(state, &call);
 }
 
-bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_property_access(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     return ta_property_access_on(state, intrinsic, NULL);
 }
 
-bool ta_get_primitive_prototype(ta_tinyscript_invocation *state, uint8_t owner)
+bool ta_get_primitive_prototype(ta_tinyscript_executor *state, uint8_t owner)
 {
     uint32_t *handle = owner == TA_SYMBOL ? &state->hot.well_known[TA_WELL_KNOWN_SYMBOL_PROTOTYPE] : owner == TA_BOOLEAN ? &state->hot.well_known[TA_WELL_KNOWN_BOOLEAN_PROTOTYPE] : owner == TA_STRING ? &state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE] :
         owner == TA_BIGINT ? &state->hot.well_known[TA_WELL_KNOWN_BIGINT_PROTOTYPE] : &state->hot.well_known[TA_WELL_KNOWN_NUMBER_PROTOTYPE];

@@ -35,11 +35,19 @@ static struct {
     ta_memory_calls calls;
 } probe;
 
+/* The session's heap as it stands: in its executor while it is the one swapped in, else in its
+ * record (the first bytes of ta_hot_state). */
+static const ta_hot_state *hot_of(const ta_tinyscript_invocation *realm) {
+    const ta_tinyscript_executor *executor = realm->executor;
+    return executor->current == realm ? &executor->hot : (const ta_hot_state *)(const void *)realm->hot;
+}
+
 ta_memory_realm ta_memory_realm_of(const ta_tinyscript_invocation *realm) {
+    const ta_hot_state *hot = hot_of(realm);
     return (ta_memory_realm){
-        .header = (size_t)(realm->managed.data - (const uint8_t *)realm),
-        .heap = realm->managed.used,
-        .handles = (size_t)realm->object_count * sizeof *realm->objects,
+        .header = (size_t)(hot->managed.data - (const uint8_t *)realm),
+        .heap = hot->managed.used,
+        .handles = (size_t)hot->object_count * sizeof *hot->objects,
     };
 }
 
@@ -48,7 +56,7 @@ size_t ta_memory_realm_bytes(const ta_tinyscript_invocation *realm) {
     return parts.header + parts.heap + parts.handles;
 }
 
-size_t ta_memory_invocation_bytes(void) { return sizeof(ta_tinyscript_invocation); }
+size_t ta_memory_invocation_bytes(void) { return sizeof(ta_tinyscript_invocation); } /* the session's record */
 
 static void copy_name(char *out, const uint8_t *name, size_t length) {
     if (length >= TA_MEMORY_NAME_BYTES) length = TA_MEMORY_NAME_BYTES - 1;

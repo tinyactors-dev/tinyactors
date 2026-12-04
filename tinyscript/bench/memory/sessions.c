@@ -107,7 +107,7 @@ static ta_status memory_create(void *datamodel, const ta_datamodel_start *start,
         if (measured.counting) {
             chart_instance *session = (chart_instance *)(uintptr_t)*out;
             measured.workspace_reserved +=
-                (int64_t)(memory_chunk(session->memory) + memory_chunk(session->scratch.data));
+                (int64_t)memory_chunk(session->memory);
         }
     }
     if (measured.counting && measured.instance_count < measured.instance_capacity)
@@ -489,7 +489,7 @@ int main(int argc, char **argv) {
         for (size_t i = 0; i < measured.instance_count; ++i) {
             chart_instance *session = (chart_instance *)(uintptr_t)measured.instances[i];
             ta_tinyscript_collection result;
-            if (ta_tinyscript_collect(session->realm, session->scratch, &result) != TA_TINYSCRIPT_OK)
+            if (ta_tinyscript_collect(session->realm, runtime()->scratch, &result) != TA_TINYSCRIPT_OK)
                 return 1;
             collected_before += (int64_t)result.before_bytes;
             collected += (int64_t)result.after_bytes;

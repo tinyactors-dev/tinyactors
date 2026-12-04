@@ -1,7 +1,7 @@
 /* Built-in errors: error prototypes, construction, causes and error operations. */
 #include "builtin.h"
 
-bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind)
+bool ta_ensure_error_prototype(ta_tinyscript_executor *state, unsigned kind)
 {
     if (!ta_ensure_root(state)) return false;
     for (unsigned index = TA_ERROR_ERROR;; index = kind) {
@@ -20,7 +20,7 @@ bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind)
     }
 }
 
-static bool ta_make_error(ta_tinyscript_invocation *state, ta_binary64 prototype, ta_binary64 message)
+static bool ta_make_error(ta_tinyscript_executor *state, ta_binary64 prototype, ta_binary64 message)
 {
     if (!ta_new_record(state, NULL, NULL)) return false;
     ta_object *object = ta_handle_slot(state, (uint32_t)ta_peek(state, 0)->number);
@@ -38,7 +38,7 @@ static bool ta_make_error(ta_tinyscript_invocation *state, ta_binary64 prototype
 /* A native data field can be copied immediately. For an accessor, install
  * the ordinary hidden destination and let the WASM continuation call Get on
  * the original options object before it requests the first iterator value. */
-bool ta_error_cause(ta_tinyscript_invocation *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred)
+bool ta_error_cause(ta_tinyscript_executor *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred)
 {
     if (!ta_object_type(ta_tag_kind(options.bits))) return true;
     ta_binary64 owner = options, cause;
@@ -56,7 +56,7 @@ bool ta_error_cause(ta_tinyscript_invocation *state, ta_record *error, ta_binary
     return ta_hidden_field(state, error, key, cause);
 }
 
-bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype)
+bool ta_invoke_error(ta_tinyscript_executor *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype)
 {
     if (!ta_object_type(ta_tag_kind(prototype.bits))) {
         if (!ta_ensure_error_prototype(state, kind)) return false;
@@ -75,7 +75,7 @@ bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_native_a
     return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
 
-bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     ta_binary64 options = {0}, message = {0};
     if (intrinsic == TA_INTRINSIC_ERROR_IS_ERROR) {

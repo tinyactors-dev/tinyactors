@@ -4,7 +4,7 @@
 
 /* A bounded lookahead lets a numeric fold consume dense elements directly.
  * A hole or a different value type leaves the cursor for the JS callback. */
-bool ta_array_number_span(ta_tinyscript_invocation *state)
+bool ta_array_number_span(ta_tinyscript_executor *state)
 {
     ta_binary64 reverse = ta_pop_slot(state);
     ta_binary64 index = ta_pop_slot(state), list = ta_pop_slot(state);
@@ -22,7 +22,7 @@ bool ta_array_number_span(ta_tinyscript_invocation *state)
     return ta_push(state, n);
 }
 
-bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_ARRAY_NEW) {
         ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
@@ -101,7 +101,7 @@ bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
     return ta_push(state, ref);
 }
 
-bool ta_generic_array_iterator(ta_tinyscript_invocation *state, ta_binary64 receiver, uint32_t mode)
+bool ta_generic_array_iterator(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t mode)
 {
     uint8_t kind = ta_tag_kind(receiver.bits);
     if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array iterator requires a receiver");
@@ -119,7 +119,7 @@ bool ta_generic_array_iterator(ta_tinyscript_invocation *state, ta_binary64 rece
     return ta_push_slot(state, ta_pack_value(TA_ITERATOR, ta_pop(state)));
 }
 
-bool ta_array_from_arguments(ta_tinyscript_invocation *state, ta_native_arguments args, bool constructor)
+bool ta_array_from_arguments(ta_tinyscript_executor *state, ta_native_arguments args, bool constructor)
 {
     uint32_t length = args.count, count = args.count;
     if (constructor && count == 1 && ta_tag_kind(args.values[0].bits) == TA_NUMBER) {
@@ -142,7 +142,7 @@ bool ta_array_from_arguments(ta_tinyscript_invocation *state, ta_native_argument
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
 
-bool ta_array_like_length(ta_tinyscript_invocation *state, ta_binary64 receiver, uint64_t *length)
+bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *length)
 {
     if (!ta_function_properties(state, &receiver)) return false;
     uint8_t kind = ta_tag_kind(receiver.bits);
@@ -174,7 +174,7 @@ bool ta_array_like_length(ta_tinyscript_invocation *state, ta_binary64 receiver,
 
 /* Read a canonical integer index, including inherited data and UTF-16 code
  * units. The caller has already checked the bounds against ToLength. */
-bool ta_array_like_index(ta_tinyscript_invocation *state, ta_binary64 receiver, uint64_t index, uint64_t *out)
+bool ta_array_like_index(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t index, uint64_t *out)
 {
     if (!ta_function_properties(state, &receiver)) return false;
     uint8_t kind = ta_tag_kind(receiver.bits);
@@ -197,7 +197,7 @@ bool ta_array_like_index(ta_tinyscript_invocation *state, ta_binary64 receiver, 
 
 /* These methods use Get semantics, including for holes. The replacement
  * supplied to with() completely bypasses the read at that index. */
-bool ta_array_copy_or_at(ta_tinyscript_invocation *state, unsigned id,
+bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
                                 ta_binary64 receiver, ta_native_arguments args)
 {
     uint64_t length;
@@ -239,7 +239,7 @@ bool ta_array_copy_or_at(ta_tinyscript_invocation *state, unsigned id,
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
 
-static bool ta_array_search_equal(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right,
+static bool ta_array_search_equal(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 right,
                                   bool includes, bool *equal)
 {
     uint8_t kind = ta_tag_kind(left.bits);
@@ -258,14 +258,14 @@ static bool ta_array_search_equal(ta_tinyscript_invocation *state, ta_binary64 l
 /* Data-only objects have no observable reads. Visit sparse storage instead
  * of stepping through up to 2^53 absent positions. A nearer descriptor
  * shadows its prototype even when the stored value is undefined. */
-static ta_binary64 ta_data_parent(ta_tinyscript_invocation *state, ta_binary64 owner)
+static ta_binary64 ta_data_parent(ta_tinyscript_executor *state, ta_binary64 owner)
 {
     ta_binary64 parent = ta_parent_ref(state, owner);
     while (!(uint32_t)parent.bits && ta_tag_kind(parent.bits) != TA_NULL) parent = ta_parent_ref(state, parent);
     return ta_tag_kind(parent.bits) == TA_NULL ? ta_pack_value(TA_VOID, 0) : parent;
 }
 
-static bool ta_shadowed_index(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 owner, const ta_key *key)
+static bool ta_shadowed_index(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 owner, const ta_key *key)
 {
     while (receiver.bits != owner.bits) {
         uint8_t kind = ta_tag_kind(receiver.bits);
@@ -276,7 +276,7 @@ static bool ta_shadowed_index(ta_tinyscript_invocation *state, ta_binary64 recei
     return false;
 }
 
-bool ta_array_search(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_native_arguments args)
+bool ta_array_search(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_native_arguments args)
 {
     bool reverse = id == TA_NATIVE_ARRAY_LAST_INDEX_OF;
     bool includes = id == TA_NATIVE_ARRAY_INCLUDES;
@@ -334,7 +334,7 @@ bool ta_array_search(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 r
 
 /* Array methods are generic. Borrowed calls on an ordinary object use its
  * ToLength and inherited data properties. Only arrays enforce uint32 length. */
-bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
+bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
                             ta_native_arguments args)
 {
     uint8_t kind = ta_tag_kind(receiver.bits);

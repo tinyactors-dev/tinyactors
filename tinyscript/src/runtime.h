@@ -139,9 +139,13 @@ typedef struct {
     ta_binary64 locals[TA_MAX_LOCALS];
 } ta_frame;
 
-/* An invocation: the part the inline helpers reach first (builtin.h), then what only the run loop
- * and the heap read. */
-struct ta_tinyscript_invocation {
+/* The executor: the state the run loop and the built-ins work on. One per host thread; the sessions
+ * that share it take turns. Its first part is the running session's own state, swapped in from the
+ * session's record on entry (ta_enter): the part the inline helpers reach first (builtin.h), up to
+ * hot.fields, then the fields from module up to layout_fields. The rest (the field, key and layout
+ * caches, the value stack and the frames) is the executor's; a session parked with live frames or
+ * values keeps them in its own heap while another session runs. */
+struct ta_tinyscript_executor {
     ta_hot_state hot;
     const ta_tinyscript_module *module;
     ta_binary64 *globals;
@@ -155,7 +159,7 @@ struct ta_tinyscript_invocation {
     ta_bytes input;
     ta_wire_join cli_arguments;
     ta_buffer host_packet, host_scratch;
-    uint8_t *workspace_end;
+    uint8_t *workspace_start, *workspace_end; /* The session's workspace. */
     uint32_t pages;
     size_t collect_below;
     uint32_t kept_head;
@@ -173,9 +177,35 @@ struct ta_tinyscript_invocation {
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */
     struct { uint32_t layout, slot; int32_t name; } layout_fields[TA_FIELD_CACHE_SIZE];
+    ta_tinyscript_invocation *current; /* The session swapped in, or NULL. */
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_DEPTH];
 };
+
+enum {
+    TA_SESSION_HOT_BYTES = offsetof(ta_hot_state, fields),
+    TA_SESSION_REST_START = offsetof(ta_tinyscript_executor, module),
+    TA_SESSION_REST_BYTES = offsetof(ta_tinyscript_executor, layout_fields) - TA_SESSION_REST_START,
+};
+
+/* A session: what of the executor's state it owns, kept here while another session runs. A parked
+ * session's live values and frames lie above its heap's bump pointer (parked bytes) until it runs
+ * again; nothing allocates there meanwhile, since every call swaps the session in first. */
+struct ta_tinyscript_invocation {
+    ta_tinyscript_executor *executor;
+    size_t parked;
+    _Alignas(8) uint8_t hot[TA_SESSION_HOT_BYTES];
+    _Alignas(8) uint8_t rest[TA_SESSION_REST_BYTES];
+};
+
+/* The executor running `session`, which it swaps in first; NULL when the executor's current
+ * session could not park its live frames (LIMIT). ta_swap_in always swaps. */
+ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session);
+static inline ta_tinyscript_executor *ta_enter(ta_tinyscript_invocation *session)
+{
+    ta_tinyscript_executor *executor = session->executor;
+    return executor->current == session ? executor : ta_swap_in(session);
+}
 
 /* wasm.c */
 uint8_t ta_byte(ta_input *input);
@@ -184,12 +214,12 @@ ta_bytes ta_slice(ta_input *input, size_t count);
 ta_bytes ta_read_name(ta_input *input);
 
 /* interpreter.c */
-bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function);
-bool ta_enter_export(ta_tinyscript_invocation *state, const ta_prepared_function *fn);
+bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);
+bool ta_enter_export(ta_tinyscript_executor *state, const ta_prepared_function *fn);
 const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, ta_bytes name);
-bool ta_grow_memory(ta_tinyscript_invocation *state, uint32_t delta);
-void ta_linear_copy(ta_tinyscript_invocation *state, uint64_t address, ta_bytes data);
-bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
+bool ta_grow_memory(ta_tinyscript_executor *state, uint32_t delta);
+void ta_linear_copy(ta_tinyscript_executor *state, uint64_t address, ta_bytes data);
+bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic);
 uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right);
 
 /* prepare.c */
@@ -200,51 +230,52 @@ bool ta_finish_abi(ta_tinyscript_module *module);
 bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);
 
 /* realm.c */
-ta_tinyscript_status ta_export_cbor(ta_tinyscript_invocation *realm, ta_binary64 value,
+ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);
+ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_binary64 value,
                                            ta_buffer *output, ta_buffer scratch);
-bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch, ta_tinyscript_collection *result);
+bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tinyscript_collection *result);
 
 /* object.c */
 bool ta_text_index(ta_bytes units, const ta_key *key);
 void ta_string_key_units(ta_key *key, ta_bytes units);
 bool ta_is_native_name(const ta_key *key, unsigned id);
-bool ta_construct_literal(ta_tinyscript_invocation *state, unsigned count);
+bool ta_construct_literal(ta_tinyscript_executor *state, unsigned count);
 
 /* property.c */
-bool ta_enter_accessor(ta_tinyscript_invocation *state, const ta_accessor_call *call);
-bool ta_call_unary(ta_tinyscript_invocation *state);
-bool ta_read_getter(ta_tinyscript_invocation *state, ta_binary64 receiver, uint64_t *bits);
-bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read);
-unsigned ta_member_function(const ta_tinyscript_invocation *state, uint8_t kind, const ta_key *key);
-bool ta_inherited_method(const ta_tinyscript_invocation *state, ta_property_reference field, ta_binary64 *value);
-bool ta_builtin_override(ta_tinyscript_invocation *state);
-bool ta_vm_property_on(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual);
+bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call);
+bool ta_call_unary(ta_tinyscript_executor *state);
+bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits);
+bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read);
+unsigned ta_member_function(const ta_tinyscript_executor *state, uint8_t kind, const ta_key *key);
+bool ta_inherited_method(const ta_tinyscript_executor *state, ta_property_reference field, ta_binary64 *value);
+bool ta_builtin_override(ta_tinyscript_executor *state);
+bool ta_vm_property_on(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual);
 
 /* own-property.c */
-bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary64 source);
-bool ta_object_spread(ta_tinyscript_invocation *state);
-bool ta_concat_item(ta_tinyscript_invocation *state);
-bool ta_start_own_driver(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t destination, uint32_t keys, uint32_t op);
-bool ta_visit_source_keys(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, uint32_t destination);
-bool ta_begin_values(ta_tinyscript_invocation *state, ta_binary64 source, uint32_t op, bool tagged, bool truth);
-bool ta_collect_own_value(ta_tinyscript_invocation *state);
-bool ta_own_test(ta_tinyscript_invocation *state, unsigned method, ta_property_query query);
+bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source);
+bool ta_object_spread(ta_tinyscript_executor *state);
+bool ta_concat_item(ta_tinyscript_executor *state);
+bool ta_start_own_driver(ta_tinyscript_executor *state, ta_binary64 source, uint32_t destination, uint32_t keys, uint32_t op);
+bool ta_visit_source_keys(ta_tinyscript_executor *state, ta_binary64 source, uint32_t op, uint32_t destination);
+bool ta_begin_values(ta_tinyscript_executor *state, ta_binary64 source, uint32_t op, bool tagged, bool truth);
+bool ta_collect_own_value(ta_tinyscript_executor *state);
+bool ta_own_test(ta_tinyscript_executor *state, unsigned method, ta_property_query query);
 
 /* value.c */
-bool ta_boolean_result(ta_tinyscript_invocation *state);
-bool ta_tagged_yield(const ta_tinyscript_invocation *state);
-bool ta_record_primitive(ta_tinyscript_invocation *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result);
-bool ta_loose_equal(ta_tinyscript_invocation *state);
-bool ta_value_relational(ta_tinyscript_invocation *state);
-bool ta_value_bits(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right, uint8_t opcode);
-bool ta_value_arithmetic(ta_tinyscript_invocation *state);
-bool ta_value_add(ta_tinyscript_invocation *state);
-bool ta_value_negate(ta_tinyscript_invocation *state);
-bool ta_value_update(ta_tinyscript_invocation *state);
+bool ta_boolean_result(ta_tinyscript_executor *state);
+bool ta_tagged_yield(const ta_tinyscript_executor *state);
+bool ta_record_primitive(ta_tinyscript_executor *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result);
+bool ta_loose_equal(ta_tinyscript_executor *state);
+bool ta_value_relational(ta_tinyscript_executor *state);
+bool ta_value_bits(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 right, uint8_t opcode);
+bool ta_value_arithmetic(ta_tinyscript_executor *state);
+bool ta_value_add(ta_tinyscript_executor *state);
+bool ta_value_negate(ta_tinyscript_executor *state);
+bool ta_value_update(ta_tinyscript_executor *state);
 
 /* native.c */
-bool ta_argument_length(ta_tinyscript_invocation *state, bool checked);
-bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counted, bool construct, bool has_receiver);
+bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
+bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted, bool construct, bool has_receiver);
 
 /* Helpers only the run loop inlines. */
 

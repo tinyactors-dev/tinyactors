@@ -16,7 +16,7 @@ bool ta_number_predicate(ta_binary64 value, uint32_t predicate)
     return exponent >= 1075 || (magnitude & ((UINT64_C(1) << (1075 - exponent)) - 1)) == 0;
 }
 
-bool ta_ascii_value(ta_tinyscript_invocation *state, ta_bytes ascii)
+bool ta_ascii_value(ta_tinyscript_executor *state, ta_bytes ascii)
 {
     ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
     uint8_t *units = ta_allocate(ta_heap_arena(state), ascii.length * 2, 1);
@@ -28,7 +28,7 @@ bool ta_ascii_value(ta_tinyscript_invocation *state, ta_bytes ascii)
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 
-bool ta_radix_argument(ta_tinyscript_invocation *state, ta_binary64 arg, unsigned *out)
+bool ta_radix_argument(ta_tinyscript_executor *state, ta_binary64 arg, unsigned *out)
 {
     if (ta_tag_kind(arg.bits) == TA_VOID) { *out = 10; return true; }
     double radix;
@@ -40,7 +40,7 @@ bool ta_radix_argument(ta_tinyscript_invocation *state, ta_binary64 arg, unsigne
     return true;
 }
 
-bool ta_number_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg)
+bool ta_number_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg)
 {
     if (!ta_primitive_receiver(state, receiver, TA_NUMBER, &receiver)) return false;
     double number = receiver.number;
@@ -72,7 +72,7 @@ bool ta_number_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 
     return ta_ascii_value(state, (ta_bytes){output, length});
 }
 
-bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 arg, ta_binary64 second)
+bool ta_numeric_global(ta_tinyscript_executor *state, uint32_t id, ta_binary64 arg, ta_binary64 second)
 {
     double number;
     if (id == TA_NATIVE_GLOBAL_ISNAN || id == TA_NATIVE_GLOBAL_ISFINITE) {
@@ -95,7 +95,7 @@ bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_binary64
 
 /* These are ordinary hidden data properties. Their key spans and names are
  * shared by the runtime. Only the realm's property slots are mutable. */
-bool ta_get_math_object(ta_tinyscript_invocation *state)
+bool ta_get_math_object(ta_tinyscript_executor *state)
 {
     if (ta_well_known_id(state, TA_WELL_KNOWN_MATH)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_MATH));
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
@@ -116,7 +116,7 @@ bool ta_get_math_object(ta_tinyscript_invocation *state)
     return ta_push(state, math->identity);
 }
 
-bool ta_math_original(ta_tinyscript_invocation *state)
+bool ta_math_original(ta_tinyscript_executor *state)
 {
     int32_t name = (int32_t)ta_pop(state);
     /* Even a read from a fresh array can invoke an inherited getter which
@@ -143,7 +143,7 @@ bool ta_math_original(ta_tinyscript_invocation *state)
     return ta_push(state, 0);
 }
 
-bool ta_invoke_math_opcode(ta_tinyscript_invocation *state, uint8_t opcode, ta_native_arguments args)
+bool ta_invoke_math_opcode(ta_tinyscript_executor *state, uint8_t opcode, ta_native_arguments args)
 {
     double result;
     if (opcode == TA_OP_F64_MIN || opcode == TA_OP_F64_MAX) {
@@ -171,7 +171,7 @@ bool ta_invoke_math_opcode(ta_tinyscript_invocation *state, uint8_t opcode, ta_n
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
 }
 
-bool ta_invoke_math_exact(ta_tinyscript_invocation *state, uint32_t method, ta_binary64 first, ta_binary64 second)
+bool ta_invoke_math_exact(ta_tinyscript_executor *state, uint32_t method, ta_binary64 first, ta_binary64 second)
 {
     double x;
     if (!ta_require_number(state, first, &x)) return false;
