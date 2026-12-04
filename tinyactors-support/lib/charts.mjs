@@ -1,5 +1,5 @@
 // The charts, compiled once per process, and the host's modules: the
-// functions the "node" charts call. Each chart calls the helpers of one
+// functions the "node" charts call (the news charts, on "ecmascript", bring theirs). Each chart calls the helpers of one
 // module, `lib` (charts/modules/lib.mjs) or `<chart>Lib`
 // (charts/modules/<chart>.mjs, which re-exports lib's), as
 // `issueLib.replyTo(_event)`; a module's function is called with the
@@ -22,8 +22,10 @@ export const modules = {
   trackerLib: { ...tracker }, uploadLib: { ...upload }, userLib: { ...user },
 };
 
+// The "ecmascript" charts (the news's, on QuickJS) declare their modules
+// with <script src>, read relative to the chart: lib/news/.
 export function compile() {
   const sources = readdirSync(CHARTS).filter((f) => f.endsWith('.scxml')).sort()
     .map((name) => ({ name, text: readFileSync(new URL(name, CHARTS), 'utf8') }));
-  return compileCharts(sources, { warningsAsErrors: true });
+  return compileCharts(sources, { warningsAsErrors: true, resolver: (base, source) => readFileSync(new URL(source, new URL(base || '', CHARTS)), 'utf8') });
 }

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The newsroom: newsroom, a collection of posts, post.<slug>.
+
+     It alone spawns posts' names, through the Spawner, and records its
+     spawns in flight; the requests for a post being spawned wait for it.
+     A writer must maintain tinyactors-dev/tinyactors: the gateway names
+     the repository's GitHub id (repoID) and the caller, and the newsroom
+     decides. A first save or image makes the post; a publish or an
+     unpublish needs one. Started on a host with no posts (a rebuild), it
+     spawns every post the catalog has, each where the catalog says it is.
+     It never ends.
+
+     A portable chart (QuickJS): its logic is lib/news/, modules of the
+     image. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="newsroom" initial="loading">
+  <script src="../lib/news/post.mjs"/>
+  <script src="../lib/news/markdown.mjs"/>
+  <script src="../lib/news/sha256.mjs"/>
+  <datamodel>
+    <data id="posts" expr="({})"/>      <!-- slug -> true -->
+    <data id="creating" expr="({})"/>   <!-- spawn sendid -> {slug, waiting: [{event, data}]} -->
+    <data id="early" expr="[]"/>        <!-- requests that came while it loaded -->
+    <data id="sid"/>
+    <data id="item"/>
+  </datamodel>
+
+  <state id="loading">
+    <onentry><send type="catalog" event="news.load" id="load"/></onentry>
+    <transition event="news.save news.image news.publish news.unpublish news.check">
+      <assign location="early" expr="early.concat([{ event: _event.name, data: post.forwarded(_event) }])"/>
+    </transition>
+    <transition event="news.loaded" target="ready">
+      <foreach array="_event.data.posts" item="item">
+        <assign location="posts" expr="post.put(posts, item.slug, true)"/>
+        <send type="spawn" event="post" idlocation="sid">
+          <content expr="({ chart: 'post', name: 'post.' + item.slug, params: { slug: item.slug, restored: item } })"/>
+        </send>
+      </foreach>
+    </transition>
+    <!-- no catalog: no posts it knows of; they come back at the next start -->
+    <transition event="error.communication" target="ready"/>
+  </state>
+
+  <state id="ready">
+    <onentry>
+      <foreach array="early" item="item">
+        <send targetexpr="post.addr('newsroom')" eventexpr="item.event"><content expr="item.data"/></send>
+      </foreach>
+      <assign location="early" expr="[]"/>
+    </onentry>
+    <transition event="news.save news.image news.publish news.unpublish" cond="post.refusal(_event, posts) !== null">
+      <send targetexpr="post.replyTo(_event)" event="refused"><param name="reason" expr="post.refusal(_event, posts)"/></send>
+    </transition>
+    <transition event="news.save news.image news.publish news.unpublish" cond="post.has(posts, _event.data.slug)">
+      <send targetexpr="post.addr('post.' + _event.data.slug)" eventexpr="_event.name"><content expr="post.forwarded(_event)"/></send>
+    </transition>
+    <transition event="news.save news.image" cond="post.spawning(creating, _event.data.slug) !== null">
+      <assign location="creating" expr="post.put(creating, post.spawning(creating, _event.data.slug),
+        { slug: _event.data.slug, waiting: creating[post.spawning(creating, _event.data.slug)].waiting.concat([{ event: _event.name, data: post.forwarded(_event) }]) })"/>
+    </transition>
+    <transition event="news.save news.image">
+      <send type="spawn" event="post" idlocation="sid">
+        <content expr="({ chart: 'post', name: 'post.' + _event.data.slug, params: { slug: _event.data.slug } })"/>
+      </send>
+      <assign location="creating" expr="post.put(creating, sid, { slug: _event.data.slug, waiting: [{ event: _event.name, data: post.forwarded(_event) }] })"/>
+    </transition>
+    <transition event="spawned" cond="post.has(creating, _event.sendid)">
+      <assign location="posts" expr="post.put(posts, creating[_event.sendid].slug, true)"/>
+      <foreach array="creating[_event.sendid].waiting" item="item">
+        <send targetexpr="post.addr('post.' + item.data.slug)" eventexpr="item.event"><content expr="item.data"/></send>
+      </foreach>
+      <assign location="creating" expr="post.drop(creating, _event.sendid)"/>
+    </transition>
+    <transition event="error.communication" cond="post.has(creating, _event.sendid)">
+      <foreach array="creating[_event.sendid].waiting" item="item">
+        <send targetexpr="item.data.replyTo" event="failed"><param name="reason" expr="'could not make the post'"/></send>
+      </foreach>
+      <assign location="creating" expr="post.drop(creating, _event.sendid)"/>
+    </transition>
+    <!-- may this caller write this post? (an image's upload slot is opened only then) -->
+    <transition event="news.check">
+      <if cond="post.refusal(_event, posts) !== null">
+        <send targetexpr="post.replyTo(_event)" event="refused"><param name="reason" expr="post.refusal(_event, posts)"/></send>
+      <else/>
+        <send targetexpr="post.replyTo(_event)" event="allowed"><content expr="({ slug: _event.data.slug })"/></send>
+      </if>
+    </transition>
+    <!-- the slugs, for whoever asks (the posts themselves are the catalog's) -->
+    <transition event="news.slugs">
+      <send targetexpr="post.replyTo(_event)" event="slugs"><param name="slugs" expr="Object.keys(posts).sort()"/></send>
+    </transition>
+  </state>
+</scxml>

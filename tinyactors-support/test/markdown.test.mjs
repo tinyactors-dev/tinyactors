@@ -1,0 +1,127 @@
+// The Markdown converter (lib/news/): total, deterministic, every problem
+// at once with its line, and the example of website/docs/news-markdown.md
+// converted byte for byte to the post the website validates.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { convert, headingID } from '../lib/news/markdown.mjs';
+import { sha256 } from '../lib/news/sha256.mjs';
+import { check, imageRefusal, preview, revision } from '../lib/news/post.mjs';
+import { batch, commit, fold, outcome } from '../lib/news/press.mjs';
+
+const fixture = (name) => readFileSync(new URL(`./fixtures/news/${name}`, import.meta.url), 'utf8');
+const EXAMPLE = {
+  slug: 'hibernating-carts', date: '2026-12-04',
+  author: { name: 'Dario Hamidi', src: '../images/dhamidi.jpg', href: 'https://github.com/dhamidi' },
+  images: { 'cart-states.png': {}, 'memory-by-population.png': {} },
+  sections: ['one-actor-per-cart', 'what-it-costs', 'what-we-would-change'],
+  pages: { '/guides/hibernation/': 'guide-hibernation' },
+};
+
+test('the example of news-markdown.md is the website\'s example post, byte for byte, every time', () => {
+  const first = convert(fixture('hibernating-carts.md'), EXAMPLE);
+  assert.deepEqual(first.problems, []);
+  assert.equal(first.xml, fixture('hibernating-carts.xml'));
+  assert.equal(convert(fixture('hibernating-carts.md'), EXAMPLE).xml, first.xml);
+  // the fixture is the website's (test/news/), when the checkout has it
+  const site = new URL('../../website/test/news/hibernating-carts.xml', import.meta.url);
+  if (existsSync(site)) assert.equal(readFileSync(site, 'utf8'), first.xml);
+  assert.deepEqual(first.images, ['cart-states.png', 'memory-by-population.png']);
+});
+
+test('a first publish names its sections by their headings; a link to the site names its page only when the site has it', () => {
+  const { sections, xml } = convert(fixture('hibernating-carts.md'), { ...EXAMPLE, sections: [], pages: {} });
+  assert.deepEqual(sections, ['one-actor-per-cart', 'what-it-costs-in-memory', 'what-we-would-change']);
+  assert.match(xml, /<link href="https:\/\/tinyactors.dev\/guides\/hibernation\/#a-store-and-a-bound">/);
+});
+
+test('every problem at once, each with its line, and no XML', () => {
+  const { problems, xml } = convert(fixture('refused.md'), { slug: 'refused', images: {} });
+  assert.equal(xml, null);
+  const lines = (pattern) => problems.filter((p) => pattern.test(p.message)).map((p) => p.line);
+  assert.deepEqual(lines(/the title has 11 words/), [2]);
+  assert.deepEqual(lines(/the title ends with a period/), [2]);
+  assert.deepEqual(lines(/ends as a sentence does/), [3]);
+  assert.deepEqual(lines(/kind is essay/), [4]);
+  assert.deepEqual(lines(/unknown front matter key colour/), [6]);
+  assert.deepEqual(lines(/not an https URL/), [9]);
+  assert.deepEqual(lines(/HTML is not part of a post/), [9]);
+  assert.deepEqual(lines(/only one paragraph, the lede/), [11]);
+  assert.deepEqual(lines(/a # heading/), [13]);
+  assert.deepEqual(lines(/quotation/), [17]);
+  assert.deepEqual(lines(/a table/), [19]);
+  assert.deepEqual(lines(/horizontal rule/), [21]);
+  assert.deepEqual(lines(/the language rust/), [23]);
+  assert.deepEqual(lines(/a list inside a list/), [28]);
+  assert.deepEqual(lines(/no-alt.png needs its alt text/), [30]);
+  assert.deepEqual(lines(/the image no-alt.png is not uploaded/), [30]);
+  assert.deepEqual(lines(/an image stands alone/), [32]);
+  assert.deepEqual(lines(/footnote/), [32, 34]);
+  assert.deepEqual(lines(/hard line break/), [36]);
+  assert.deepEqual(lines(/a ### heading/), [39]);
+  assert.deepEqual(lines(/a section with nothing/), [41]);
+  assert.deepEqual(lines(/share_image missing.png is not one of the images/), [5]);
+  assert.deepEqual(problems.map((p) => p.line), problems.map((p) => p.line).slice().sort((a, b) => a - b), 'in line order');
+});
+
+test('the schema\'s limits: sentences and words by kind, headings of 1 to 8 words, code as written', () => {
+  const post = (kind, body) => `---\ntitle: Limits\ndescription: What the schema counts.\nkind: ${kind}\n---\nLede.\n\n## Section\n\n${body}\n`;
+  const six = 'One. Two. Three. Four. Five. Six.';
+  assert.match(convert(post('explanation', six), { slug: 'x' }).problems[0].message, /6 sentences: at most 5/);
+  assert.match(convert(post('how-to', 'One. Two. Three. Four.'), { slug: 'x' }).problems[0].message, /4 sentences: at most 3/);
+  const long = Array.from({ length: 33 }, (_, i) => `w${i}`).join(' ') + '.';
+  assert.match(convert(post('explanation', long), { slug: 'x' }).problems[0].message, /33 words: at most 32/);
+  assert.match(convert(post('how-to', 'A paragraph.'), { slug: 'x' }).xml, /<p>A paragraph.<\/p>/);
+  const code = convert(post('explanation', '```\na ]]> b\n```'), { slug: 'x' }).xml;
+  assert.ok(code.includes('<code language="text"><![CDATA[\na ]]]]><![CDATA[> b\n]]></code>'), code);
+  assert.equal(headingID('2 ways to *wake* `actors`'), 's-2-ways-to-wake-actors');
+  const twice = convert(`---\ntitle: T\ndescription: D.\n---\nLede.\n\n## Same\n\nA.\n\n## Same\n\nB.\n`, { slug: 'x' });
+  assert.deepEqual(twice.sections, ['same', 'same-2']);
+  assert.match(convert(`---\ntitle: A **strong** title\ndescription: D.\n---\nL.\n\n## S\n\nA.\n`, { slug: 'x' }).problems[0].message, /strong text is not allowed in the title/);
+});
+
+test('a revision is the hash of the Markdown and its images; SHA-256 in plain JavaScript is node:crypto\'s', () => {
+  for (const text of ['', 'abc', 'é ü 漢字 🎉', 'x'.repeat(1000)])
+    assert.equal(sha256(text), createHash('sha256').update(text, 'utf8').digest('hex'));
+  const images = { 'a.png': { sha256: 'aa' } };
+  assert.equal(revision('md', images), revision('md', { 'a.png': { sha256: 'aa' } }));
+  assert.notEqual(revision('md', images), revision('md', { 'a.png': { sha256: 'ab' } }));
+  assert.notEqual(revision('md', images), revision('md2', images));
+});
+
+test('images: png, jpeg or webp of at most 5 MB, named as the site keeps them', () => {
+  const file = { name: 'a-chart.png', type: 'image/png', size: 10, sha256: 'a'.repeat(64) };
+  assert.equal(imageRefusal(file), null);
+  assert.match(imageRefusal({ ...file, type: 'image/gif' }), /image\/gif is not an image the site shows/);
+  assert.match(imageRefusal({ ...file, size: 5 * 1024 * 1024 + 1 }), /at most 5242880 bytes/);
+  assert.match(imageRefusal({ ...file, name: 'photo.jpeg', type: 'image/jpeg' }), /name photo.jpeg as photo.jpg/);
+  assert.match(imageRefusal({ ...file, name: 'a.jpg' }), /name it .png/);
+});
+
+test('the share preview says what to fix', () => {
+  const card = preview('x', { title: 'T'.repeat(61), description: 'Too short.', shareImage: 'a.png' }, {});
+  assert.equal(card.ok, false);
+  assert.deepEqual(card.fix.map((f) => f.split(' ')[0]), ['shorten', 'lengthen', 'upload']);
+  const checked = check('hibernating-carts', fixture('hibernating-carts.md'), { 'cart-states.png': { sha256: '1' }, 'memory-by-population.png': { sha256: '2' } });
+  assert.equal(checked.preview.ok, true);
+  assert.equal(checked.preview.image.url, 'https://tinyactors.dev/assets/images/news/hibernating-carts/memory-by-population.png');
+});
+
+test('the press folds a post\'s jobs into one, builds in slug order, and tells each post its own outcome', () => {
+  let queue = fold({}, { slug: 'b', action: 'publish', revision: '1', title: 'B', writer: { login: 'bob', githubID: 502 } });
+  queue = fold(queue, { slug: 'a', action: 'unpublish', title: 'a', writer: { login: 'ann', githubID: 501 } });
+  queue = fold(queue, { slug: 'b', action: 'publish', revision: '2', title: 'B', writer: { login: 'bob', githubID: 502 } });
+  const jobs = batch(queue);
+  assert.deepEqual(jobs.map((j) => [j.slug, j.revision ?? null]), [['a', null], ['b', '2']]);
+  const c = commit(jobs);
+  assert.equal(c.subject, 'feat(website): news: 2 posts (a, b)');
+  assert.deepEqual(c.author, { name: 'ann', email: '501+ann@users.noreply.github.com' });
+  assert.match(c.body, /Co-authored-by: bob <502\+bob@users.noreply.github.com>/);
+  const result = { ok: true, commit: 'c1', results: [{ slug: 'a', ok: true, status: 404 }, { slug: 'b', ok: false, status: 200 }] };
+  assert.equal(outcome(jobs[0], result).ok, true);
+  const b = outcome(jobs[1], result);
+  assert.equal(b.ok, false);
+  assert.equal(b.stage, 'verify');
+});

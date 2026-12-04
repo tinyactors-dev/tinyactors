@@ -16,12 +16,14 @@
 //   issues       an issue's current state, one row per identifier, deleted ones marked
 //   reports      every report of an issue: when, from which session and commit, by whom, minutes
 //   attachments  each attached file's description and its key in the blob store
+//   news         each news post as its actor last recorded it (ledger key news:<slug>)
 //   issues_fts   FTS5 over title, body and workaround (porter stemming)
 
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 
 const ISSUE = /^tinyactors:([a-z0-9._-]+):([0-9]+)$/;
+const NEWS = /^news:([a-z0-9-]+)$/;
 const OPEN = ['new', 'triaged', 'regressed'];
 const STATES = ['new', 'triaged', 'regressed', 'fixed', 'closed', 'wontfix'];
 
@@ -44,6 +46,8 @@ const SCHEMA = `
     kind TEXT, size INTEGER, sha256 TEXT, key TEXT, by TEXT, byID INTEGER, scan TEXT, expires TEXT);
   CREATE TABLE IF NOT EXISTS commits (repoID TEXT NOT NULL, sha TEXT NOT NULL, message TEXT NOT NULL,
     url TEXT, at TEXT, PRIMARY KEY (repoID, sha));
+  CREATE TABLE IF NOT EXISTS news (slug TEXT PRIMARY KEY, state TEXT NOT NULL, title TEXT, description TEXT,
+    revision TEXT, publishedRevision TEXT, published TEXT, updated TEXT, post TEXT NOT NULL);
   CREATE VIRTUAL TABLE IF NOT EXISTS issues_fts USING fts5(id UNINDEXED, title, body, workaround,
     tokenize = 'porter unicode61');
 `;
@@ -52,6 +56,17 @@ const SCHEMA = `
 function terms(text, limit = 32) {
   const words = String(text ?? '').toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? [];
   return [...new Set(words)].slice(0, limit).map((w) => `"${w}"`);
+}
+
+// A post as a reader sees it: no Markdown, its images as a list.
+export function newsView(p) {
+  return {
+    slug: p.slug, title: p.title ?? '', description: p.description ?? '', state: p.state ?? 'draft',
+    published: p.published ?? null, updated: p.updated ?? null, url: `https://tinyactors.dev/news/${p.slug}/`,
+    revision: p.revision ?? null, publishedRevision: p.publishedRevision ?? null,
+    problems: p.problems ?? [], preview: p.preview ?? null, failure: p.failure ?? null,
+    images: Object.keys(p.images ?? {}).sort().map((name) => ({ name, sha256: p.images[name].sha256, size: p.images[name].size, type: p.images[name].type })),
+  };
 }
 
 export class Catalog {
@@ -101,6 +116,8 @@ export class Catalog {
   // function of the ledger row (and the projects table, for an old row
   // that does not name its repository).
   #apply({ seq, at, kind, key, record: r }) {
+    const post = NEWS.exec(key);
+    if (post) return this.#news(post[1], at, r);
     const named = ISSUE.exec(key);
     if (!named) return;   // a decision, keyed by its project and title
     const [, slug, number] = named, n = Number(number);
@@ -186,6 +203,13 @@ export class Catalog {
     this.#index(key);
   }
 
+  // A news post's record is the whole post, as its actor holds it.
+  #news(slug, at, post) {
+    this.database.prepare(`INSERT OR REPLACE INTO news (slug, state, title, description, revision, publishedRevision, published, updated, post)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(slug, post.state ?? 'draft', post.title ?? '', post.description ?? '', post.revision ?? null,
+      post.publishedRevision ?? null, post.published ?? null, at, JSON.stringify({ ...post, updated: at }));
+  }
+
   #index(id) {
     this.sql.ftsDelete.run(id);
     const row = this.sql.issue.get(id);
@@ -227,6 +251,7 @@ export class Catalog {
       case 'catalog.projects': this.projects(data.projects ?? []); return { event: 'projects.noted', data: {} };
       case 'catalog.commits': this.commits(data.repoID, data.recent ?? []); return { event: 'commits.noted', data: {} };
       case 'catalog.inventory': return { event: 'inventory', data: { repos: this.inventory() } };
+      case 'news.load': return { event: 'news.loaded', data: { posts: this.newsPosts() } };
     }
     return null;
   };
@@ -380,12 +405,32 @@ export class Catalog {
     };
   }
 
+  // --- the news --------------------------------------------------------------------
+
+  // Every post as its actor last recorded it (a rebuild spawns them from these).
+  newsPosts() {
+    return this.database.prepare('SELECT post FROM news ORDER BY slug').all().map((r) => JSON.parse(r.post));
+  }
+
+  // The posts, the newest change first: what list_news shows (no Markdown).
+  newsList() {
+    return this.newsPosts().map(newsView).sort((a, b) => String(b.updated).localeCompare(String(a.updated)) || a.slug.localeCompare(b.slug));
+  }
+
+  // A post with its Markdown, or null.
+  news(slug) {
+    const row = this.database.prepare('SELECT post FROM news WHERE slug = ?').get(slug);
+    if (!row) return null;
+    const post = JSON.parse(row.post);
+    return { ...newsView(post), markdown: post.markdown ?? '' };
+  }
+
   // --- recovery and migration ---------------------------------------------------------
 
   // The catalog's rows again, from the ledger: every change replayed.
   rebuild() {
     this.#transaction(() => {
-      this.database.exec('DELETE FROM issues; DELETE FROM reports; DELETE FROM attachments; DELETE FROM issues_fts;');
+      this.database.exec('DELETE FROM issues; DELETE FROM reports; DELETE FROM attachments; DELETE FROM issues_fts; DELETE FROM news;');
       for (const row of this.records) this.#apply(row);
       this.database.exec('UPDATE issues SET repoID = (SELECT repoID FROM projects WHERE projects.slug = issues.slug) WHERE repoID IS NULL');
     });

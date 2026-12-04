@@ -33,6 +33,9 @@ export class GitHubApp {
     return `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(this.privateKey).toString('base64url')}`;
   }
 
+  // For the site processor's push (Contents: write on the repository).
+  installationToken() { return this.#installationToken(); }
+
   async #installationToken() {
     if (this.token && this.token.until > Date.now() + 300_000) return this.token.value;
     const app = { authorization: `Bearer ${this.#jwt()}`, accept: 'application/vnd.github+json' };

@@ -1,0 +1,151 @@
+// The news: the newsroom, the posts and the press on the "ecmascript"
+// datamodel (QuickJS), with the site processor's stand-in.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stack, sha } from './stack.mjs';
+
+const bob = { githubID: 502, login: 'bob', maintainerOf: ['1001', '1002'] };
+const ann = { githubID: 501, login: 'ann', maintainerOf: [] };
+const NOTE = readFileSync(new URL('./fixtures/news/hibernating-carts.md', import.meta.url), 'utf8');
+const SLUG = 'hibernating-carts';
+
+function ask(s, event, data, caller = bob) {
+  return s.support.request('newsroom', event, { repoID: 1001, caller, at: new Date(s.support.wallNow()).toISOString(), ...data });
+}
+async function image(s, name, bytes = Buffer.from(`png bytes of ${name}`)) {
+  const key = `news/${SLUG}/${sha(bytes)}`;
+  s.blobs.put(key, bytes);
+  return ask(s, 'news.image', { slug: SLUG, name, sha256: sha(bytes), size: bytes.length, type: 'image/png', key });
+}
+
+test('a post: saved with its problems, its images, published through the press, then taken off', async () => {
+  const s = await stack();
+  let r = await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
+  assert.equal(r.event, 'news.saved');
+  assert.equal(r.data.state, 'draft');
+  assert.deepEqual(r.data.problems.map((p) => p.message), ['the image cart-states.png is not uploaded', 'the image memory-by-population.png is not uploaded']);
+  const first = r.data.revision;
+  r = await image(s, 'cart-states.png');
+  assert.equal(r.event, 'news.image.saved');
+  r = await image(s, 'memory-by-population.png');
+  assert.deepEqual(r.data.problems, []);
+  assert.notEqual(r.data.revision, first);
+  assert.equal(r.data.preview.ok, true, JSON.stringify(r.data.preview));
+  // the same bytes again change nothing
+  const again = await image(s, 'memory-by-population.png');
+  assert.equal(again.data.revision, r.data.revision);
+
+  // a stale revision is refused; the one seen is published
+  assert.equal((await ask(s, 'news.publish', { slug: SLUG, revision: first })).event, 'refused');
+  const revision = r.data.revision;
+  r = await ask(s, 'news.publish', { slug: SLUG, revision });
+  assert.equal(r.event, 'publishing');
+  await s.idle();
+  const row = s.catalog.news(SLUG);
+  assert.equal(row.state, 'published', JSON.stringify(row.failure));
+  assert.equal(row.publishedRevision, revision);
+  assert.equal(s.site.live[SLUG], 'Shopping carts that sleep between clicks');
+  assert.equal(s.site.main.length, 1);
+  assert.match(s.site.main[0].subject, /^feat\(website\): news: Shopping carts/);
+  assert.deepEqual(s.site.main[0].author, { name: 'bob', email: '502+bob@users.noreply.github.com' });
+  assert.match(s.site.files[SLUG].xml, /<section id="what-it-costs-in-memory">/);
+  assert.equal((await ask(s, 'news.publish', { slug: SLUG, revision })).event, 'already.published');
+
+  // a heading renamed keeps its section's id once published
+  r = await ask(s, 'news.save', { slug: SLUG, markdown: NOTE.replace('## What it costs in memory', '## What a cart costs') });
+  assert.equal(r.data.state, 'published');
+  r = await ask(s, 'news.publish', { slug: SLUG, revision: r.data.revision });
+  await s.idle();
+  assert.match(s.site.files[SLUG].xml, /<section id="what-it-costs-in-memory">\n    <heading>What a cart costs</);
+  assert.match(s.site.files[SLUG].xml, /<published>2026-01-01<\/published>/);
+
+  r = await ask(s, 'news.unpublish', { slug: SLUG });
+  assert.equal(r.event, 'unpublishing');
+  await s.idle();
+  assert.equal(s.catalog.news(SLUG).state, 'draft');
+  assert.equal(s.site.live[SLUG], undefined);
+  assert.equal((await ask(s, 'news.unpublish', { slug: SLUG })).event, 'refused');
+  assert.deepEqual(s.faults, []);
+  await s.support.close();
+});
+
+test('only maintainers of tinyactors-dev/tinyactors write news; a publish names a post', async () => {
+  const s = await stack();
+  let r = await ask(s, 'news.save', { slug: SLUG, markdown: NOTE }, ann);
+  assert.equal(r.event, 'refused');
+  assert.match(r.data.reason, /only maintainers/);
+  r = await ask(s, 'news.save', { slug: 'Not A Slug', markdown: NOTE });
+  assert.equal(r.event, 'refused');
+  r = await ask(s, 'news.publish', { slug: 'nothing-here', revision: 'x' });
+  assert.match(r.data.reason, /no post nothing-here/);
+  r = await s.support.request('newsroom', 'news.save', { repoID: null, caller: bob, slug: SLUG, markdown: NOTE });
+  assert.match(r.data.reason, /does not know/);
+  await s.support.close();
+});
+
+test('the press: one build at a time, what comes meanwhile folded into the next', async () => {
+  const s = await stack();
+  const post = (slug) => NOTE.replace(/!\[[^\n]*\n/g, '').replace('share_image: memory-by-population.png\n', '').replace(/^title: .*$/m, `title: Post ${slug}`);
+  const revisions = {};
+  for (const slug of ['a-post', 'b-post', 'c-post']) {
+    const r = await ask(s, 'news.save', { slug, markdown: post(slug) });
+    assert.deepEqual(r.data.problems, [], slug);
+    revisions[slug] = r.data.revision;
+  }
+  // a's build is held at its first step (idle() would wait for it: none here)
+  s.site.hold();
+  await ask(s, 'news.publish', { slug: 'a-post', revision: revisions['a-post'] });
+  for (let i = 0; i < 100 && !s.site.calls.includes('site.prepare'); i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(s.site.calls, ['site.prepare']);
+  await ask(s, 'news.publish', { slug: 'b-post', revision: revisions['b-post'] });
+  await ask(s, 'news.publish', { slug: 'c-post', revision: revisions['c-post'] });
+  assert.equal(s.catalog.news('b-post').state, 'publishing');
+  s.site.release();
+  await s.idle();
+  for (const slug of ['a-post', 'b-post', 'c-post']) assert.equal(s.catalog.news(slug).state, 'published', slug);
+  assert.equal(s.site.main.length, 2);
+  assert.equal(s.site.main[0].subject, 'feat(website): news: Post a-post');
+  assert.equal(s.site.main[1].subject, 'feat(website): news: 2 posts (b-post, c-post)');
+  await s.support.close();
+});
+
+test('a failed build: the post is failed with the build\'s problems; a deploy is tried again', async () => {
+  const s = await stack();
+  const r = await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
+  await image(s, 'cart-states.png');
+  const last = await image(s, 'memory-by-population.png');
+  s.site.faults.build = [{ slug: SLUG, line: 0, message: 'cvc-assertion: at most five sentences' }];
+  await ask(s, 'news.publish', { slug: SLUG, revision: last.data.revision });
+  await s.idle();
+  let row = s.catalog.news(SLUG);
+  assert.equal(row.state, 'failed');
+  assert.equal(row.failure.stage, 'build');
+  assert.match(row.failure.problems[0].message, /five sentences/);
+  assert.equal(s.site.main.length, 0);
+
+  s.site.faults.deploy = 2;
+  await ask(s, 'news.publish', { slug: SLUG, revision: last.data.revision });
+  await s.idle();
+  assert.equal(s.catalog.news(SLUG).state, 'publishing');
+  await s.advance(30_000);
+  await s.advance(60_000);
+  row = s.catalog.news(SLUG);
+  assert.equal(row.state, 'published', JSON.stringify(row.failure));
+  assert.equal(r.event, 'news.saved');
+  await s.support.close();
+});
+
+test('a rebuild spawns every post again from the catalog', async () => {
+  const s = await stack();
+  await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
+  await image(s, 'cart-states.png');
+  const last = await image(s, 'memory-by-population.png');
+  await ask(s, 'news.publish', { slug: SLUG, revision: last.data.revision });
+  await s.idle();
+  await s.support.close();
+  const again = await stack({ data: s.data, shared: s, rebuild: true });
+  const r = await again.support.request('newsroom', 'news.publish', { repoID: 1001, caller: bob, slug: SLUG, revision: last.data.revision });
+  assert.equal(r.event, 'already.published');
+  await again.support.close();
+});

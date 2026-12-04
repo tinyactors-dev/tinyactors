@@ -271,6 +271,50 @@ The maintainer's rules (2026-11-27), and what they rest on:
   deploy`, `mise run smoke`. The proxy stays private and no domain is
   added until the maintainer says so.
 
+## News
+
+The site's news is written in Obsidian and published here
+([ADR 0023](../docs/adr/0023-news-published-from-obsidian.md)). A post is
+a Markdown note, its language `website/docs/news-markdown.md`; the
+server turns it into the site's XML and publishes it.
+
+- **Three charts on the `"ecmascript"` datamodel**, their logic in
+  modules beside each other in `lib/news/` (a module above the chart's
+  directory is not in the image: tinyactors:tinyactors:18):
+  - `newsroom`: one actor; refuses whoever is not a maintainer of the
+    repository (`maintainerOf`), spawns `post.<slug>` through the
+    Spawner, restores the posts from the catalog at its start;
+  - `post.<slug>`: the draft and its images (blob keys), the revision (a
+    SHA-256 of the Markdown, `sha256.mjs`), the published revision and
+    the sections' ids; every change is a ledger entry (`news:<slug>`,
+    the catalog's `news` table) before it is answered;
+  - `press`: one build at a time, the requests that come meanwhile
+    folded into the next (`press.mjs`), each step retried with a backoff
+    and given 30 minutes; it tells each post the outcome.
+- **`markdown.mjs` is the converter**: total and deterministic, every
+  problem at once with its line, the website's example byte for byte
+  (`test/markdown.test.mjs`, `test/fixtures/news/`).
+- **The `site` processor** (`lib/processors/site.mjs`, `FakeSite` in
+  the tests) is the I/O: a checkout of the repository (`SITE_CHECKOUT`,
+  cloned when absent) reset to `origin/main` before each build, the
+  files written, `mise run build` in `website/`, a commit whose author is
+  the writer and whose committer is tinyactors-support, a push with the
+  App's installation token (an `http.extraHeader`, never in a URL), one
+  rebase when main moved, `mise run deploy` with
+  `CLOUDFLARE_API_TOKEN`, and the live page checked.
+  `test/site.test.mjs` runs it against a bare repository.
+- **The API** is the tools' and HTTP's: `list_news`, `get_news`,
+  `preview_news` for anyone (a draft only for a maintainer);
+  `save_news`, `upload_news_image` (a signed slot, then a `PUT`),
+  `publish_news` (202: the press answers later), `unpublish_news` for
+  maintainers; `/api/news[/:slug[/images/:name|/publish|/preview]]`
+  likewise.
+- **The Obsidian plugin** (`obsidian/`) signs in as the client
+  `/obsidian/client.json`, which the server knows without fetching it;
+  `/obsidian/callback` sends the code to `obsidian://tinyactors-news`;
+  `/obsidian/latest.json` and `/obsidian/files/<sha256>` serve the
+  release that `mise run deploy` builds into `obsidian/dist/`.
+
 ## The catalog
 
 Decided by the maintainer (2026-11-28: "make the issue data live in a db

@@ -14,7 +14,7 @@ import { Content } from '../lib/content.mjs';
 import { MemoryBlobs } from '../lib/processors/blobs.mjs';
 import { Catalog } from '../lib/processors/catalog.mjs';
 import { Scanner } from '../lib/processors/scan.mjs';
-import { FakeGitHub, FakeJev } from '../lib/processors/standins.mjs';
+import { FakeGitHub, FakeJev, FakeSite } from '../lib/processors/standins.mjs';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import { TOOLS, summarize } from '../lib/tools.mjs';
 
@@ -54,12 +54,13 @@ export async function stack({ data = mkdtempSync(join(tmpdir(), 'support-')), re
     blobs: new MemoryBlobs({ secret: 'test', base: BASE }),
   };
   parts.scanner ??= new Scanner(parts.blobs, existsSync(CLI) ? CLI : undefined);
+  parts.site ??= new FakeSite();
   const clock = new SimulatedClock(), ended = [], faults = [];
   const support = new Support({
     data, clock, resident, snapshotDelay: 1e9, rebuild,
     log: (line) => { if (/faulted|failed/.test(line)) faults.push(line); },
     processors: { github: parts.github.processor, catalog: parts.catalog.processor, decide: parts.jev.processor,
-                  blobs: parts.blobs.processor, scan: parts.scanner.processor },
+                  blobs: parts.blobs.processor, scan: parts.scanner.processor, site: parts.site.processor },
   });
   parts.catalog.now = () => support.wallNow();   // the catalog's times on the simulated clock
   parts.blobs.now = () => support.wallNow();     // and the links' expiries

@@ -6,6 +6,8 @@
 // I/O processor.
 
 import { createHash } from 'node:crypto';
+import { convert } from '../news/markdown.mjs';
+import { author } from '../news/post.mjs';
 
 export class FakeGitHub {
   constructor() {
@@ -143,3 +145,78 @@ function choice(criteria, scores, sharpness) {
 
 // Object storage (R2 in production): the gateway streams uploads into it,
 // the charts delete and ask for signed download links. Bytes never reach
+
+// The site processor's stand-in: the website as a map of live pages. A
+// build converts each post as the real one does (lib/news/markdown.mjs);
+// `faults` makes a step fail: {build: [problems], push: n refusals,
+// deploy: n failures, verify: n answers of the old site}; `hold` keeps a
+// step's answer until `release()` (a build in flight).
+export class FakeSite {
+  constructor() {
+    this.main = [];          // the commits pushed: {subject, author, files}
+    this.live = {};          // slug -> title, as the site serves it
+    this.files = {};         // slug -> {xml, images: [names]} on the pushed main
+    this.pending = null;     // the prepared build: {commit, files}
+    this.faults = {};
+    this.calls = [];
+    this.held = null;
+  }
+
+  hold() { this.held = []; }
+  release() { const held = this.held ?? []; this.held = null; for (const go of held) go(); }
+
+  #answer(answer) {
+    if (!this.held) return answer;
+    return new Promise((resolve) => this.held.push(() => resolve(answer)));
+  }
+
+  #fail(step) { if (this.faults[step] > 0) { this.faults[step]--; return true; } return false; }
+
+  processor = async (event, data) => {
+    this.calls.push(event);
+    switch (event) {
+      case 'site.prepare': {
+        if (this.faults.build) {
+          const problems = this.faults.build; delete this.faults.build;
+          return this.#answer({ event: 'site.refused', data: { stage: 'build', problems } });
+        }
+        const files = {};
+        const problems = [];
+        for (const job of data.jobs) {
+          if (job.action === 'unpublish') { files[job.slug] = null; continue; }
+          const converted = convert(job.markdown, { slug: job.slug, date: job.day, author: author(job.author ?? job.writer),
+            images: Object.fromEntries(job.images.map((i) => [i.name, i])), sections: job.sections });
+          if (converted.problems.length) problems.push(...converted.problems.map((p) => ({ slug: job.slug, ...p })));
+          files[job.slug] = { xml: converted.xml, images: job.images.map((i) => i.name), title: job.title };
+        }
+        if (problems.length) return this.#answer({ event: 'site.refused', data: { stage: 'convert', problems } });
+        const changed = Object.keys(files).some((slug) => JSON.stringify(files[slug]) !== JSON.stringify(this.files[slug] ?? null));
+        if (!changed) return this.#answer({ event: 'site.unchanged', data: {} });
+        this.pending = { commit: `c${this.main.length + 1}`, subject: data.commit.subject, author: data.commit.author, files };
+        return this.#answer({ event: 'site.prepared', data: { commit: this.pending.commit } });
+      }
+      case 'site.push': {
+        if (this.#fail('push')) return this.#answer({ event: 'site.refused', data: { stage: 'push', problems: [{ line: 0, message: 'the push was refused twice' }] } });
+        const build = this.pending;
+        this.pending = null;
+        this.main.push(build);
+        for (const [slug, file] of Object.entries(build.files)) { if (file) this.files[slug] = file; else delete this.files[slug]; }
+        return this.#answer({ event: 'site.pushed', data: { commit: build.commit } });
+      }
+      case 'site.deploy': {
+        if (this.#fail('deploy')) return this.#answer({ event: 'site.refused', data: { stage: 'deploy', problems: [{ line: 0, message: 'wrangler: 500' }] } });
+        this.live = Object.fromEntries(Object.entries(this.files).map(([slug, f]) => [slug, f.title]));
+        return this.#answer({ event: 'site.deployed', data: {} });
+      }
+      case 'site.verify': {
+        const stale = this.#fail('verify');
+        const results = data.checks.map((c) => {
+          const there = !stale && Object.prototype.hasOwnProperty.call(this.live, c.slug);
+          return { slug: c.slug, ok: c.present ? there : !there, status: there ? 200 : 404 };
+        });
+        return this.#answer({ event: 'site.verified', data: { results } });
+      }
+    }
+    return null;
+  };
+}

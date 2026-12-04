@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A news post: post.<slug>, spawned by the newsroom.
+
+     It holds its draft (the Markdown, its images' names and hashes), what
+     is published of it and its state in one variable, p (draft,
+     publishing, published, failed, unpublishing), each change a function
+     of lib/news/post.mjs. A change is written to the catalog (the ledger's
+     news.saved or news.state, keyed news:<slug>) before the writer is
+     answered; what comes meanwhile waits for the write. A publish or an
+     unpublish asks the press for a build and answers at once; the press's
+     outcome says how it went, and a press that never answers fails the
+     build after two hours. Spawned with the catalog's row (a rebuild), it
+     goes on from it. It never ends.
+
+     A portable chart (QuickJS): its logic is lib/news/, modules of the
+     image. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="post" initial="boot">
+  <script src="../lib/news/post.mjs"/>
+  <script src="../lib/news/markdown.mjs"/>
+  <script src="../lib/news/sha256.mjs"/>
+  <datamodel>
+    <data id="slug"/>
+    <data id="restored" expr="null"/>
+    <data id="p"/>
+    <data id="before"/>                 <!-- p before the change being written -->
+    <data id="kind"/>                   <!-- the ledger record's kind -->
+    <data id="answer" expr="null"/>     <!-- {to, event, data} once it is written -->
+    <data id="job" expr="null"/>        <!-- what the press is asked for once it is written -->
+    <data id="held" expr="[]"/>         <!-- what came while it wrote: [{event, data}] -->
+    <data id="item"/>
+  </datamodel>
+
+  <state id="boot">
+    <onentry>
+      <assign location="p" expr="restored ? post.restore(slug, restored) : post.fresh(slug)"/>
+      <assign location="restored" expr="null"/>
+    </onentry>
+    <transition target="ready"/>
+  </state>
+
+  <state id="ready">
+    <transition event="news.save" target="writing">
+      <assign location="before" expr="p"/>
+      <assign location="p" expr="post.saved(p, _event.data.markdown, _event.data.caller, _event.data.at)"/>
+      <assign location="kind" expr="'news.saved'"/>
+      <assign location="answer" expr="({ to: post.replyTo(_event), event: 'news.saved', data: post.view(p) })"/>
+    </transition>
+
+    <transition event="news.image" cond="post.sameImage(p, _event.data)">
+      <send targetexpr="post.replyTo(_event)" event="news.image.saved"><content expr="post.view(p)"/></send>
+    </transition>
+    <transition event="news.image" target="writing">
+      <assign location="before" expr="p"/>
+      <assign location="p" expr="post.withImage(p, _event.data, _event.data.caller, _event.data.at)"/>
+      <assign location="kind" expr="'news.saved'"/>
+      <assign location="answer" expr="({ to: post.replyTo(_event), event: 'news.image.saved', data: post.view(p) })"/>
+    </transition>
+
+    <transition event="news.publish" cond="post.alreadyPublished(p, _event.data.revision)">
+      <send targetexpr="post.replyTo(_event)" event="already.published"><content expr="post.view(p)"/></send>
+    </transition>
+    <transition event="news.publish" cond="post.publishRefusal(p, _event.data.revision) !== null">
+      <send targetexpr="post.replyTo(_event)" event="refused">
+        <param name="reason" expr="post.publishRefusal(p, _event.data.revision)"/>
+        <param name="problems" expr="p.problems"/>
+      </send>
+    </transition>
+    <transition event="news.publish" target="writing">
+      <assign location="before" expr="p"/>
+      <assign location="p" expr="post.publishing(p, _event.data.caller, _event.data.at)"/>
+      <assign location="job" expr="post.job(p, _event.data.caller)"/>
+      <assign location="kind" expr="'news.state'"/>
+      <assign location="answer" expr="({ to: post.replyTo(_event), event: 'publishing', data: post.view(p) })"/>
+    </transition>
+
+    <transition event="news.unpublish" cond="post.unpublishRefusal(p) !== null">
+      <send targetexpr="post.replyTo(_event)" event="refused"><param name="reason" expr="post.unpublishRefusal(p)"/></send>
+    </transition>
+    <transition event="news.unpublish" target="writing">
+      <assign location="before" expr="p"/>
+      <assign location="p" expr="post.unpublishing(p, _event.data.caller, _event.data.at)"/>
+      <assign location="job" expr="post.removal(p, _event.data.caller)"/>
+      <assign location="kind" expr="'news.state'"/>
+      <assign location="answer" expr="({ to: post.replyTo(_event), event: 'unpublishing', data: post.view(p) })"/>
+    </transition>
+
+    <!-- the press's answer to the build it asked for -->
+    <transition event="press.outcome" cond="post.building(p)" target="writing">
+      <cancel sendid="lost"/>
+      <assign location="before" expr="p"/>
+      <assign location="p" expr="post.outcome(p, _event.data, _event.data.at)"/>
+      <assign location="kind" expr="'news.state'"/>
+      <assign location="answer" expr="null"/>
+      <log label="post" expr="slug + ': ' + p.state + (p.failure ? ' at ' + p.failure.stage : '')"/>
+    </transition>
+    <transition event="press.lost" cond="post.building(p)" target="writing">
+      <assign location="before" expr="p"/>
+      <assign location="p" expr="post.outcome(p, { ok: false, stage: 'press', problems: [{ line: 0, message: 'the build did not finish in two hours' }] }, null)"/>
+      <assign location="kind" expr="'news.state'"/>
+      <assign location="answer" expr="null"/>
+    </transition>
+  </state>
+
+  <!-- a change written to the catalog before anyone hears of it (the
+       transitions' content runs after onexit: what waited is sent on first) -->
+  <state id="writing">
+    <onentry>
+      <send type="catalog" event="ledger.append" id="write"><content expr="post.record(kind, p)"/></send>
+    </onentry>
+    <transition event="ledger.written" target="ready">
+      <if cond="job !== null">
+        <send targetexpr="post.addr('press')" event="press.job"><content expr="job"/></send>
+        <send event="press.lost" id="lost" delay="7200s"/>
+      </if>
+      <assign location="job" expr="null"/>
+      <if cond="answer !== null">
+        <send targetexpr="answer.to" eventexpr="answer.event"><content expr="answer.data"/></send>
+      </if>
+    </transition>
+    <transition event="error.communication" cond="_event.sendid === 'write'" target="ready">
+      <assign location="p" expr="before"/>
+      <assign location="job" expr="null"/>
+      <if cond="answer !== null">
+        <send targetexpr="answer.to" event="failed"><param name="reason" expr="'the catalog could not record it: try again'"/></send>
+      </if>
+    </transition>
+    <transition event="news.save news.image news.publish news.unpublish press.outcome press.lost">
+      <assign location="held" expr="held.concat([{ event: _event.name, data: post.forwarded(_event) }])"/>
+    </transition>
+    <onexit>
+      <foreach array="held" item="item">
+        <send targetexpr="post.addr('post.' + slug)" eventexpr="item.event"><content expr="item.data"/></send>
+      </foreach>
+      <assign location="held" expr="[]"/>
+    </onexit>
+  </state>
+</scxml>

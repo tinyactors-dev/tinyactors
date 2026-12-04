@@ -31,7 +31,7 @@ class DeferredStore {
 }
 
 export class Support {
-  // processors: {github, catalog, decide, blobs, scan}, each `(event, data) => answer`
+  // processors: {github, catalog, decide, blobs, scan, site}, each `(event, data) => answer`
   // data: a directory for the snapshot and the store, or null (in memory, tests)
   // rebuild: start from the catalog, the snapshot and the store set aside
   // (renamed with the time: never deleted)
@@ -52,7 +52,7 @@ export class Support {
     this.compiled = compile();
     const options = {
       system: SYSTEM, clock, store: this.store, resident,
-      datamodels: { node: {} }, modules,
+      datamodels: { node: {}, ecmascript: {} }, modules,
       ioProcessors: {
         spawn: new Spawner(),
         ...Object.fromEntries(Object.entries(processors).map(([type, handle]) => [type, processor(handle)])),
@@ -74,6 +74,13 @@ export class Support {
       this.host.spawn('tracker', { name: 'tracker' });
       this.host.spawn('auth', { name: 'auth' });
       this.restored = false;
+    }
+    // the news (a snapshot from before it lacks them)
+    for (const name of ['newsroom', 'press']) {
+      try { this.host.actor(name); } catch (error) {
+        if (!(error instanceof StaleError)) throw error;
+        this.host.spawn(name, { name });
+      }
     }
     this.snapshotPath = snapshotPath;
     this.timer = null;

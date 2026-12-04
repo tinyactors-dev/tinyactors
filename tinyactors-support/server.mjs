@@ -15,6 +15,12 @@
 //                         issue exactly are filed as new
 //   FILE_SECRET           signs download links; made and kept in DATA_DIR when absent
 //   TINYACTORS_CLI        the tinyactors command, to summarise attached snapshots
+//   SITE_CHECKOUT         the news's checkout of tinyactors-dev/tinyactors (cloned there
+//                         when absent; DATA_DIR/site by default), where the press builds,
+//                         commits and deploys the website; it needs the website's toolchain
+//                         (mise) and the App's Contents: write. Without the GitHub App, the
+//                         stand-in site.
+//   CLOUDFLARE_API_TOKEN  the website's deploy (mise run deploy in website/)
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -29,7 +35,8 @@ import { Scanner } from './lib/processors/scan.mjs';
 import { Jev } from './lib/processors/jev.mjs';
 import { migrateToCatalog } from './lib/migrate.mjs';
 import { GitHubApp } from './lib/processors/github.mjs';
-import { FakeGitHub } from './lib/processors/standins.mjs';
+import { FakeGitHub, FakeSite } from './lib/processors/standins.mjs';
+import { Site } from './lib/processors/site.mjs';
 
 const env = process.env;
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
@@ -52,10 +59,14 @@ const github = app
   : new FakeGitHub();
 const blobs = new DiskBlobs({ directory: join(data, 'files'), secret: fileSecret(), base });
 const catalog = new Catalog(join(data, 'catalog.sqlite'));
+const site = app
+  ? new Site({ checkout: env.SITE_CHECKOUT ?? join(data, 'site'), token: () => github.installationToken(),
+               cloudflareToken: env.CLOUDFLARE_API_TOKEN ?? null, blobs, log })
+  : new FakeSite();
 const support = new Support({
   data, log, rebuild: env.REBUILD === '1',
   processors: { github: github.processor, catalog: catalog.processor, decide: new Jev({ key: env.TYPESAFE_API_KEY }).processor,
-                blobs: blobs.processor, scan: new Scanner(blobs, env.TINYACTORS_CLI).processor },
+                blobs: blobs.processor, scan: new Scanner(blobs, env.TINYACTORS_CLI).processor, site: site.processor },
 });
 const content = new Content({
   skills: new URL('./skills/', import.meta.url).pathname,
@@ -71,7 +82,7 @@ if (listed?.projects) catalog.projects(listed.projects);
 const server = await serve({ support, gateway, port, log, clientsPath: join(data, 'clients.sqlite'),
                              standinUsers: app ? null : Object.values(new FakeGitHub().users).map((u) => u.login) });
 log(`tinyactors-support on ${base} (port ${port}): ${app ? 'the GitHub App' : 'the stand-in GitHub and login'}, ` +
-    `${env.TYPESAFE_API_KEY ? 'Jev' : 'no Jev'}, ${content.skills.length} skills, ${content.docs.length} documents, ` +
+    `${env.TYPESAFE_API_KEY ? 'Jev' : 'no Jev'}, ${app ? `the site at ${site.checkout}${env.CLOUDFLARE_API_TOKEN ? '' : ' (no Cloudflare token: no deploys)'}` : 'the stand-in site'}, ${content.skills.length} skills, ${content.docs.length} documents, ` +
     `${support.restored ? 'restored' : env.REBUILD === '1' ? 'rebuilt from the catalog' : 'a new host'}, ` +
     `${catalog.issueCount()} issues in the catalog`);
 

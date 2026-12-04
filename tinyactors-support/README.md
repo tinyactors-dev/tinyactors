@@ -85,13 +85,14 @@ with `domain add ta-mcp mcp.tinyactors.dev`, and the VM's proxy is public.
 
 | Path | What it holds |
 |---|---|
-| `charts/` | the eight charts and their helpers |
+| `charts/` | the charts (the issues' eight, and the news's `newsroom`, `post` and `press`) and their helpers |
 | `lib/host.mjs` | the host: the charts, the processors, the store, snapshots and restore, `request` (an ask) |
 | `lib/gateway.mjs` | what each tool does, the OAuth steps, uploads |
 | `lib/tools.mjs` | the tools: input and output schemas, and the line of text for each result |
 | `lib/app/` | the issue list app: its source, and `issues.html`, which `tools/build-app.mjs` builds with the design system's tokens |
 | `lib/http.mjs` | MCP over HTTP, the OAuth endpoints, the stand-in login, files |
-| `lib/processors/` | GitHub (the App, and the stand-in), Jev, the catalog, blobs, the scan |
+| `lib/processors/` | GitHub (the App, and the stand-in), Jev, the catalog, blobs, the scan, the site (the news's checkout, build, push and deploy) |
+| `lib/news/` | the news charts' modules: the Markdown converter, a post's and the press's rules, SHA-256 |
 | `lib/processors/catalog.mjs` | the catalog (`catalog.sqlite`): every issue in full, its reports and files, full text search, and the ledger it is a projection of |
 | `lib/migrate.mjs` | the one-time move from the ledger of before to the catalog |
 | `lib/backup.mjs`, `tools/backup.mjs` | the backups: sealed runs in an S3 bucket (R2), their drill and their restore |

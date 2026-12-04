@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The press: press, the one actor that builds and deploys the website.
+
+     Posts ask it for a build (press.job: publish a revision, or take a
+     post off the site). It runs one build at a time; what comes meanwhile
+     is folded into the next, one job a post, the newest. A build is the
+     site processor's steps: prepare (the checkout at origin/main, the
+     posts' files written, the website built, one commit), push, deploy
+     and verify (the live pages fetched). A build or a push that fails
+     fails the build, with nothing pushed; a deploy or a verification that
+     fails is tried again with backoff, four times. Each post of the build
+     is told how it went (press.outcome). It never ends.
+
+     A portable chart (QuickJS): its logic is lib/news/press.mjs. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="press" initial="press">
+  <script src="../lib/news/press.mjs"/>
+  <datamodel>
+    <data id="queue" expr="({})"/>     <!-- slug -> job: the next build -->
+    <data id="jobs" expr="[]"/>        <!-- this build's -->
+    <data id="commit" expr="null"/>    <!-- its commit, once made -->
+    <data id="attempt" expr="0"/>
+    <data id="result" expr="null"/>    <!-- {ok, stage, problems, results} -->
+    <data id="item"/>
+    <data id="tries" expr="4"/>
+    <data id="limit" expr="'1800s'"/>  <!-- a step that takes longer has failed -->
+  </datamodel>
+
+  <state id="press" initial="idle">
+  <!-- work that comes at any time waits for the next build -->
+  <transition event="press.job">
+    <assign location="queue" expr="press.fold(queue, _event.data)"/>
+  </transition>
+
+  <state id="idle">
+    <transition cond="!press.empty(queue)" target="building"/>
+  </state>
+
+  <state id="building" initial="preparing">
+    <onentry>
+      <assign location="jobs" expr="press.batch(queue)"/>
+      <assign location="queue" expr="({})"/>
+      <assign location="commit" expr="null"/>
+      <assign location="result" expr="null"/>
+      <log label="press" expr="'building ' + jobs.map(function (j) { return j.action + ' ' + j.slug; }).join(', ')"/>
+    </onentry>
+
+    <state id="preparing">
+      <onentry>
+        <send type="site" event="site.prepare" id="step">
+          <param name="jobs" expr="jobs"/>
+          <param name="commit" expr="press.commit(jobs)"/>
+        </send>
+        <send event="step.timeout" id="step-timeout" delayexpr="limit"/>
+      </onentry>
+      <onexit><cancel sendid="step-timeout"/></onexit>
+      <transition event="site.prepared" target="pushing">
+        <assign location="commit" expr="_event.data.commit"/>
+      </transition>
+      <transition event="site.unchanged" target="finished">
+        <assign location="result" expr="({ ok: true, stage: null, problems: [], results: [] })"/>
+      </transition>
+      <transition event="site.refused" target="finished">
+        <assign location="result" expr="({ ok: false, stage: _event.data.stage || 'build', problems: _event.data.problems || [] })"/>
+      </transition>
+      <transition event="error.communication step.timeout" target="finished">
+        <assign location="result" expr="({ ok: false, stage: 'prepare', problems: [{ line: 0, message: 'the site processor did not prepare the build' }] })"/>
+      </transition>
+    </state>
+
+    <state id="pushing">
+      <onentry>
+        <send type="site" event="site.push" id="step"><param name="commit" expr="commit"/></send>
+        <send event="step.timeout" id="step-timeout" delayexpr="limit"/>
+      </onentry>
+      <onexit><cancel sendid="step-timeout"/></onexit>
+      <transition event="site.pushed" target="deploying">
+        <assign location="commit" expr="_event.data.commit"/>
+        <assign location="attempt" expr="0"/>
+      </transition>
+      <transition event="site.refused" target="finished">
+        <assign location="result" expr="({ ok: false, stage: 'push', problems: _event.data.problems || [] })"/>
+      </transition>
+      <transition event="error.communication step.timeout" target="finished">
+        <assign location="result" expr="({ ok: false, stage: 'push', problems: [{ line: 0, message: 'the push did not finish' }] })"/>
+      </transition>
+    </state>
+
+    <!-- once pushed, main has the posts: the deploy and the check are tried again -->
+    <state id="deploying">
+      <onentry>
+        <assign location="attempt" expr="attempt + 1"/>
+        <send type="site" event="site.deploy" id="step"><param name="commit" expr="commit"/></send>
+        <send event="step.timeout" id="step-timeout" delayexpr="limit"/>
+      </onentry>
+      <onexit><cancel sendid="step-timeout"/></onexit>
+      <transition event="site.deployed" target="verifying">
+        <assign location="attempt" expr="0"/>
+      </transition>
+      <transition event="site.refused error.communication step.timeout" cond="attempt &lt; tries" target="deploy-waiting">
+        <log label="press" expr="'deploy failed (attempt ' + attempt + '): again in ' + press.delay(attempt)"/>
+      </transition>
+      <transition event="site.refused error.communication step.timeout" target="finished">
+        <assign location="result" expr="({ ok: false, stage: 'deploy', problems: (_event.data &amp;&amp; _event.data.problems) || [{ line: 0, message: 'the deploy failed ' + tries + ' times; main has the commit' }] })"/>
+      </transition>
+    </state>
+    <state id="deploy-waiting">
+      <onentry><send event="retry" id="retry" delayexpr="press.delay(attempt)"/></onentry>
+      <transition event="retry" target="deploying"/>
+    </state>
+
+    <state id="verifying">
+      <onentry>
+        <assign location="attempt" expr="attempt + 1"/>
+        <send type="site" event="site.verify" id="step"><param name="checks" expr="press.checks(jobs)"/></send>
+        <send event="step.timeout" id="step-timeout" delayexpr="limit"/>
+      </onentry>
+      <onexit><cancel sendid="step-timeout"/></onexit>
+      <transition event="site.verified" cond="press.allLive(_event.data.results) || attempt &gt;= tries" target="finished">
+        <assign location="result" expr="({ ok: press.allLive(_event.data.results), stage: 'verify', problems: [], results: _event.data.results })"/>
+      </transition>
+      <transition event="site.verified error.communication step.timeout" cond="attempt &lt; tries" target="verify-waiting"/>
+      <transition event="error.communication step.timeout" target="finished">
+        <assign location="result" expr="({ ok: false, stage: 'verify', problems: [{ line: 0, message: 'the live site could not be checked' }] })"/>
+      </transition>
+    </state>
+    <state id="verify-waiting">
+      <onentry><send event="retry" id="retry" delayexpr="press.delay(attempt)"/></onentry>
+      <transition event="retry" target="verifying"/>
+    </state>
+
+    <state id="finished">
+      <onentry>
+        <assign location="result" expr="Object.assign({ commit: commit }, result)"/>
+        <foreach array="jobs" item="item">
+          <send targetexpr="'tinyactors://support/@post.' + item.slug" event="press.outcome">
+            <content expr="press.outcome(item, result)"/>
+          </send>
+        </foreach>
+        <log label="press" expr="(result.ok ? 'built ' : 'failed at ' + result.stage + ': ') + jobs.map(function (j) { return j.slug; }).join(', ')"/>
+        <assign location="jobs" expr="[]"/>
+      </onentry>
+      <transition target="idle"/>
+    </state>
+  </state>
+  </state>
+</scxml>
