@@ -100,3 +100,13 @@ export function* ignore() {
     }
     return 3;
 }
+
+export function* choose() {
+    try {
+        const first = yield 1;
+        const second = first ? yield 2 : yield 3;
+        return second && (second > 0 ? 7 : 9);
+    } finally {
+        yield 4;
+    }
+}

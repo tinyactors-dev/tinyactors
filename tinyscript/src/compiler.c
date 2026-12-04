@@ -69,21 +69,24 @@ typedef struct {
     ta_cleanup *cleanup;
     ta_loop *loop;
     uint32_t labels;
+    uint32_t logical_slots[2]; /* One-based slots for Number and BigInt. */
     ta_binding bindings[TA_MAX_LOCALS];
     uint32_t binding_count;
     ta_program *program;
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS };
 
 typedef struct {
     uint8_t kind;
     uint8_t opcode;
     uint8_t precedence;
+    uint8_t value_type;
     uint32_t base;
     uint32_t function;
     uint32_t commas;
+    uint32_t saved_slot;
     size_t code_start;
 } ta_operator;
 
@@ -532,24 +535,120 @@ static uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode)
     return TA_BOOLEAN;
 }
 
+static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
+{
+    switch (input) {
+        case TA_BOOLEAN: return true;
+        case TA_VOID:
+            ta_write_byte(&body->writer, TA_OP_I32_CONST);
+            ta_write_signed(&body->writer, 0);
+            return true;
+        case TA_BIGINT:
+            ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_NONZERO);
+            return true;
+        case TA_NUMBER:
+            /* abs(x) > 0 handles NaN and both signed zeros with one evaluation. */
+            ta_write_byte(&body->writer, TA_OP_F64_ABS);
+            ta_write_byte(&body->writer, TA_OP_F64_CONST);
+            ta_write_double(&body->writer, 0);
+            ta_write_byte(&body->writer, TA_OP_F64_GT);
+            return true;
+        default: return ta_error(reader, "unsupported condition type");
+    }
+}
+
+static void ta_logical_left(ta_body *body, const ta_operator *operator)
+{
+    uint8_t type = operator->value_type;
+    if (type == TA_VOID) return;
+    if (type == TA_BOOLEAN) {
+        ta_write_byte(&body->writer, TA_OP_I32_CONST);
+        ta_write_signed(&body->writer, operator->opcode == 0 ? 0 : 1);
+    } else ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, operator->saved_slot);
+}
+
+static bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *operator)
+{
+    uint8_t type = operator->value_type;
+    if (type == TA_BIGINT || type == TA_NUMBER) {
+        uint32_t *saved = &body->logical_slots[type == TA_BIGINT ? 1 : 0];
+        if (*saved == 0) {
+            ta_function *function = body->function;
+            uint32_t slot = function->parameter_count + function->local_count;
+            if (slot >= TA_MAX_LOCALS) return ta_error(reader, "logical expression exceeds local limit");
+            function->local_types[function->local_count++] = type;
+            *saved = slot + 1;
+        }
+        operator->saved_slot = *saved - 1;
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, operator->saved_slot);
+    }
+    if (!ta_truth(reader, body, type)) return false;
+    ++body->labels;
+    ta_write_byte(&body->writer, TA_OP_IF);
+    ta_write_byte(&body->writer, type == TA_BIGINT ? TA_BOOLEAN : type);
+    if (operator->opcode != 0) {
+        ta_logical_left(body, operator);
+        ta_write_byte(&body->writer, TA_OP_ELSE);
+    }
+    return true;
+}
+
 static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
-    bool short_circuit = operator.kind == TA_SHORT_CIRCUIT;
-    uint32_t operands = operator.kind == TA_BINARY || short_circuit ? 2 : 1;
-    uint8_t input = operator.opcode == TA_OP_I32_EQZ || short_circuit ? TA_BOOLEAN : TA_NUMBER;
+    if (operator.kind == TA_ALTERNATE) {
+        if (expression->depth != operator.base + 1 || expression->types[operator.base] != operator.value_type)
+            return ta_error(reader, "conditional branches require the same value representation");
+        ta_write_byte(&body->writer, TA_OP_END);
+        --body->labels;
+        return true;
+    }
+    if (operator.kind == TA_SHORT_CIRCUIT) {
+        if (expression->depth < 2 || expression->types[--expression->depth] != operator.value_type)
+            return ta_error(reader, "logical operands require the same value representation");
+        if (operator.opcode == 0) {
+            ta_write_byte(&body->writer, TA_OP_ELSE);
+            ta_logical_left(body, &operator);
+        }
+        ta_write_byte(&body->writer, TA_OP_END);
+        --body->labels;
+        return true;
+    }
+    uint32_t operands = operator.kind == TA_BINARY ? 2 : 1;
+    uint8_t input = TA_NUMBER;
     if (expression->depth < operands) return ta_error(reader, "missing operand");
+    if (operator.kind == TA_VOID_EXPRESSION || operator.kind == TA_NUMERIC_PLUS) {
+        uint8_t *top = &expression->types[expression->depth - 1];
+        if (operator.kind == TA_VOID_EXPRESSION) {
+            if (*top != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+            *top = TA_VOID;
+        } else {
+            if (*top == TA_BIGINT) return ta_error(reader, "unary plus cannot convert a BigInt");
+            if (*top == TA_BOOLEAN) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
+            if (*top == TA_VOID) {
+                ta_write_byte(&body->writer, TA_OP_F64_CONST);
+                ta_write_double(&body->writer, ta_binary64_nan());
+            }
+            *top = TA_NUMBER;
+        }
+        return true;
+    }
+    if (operator.kind == TA_UNARY && operator.opcode == TA_OP_I32_EQZ) {
+        if (!ta_truth(reader, body, expression->types[expression->depth - 1])) return false;
+        ta_write_byte(&body->writer, TA_OP_I32_EQZ);
+        expression->types[expression->depth - 1] = TA_BOOLEAN;
+        return true;
+    }
     if (operator.kind == TA_BINARY && (operator.opcode == TA_OP_F64_EQ || operator.opcode == TA_OP_F64_NE)) {
         uint8_t left = expression->types[expression->depth - 2];
         uint8_t right = expression->types[expression->depth - 1];
-        if (left == TA_VOID || right == TA_VOID) return ta_error(reader, "equality requires value operands");
-        if (left != right || left == TA_BOOLEAN) {
+        if (left != right || left == TA_BOOLEAN || left == TA_VOID) {
             bool equal = operator.opcode == TA_OP_F64_EQ;
-            if (left != right) {
-                ta_write_byte(&body->writer, TA_OP_DROP);
-                ta_write_byte(&body->writer, TA_OP_DROP);
+            if (left != right || left == TA_VOID) {
+                if (right != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+                if (left != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
                 ta_write_byte(&body->writer, TA_OP_I32_CONST);
-                ta_write_signed(&body->writer, equal ? 0 : 1);
+                ta_write_signed(&body->writer, (left == right) == equal);
             } else {
                 ta_write_byte(&body->writer, equal ? TA_OP_I32_EQ : TA_OP_I32_NE);
             }
@@ -572,18 +671,9 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
     for (uint32_t index = 0; index < operands; ++index)
         if (expression->types[--expression->depth] != input)
             return ta_error(reader, "operand types are outside the scalar profile");
-    uint8_t output = (operator.opcode >= TA_OP_F64_EQ && operator.opcode <= TA_OP_F64_GE) ||
-        operator.opcode == TA_OP_I32_EQZ || short_circuit ? TA_BOOLEAN : TA_NUMBER;
-    expression->types[expression->depth++] = output;
-    if (short_circuit) {
-        if (operator.opcode == 0) {
-            ta_write_byte(&body->writer, TA_OP_ELSE);
-            ta_write_byte(&body->writer, TA_OP_I32_CONST);
-            ta_write_signed(&body->writer, 0);
-        }
-        ta_write_byte(&body->writer, TA_OP_END);
-        --body->labels;
-    } else if (operator.kind == TA_YIELD_EXPRESSION) {
+    bool comparison = operator.opcode >= TA_OP_F64_EQ && operator.opcode <= TA_OP_F64_GE;
+    expression->types[expression->depth++] = comparison ? TA_BOOLEAN : TA_NUMBER;
+    if (operator.kind == TA_YIELD_EXPRESSION) {
         ta_cleanup *cleanup = body->cleanup;
         if (cleanup == NULL) {
             ta_call_intrinsic(body, TA_INTRINSIC_YIELD_NUMBER);
@@ -795,7 +885,8 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         expression->wants_operand = false;
     } else if (ta_is(token, "yield")) {
         if (!body->function->generator || (expression->count != 0 &&
-            expression->operators[expression->count - 1].kind >= TA_UNARY))
+            expression->operators[expression->count - 1].kind >= TA_UNARY &&
+            expression->operators[expression->count - 1].kind != TA_ALTERNATE))
             return ta_error(reader, "yield must start a generator expression");
         ++reader->position;
         if (ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}"))
@@ -807,9 +898,10 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             ++body->labels;
         }
         expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION};
-    } else if (ta_is(token, "-") || ta_is(token, "!") || ta_is(token, "(")) {
+    } else if (ta_is(token, "-") || ta_is(token, "!") || ta_is(token, "+") || ta_is(token, "void") || ta_is(token, "(")) {
         expression->operators[expression->count++] = (ta_operator){
-            .kind = ta_is(token, "(") ? TA_GROUP : TA_UNARY,
+            .kind = ta_is(token, "(") ? TA_GROUP : ta_is(token, "void") ? TA_VOID_EXPRESSION :
+                ta_is(token, "+") ? TA_NUMERIC_PLUS : TA_UNARY,
             .opcode = ta_is(token, "!") ? TA_OP_I32_EQZ : TA_OP_F64_NEG,
             .precedence = 7, .base = expression->depth,
         };
@@ -827,7 +919,17 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             expression->wants_operand = false;
         } else {
             uint32_t function = ta_callable(body, reader->source_index, token.text);
-            if (function == UINT32_MAX) return ta_error(reader, "unknown binding");
+            if (function == UINT32_MAX) {
+                uint8_t type = TA_NUMBER;
+                if (ta_is(token, "NaN")) ta_number_constant(&body->writer, ta_binary64_nan());
+                else if (ta_is(token, "Infinity")) ta_number_constant(&body->writer, ta_binary64_infinity());
+                else if (ta_is(token, "undefined")) type = TA_VOID;
+                else return ta_error(reader, "unknown binding");
+                expression->types[expression->depth++] = type;
+                expression->wants_operand = false;
+                ++reader->position;
+                return true;
+            }
             ++reader->position;
             if (!ta_is(ta_peek(reader), "(")) return ta_error(reader, "functions may only be called directly");
             if (body->program->functions[function].arguments_main ||
@@ -1004,6 +1106,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     if (!ta_flush(reader, body, expression)) return false;
     if (expression->count == 0) return ta_error(reader, "unbalanced expression");
     ta_operator marker = expression->operators[expression->count - 1];
+    if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
     if (marker.kind == TA_MATH_CALL && !expression->wants_operand &&
         !ta_math_argument(reader, &body->writer, expression)) return false;
     --expression->count;
@@ -1041,8 +1144,40 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
 static bool ta_has_group(const ta_expression *expression)
 {
     for (uint32_t index = 0; index < expression->count; ++index)
-        if (expression->operators[index].kind < TA_UNARY) return true;
+        if (expression->operators[index].kind <= TA_MATH_CALL) return true;
     return false;
+}
+
+static bool ta_conditional(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    if (ta_take(reader, "?")) {
+        /* Binary operators bind tighter. An enclosing yield or alternate
+         * waits until this whole conditional has produced its value. */
+        while (expression->count != 0 && expression->operators[expression->count - 1].precedence != 0 &&
+               expression->operators[expression->count - 1].kind >= TA_UNARY)
+            if (!ta_reduce(reader, body, expression)) return false;
+        if (expression->depth == 0 || !ta_truth(reader, body, expression->types[--expression->depth])) return false;
+        ta_write_byte(&body->writer, TA_OP_IF);
+        ta_operator marker = {.kind = TA_CONSEQUENT, .base = expression->depth,
+                              .code_start = body->writer.output->length};
+        ta_write_byte(&body->writer, TA_VOID);
+        ++body->labels;
+        expression->operators[expression->count++] = marker;
+    } else {
+        ++reader->position; /* colon */
+        if (!ta_flush(reader, body, expression)) return false;
+        if (expression->count == 0) return ta_error(reader, "unexpected conditional separator");
+        ta_operator *marker = &expression->operators[expression->count - 1];
+        if (marker->kind != TA_CONSEQUENT || expression->depth != marker->base + 1)
+            return ta_error(reader, "conditional needs a consequent");
+        marker->kind = TA_ALTERNATE;
+        marker->value_type = expression->types[--expression->depth];
+        if (body->writer.failed) return false;
+        body->writer.output->data[marker->code_start] = marker->value_type == TA_BIGINT ? TA_BOOLEAN : marker->value_type;
+        ta_write_byte(&body->writer, TA_OP_ELSE);
+    }
+    expression->wants_operand = true;
+    return true;
 }
 
 static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
@@ -1059,6 +1194,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_close_expression(reader, body, &expression)) return 0;
         } else if (expression.wants_operand) {
             if (!ta_operand(reader, body, &expression)) return 0;
+        } else if (ta_is(token, "?") || ta_is(token, ":")) {
+            if (!ta_conditional(reader, body, &expression)) return 0;
         } else if (ta_is(token, ",") && has_group) {
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
@@ -1079,17 +1216,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                    expression.operators[expression.count - 1].precedence >= operator.precedence)
                 if (!ta_reduce(reader, body, &expression)) return 0;
             if (operator.kind == TA_SHORT_CIRCUIT) {
-                if (expression.depth == 0 || expression.types[expression.depth - 1] != TA_BOOLEAN) {
-                    ta_error(reader, "logical operators require booleans in this profile");
-                    return 0;
-                }
-                ++body->labels;
-                ta_write_byte(&body->writer, TA_OP_IF);
-                ta_write_byte(&body->writer, TA_BOOLEAN);
-                if (operator.opcode != 0) {
-                    ta_integer(&body->writer, 1);
-                    ta_write_byte(&body->writer, TA_OP_ELSE);
-                }
+                if (expression.depth == 0) return 0;
+                operator.value_type = expression.types[expression.depth - 1];
+                if (!ta_start_logical(reader, body, &operator)) return 0;
             }
             expression.operators[expression.count++] = operator;
             expression.wants_operand = true;
@@ -1349,8 +1478,7 @@ static bool ta_condition(ta_reader *reader, ta_body *body)
 {
     if (!ta_expect(reader, "(")) return false;
     uint8_t type = ta_compile_expression(reader, body);
-    if (type != TA_BOOLEAN)
-        return ta_error(reader, "condition must be boolean in the initial profile");
+    if (!ta_truth(reader, body, type)) return false;
     return ta_expect(reader, ")") && ta_expect(reader, "{");
 }
 
@@ -1366,8 +1494,7 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_open_label(body, TA_OP_BLOCK);
     ta_open_label(body, TA_OP_LOOP);
     if (!ta_take(reader, ";")) {
-        if (ta_compile_expression(reader, body) != TA_BOOLEAN || !ta_expect(reader, ";"))
-            return ta_error(reader, "for condition must be boolean and end with a semicolon");
+        if (!ta_truth(reader, body, ta_compile_expression(reader, body)) || !ta_expect(reader, ";")) return false;
         ta_write_byte(&body->writer, TA_OP_I32_EQZ);
         ta_index_instruction(&body->writer, TA_OP_BR_IF, 1);
     }

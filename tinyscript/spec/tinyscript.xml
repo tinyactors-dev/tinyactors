@@ -143,7 +143,7 @@
     <feature name="Function" area="built-in" status="planned">Functions, closure environments, and budgeted new Function. Direct calls between numeric functions are available in the initial profile.</feature>
     <feature name="Generator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="GeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Infinity" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Infinity" area="built-in" status="partial">Global reads produce positive binary64 infinity and respect local bindings. Global-object property descriptors remain planned.</feature>
     <feature name="Int16Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Int32Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Int8Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -153,7 +153,7 @@
     <feature name="JSON" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
-    <feature name="NaN" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
     <feature name="Number" area="built-in" status="partial">Finite decimal literals in the documented exact input range and IEEE-754 arithmetic. The Number constructor and static methods are pending.</feature>
     <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Promise" area="built-in" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
@@ -192,7 +192,7 @@
     <feature name="isNaN" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="parseFloat" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="parseInt" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="undefined" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="undefined" area="built-in" status="partial">The global value is available in scalar expressions. General storage and export of undefined remain planned.</feature>
     <feature name="unescape" area="built-in" status="planned">The legacy function remains in scope as a standard-library task.</feature>
     <feature name="function" area="language" status="partial">Named scalar functions, typed numeric parameters, local bindings and direct calls.</feature>
     <feature name="module" area="language" status="partial">Named function exports and explicit relative named imports. A host may supply sources up front or resolve each missing source on demand.</feature>
@@ -231,7 +231,7 @@
     <feature name="for...of" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="function" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="function*" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="if...else" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="if...else" area="statements" status="partial">Braced branches apply ECMAScript truth conversion to the supported scalar values.</feature>
     <feature name="import" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="label" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="let" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -255,7 +255,7 @@
     <feature name="Bitwise_XOR" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Bitwise_XOR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Comma_operator" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Conditional_operator" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Conditional_operator" area="operators" status="partial">Conditional expressions evaluate the test once and execute the selected branch. Nested choices associate right. Both branches currently share a scalar representation.</feature>
     <feature name="Decrement" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Destructuring" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Division" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -273,17 +273,17 @@
     <feature name="Left_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Less_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Less_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Logical_AND" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Logical_AND" area="operators" status="partial">Short-circuits and returns the selected operand for matching Number, boolean, BigInt or undefined representations.</feature>
     <feature name="Logical_AND_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Logical_NOT" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Logical_OR" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Logical_NOT" area="operators" status="partial">Uses ECMAScript truth conversion on Number, boolean, BigInt and undefined.</feature>
+    <feature name="Logical_OR" area="operators" status="partial">Short-circuits and returns the selected operand for matching Number, boolean, BigInt or undefined representations.</feature>
     <feature name="Logical_OR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Multiplication" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Multiplication_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Nullish_coalescing" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Nullish_coalescing_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Object_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Operator_precedence" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Operator_precedence" area="operators" status="partial">Supported unary, binary, logical, conditional and yield expressions preserve their ECMAScript precedence and associativity.</feature>
     <feature name="Optional_chaining" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Property_accessors" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Remainder" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -296,7 +296,7 @@
     <feature name="Subtraction" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Subtraction_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Unary_negation" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Unary_plus" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Unary_plus" area="operators" status="partial">Converts Number, boolean and undefined to Number. Unary plus on BigInt is diagnosed during compilation.</feature>
     <feature name="Unsigned_right_shift" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Unsigned_right_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="async_function" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -316,7 +316,7 @@
     <feature name="super" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="this" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="typeof" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="void" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="void" area="operators" status="partial">Evaluates the supported operand once, discards its result and produces undefined.</feature>
     <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Resuming with return or throw unwinds through pending handlers.</feature>
     <feature name="yield*" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Scalar annotations" area="TypeScript" status="implemented">Optional number, bigint and boolean annotations on named function parameters, return types, and initialized local bindings. A void return annotation marks a procedure. The compiler checks the supported representations and emits no annotation data in the WASM body.</feature>
@@ -465,6 +465,7 @@
     <intrinsic id="13" name="yield_guarded" type="number-to-number" extension="completion"/>
     <intrinsic id="14" name="resume_kind" type="void-to-i32" extension="completion"/>
     <intrinsic id="15" name="generator_complete" type="number-kind-to-void" extension="completion"/>
+    <intrinsic id="16" name="bigint_nonzero" type="i32-to-i32" extension="bigint"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
@@ -480,6 +481,7 @@
     <instruction code="26" name="drop" operand="none" />
     <instruction code="32" name="local.get" operand="index" />
     <instruction code="33" name="local.set" operand="index" />
+    <instruction code="34" name="local.tee" operand="index"/>
     <instruction code="40" name="i32.load" operand="memory"/>
     <instruction code="45" name="i32.load8_u" operand="memory"/>
     <instruction code="65" name="i32.const" operand="signed" />

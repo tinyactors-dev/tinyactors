@@ -66,6 +66,32 @@ OUTPUT
 "$binary" compile --out "$scratch/build/" tests/math.js
 "$binary" run "$scratch/build/math.wasm" > "$scratch/actual-math"
 cmp "$scratch/expected-math" "$scratch/actual-math"
+# Every printed probe is an observable effect from a selected operand.
+cat > "$scratch/expected-choices" <<'OUTPUT'
+2
+2
+2
+3
+3
+-inf
+-6
+-1
+5
+1
+16
+41
+6
+2
+6
+7
+13
+OUTPUT
+"$binary" compile --out "$scratch/build/" tests/conditionals.js
+"$binary" run "$scratch/build/conditionals.wasm" > "$scratch/actual-choices"
+cmp "$scratch/expected-choices" "$scratch/actual-choices"
+printf '%s\n' 'export function main() { return true ? 1 : false; }' > "$scratch/mixed.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/mixed.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'conditional branches require the same value representation' "$scratch/error"
 # Standalone (module (func (export "main") (result i32)
 #   i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor)).
 printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\014\001\012\000\101\005\101\002\164\101\003\163\013' > "$scratch/integer.wasm"
