@@ -1,0 +1,24 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" datamodel="ecmascript" version="1.0" initial="walk">
+  <datamodel>
+    <data id="rows">[{"value":1},{"value":2}]</data>
+    <data id="flags">[0,1]</data>
+    <data id="order" expr="''"/>
+  </datamodel>
+  <state id="walk">
+    <onentry>
+      <foreach array="rows" item="row" index="r">
+        <foreach array="flags" item="flag" index="f">
+          <assign location="order" expr="order + row.value + flag"/>
+        </foreach>
+        <if cond="r === 0">
+          <assign location="rows[1].value" expr="3"/>
+          <assign location="rows[1]" expr="{'value':9}"/>
+        </if>
+      </foreach>
+    </onentry>
+    <transition cond="order === '10113031' &amp;&amp; row.value === 3 &amp;&amp; rows[1].value === 9" target="pass"/>
+    <transition target="fail"/>
+  </state>
+  <final id="pass"><onentry><log label="Outcome" expr="'pass'"/></onentry></final>
+  <final id="fail"><onentry><log label="Outcome" expr="'fail'"/></onentry></final>
+</scxml>

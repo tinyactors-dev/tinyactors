@@ -15,7 +15,14 @@ while read -r id requirement entry resources; do
     fi
     selected=$((selected + 1))
     if [ "$requirement" = mandatory ]; then mandatory=$((mandatory + 1)); fi
-    if "$runner" "$suite/$entry"; then
+    if [ "$resources" = '-' ]; then
+        fixture_pass=0
+        "$runner" "$suite/$entry" || fixture_pass=1
+    else
+        fixture_pass=0
+        "$runner" --fixture "$suite/$entry" "$suite/$resources" || fixture_pass=1
+    fi
+    if [ "$fixture_pass" -eq 0 ]; then
         passed=$((passed + 1))
         if [ "$requirement" = mandatory ]; then mandatory_passed=$((mandatory_passed + 1)); fi
     fi
