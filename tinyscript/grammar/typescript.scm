@@ -30,6 +30,21 @@
   (override (rule type_arguments_instantiation
     (seq "<" type (repeat (seq "," type)) (optional ",") instantiation_end)))
 
+  ; Assertions can also occur in initializers and call arguments, whose
+  ; grammar uses assignment_expression directly. Admit suffixes after a
+  ; value. The compiler applies the TypeScript relational precedence to
+  ; each recorded boundary before discarding the type.
+  (hidden (override (rule expression (choice assignment_expression))))
+  (rule assertion_suffix
+    (choice (seq kw_as (field type: (choice kw_const type)))
+            (seq kw_satisfies (field type: type))))
+  (override (rule type_assertion
+    (seq (field type_arguments: type_arguments) (field expression: unary_expression))))
+  (hidden (override (rule prefixed_unary_expression
+    (choice type_assertion
+      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+           (field argument: unary_expression))))))
+
   (override (rule call_tail
     (choice
       (seq "?." (field property: member_property))
@@ -46,7 +61,8 @@
   (hidden
     (override (rule update_expression
       (choice
-        (seq (field operator: (choice "++" "--")) (field argument: unary_expression))
+        (seq (field operator: (choice "++" "--")) (field argument: unary_expression) (repeat assertion_suffix))
         (seq (field argument: postfix_expression)
              (optional (field operator: (choice "++" "--")))
-             (repeat non_null_bang)))))))
+             (repeat non_null_bang)
+             (repeat assertion_suffix)))))))
