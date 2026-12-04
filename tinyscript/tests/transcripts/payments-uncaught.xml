@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="payments-uncaught">
+  <description>The same program; the order service is down and its error is not caught,
+    so the program ends with an uncaught exception.</description>
+  <program root="payments" entry="main.ts" export="main"/>
+  <request method="payments.capture">
+    <string>pay_1</string>
+    <map><entry key="amount"><number>1999</number></entry><entry key="currency"><string>EUR</string></entry></map>
+    <return><map><entry key="id"><string>cap_8</string></entry><entry key="status"><string>captured</string></entry></map></return>
+  </request>
+  <request method="payments.capture">
+    <string>pay_2</string>
+    <map><entry key="amount"><number>500</number></entry><entry key="currency"><string>EUR</string></entry></map>
+    <return><map><entry key="id"><string>cap_9</string></entry><entry key="status"><string>captured</string></entry></map></return>
+  </request>
+  <request method="orders.notify">
+    <string>ord_77</string>
+    <array><string>captured</string><string>captured</string></array>
+    <throw>
+      <map>
+        <entry key="name"><string>TypeError</string></entry>
+        <entry key="message"><string>fetch failed</string></entry>
+      </map>
+    </throw>
+  </request>
+  <exit>1</exit>
+</transcript>
