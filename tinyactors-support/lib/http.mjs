@@ -380,6 +380,7 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
       return response.end(bytes);
     }
     if (path.startsWith('/api/news')) return news(request, response, path, query);
+    if (path === '/obsidian') { response.writeHead(301, { location: '/obsidian/' }); return response.end(); }
     if (path.startsWith('/obsidian/')) return plugin(request, response, path, query);
     return send(response, 404, { error: 'not found' });
   }
@@ -423,7 +424,7 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
   function plugin(request, response, path, query) {
     if (path === '/obsidian/client.json') return send(response, 200, obsidianClient(base()), { 'cache-control': 'public, max-age=300' });
     if (path === '/obsidian/callback') return send(response, 200, obsidianCallback(query));
-    if (path === '/obsidian/' || path === '/obsidian') return send(response, 200, obsidianInstallPage(base()));
+    if (path === '/obsidian/') return send(response, 200, obsidianInstallPage(base()));
     if (path === '/obsidian/install.sh') {
       response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' });
       return response.end(obsidianInstallScript(base()));

@@ -103,6 +103,9 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
   });
 
   it('installs from a phone: a page, a script for the vault\'s folder, and the files by name', async () => {
+    const bare = await fetch(`${base}/obsidian`, { redirect: 'manual' });
+    assert.equal(bare.status, 301);
+    assert.equal(bare.headers.get('location'), '/obsidian/');
     const page = await (await fetch(`${base}/obsidian/`)).text();
     assert.ok(page.includes(`curl -fsSL ${base}/obsidian/install.sh | sh`), page);
     const script = await (await fetch(`${base}/obsidian/install.sh`)).text();
