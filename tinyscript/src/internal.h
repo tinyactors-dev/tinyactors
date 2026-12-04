@@ -286,6 +286,7 @@ typedef struct {
     uint32_t import_count;
     ta_bytes regexps; /* tinyscript.regexp's body after its version: the count, then each program. */
     ta_bytes namespaces; /* tinyscript.namespace's body after its version: the descriptors. */
+    ta_bytes positions; /* tinyscript.positions's body after its version: source names, then entries. */
 } ta_image;
 
 void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);

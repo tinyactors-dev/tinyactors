@@ -107,6 +107,36 @@ ta_bytes ta_read_name(ta_input *input)
     return name;
 }
 
+bool ta_find_position(ta_bytes records, ta_throw_position *position)
+{
+    ta_input input = {records, 0, false};
+    uint32_t name_count = ta_unsigned(&input);
+    if (name_count > records.length) return false;
+    size_t names = input.position;
+    for (uint32_t name = 0; name < name_count && !input.failed; ++name) ta_read_name(&input);
+    uint32_t count = ta_unsigned(&input), function = 0, instruction = 0, found = UINT32_MAX;
+    position->file = (ta_bytes){0};
+    position->line = position->column = 0;
+    for (uint32_t entry = 0; entry < count && !input.failed; ++entry) {
+        uint32_t step = ta_unsigned(&input), ordinal = ta_unsigned(&input), source = ta_unsigned(&input);
+        uint32_t line = ta_unsigned(&input), column = ta_unsigned(&input);
+        if (source >= name_count || line == 0 || column == 0 || step > UINT32_MAX - function) return false;
+        if (entry == 0 || step != 0) instruction = ordinal;
+        else if (ordinal == 0 || ordinal > UINT32_MAX - instruction) return false;
+        else instruction += ordinal;
+        function += step;
+        if (function != position->function || instruction > position->instruction) continue;
+        found = source;
+        position->line = line;
+        position->column = column;
+    }
+    if (input.failed || input.position != records.length) return false;
+    input.position = names;
+    if (found != UINT32_MAX)
+        for (uint32_t name = 0; name <= found; ++name) position->file = ta_read_name(&input);
+    return true;
+}
+
 static bool ta_value_type(uint8_t kind)
 {
     return kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_I64 || kind == TA_F32;
@@ -760,6 +790,12 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         if (module->regexp_records.data || ta_byte(section) != 1) return false;
         module->regexp_records = ta_slice(section, section->bytes.length - section->position);
         return !section->failed;
+    }
+    if (ta_equal(name, ta_text("tinyscript.positions"))) {
+        if (module->position_records.data || ta_byte(section) != 1) return false;
+        module->position_records = ta_slice(section, section->bytes.length - section->position);
+        ta_throw_position probe = {.function = UINT32_MAX};
+        return !section->failed && ta_find_position(module->position_records, &probe);
     }
     if (ta_equal(name, ta_text("tinyscript.namespace"))) {
         if (module->namespace_records.data || ta_byte(section) != 1) return false;

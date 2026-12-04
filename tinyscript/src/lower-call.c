@@ -419,7 +419,41 @@ static bool ta_close_spread_call(ta_reader *reader, ta_body *body, ta_expression
     return true;
 }
 
+/* The callee of the call whose ")" is at the reader: the name before its "(" (a function's, a
+ * method's, a constructor's), where a call that throws says it was. False for a group or a callee
+ * that is itself an expression. */
+static bool ta_callee(const ta_reader *reader, ta_reader *callee)
+{
+    const ta_tokens *source = reader->source;
+    if (reader->position >= source->count || !ta_is(source->tokens[reader->position], ")")) return false;
+    uint32_t depth = 0, index = reader->position + 1;
+    while (index-- > 0) {
+        if (ta_is(source->tokens[index], ")")) ++depth;
+        else if (ta_is(source->tokens[index], "(") && --depth == 0) break;
+    }
+    if (index == UINT32_MAX || index == 0) return false;
+    const ta_token *name = &source->tokens[index - 1];
+    bool member = index >= 2 && (ta_is(source->tokens[index - 2], ".") || ta_is(source->tokens[index - 2], "?."));
+    if (!name->identifier && !member) return false;
+    *callee = *reader;
+    callee->position = index;
+    return true;
+}
+
+static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *expression);
+
+/* A call's throw sites are its callee's (ta_callee). */
 bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    const ta_reader *outer = body->reader;
+    ta_reader callee;
+    if (outer == reader && ta_callee(reader, &callee)) body->reader = &callee;
+    bool closed = ta_close_operators(reader, body, expression);
+    body->reader = outer;
+    return closed;
+}
+
+static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
     if (expression->count == 0) return ta_error(reader, "unbalanced expression");

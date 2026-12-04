@@ -357,6 +357,141 @@ static bool ta_valid_session_variables(const ta_tinyscript_compile_request *requ
     return true;
 }
 
+/* The unsigned LEB128 at code[*at], moved past; a signed one is skipped the same way. */
+static uint32_t ta_code_unsigned(ta_bytes code, size_t *at)
+{
+    uint32_t value = 0;
+    for (unsigned shift = 0; *at < code.length; shift += 7) {
+        uint8_t byte = code.data[(*at)++];
+        if (shift < 32) value |= (uint32_t)(byte & 127) << shift;
+        if (!(byte & 128)) break;
+    }
+    return value;
+}
+
+/* Where the instruction at code[at] ends, read as the runtime decodes it (ta_decode_instruction):
+ * a position entry names an instruction by its ordinal in the prepared function. */
+static size_t ta_instruction_end(ta_bytes code, size_t at)
+{
+    uint8_t opcode = code.data[at++];
+    switch (ta_instructions[opcode].operand) {
+        case TA_INDEX: case TA_SIGNED: case TA_SIGNED64: ta_code_unsigned(code, &at); break;
+        case TA_INDIRECT: case TA_MEMORY:
+            ta_code_unsigned(code, &at);
+            ta_code_unsigned(code, &at);
+            break;
+        case TA_SINGLE: at += 4; break;
+        case TA_DOUBLE: at += 8; break;
+        case TA_BLOCK: at += 1; break;
+        case TA_LABELS: {
+            uint32_t count = ta_code_unsigned(code, &at);
+            for (uint64_t label = 0; label <= count && at < code.length; ++label) ta_code_unsigned(code, &at);
+            break;
+        }
+        case TA_HANDLERS: {
+            at += 1;
+            uint32_t count = ta_code_unsigned(code, &at);
+            for (uint32_t handler = 0; handler < count && at < code.length; ++handler) {
+                uint8_t kind = code.data[at++];
+                if (kind < 2) ta_code_unsigned(code, &at); /* catch and catch_ref name a tag */
+                ta_code_unsigned(code, &at);
+            }
+            break;
+        }
+        default: break;
+    }
+    return at;
+}
+
+/* A line and byte column in a source, found by reading forward from the last one asked for. */
+typedef struct {
+    const ta_tinyscript_source *sources;
+    uint32_t source, offset, line, column;
+} ta_source_cursor;
+
+static void ta_locate(ta_source_cursor *cursor, uint32_t source, uint32_t offset)
+{
+    if (cursor->line == 0 || source != cursor->source || offset < cursor->offset)
+        *cursor = (ta_source_cursor){cursor->sources, source, 0, 1, 1};
+    ta_bytes text = cursor->sources[source].text;
+    for (; cursor->offset < offset && cursor->offset < text.length; ++cursor->offset) {
+        if (text.data[cursor->offset] == '\n') {
+            ++cursor->line;
+            cursor->column = 1;
+        } else ++cursor->column;
+    }
+}
+
+/* tinyscript.positions: each function's position sites, by instruction ordinal, with their line and
+ * column. The sites are in code order; a site that does not start an instruction says nothing. */
+static bool ta_collect_positions(const ta_compilation *compilation, ta_program *program)
+{
+    uint32_t count = 0;
+    for (const ta_position_site *site = program->positions; site != NULL; site = site->previous) ++count;
+    if (count == 0) return true;
+    size_t names = 5;
+    for (uint32_t source = 0; source < compilation->source_count; ++source)
+        names += 5 + compilation->sources[source].name.length;
+    const ta_position_site **sites = ta_allocate(program->scratch, count * sizeof *sites, _Alignof(ta_position_site *));
+    uint8_t *entry_bytes = ta_allocate(program->scratch, (size_t)count * 25, 1);
+    uint8_t *section_bytes = ta_allocate(program->scratch, names + 5 + (size_t)count * 25, 1);
+    if (sites == NULL || entry_bytes == NULL || section_bytes == NULL) return false;
+    uint32_t index = count;
+    for (const ta_position_site *site = program->positions; site != NULL; site = site->previous) sites[--index] = site;
+    ta_buffer entry_buffer = {entry_bytes, (size_t)count * 25, 0};
+    ta_writer entries = {&entry_buffer, false};
+    ta_source_cursor cursor = {.sources = compilation->sources};
+    uint32_t entry_count = 0, written_function = 0;
+    for (uint32_t function = 0; function < program->function_count; ++function) {
+        ta_bytes code = program->functions[function].code;
+        if (code.data == NULL || code.length == 0) continue;
+        uint32_t next = 0, end = count;
+        while (next < end) {
+            uint32_t middle = next + (end - next) / 2;
+            if (sites[middle]->at < code.data) next = middle + 1;
+            else end = middle;
+        }
+        bool first = true;
+        uint32_t ordinal = 0, written_ordinal = 0, line = 0, column = 0, source = 0;
+        for (size_t at = 0; at < code.length && next < count && sites[next]->at < code.data + code.length; ++ordinal) {
+            while (next < count && sites[next]->at < code.data + at) ++next;
+            if (next < count && sites[next]->at == code.data + at) {
+                while (next + 1 < count && sites[next + 1]->at == code.data + at) ++next;
+                const ta_position_site *site = sites[next++];
+                ta_locate(&cursor, site->source, site->offset);
+                if (first || site->source != source || cursor.line != line || cursor.column != column) {
+                    uint32_t wasm = program->intrinsic_count + function;
+                    ta_write_unsigned(&entries, wasm - written_function);
+                    ta_write_unsigned(&entries, first ? ordinal : ordinal - written_ordinal);
+                    ta_write_unsigned(&entries, site->source);
+                    ta_write_unsigned(&entries, cursor.line);
+                    ta_write_unsigned(&entries, cursor.column);
+                    written_function = wasm;
+                    written_ordinal = ordinal;
+                    source = site->source;
+                    line = cursor.line;
+                    column = cursor.column;
+                    first = false;
+                    ++entry_count;
+                }
+            }
+            at = ta_instruction_end(code, at);
+        }
+    }
+    ta_buffer section_buffer = {section_bytes, names + 5 + (size_t)count * 25, 0};
+    ta_writer section = {&section_buffer, false};
+    ta_write_unsigned(&section, compilation->source_count);
+    for (uint32_t source = 0; source < compilation->source_count; ++source) {
+        ta_write_unsigned(&section, (uint32_t)compilation->sources[source].name.length);
+        ta_write(&section, compilation->sources[source].name);
+    }
+    ta_write_unsigned(&section, entry_count);
+    ta_write(&section, (ta_bytes){entry_buffer.data, entry_buffer.length});
+    if (entries.failed || section.failed) return false;
+    program->position_section = (ta_bytes){section_buffer.data, section_buffer.length};
+    return true;
+}
+
 static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
                                               const ta_tinyscript_compile_request *request,
                                               ta_tinyscript_compile_result *result)
@@ -479,6 +614,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         call->operand[0] = (uint8_t)((target & 127) | 128);
         call->operand[1] = (uint8_t)(target >> 7);
     }
+    if (!ta_collect_positions(&compilation, program)) return TA_TINYSCRIPT_LIMIT;
     ta_image image = {
         .bindings = program->bindings, .binding_count = program->binding_count,
         .flag_count = program->flag_count, .start_function = program->start_function,
@@ -495,6 +631,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .regexps = program->regexps, .namespaces = program->namespace_section,
+        .positions = program->position_section,
     };
     if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;
     if (!ta_emit(&image, &result->image, &compilation.arena)) {

@@ -1234,6 +1234,49 @@ static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor
     return TA_TINYSCRIPT_OK;
 }
 
+/* The string a thrown object has, or inherits, under a fixed key: its UTF-16 units, empty when none. */
+static ta_bytes ta_exception_text(const ta_tinyscript_executor *state, ta_binary64 thrown, int32_t field)
+{
+    ta_key key = ta_fixed_key(field);
+    ta_binary64 value;
+    ta_string_view view;
+    if (ta_tag_kind(thrown.bits) != TA_RECORD || !ta_chain_lookup(state, thrown, &key, &value.bits, NULL) ||
+        ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), &view))
+        return (ta_bytes){0};
+    return view.units;
+}
+
+static ta_tinyscript_status ta_executor_read_exception(const ta_tinyscript_invocation *invocation,
+                                                       ta_buffer *storage, ta_tinyscript_exception *exception)
+{
+    const ta_tinyscript_executor *state = invocation->executor;
+    if (state->hot.status != TA_TINYSCRIPT_THROWN || exception == NULL || storage == NULL ||
+        (storage->capacity != 0 && storage->data == NULL)) return TA_TINYSCRIPT_INVALID;
+    *exception = (ta_tinyscript_exception){0};
+    storage->length = 0;
+    ta_binary64 thrown = {.bits = state->result_bits};
+    if (state->result_type == TA_DYNAMIC && state->effect.has_result) {
+        ta_bytes name = ta_exception_text(state, thrown, TA_FIELD_NAME);
+        ta_bytes message = ta_exception_text(state, thrown, TA_FIELD_MESSAGE);
+        storage->length = name.length + message.length;
+        if (storage->length > storage->capacity) return TA_TINYSCRIPT_LIMIT;
+        if (name.length) ta_copy(storage->data, name.data, name.length);
+        if (message.length) ta_copy(storage->data + name.length, message.data, message.length);
+        exception->name = (ta_bytes){storage->data, name.length};
+        exception->message = (ta_bytes){storage->data + name.length, message.length};
+    }
+    const ta_tinyscript_module *module = state->module;
+    if (state->thrown.owner != invocation || state->thrown.bits != state->result_bits ||
+        state->thrown.function == NULL || module->position_records.length == 0) return TA_TINYSCRIPT_OK;
+    ta_throw_position position = {.function = (uint32_t)(state->thrown.function - module->functions),
+                                  .instruction = state->thrown.instruction};
+    if (!ta_find_position(module->position_records, &position) || position.line == 0) return TA_TINYSCRIPT_OK;
+    exception->file = position.file;
+    exception->line = position.line;
+    exception->column = position.column;
+    return TA_TINYSCRIPT_OK;
+}
+
 /* Compacts down within the main block; its payloads end below the gap again. */
 static bool ta_collect_in_place(ta_heap_overflow *overflow, ta_heap_trace *trace)
 {
@@ -1777,6 +1820,14 @@ ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *realm, uint64_t
 }
 
 /* Reading a result swaps the session in, which changes its executor, not the session's state. */
+ta_tinyscript_status ta_tinyscript_read_exception(const ta_tinyscript_invocation *invocation,
+                                                 ta_tinyscript_buffer *storage, ta_tinyscript_exception *exception)
+{
+    if (!invocation) return TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_invocation *session = (ta_tinyscript_invocation *)(uintptr_t)invocation;
+    return ta_enter(session) ? ta_executor_read_exception(session, storage, exception) : TA_TINYSCRIPT_LIMIT;
+}
+
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,
                                               ta_tinyscript_buffer *storage, ta_tinyscript_value *value)
 {

@@ -1214,7 +1214,9 @@ bool ta_compile_body(ta_reader *reader, ta_body *body)
     uint8_t result_type = body->function->result_type;
     for (;;) {
         ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
+        body->reader = reader;
         bool ok = ta_compile_scopes(reader, body, scopes);
+        body->reader = entry.reader;
         body->cleanup = NULL;
         body->loop = NULL;
         if (ok || !body->widen_local) return ok;
@@ -1242,7 +1244,9 @@ bool ta_module_statement(ta_reader *reader, ta_body *body)
     bool ok;
     for (;;) {
         ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
+        body->reader = reader;
         ok = ta_statements(reader, body, (ta_statement_span){scopes, reader->source->count});
+        body->reader = entry.reader;
         body->cleanup = NULL;
         body->loop = NULL;
         if (ok || !body->widen_local) break;

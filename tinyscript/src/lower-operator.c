@@ -14,9 +14,38 @@ void ta_integer(ta_writer *writer, uint32_t number)
     ta_write_signed(writer, (int32_t)number);
 }
 
+/* The instruction emitted next is a throw site, which runs at the given token of the reader's
+ * source. A site at the same token as the one before says nothing new and is not kept. */
+void ta_mark_token(ta_body *body, uint32_t token)
+{
+    const ta_reader *reader = body->reader;
+    if (reader == NULL || token >= reader->source->count || body->library || body->writer.failed) return;
+    ta_program *program = body->program;
+    uint32_t offset = reader->source->tokens[token].offset;
+    ta_buffer *output = body->writer.output;
+    const ta_position_site *last = program->positions;
+    /* The first site at an instruction stands: a call's callee, marked before its operands. */
+    if (last != NULL && ((last->source == reader->source_index && last->offset == offset) ||
+                         last->at == output->data + output->length)) return;
+    ta_position_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_position_site));
+    if (site == NULL) {
+        body->writer.failed = true;
+        return;
+    }
+    *site = (ta_position_site){program->positions, output->data + output->length, reader->source_index, offset};
+    program->positions = site;
+}
+
+/* A throw site at the token the reader last took. */
+static void ta_mark_position(ta_body *body)
+{
+    if (body->reader != NULL && body->reader->position != 0) ta_mark_token(body, body->reader->position - 1);
+}
+
 void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
 {
     ta_program *program = body->program;
+    ta_mark_position(body);
     if (intrinsic < TA_ALL_INTRINSICS && body->original_intrinsics && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
     if (program->intrinsic_slots[intrinsic] == 0) {
         program->intrinsics[program->intrinsic_count++] = (uint16_t)intrinsic;
@@ -35,6 +64,7 @@ void ta_call_definition(ta_body *body, uint32_t function)
         body->writer.failed = true;
         return;
     }
+    ta_mark_position(body);
     ta_write_byte(&body->writer, TA_OP_CALL);
     ta_buffer *output = body->writer.output;
     *call = (ta_call_site){body->program->calls, output->data + output->length, function};
@@ -135,6 +165,11 @@ bool ta_insert_conversion(ta_body *body, size_t position, size_t end)
     ta_copy(code->data + position, conversion, width);
     for (ta_call_site *call = body->program->calls; call != NULL && call->operand >= code->data + position;
          call = call->previous) call->operand += width;
+    /* The conversion's own sites go (it throws nothing a position helps with); the rest move. */
+    ta_position_site **site = &body->program->positions;
+    while (*site != NULL && (*site)->at >= code->data + end) *site = (*site)->previous;
+    for (ta_position_site *moved = *site; moved != NULL && moved->at >= code->data + position; moved = moved->previous)
+        moved->at += width;
     return true;
 }
 
@@ -257,7 +292,7 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
     const ta_program *program = body->program;
     ta_emission_mark mark = {
         .arena_used = program->scratch->used, .code_length = program->code.length, .data_length = program->data.length,
-        .calls = program->calls, .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
+        .calls = program->calls, .positions = program->positions, .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
@@ -325,6 +360,7 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
         program->data.length = mark->data_length;
     }
     program->calls = mark->calls;
+    program->positions = mark->positions;
     while (program->undo_count > mark->undo_count) {
         ta_emission_undo undone = program->undo[--program->undo_count];
         if (undone.assumed) program->assumed_results[undone.index] = 0;

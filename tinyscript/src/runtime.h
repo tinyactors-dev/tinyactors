@@ -155,6 +155,7 @@ struct ta_tinyscript_module {
     ta_bytes namespace_records; /* tinyscript.namespace after its version, checked at prepare. */
     const ta_namespace_descriptor *namespaces;
     uint32_t namespace_count;
+    ta_bytes position_records; /* tinyscript.positions after its version, checked at prepare. */
     ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
@@ -241,6 +242,16 @@ struct ta_tinyscript_executor {
     bool layouts_indexed;
     bool packing; /* The collection packs the main block to its live bytes (ta_pack_parked). */
     ta_tinyscript_invocation *current; /* The session swapped in, or NULL. */
+    /* Where the last thrown value was first thrown, for ta_tinyscript_read_exception: the session
+     * that threw it, the value's bits, and the top frame's function and instruction then. A rethrow
+     * of the same value (a catch's, a finally's) keeps the first site. Not the session's: it is read
+     * right after the throw, before another session runs. */
+    struct {
+        const ta_tinyscript_invocation *owner;
+        uint64_t bits;
+        const ta_prepared_function *function;
+        uint32_t instruction;
+    } thrown;
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_DEPTH];
@@ -344,6 +355,11 @@ static inline ta_tinyscript_executor *ta_enter(ta_tinyscript_invocation *session
 }
 
 /* wasm.c */
+/* A throw site (tinyscript.positions): given its function's WASM index and its instruction, the file,
+ * line and column of the entry covering it, a line of 0 when none does. False when the records are
+ * malformed. */
+typedef struct { uint32_t function, instruction; ta_bytes file; uint32_t line, column; } ta_throw_position;
+bool ta_find_position(ta_bytes records, ta_throw_position *position);
 uint8_t ta_byte(ta_input *input);
 uint32_t ta_unsigned(ta_input *input);
 ta_bytes ta_slice(ta_input *input, size_t count);

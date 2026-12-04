@@ -741,6 +741,13 @@ static bool ta_step_f32(ta_tinyscript_executor *state, const ta_instruction *op)
 
 static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane, bool carries, ta_binary64 payload)
 {
+    if (state->frame_count && (state->thrown.bits != payload.bits || state->thrown.owner != state->current)) {
+        const ta_frame *top = &state->frames[state->frame_count - 1];
+        state->thrown.owner = state->current;
+        state->thrown.bits = payload.bits;
+        state->thrown.function = top->function;
+        state->thrown.instruction = top->position - 1;
+    }
     for (uint32_t depth = state->frame_count; depth; --depth) {
         ta_frame *frame = &state->frames[depth - 1];
         const ta_prepared_function *fn = frame->function;

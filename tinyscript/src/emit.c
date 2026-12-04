@@ -391,6 +391,12 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write(&body, image->data);
         ta_section(&module, 11, &body);
     }
+    if (image->positions.length) {
+        ta_name(&body, ta_text("tinyscript.positions"));
+        ta_write_byte(&body, 1);
+        ta_write(&body, image->positions);
+        ta_section(&module, 0, &body);
+    }
     if (image->layouts) {
         ta_name(&body, ta_text("tinyscript.layouts"));
         ta_write_byte(&body, 1);
