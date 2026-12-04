@@ -13,10 +13,19 @@ typedef struct {
     bool array, rest, started, ended; /* ended: a rest element was the last one. */
 } ta_pattern_frame;
 
+/* The reference an assignment pattern's element writes: a name, or a
+ * member whose base and key were evaluated before the value was read. */
+typedef struct {
+    uint32_t name; /* The name's token, inside any parentheses. */
+    uint32_t object, key;
+    bool member;
+} ta_pattern_target;
+
 typedef struct {
     ta_pattern_frame frames[TA_PATTERN_DEPTH];
     uint32_t keys[TA_MAX_LOCALS];
     uint32_t depth, key_count;
+    ta_pattern_target target;
 } ta_pattern_walk;
 
 /* The index of the bracket that closes the one at open. */
@@ -231,13 +240,144 @@ static bool ta_pattern_key(ta_reader *reader, ta_body *body)
     return true;
 }
 
-/* The token after the target at position: a name, or a nested pattern. */
-static uint32_t ta_target_end(const ta_reader *reader, uint32_t position)
+/* The token after the target at position: a name, or a nested pattern; in an
+ * assignment pattern any expression up to its element's end. */
+static uint32_t ta_target_end(const ta_reader *reader, const ta_body *body, uint32_t position)
 {
     const ta_tokens *source = reader->source;
-    if (position < source->count && ta_pattern_head(source->tokens[position]))
-        return ta_pattern_close(source, position) + 1;
-    return position + 1;
+    if (position < source->count && ta_pattern_head(source->tokens[position])) {
+        uint32_t after = ta_pattern_close(source, position) + 1;
+        if (!body->pattern_assigning || after >= source->count) return after;
+        ta_token next = source->tokens[after];
+        if (ta_is(next, ",") || ta_is(next, "=") || ta_is(next, "]") || ta_is(next, "}")) return after;
+    }
+    if (!body->pattern_assigning) return position + 1;
+    uint32_t depth = 0;
+    for (; position < source->count; ++position) {
+        ta_token token = source->tokens[position];
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if (ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) {
+            if (!depth) break;
+            --depth;
+        } else if (!depth && (ta_is(token, ",") || ta_is(token, "="))) break;
+    }
+    return position;
+}
+
+/* An assignment pattern's target from start: a name or a member, possibly
+ * parenthesized, or a nested pattern. A member's base and key are evaluated
+ * now, before its element's value is read (ECMA-262 13.15.5.5, 13.15.5.6). */
+static bool ta_prepare_target(ta_reader *reader, ta_body *body, ta_pattern_walk *walk, uint32_t start)
+{
+    const ta_tokens *source = reader->source;
+    uint32_t end = ta_target_end(reader, body, start);
+    walk->target = (ta_pattern_target){.name = start};
+    if (start < source->count && ta_pattern_head(source->tokens[start]) && ta_pattern_close(source, start) + 1 == end)
+        return true;
+    uint32_t first = start, last = end;
+    while (first + 1 < last && ta_is(source->tokens[first], "(") && ta_pattern_close(source, first) == last - 1) {
+        ++first;
+        --last;
+    }
+    if (first >= last) return ta_error(reader, "invalid assignment target");
+    if (first + 1 == last && source->tokens[first].identifier) {
+        walk->target.name = first;
+        return true;
+    }
+    uint32_t split = 0, depth = 0;
+    for (uint32_t i = first; i < last; ++i) {
+        ta_token token = source->tokens[i];
+        if (ta_is(token, "?.") && !depth) return ta_error(reader, "optional chain is not an assignment target");
+        if ((ta_is(token, ".") || ta_is(token, "[")) && !depth && i > first) split = i;
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if ((ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) && depth) --depth;
+    }
+    bool dot = split && ta_is(source->tokens[split], ".");
+    if (!split || (dot ? split + 2 != last || source->tokens[split + 1].kind != TA_WORD ||
+                         source->tokens[split + 1].text.data[0] == '#'
+                       : ta_pattern_close(source, split) != last - 1))
+        return ta_error(reader, "invalid assignment target");
+    ta_tokens view = *source;
+    view.count = split;
+    ta_reader part = *reader;
+    part.source = &view;
+    part.position = first;
+    uint8_t type = ta_compile_expression(&part, body);
+    if (!type) return false;
+    if (part.position != split) return ta_error(reader, "invalid assignment target");
+    ta_box_value(body, type);
+    if (!ta_pattern_local(reader, body, &walk->target.object)) return false;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, walk->target.object);
+    if (dot) {
+        if (!ta_emit_string(reader, body, source->tokens[split + 1])) return false;
+        type = TA_STRING;
+    } else {
+        view.count = last - 1;
+        part.position = split + 1;
+        type = ta_compile_expression(&part, body);
+        if (!type) return false;
+        if (part.position != last - 1) return ta_error(reader, "invalid assignment target");
+    }
+    ta_box_value(body, type);
+    if (!ta_pattern_local(reader, body, &walk->target.key)) return false;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, walk->target.key);
+    walk->target.member = true;
+    return true;
+}
+
+/* PutValue of an assignment pattern's element (ECMA-262 13.15.5.5): its
+ * value, in the local source, to the target prepared before it was read. */
+typedef struct { uint32_t source; const ta_pattern_target *target; } ta_target_store;
+
+static bool ta_store_target(ta_reader *reader, ta_body *body, ta_target_store store)
+{
+    ta_writer *w = &body->writer;
+    if (store.target->member) {
+        ta_index_instruction(w, TA_OP_LOCAL_GET, store.target->object);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, store.target->key);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, store.source);
+        ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_WRITE);
+        ta_write_byte(w, TA_OP_DROP);
+        return true;
+    }
+    ta_token head = reader->source->tokens[store.target->name];
+    ta_reader name = *reader;
+    name.position = store.target->name;
+    ta_bytes text;
+    if (!ta_identifier(&name, &text)) return false;
+    if (ta_is(head, "eval") || ta_is(head, "arguments"))
+        return ta_error(reader, "eval and arguments cannot be assigned in strict code");
+    ta_binding location;
+    ta_binding *binding = ta_resolve_value(reader, body, head.text, &location);
+    if (!binding) {
+        if (ta_callable(body->program, reader->source_index, head.text) != UINT32_MAX ||
+            !(ta_global_type(head) < 0 || ta_is(head, "globalThis") || ta_is(head, "NaN") ||
+              ta_is(head, "undefined") || ta_is(head, "Infinity")))
+            return ta_error(reader, "unsupported assignment target");
+        uint32_t offset;
+        if (!ta_intern_string(reader, body, head, &offset, NULL)) return false;
+        ta_global_has(body, offset);
+        if (!ta_require_reference(reader, body, head)) return false;
+        ta_index_instruction(w, TA_OP_LOCAL_GET, store.source);
+        ta_integer(w, offset);
+        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_PUT);
+        return true;
+    }
+    if (!binding->writable) {
+        if (!binding->imported) {
+            if (binding->cell) {
+                ta_get_binding(body, binding);
+                ta_write_byte(w, TA_OP_DROP);
+            } else ta_check_initialized(body, binding->flag);
+        }
+        return ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Assignment to a read-only binding"));
+    }
+    if (!binding->cell && !binding->global && !binding->session && binding->type != TA_DYNAMIC)
+        return ta_widen_binding(reader, body, binding, "pattern assignment type mismatch");
+    if (binding->cell) ta_index_instruction(w, TA_OP_LOCAL_GET, binding->slot);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, store.source);
+    ta_set_binding(body, binding);
+    return true;
 }
 
 /* Bind a name of a declaration's pattern to the value in its local. */
@@ -313,6 +453,8 @@ static bool ta_pattern_element(ta_reader *reader, ta_body *body, ta_pattern_walk
     ta_pattern_frame *frame = &walk->frames[walk->depth - 1];
     if (!ta_pattern_local(reader, body, value)) return false;
     bool rest = ta_take(reader, "...");
+    bool assigning = body->pattern_assigning;
+    if ((frame->array || rest) && assigning && !ta_prepare_target(reader, body, walk, reader->position)) return false;
     if (frame->array) {
         if (rest && !ta_iterator_rest(reader, body, frame, *value)) return false;
         if (!rest) ta_iterator_step(body, frame, *value);
@@ -331,6 +473,7 @@ static bool ta_pattern_element(ta_reader *reader, ta_body *body, ta_pattern_walk
             walk->keys[walk->key_count++] = key;
             ++frame->key_count;
         }
+        if (assigning && !ta_prepare_target(reader, body, walk, shorthand ? key_at : reader->position + 1)) return false;
         ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, *value);
         if (shorthand) reader->position = key_at;
@@ -369,7 +512,7 @@ static bool ta_default_value(ta_reader *reader, ta_body *body, ta_default_site s
 
 static bool ta_pattern_default(ta_reader *reader, ta_body *body, uint32_t value, uint32_t *after)
 {
-    uint32_t target = reader->position, end = ta_target_end(reader, target);
+    uint32_t target = reader->position, end = ta_target_end(reader, body, target);
     *after = end;
     if (end >= reader->source->count || !ta_is(reader->source->tokens[end], "=")) return true;
     ta_bytes name = end == target + 1 ? reader->source->tokens[target].text : (ta_bytes){0};
@@ -384,6 +527,7 @@ bool ta_bind_pattern(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
     ta_pattern_walk *walk = ta_allocate(body->program->scratch, sizeof *walk, _Alignof(ta_pattern_walk));
     if (!walk) return ta_error(reader, "pattern exceeds compiler workspace");
     walk->depth = walk->key_count = 0;
+    walk->target = (ta_pattern_target){0};
     if (!ta_push_pattern(reader, body, walk, (ta_pattern_frame){.source = bind.source})) return false;
     while (walk->depth) {
         ta_pattern_frame *frame = &walk->frames[walk->depth - 1];
@@ -408,20 +552,52 @@ bool ta_bind_pattern(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
         bool rest = ta_is(ta_peek(reader), "...");
         if (!ta_pattern_element(reader, body, walk, &value)) return false;
         if (rest) {
-            uint32_t end = ta_target_end(reader, reader->position);
+            uint32_t end = ta_target_end(reader, body, reader->position);
             if ((!frame->array && ta_pattern_head(ta_peek(reader))) || (end < reader->source->count && ta_is(reader->source->tokens[end], "=")))
                 return ta_error(reader, "a rest element binds one name and has no default");
             frame->ended = true;
         }
         if (!ta_pattern_default(reader, body, value, &after)) return false;
-        if (ta_pattern_head(ta_peek(reader))) {
+        if (ta_pattern_head(ta_peek(reader)) && !walk->target.member) {
             if (!ta_push_pattern(reader, body, walk, (ta_pattern_frame){.source = value, .resume = after})) return false;
             continue;
         }
-        if (!ta_bind_name(reader, body, (ta_pattern_bind){value, bind.kind})) return false;
+        if (bind.kind == TA_PATTERN_ASSIGN) {
+            if (!ta_store_target(reader, body, (ta_target_store){value, &walk->target})) return false;
+        } else if (!ta_bind_name(reader, body, (ta_pattern_bind){value, bind.kind})) return false;
         reader->position = after;
     }
     return true;
+}
+
+bool ta_assignment_pattern_at(const ta_reader *reader)
+{
+    const ta_tokens *source = reader->source;
+    if (reader->position >= source->count || !ta_pattern_head(source->tokens[reader->position])) return false;
+    uint32_t after = ta_pattern_close(source, reader->position) + 1;
+    return after < source->count && ta_is(source->tokens[after], "=");
+}
+
+uint8_t ta_assign_pattern(ta_reader *reader, ta_body *body)
+{
+    uint32_t pattern = reader->position;
+    reader->position = ta_pattern_close(reader->source, pattern) + 2;
+    uint8_t type = ta_compile_expression(reader, body);
+    if (!type) return 0;
+    ta_box_value(body, type);
+    uint32_t source;
+    if (!ta_pattern_local(reader, body, &source)) return 0;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, source);
+    uint32_t after = reader->position;
+    reader->position = pattern;
+    bool assigning = body->pattern_assigning;
+    body->pattern_assigning = true;
+    bool bound = ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_ASSIGN});
+    body->pattern_assigning = assigning;
+    if (!bound) return 0;
+    reader->position = after;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, source);
+    return TA_DYNAMIC;
 }
 
 /* A declarator whose target is a pattern: the initializer, then the names. */

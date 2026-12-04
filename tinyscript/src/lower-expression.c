@@ -1223,6 +1223,13 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_literal_name(reader, body, &expression)) return 0;
             continue;
         }
+        if (expression.wants_operand && ta_assignment_pattern_at(reader)) {
+            uint8_t type = ta_assign_pattern(reader, body);
+            if (!type) return 0;
+            expression.types[expression.depth++] = type;
+            expression.wants_operand = false;
+            continue;
+        }
         if (expression.wants_operand && ta_take(reader, "{")) {
             /* Collect known own-key names while operands still follow normal
              * expression evaluation, including calls and suspension. */
