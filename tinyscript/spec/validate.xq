@@ -26,7 +26,8 @@ let $native-names := (
   $root/member-coverage/member[@prototype-length]/@path ! ('PROTO_' || upper-case(translate(., '.@', '_'))),
   $root/member-coverage/member[@getter-name]/@path ! ('GET_' || upper-case(translate(., '.@', '_'))),
   $root/member-coverage/member[@setter-name]/@path ! ('SET_' || upper-case(translate(., '.@', '_'))),
-  $root/native-methods/iterator/@source ! (upper-case(.) || '_ITERATOR_NEXT'))
+  $root/native-methods/iterator/@source ! (upper-case(.) || '_ITERATOR_NEXT'),
+  $root/native-methods/intrinsic-object/@name ! string(.))
 let $api := $root/api/function/@name ! string(.)
 let $header := unparsed-text('include/tinyscript.h')
 let $prototypes := analyze-string($header, 'ta_tinyscript_[a-z_]+\s+\**(ta_tinyscript_[a-z0-9_]+)\s*\(([^()]*)\)\s*;')/*:match
