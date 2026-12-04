@@ -67,7 +67,7 @@ tokens.
 | Open current note on the site | Opens `https://tinyactors.dev/news/<slug>/`. |
 | Import posts from the site | Makes a note, and downloads the images, for every post on the server that the vault does not have. It never overwrites a note. |
 | Insert image | Inserts an image from the device or the vault, with the alt text it asks for, as `![[image|alt]]` on a line of its own. |
-| Set share image | Sets `share_image` in the front matter: the picture a shared link shows. |
+| Set share image | Sets `share_image` in the front matter: the picture (png, jpeg or webp) a shared link shows. |
 | Set mood image | Sets `mood_image` in the front matter: a picture drawn behind the post on the site, the post on paper above it. The post need not show it; it is sent with the post's images. |
 | Sign in, Sign out | Above. |
 | Check for a new version of this plugin, Go back to the previous version | The updater, below. |
@@ -132,7 +132,9 @@ model from the server's post and the publication actor's progress, and
   `# Heading` is the title when there is no `title`, and is removed.
 - **Images.** `![[picture.png|alt text]]` becomes `![alt text](picture.png)`,
   and the file is sent as `PUT /api/news/<slug>/images/picture.png`. Every
-  image needs alt text. Only png, jpeg and webp, at most 5 MB each.
+  image needs alt text. Only png, jpeg and webp, at most 5 MB each, and
+  svg drawings, at most 512 KB, which the site writes into the page in its
+  colors (website/docs/news-markdown.md, "Drawings").
   Images on other sites are refused, and so are two images with the same
   name.
 - **Links.** A link to another note in the news folder becomes a link to

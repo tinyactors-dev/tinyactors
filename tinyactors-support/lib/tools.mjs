@@ -82,7 +82,7 @@ const postFields = {
   problems: array(line, 'what keeps the draft from being published, each with its line'),
   preview: nullable(object(card)),
   images: array(object({ name: text('the image, as the Markdown names it'), sha256: text('its SHA-256'), size: number('bytes'),
-                         type: text('image/png, image/jpeg or image/webp') }), 'its uploaded images'),
+                         type: text('image/png, image/jpeg, image/webp or image/svg+xml') }), 'its uploaded images'),
   failure: nullable(object({ stage: text('where the last build failed: convert, build, push, deploy, verify, ...'),
                              problems: array(object({ line: number('the line, 0 when none'), message: text('what failed'),
                                                       slug: text('the post it is about') }), 'what the build said'),
@@ -268,8 +268,8 @@ export const TOOLS = {
     description: 'Open a slot for one of a post\'s images (png, jpeg or webp, at most 5 MB), then PUT its bytes to the signed uploadURL ' +
       '(no token needed). The same bytes again change nothing. On a slow link, PUT pieces to uploadURL&offset=N (the bytes from N): ' +
       'each answers upload.received with the bytes held, as opening the slot again does (received); the piece that completes the image saves it',
-    input: object({ slug: text('the post'), name: text('the image, as the Markdown names it (lowercase words joined by "-", .png, .jpg or .webp)'),
-      type: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp'] }, size: number('its size in bytes'),
+    input: object({ slug: text('the post'), name: text('the image, as the Markdown names it (lowercase words joined by "-", .png, .jpg, .webp or .svg: an .svg is a drawing, written into the page)'),
+      type: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'] }, size: number('its size in bytes'),
       sha256: text('its SHA-256, hexadecimal') }, ['slug', 'name', 'type', 'size', 'sha256']) },
   publish_news: { access: 'maintainer',
     description: 'Publish a revision of a post on tinyactors.dev: the website is built, committed, pushed and deployed. ' +

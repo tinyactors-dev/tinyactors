@@ -7,8 +7,10 @@ import { sha256 } from './sha256.mjs';
 import { convert, IMAGE_NAME, imageName, SLUG } from './markdown.mjs';
 
 export const SITE = 'https://tinyactors.dev';
-export const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+export const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' };
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+// A drawing is written into its page: smaller than a picture.
+export const MAX_DRAWING_BYTES = 512 * 1024;
 // What a search result shows whole (the share card's rules).
 export const TITLE_MAX = 60;
 export const DESCRIPTION_MIN = 50;
@@ -41,11 +43,12 @@ export function author(writer) {
 // (`file.name` as the site keeps it: imageName.)
 export function imageRefusal(file) {
   if (imageName(file.name) !== file.name) return `name ${file.name} as ${imageName(file.name)}`;
-  if (!IMAGE_NAME.test(String(file.name))) return `${file.name} is not an image name: lowercase words joined by "-", then .png, .jpg or .webp`;
+  if (!IMAGE_NAME.test(String(file.name))) return `${file.name} is not an image name: lowercase words joined by "-", then .png, .jpg, .webp or .svg`;
   const ext = IMAGE_TYPES[file.type];
-  if (!ext) return `${file.type} is not an image the site shows: image/png, image/jpeg or image/webp`;
+  if (!ext) return `${file.type} is not an image the site shows: image/png, image/jpeg, image/webp or image/svg+xml`;
   if (String(file.name).split('.').pop() !== ext) return `${file.name} is ${file.type}: name it .${ext}`;
   if (!(file.size > 0)) return 'an empty file';
+  if (ext === 'svg' && file.size > MAX_DRAWING_BYTES) return `${file.size} bytes: a drawing is at most ${MAX_DRAWING_BYTES} bytes (512 KB)`;
   if (file.size > MAX_IMAGE_BYTES) return `${file.size} bytes: an image is at most ${MAX_IMAGE_BYTES} bytes (5 MB)`;
   if (!/^[0-9a-f]{64}$/.test(String(file.sha256))) return 'sha256 is not 64 hexadecimal digits';
   return null;

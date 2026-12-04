@@ -25,6 +25,9 @@
 //
 //   ![What it shows, for a reader who cannot see it](inspector.png "A caption")
 //
+//   ![What it shows, shown under it](flow.svg)    (a drawing: written into
+//                                                 the page, in the site's colors)
+//
 //   ```javascript
 //   code, with its language
 //   ```
@@ -38,7 +41,11 @@ const IGNORED = ['kind'];
 // Every post is of the site's page kind news, and only a post is.
 export const KIND = 'news';
 export const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-export const IMAGE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*\.(png|jpg|webp)$/;
+// A post's images: pictures (png, jpg, webp) and drawings (svg, which the
+// page holds in itself: lib/news/drawing.mjs). A share or mood image is a picture.
+export const IMAGE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*\.(png|jpg|webp|svg)$/;
+export const PICTURE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*\.(png|jpg|webp)$/;
+export const DRAWING_NAME = /\.svg$/;
 export const NAMESPACE = 'https://www.tinyactors.dev/ns/site';
 export const SITE_ORIGIN = 'https://tinyactors.dev';
 // A post's audiences (site.xml's ids), always these.
@@ -139,11 +146,11 @@ export function meta(fields, fileSlug, problems) {
     else problems.push({ line: line('draft'), message: `draft is ${draft}: true or false` });
   }
   if (out.shareImage !== null) out.shareImage = imageName(out.shareImage);
-  if (out.shareImage !== null && !IMAGE_NAME.test(out.shareImage))
-    problems.push({ line: line('share_image'), message: `share_image ${out.shareImage} is not an image name (lowercase words joined by "-", .png, .jpg or .webp)` });
+  if (out.shareImage !== null && !PICTURE_NAME.test(out.shareImage))
+    problems.push({ line: line('share_image'), message: `share_image ${out.shareImage} is not a picture's name (lowercase words joined by "-", .png, .jpg or .webp: a share card is a picture)` });
   if (out.moodImage !== null) out.moodImage = imageName(out.moodImage);
-  if (out.moodImage !== null && !IMAGE_NAME.test(out.moodImage))
-    problems.push({ line: line('mood_image'), message: `mood_image ${out.moodImage} is not an image name (lowercase words joined by "-", .png, .jpg or .webp)` });
+  if (out.moodImage !== null && !PICTURE_NAME.test(out.moodImage))
+    problems.push({ line: line('mood_image'), message: `mood_image ${out.moodImage} is not a picture's name (lowercase words joined by "-", .png, .jpg or .webp)` });
   return out;
 }
 
@@ -395,13 +402,19 @@ export function convert(text, options) {
       case 'image': {
         const name = imageName(b.name);
         if (!IMAGE_NAME.test(name)) {
-          problems.push({ line: b.line, message: `${b.name} is not an image of the post: name it in lowercase words joined by "-", .png, .jpg or .webp` });
+          problems.push({ line: b.line, message: `${b.name} is not an image of the post: name it in lowercase words joined by "-", .png, .jpg, .webp or .svg` });
           break;
         }
         if (!Object.prototype.hasOwnProperty.call(uploaded, name)) problems.push({ line: b.line, message: `the image ${name} is not uploaded` });
         const alt = b.alt.replace(/\\(.)/g, '$1').replace(/\s+/g, ' ').trim();
         if (alt === '') problems.push({ line: b.line, message: `the image ${name} needs its alt text: ![what it shows](${name})` });
         if (shown.indexOf(name) < 0) shown.push(name);
+        if (DRAWING_NAME.test(name)) {
+          // a drawing's alt text is its caption, shown under it
+          if (b.caption) problems.push({ line: b.line, message: `the drawing ${name} shows its alt text under it: give it no caption` });
+          current.blocks.push(`<figure src="../images/news/${m.slug}/${name}">\n      <description>${text_(b.alt, b.line)}</description>\n    </figure>`);
+          break;
+        }
         const open = `<image src="../images/news/${m.slug}/${name}" alt="${escapeXML(alt)}"`;
         current.blocks.push(b.caption ? `${open}>\n      <caption>${text_(b.caption, b.line)}</caption>\n    </image>` : `${open}/>`);
         break;
@@ -420,13 +433,13 @@ export function convert(text, options) {
   // A share image the post does not show is a picture for the card alone:
   // uploaded, written with the post's images, its alt the post's title.
   const shareShown = m.shareImage !== null && shown.indexOf(m.shareImage) >= 0;
-  if (m.shareImage !== null && IMAGE_NAME.test(m.shareImage) && !shareShown) {
+  if (m.shareImage !== null && PICTURE_NAME.test(m.shareImage) && !shareShown) {
     if (!Object.prototype.hasOwnProperty.call(uploaded, m.shareImage))
       problems.push({ line: fm.fields.share_image ? fm.fields.share_image.line : 1, message: `the share image ${m.shareImage} is not uploaded` });
     shown.push(m.shareImage);
   }
   // The mood image is drawn behind the page, not shown in it: uploaded, and written with the post's images.
-  if (m.moodImage !== null && IMAGE_NAME.test(m.moodImage)) {
+  if (m.moodImage !== null && PICTURE_NAME.test(m.moodImage)) {
     if (!Object.prototype.hasOwnProperty.call(uploaded, m.moodImage))
       problems.push({ line: fm.fields.mood_image ? fm.fields.mood_image.line : 1, message: `the mood image ${m.moodImage} is not uploaded` });
     if (shown.indexOf(m.moodImage) < 0) shown.push(m.moodImage);

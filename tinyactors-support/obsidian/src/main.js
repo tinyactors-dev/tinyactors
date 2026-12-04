@@ -26,7 +26,7 @@ const { startUpdater } = require("./updates.js");
 const { tinyactors } = require("./actors.js");
 const panel = require("./panel.js");
 
-const { NewsError, StaleCache, IMAGE_TYPES, SLUG } = core;
+const { NewsError, StaleCache, IMAGE_TYPES, PICTURE_TYPES, SLUG } = core;
 const PROTOCOL = "tinyactors-news";
 // A workspace event: one instance of the plugin stored tokens (the updater
 // reloads the plugin; a sign-in the old instance was finishing ends there).
@@ -559,33 +559,34 @@ class NewsPlugin extends obsidian.Plugin {
 
   // -- images ------------------------------------------------------------------------
 
-  // An image for this note: one in the vault, or one from the device, saved
-  // where Obsidian's "Default location for new attachments" says.
-  pickImage(note) {
+  // An image for this note, of `types` (pictures, or drawings too): one in
+  // the vault, or one from the device, saved where Obsidian's "Default
+  // location for new attachments" says.
+  pickImage(note, types) {
     return new Promise((resolve) => {
       new ImageSourceModal(this.app, {
-        fromDevice: () => this.imageFromDevice(note).then(resolve),
-        fromVault: () => new ImagePicker(this.app, this.vaultImages(), resolve).open()
+        fromDevice: () => this.imageFromDevice(note, types).then(resolve),
+        fromVault: () => new ImagePicker(this.app, this.vaultImages(types), resolve).open()
       }).open();
     });
   }
 
-  vaultImages() {
-    return this.app.vault.getFiles().filter((f) => IMAGE_TYPES[f.extension.toLowerCase()]).sort((a, b) => b.stat.mtime - a.stat.mtime);
+  vaultImages(types) {
+    return this.app.vault.getFiles().filter((f) => types[f.extension.toLowerCase()]).sort((a, b) => b.stat.mtime - a.stat.mtime);
   }
 
-  imageFromDevice(note) {
+  imageFromDevice(note, types) {
     return new Promise((resolve) => {
       const input = document.createElement("input");
       input.type = "file";
-      input.accept = [...new Set(Object.values(IMAGE_TYPES))].join(",");
+      input.accept = [...new Set(Object.values(types))].join(",");
       input.addEventListener("change", async () => {
         const picked = input.files && input.files[0];
         input.remove();
         if (!picked) return resolve(null);
         const ext = (picked.name.split(".").pop() || "").toLowerCase();
-        if (!IMAGE_TYPES[ext]) {
-          new obsidian.Notice(`"${picked.name}" is not an image the site shows (png, jpeg or webp).`, 12000);
+        if (!types[ext]) {
+          new obsidian.Notice(`"${picked.name}" is not ${types === PICTURE_TYPES ? "a picture the site shows (png, jpeg or webp)" : "an image the site shows (png, jpeg, webp or svg)"}.`, 12000);
           return resolve(null);
         }
         const path = await this.app.fileManager.getAvailablePathForAttachment(picked.name, note.path);
@@ -600,7 +601,7 @@ class NewsPlugin extends obsidian.Plugin {
 
   async insertImage(editor, note) {
     if (!note) return;
-    const file = await this.pickImage(note);
+    const file = await this.pickImage(note, IMAGE_TYPES);
     if (!file) return;
     const alt = await askText(this.app, {
       title: "Describe the image",
@@ -617,7 +618,7 @@ class NewsPlugin extends obsidian.Plugin {
   }
 
   async setShareImage(note) {
-    const file = await this.pickImage(note);
+    const file = await this.pickImage(note, PICTURE_TYPES);
     if (!file) return;
     await this.app.fileManager.processFrontMatter(note, (front) => {
       front.share_image = `[[${file.path}]]`;
@@ -627,7 +628,7 @@ class NewsPlugin extends obsidian.Plugin {
 
   // The mood image: drawn behind the post on the site, the post on paper above it.
   async setMoodImage(note) {
-    const file = await this.pickImage(note);
+    const file = await this.pickImage(note, PICTURE_TYPES);
     if (!file) return;
     await this.app.fileManager.processFrontMatter(note, (front) => {
       front.mood_image = `[[${file.path}]]`;

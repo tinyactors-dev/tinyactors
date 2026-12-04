@@ -54,6 +54,11 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
     r = await api('PUT', `/api/news/${SLUG}/images/cart-states.png`, { token: bob, body: Buffer.from('GIF89a not a png'), type: 'image/png' });
     assert.equal(r.status, 422);
     assert.match(r.value.reason, /not image\/png/);
+    // a drawing is written into the page: one with a script is refused at its upload
+    const scripted = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("/")</script></svg>');
+    r = await api('PUT', `/api/news/${SLUG}/images/flow.svg`, { token: bob, body: scripted, type: 'image/svg+xml' });
+    assert.equal(r.status, 422);
+    assert.match(r.value.reason, /^the drawing the element <script> is not one a post's drawing may hold/);
     for (const name of ['cart-states.png', 'memory-by-population.png']) {
       r = await api('PUT', `/api/news/${SLUG}/images/${name}`, { token: bob, body: png(name), type: 'image/png' });
       assert.equal(r.status, 200, JSON.stringify(r.value));

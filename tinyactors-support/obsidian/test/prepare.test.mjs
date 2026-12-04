@@ -141,3 +141,9 @@ test("a new post: every field there, a draft, or the problems with what was type
   assert.equal(note.content, '---\ntitle: "Hello, 0.6.0!"\ndescription: "What is new."\nslug: "hello-0-6-0"\ndraft: true\n---\n\n');
   assert.deepEqual(newPostNote({ title: "", description: "" }, dump).problems.length, 2);
 });
+
+test("a drawing (.svg) goes out as image/svg+xml, written into the page by the site", () => {
+  const out = run("News/x.md", front(base) + "\n![[charts/Updater flow.svg|The updater's states]]\n", ["charts/Updater flow.svg"]);
+  assert.deepEqual(out.images.map((i) => [i.name, i.contentType]), [["updater-flow.svg", "image/svg+xml"]]);
+  assert.match(out.markdown, /^!\[The updater's states\]\(updater-flow\.svg\)$/m);
+});

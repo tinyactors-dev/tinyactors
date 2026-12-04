@@ -40,7 +40,7 @@ test('a mood image: an image of the post the post need not show, uploaded, drawn
   assert.deepEqual(ok.images, ['forest.jpg']);
   assert.deepEqual(convert(note('forest.jpg'), { slug: 'mood', images: {} }).problems.map((p) => [p.line, p.message]),
     [[4, 'the mood image forest.jpg is not uploaded']]);
-  assert.match(convert(note('Big Forest.png'), { slug: 'mood', images: {} }).problems[0].message, /^mood_image Big Forest.png is not an image name/);
+  assert.match(convert(note('Big Forest.png'), { slug: 'mood', images: {} }).problems[0].message, /^mood_image Big Forest.png is not a picture's name/);
 });
 
 test('a first publish names its sections by their headings; a link to the site names its page only when the site has it', () => {
@@ -165,4 +165,20 @@ test('a post saved under older rules is checked again when it is read: its probl
   assert.deepEqual(post.restore('cards', stale).problems, []);
   assert.equal(post.publishRefusal(stale, stale.revision), null);
   assert.equal(post.current(post.fresh('x')).problems.length, 0);
+});
+
+test('a drawing (.svg) is a figure, written into the page, its alt text its description; never a share or mood image', () => {
+  const note = (body, front = '') => `---\ntitle: Drawn\ndescription: A post with a drawing.\n${front}---\nLede.\n\n## Section\n\n${body}\n`;
+  const ok = convert(note('![An order: placed, then `paid`.](order-flow.svg)'), { slug: 'drawn', images: { 'order-flow.svg': {} } });
+  assert.deepEqual(ok.problems, []);
+  assert.match(ok.xml, /    <figure src="..\/images\/news\/drawn\/order-flow.svg">\n      <description>An order: placed, then <code>paid<\/code>.<\/description>\n    <\/figure>/);
+  assert.deepEqual(ok.images, ['order-flow.svg']);
+  assert.deepEqual(convert(note('![An order.](flow.svg "A caption")'), { slug: 'drawn', images: { 'flow.svg': {} } }).problems.map((p) => p.message),
+    ['the drawing flow.svg shows its alt text under it: give it no caption']);
+  assert.deepEqual(convert(note('![](flow.svg)'), { slug: 'drawn', images: { 'flow.svg': {} } }).problems.map((p) => p.message),
+    ['the image flow.svg needs its alt text: ![what it shows](flow.svg)']);
+  assert.match(convert(note('Text.', 'share_image: flow.svg\n'), { slug: 'drawn', images: { 'flow.svg': {} } }).problems[0].message,
+    /^share_image flow.svg is not a picture's name .*a share card is a picture/);
+  assert.match(convert(note('Text.', 'mood_image: flow.svg\n'), { slug: 'drawn', images: { 'flow.svg': {} } }).problems[0].message,
+    /^mood_image flow.svg is not a picture's name/);
 });

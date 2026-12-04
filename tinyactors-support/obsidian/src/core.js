@@ -14,8 +14,12 @@
 // request, with a message about the note rather than about HTTP
 // (docs/adr/0023-news-published-from-obsidian.md, decisions 2, 3 and 6).
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+// Pictures the site shows as images, a share or mood image among them.
+const PICTURE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+// And drawings: an .svg the site writes into the post's page, in its colors.
+const IMAGE_TYPES = { ...PICTURE_TYPES, svg: "image/svg+xml" };
 const IMAGE_MAX = 5 * 1024 * 1024;
+const DRAWING_MAX = 512 * 1024;
 // The front matter a post has; anything else a note carries (Obsidian's
 // aliases, tags, cssclasses, and the `kind` older notes have: every post
 // is of the site's kind news) stays in the vault.
@@ -120,7 +124,11 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
   const attach = (target, what, line) => {
     const ext = String(target.extension).toLowerCase();
     if (!IMAGE_TYPES[ext]) {
-      problems.push(`line ${line}: ${what} "${target.path}" is not an image the site shows (png, jpeg or webp)`);
+      problems.push(`line ${line}: ${what} "${target.path}" is not an image the site shows (png, jpeg, webp or svg)`);
+      return null;
+    }
+    if (ext === "svg" && target.stat && target.stat.size > DRAWING_MAX) {
+      problems.push(`line ${line}: ${what} "${target.path}" is ${Math.ceil(target.stat.size / 1024)} KB; a drawing is at most 512 KB`);
       return null;
     }
     if (target.stat && target.stat.size > IMAGE_MAX) {
@@ -513,6 +521,6 @@ function imagesOf(post, { site, slug }) {
 }
 
 module.exports = {
-  SLUG, IMAGE_TYPES, PIECE_BYTES, NewsError, StaleCache,
+  SLUG, IMAGE_TYPES, PICTURE_TYPES, PIECE_BYTES, NewsError, StaleCache,
   slugify, slugOf, imageName, prepare, planImport, newPostNote, fileName, client, uploadImage, markdownOf, imagesOf, parseJSON, unreachable
 };

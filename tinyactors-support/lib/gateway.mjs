@@ -21,6 +21,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { imageRefusal, MAX_IMAGE_BYTES, validSlug } from './news/post.mjs';
+import { drawingRefusal } from './news/drawing.mjs';
 import { imageName } from './news/markdown.mjs';
 
 const hash = (text) => createHash('sha256').update(text).digest('base64url');
@@ -43,12 +44,22 @@ async function readAtMost(chunks, limit) {
   return Buffer.concat(parts);
 }
 
-// An image's type by its first bytes: png, jpeg or webp, or null.
+// An image's type by its first bytes: png, jpeg, webp, or svg (text that
+// opens with an XML declaration, a comment or <svg), or null.
 export function sniffImage(bytes) {
+  if (/^\uFEFF?\s*(<\?xml|<!--|<svg[\s>])/.test(bytes.subarray(0, 256).toString('utf8'))) return 'image/svg+xml';
   if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes.length >= 12 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
   return null;
+}
+
+// Why a drawing's bytes are not one a post may hold (lib/news/drawing.mjs), or null.
+function drawing(bytes) {
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return 'the drawing is not UTF-8 text'; }
+  const refusal = drawingRefusal(text);
+  return refusal ? `the drawing ${refusal}` : null;
 }
 
 // A post as the API shows it: no blob keys.
@@ -487,7 +498,8 @@ export class Gateway {
   // An image's bytes, whole and counted: refused unless they are the image
   // they say, then stored by hash and given to the post.
   async #saveImage(slug, file, bytes, caller) {
-    const refusal = imageRefusal(file) ?? (sniffImage(bytes) !== file.type ? `the bytes are not ${file.type || 'an image'}: ${sniffImage(bytes) ?? 'not png, jpeg or webp'}` : null);
+    const refusal = imageRefusal(file) ?? (sniffImage(bytes) !== file.type ? `the bytes are not ${file.type || 'an image'}: ${sniffImage(bytes) ?? 'not png, jpeg, webp or svg'}` : null)
+      ?? (file.type === 'image/svg+xml' ? drawing(bytes) : null);
     if (refusal) return { status: 422, result: { answer: 'refused', reason: refusal } };
     const key = `news/${slug}/${file.sha256}`;
     this.blobs.put(key, bytes);
