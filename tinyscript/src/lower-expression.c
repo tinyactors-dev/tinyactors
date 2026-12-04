@@ -653,7 +653,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             return true;
         }
         return ta_match_argument(reader, body, expression);
-    } else if ((ta_is(token, "Date") || ((ta_is(token, "JSON") || ta_is(token, "Reflect")) && ta_lowered_builtin(reader))) &&
+    } else if ((ta_is(token, "Date") || ta_is(token, "JSON") || ta_is(token, "Reflect")) && ta_lowered_builtin(reader) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);

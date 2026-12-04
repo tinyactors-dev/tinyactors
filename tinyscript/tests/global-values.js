@@ -33,5 +33,18 @@ export function main() {
   const binding = Object.getOwnPropertyDescriptor(globalThis, "Reflect");
   check(binding.writable && !binding.enumerable && binding.configurable);
   check(JSON.stringify([1]) === "[1]" && Reflect.apply(Math.max, null, [1, 5]) === 5);
+  // Iterator is the abstract constructor over %IteratorPrototype%; Date a value refused when used.
+  const I = Iterator, D = Date;
+  check(typeof I === "function" && I === globalThis.Iterator && D === globalThis.Date);
+  check(I.name === "Iterator" && I.length === 0 && D.name === "Date" && D.length === 7);
+  const proto = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+  check(I.prototype === proto && D.prototype.constructor === D);
+  let refused = 0;
+  try { I(); } catch (error) { if (error instanceof TypeError) refused++; }
+  try { new I(); } catch (error) { if (error instanceof TypeError) refused++; }
+  check(refused === 2);
+  class Counter extends Iterator { next() { return { done: true, value: undefined }; } }
+  const counter = new Counter();
+  check(Object.getPrototypeOf(Counter.prototype) === I.prototype && counter instanceof I && counter.next().done);
   return failed;
 }
