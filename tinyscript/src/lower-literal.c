@@ -401,9 +401,12 @@ bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
             return true;
         }
         if (assignment) {
-            if (opcode && !ta_read_for_write(reader, body)) return false;
-            expr->operators[expr->count - 1] = (ta_operator){.kind = TA_ARRAY_WRITE, .base = marker.base, .opcode = opcode,
+            ta_operator write = {.kind = TA_ARRAY_WRITE, .base = marker.base, .opcode = opcode,
                 .function = indexed ? TA_INTRINSIC_ARRAY_WRITE : TA_INTRINSIC_PROPERTY_WRITE};
+            if (ta_logical_opcode(opcode)) {
+                if (!ta_logical_write_start(reader, body, &write)) return false;
+            } else if (opcode && !ta_read_for_write(reader, body)) return false;
+            expr->operators[expr->count - 1] = write;
             expr->depth = marker.base;
             expr->wants_operand = true;
             reader->position += 2;

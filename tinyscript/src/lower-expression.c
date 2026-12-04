@@ -1375,7 +1375,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     continue;
                 }
                 ta_box_value(body, receiver);
-                if (slot >= 0 && assignment) {
+                if (slot >= 0 && assignment && !ta_logical_opcode(opcode)) {
                     uint32_t name, saved = 0;
                     if (!ta_intern_string(reader, body, field, &name, NULL)) return 0;
                     if (opcode) {
@@ -1411,9 +1411,13 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     if (tagged && !ta_begin_tagged(reader, body, &expression)) return 0;
                 } else {
                     ++reader->position;
-                    if (opcode && !ta_read_for_write(reader, body)) return 0;
-                    expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE, .opcode = opcode,
-                        .function = TA_INTRINSIC_PROPERTY_WRITE, .base = --expression.depth};
+                    ta_operator write = {.kind = TA_ARRAY_WRITE, .opcode = opcode,
+                        .function = TA_INTRINSIC_PROPERTY_WRITE, .base = expression.depth - 1};
+                    if (ta_logical_opcode(opcode)) {
+                        if (!ta_logical_write_start(reader, body, &write)) return 0;
+                    } else if (opcode && !ta_read_for_write(reader, body)) return 0;
+                    --expression.depth;
+                    expression.operators[expression.count++] = write;
                     expression.wants_operand = true;
                 }
                 continue;

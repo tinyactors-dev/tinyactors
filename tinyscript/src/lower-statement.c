@@ -74,6 +74,9 @@ bool ta_assignment_opcode(ta_token token, uint8_t *opcode)
         {">>=", TA_OP_I32_SHR_S},
         {">>>=", TA_OP_I32_SHR_U},
         {"/=", TA_OP_F64_DIV},
+        {"?" "?=", TA_ASSIGN_NULLISH},
+        {"||=", TA_ASSIGN_OR},
+        {"&&=", TA_ASSIGN_AND},
     };
     for (unsigned i = 0; i < sizeof operators / sizeof operators[0]; ++i) {
         if (!ta_is(token, operators[i].text)) continue;
@@ -306,10 +309,25 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     if (head.identifier && reader->position + 1 < reader->source->count) {
         uint8_t opcode;
         if (ta_assignment_opcode(reader->source->tokens[reader->position + 1], &opcode)) {
+            if (ta_is(head, "eval") || ta_is(head, "arguments"))
+                return ta_error(reader, "eval and arguments cannot be assigned in strict code");
             if (!binding) {
                 if (!opcode) return ta_error(reader, "unsupported assignment target");
                 if (!ta_global_update_target(reader, body, head, &location)) return false;
                 binding = &location;
+            }
+            if (ta_logical_opcode(opcode)) {
+                /* The branch holds the plain assignment, so a read-only
+                 * binding throws only when the assignment takes place. */
+                ta_get_binding(body, binding);
+                ta_box_value(body, binding->type);
+                if (!ta_logical_test(reader, body, opcode)) return false;
+                ta_empty_block(&body->writer, TA_OP_IF);
+                ++body->labels;
+                if (!ta_assignment(reader, body, (ta_assignment_operation){binding, 0})) return false;
+                ta_write_byte(&body->writer, TA_OP_END);
+                --body->labels;
+                return true;
             }
             return ta_assignment(reader, body, (ta_assignment_operation){binding, opcode});
         }
