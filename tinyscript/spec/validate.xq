@@ -127,10 +127,12 @@ return
     then error((), 'A built-in includes builtin.h, not the run loop''s or the heap''s own header')
   else if (not(deep-equal(sort($api), sort($public-functions)))) then error((), 'The C API inventory must match the public header')
   else if (not(deep-equal(sort($native-abi/@name ! string(.)), sort($native-names))) or
-    (some $i in 1 to count($native-abi) satisfies xs:integer($native-abi[$i]/@id) != $i) or
+    (: Ascending and unique from 1; a gap is an id a packet's block (d-native-blocks) has not used yet. :)
+    xs:integer($native-abi[1]/@id) lt 1 or
+    (some $i in 2 to count($native-abi) satisfies xs:integer($native-abi[$i]/@id) le xs:integer($native-abi[$i - 1]/@id)) or
     (some $m in $root/object-prototype/method satisfies
       $native-abi[@name=upper-case($m/@name)]/@id != $m/@id))
-    then error((), 'Native image identifiers must be unique and cover every declared callable')
+    then error((), 'Native image identifiers must ascend, be unique and cover every declared callable')
   else if (some $index in 1 to count($intrinsics) satisfies
     (xs:integer($intrinsics[$index]/@id) != $index - 1 or
      not(matches($intrinsics[$index]/@name, '^[a-z][a-z0-9_]*$'))))
