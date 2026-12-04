@@ -27,7 +27,7 @@ export function shop(charts, { resident }) {
       // The host's clock moves while the object runs: serially() steps it
       // to the wall clock at each request and alarm.
       this.clock = new SimulatedClock();
-      const options = { system: 'shop', datamodel: 'quickjs', clock: this.clock, store: this.store(), resident };
+      const options = { system: 'shop', datamodels: { ecmascript: {} }, clock: this.clock, store: this.store(), resident };
       const parts = this.sql.exec('SELECT bytes FROM snapshot ORDER BY part').toArray();
       if (parts.length === 0) {
         this.host = new Host(charts, options);

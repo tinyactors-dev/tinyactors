@@ -1,11 +1,11 @@
 # Inspect
 
 - **From**: hibernation blob
-- **Bytes**: 290
+- **Bytes**: 336
 - **Format**: 5
 - **Readable**: yes
 - **Session**: 17
-- **Image hash**: 1c8ca2cc7138f14e
+- **Image hash**: e5af722596ca863b
 - **Image matches**: yes
 - **Identity**: 000000007952af3e
 - **Wakes**: only in the host that hibernated it, or a host restored from its snapshot: one of this identity, running this image
@@ -30,6 +30,6 @@ _none_
 
 #### Datamodel
 
-- **Bytes**: 166
+- **Bytes**: 212
 - **Encoding**: opaque
 - **Note**: not one CBOR item: the datamodel's own encoding (the ECMAScript datamodel's is quickjs's), which only that datamodel reads

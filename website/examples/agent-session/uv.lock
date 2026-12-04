@@ -1,16 +1,16 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 
 [[package]]
 name = "tinyactors"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8e/ff/b693608eaf8a75cb0450b88fad0b2a49c5f453d08da75b41671e095186db/tinyactors-0.4.0-cp313-abi3-macosx_11_0_arm64.whl", hash = "sha256:da737fbbe34fc41c96494e5125776d36a1f52b17f6572d4bd8b507c8f2b8f9b0", size = 894437, upload-time = "2026-11-20T08:43:01.193Z" },
-    { url = "https://files.pythonhosted.org/packages/9f/50/bbbdeb596212818b566b230759bc2c3ab60f0bca92ef792fcf1c10b7408e/tinyactors-0.4.0-cp313-abi3-macosx_11_0_x86_64.whl", hash = "sha256:24f7f3d60da44ee4e8966faf089984cb4f69db6df47cadcf9c352c6598f7635f", size = 934544, upload-time = "2026-11-20T08:43:02.674Z" },
-    { url = "https://files.pythonhosted.org/packages/e7/52/49132b78defb0a8bd2c1ef27bc2fdbfcc4b6cf3870d984121a025ac2f21c/tinyactors-0.4.0-cp313-abi3-manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:d4b8d721fc469cf3e53547ef2bea9b430374977a1c7073e12d38f991480f4a17", size = 857937, upload-time = "2026-11-20T08:43:04.448Z" },
-    { url = "https://files.pythonhosted.org/packages/d4/07/3a91a6f9e645ad155eb386bf15202724830992b33f42af6b44273258960d/tinyactors-0.4.0-cp313-abi3-manylinux_2_17_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:1c0a21bd43c071dd5b63331feda921a800edc9c42da8e8298608b79cfbc013fd", size = 925913, upload-time = "2026-11-20T08:43:05.92Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/e7/fe3d9c2363e0a8e50d1b5685d44666884c2e6bb94a55925117ed5addc693/tinyactors-0.5.0-cp313-abi3-macosx_11_0_arm64.whl", hash = "sha256:4a40578508e711dd4f47b52ef93fa7d7038a637872b0627cedc4376265767ddf", size = 968022, upload-time = "2026-12-04T11:36:47.691Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/e8/fd550e865b10285b3c16654968a02a81c6b8cbf55b192597e5ade38f3d7c/tinyactors-0.5.0-cp313-abi3-macosx_11_0_x86_64.whl", hash = "sha256:84b97c17863a20245659d6098a3c8ee57de5c93690311dbc42d827c4656243e0", size = 1011704, upload-time = "2026-12-04T11:36:48.853Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/37/c5bb231ffc780d2ed55df6a5e17d4384ae5152bdcee48f0f1e6ead6844c1/tinyactors-0.5.0-cp313-abi3-manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:fb84c7d75641bd64bde79260eca6c3187cb3a972d3e1a057be5dece786b00a60", size = 929434, upload-time = "2026-12-04T11:36:50.027Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/a9/27e5c43cf6670ba87b42f6f6252d2f1b5de5b4b7bd92c35de690457b5b8f/tinyactors-0.5.0-cp313-abi3-manylinux_2_17_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:916d334d6deb24f0175b9a1ee50b1e9ce09fc4ffe0d8181b70213a4eb947a59c", size = 1002747, upload-time = "2026-12-04T11:36:51.391Z" },
 ]
 
 [[package]]
@@ -22,4 +22,4 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tinyactors", specifier = "==0.4.0" }]
+requires-dist = [{ name = "tinyactors", specifier = "==0.5.0" }]

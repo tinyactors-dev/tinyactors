@@ -31,7 +31,7 @@ export function mount(root) {
     sizeLabel.textContent = scenario === 'cells' ? 'Cells the light feeds' : 'Actors';
   };
   const scenarios = cards('Scenario', SCENARIOS, scenario, (name) => { scenario = name; describe(); });
-  const datamodels = radios('Datamodel', [['native', 'Native'], ['quickjs', 'quickjs']], datamodel, (name) => { datamodel = name; });
+  const datamodels = radios('Datamodel', [['native', 'Browser'], ['quickjs', 'quickjs']], datamodel, (name) => { datamodel = name; });
   describe();
   const slider = el('input', { type: 'range', min: 0, max: POPULATIONS.length - 1, step: 1, value: DEFAULT, 'aria-label': 'Population' });
   const size = el('output', { class: 'lab__count' });
@@ -131,7 +131,7 @@ export function mount(root) {
     const unit = kind === 'timers' ? 'timers fired' : kind === 'cells' ? 'events' : 'messages';
     if (best) parts.push(`Best second: ${count(best.messages)} ${unit}, ${micro(best.perMessage)} each.`);
     if (kind === 'cells') parts.push('WebAssembly memory keeps its peak when cells die.');
-    if (model === 'native') parts.push('On the native datamodel, actors’ variables live in the JavaScript heap, which this memory leaves out.');
+    if (model === 'native') parts.push('On the browser datamodel, your engine, actors’ variables live in the JavaScript heap, which this memory leaves out.');
     return parts.join(' ');
   }
 }

@@ -40,5 +40,8 @@ node main.mjs
 
 The host is sized for its population up front (a colony for twice the cells its light feeds) (a pool that runs out grows by
 copying the region, and WebAssembly memory keeps its peak) and runs with
-tracing off. On the native datamodel an actor's variables are in the
-JavaScript heap, which the WebAssembly memory leaves out.
+tracing off. The charts declare `datamodel="ecmascript"` and run on
+quickjs; the lab's `native` choice runs them on the runtime's own engine
+instead (`datamodels: {browser: {}}`, each chart's attribute rewritten
+to `"browser"`). There an actor's variables are in the JavaScript heap,
+which the WebAssembly memory leaves out.

@@ -5,8 +5,8 @@
 - order.scxml
 
 - **Valid**: yes
-- **Bytes**: 2720
-- **Hash**: 5e66ab57693504aa
+- **Bytes**: 2736
+- **Hash**: c0ae1e201db2cf6e
 - **Charts**: 1
 - **Boot actors**: 1
 

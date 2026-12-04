@@ -14,7 +14,7 @@ if (!Number.isSafeInteger(count) || count < 1 || typeof global.gc !== 'function'
 const chart = readFileSync(new URL('../demos/homepage-motion/connection.scxml', import.meta.url), 'utf8');
 const { image, name } = compiled(chart);
 const makeHost = maxActors => new Host([image], {
-  system: 'memory', datamodel: 'native', clock: new SimulatedClock(),
+  system: 'memory', datamodels: { node: {} }, clock: new SimulatedClock(),
   config: { system: { maxActors, tracing: true } },
 });
 const collect = () => { global.gc(); global.gc(); };

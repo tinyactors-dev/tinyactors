@@ -39,7 +39,10 @@ const ROOM = 2; // a colony may grow to this many times the cells its light feed
 /**
  * A lab of `actors` actors (for cells: as many as its light feeds) running
  * `scenario` on `datamodel` ('native' or 'quickjs'). `charts` holds the
- * text of cell.scxml, counter.scxml, player.scxml and timer.scxml.
+ * text of cell.scxml, counter.scxml, player.scxml and timer.scxml, which
+ * declare `datamodel="ecmascript"`, the sandbox (quickjs). On 'native'
+ * they run on the runtime's own engine instead, which @tinyactors/wasm
+ * registers as `browser`: the lab names that datamodel in each chart.
  */
 export function createLab(tinyactors, { scenario, actors, datamodel = 'native', charts, resident = 1000, seed = 1 }) {
   const { compileCharts, Host, SimulatedClock, MemoryStore } = tinyactors;
@@ -69,19 +72,21 @@ export function createLab(tinyactors, { scenario, actors, datamodel = 'native', 
   const due = new Float64Array(offset(10 + PERIODS));
   const clock = new SimulatedClock();
 
+  if (datamodel !== 'native' && datamodel !== 'quickjs') throw new TypeError("datamodel is 'native' or 'quickjs'");
+  const native = datamodel === 'native';
+  const text = (chart) => (native ? chart.replace('datamodel="ecmascript"', 'datamodel="browser"') : chart);
   const compiled = compileCharts([
-    { name: 'cell.scxml', text: charts.cell },
-    { name: 'counter.scxml', text: charts.counter },
-    { name: 'player.scxml', text: charts.player },
-    { name: 'timer.scxml', text: charts.timer },
+    { name: 'cell.scxml', text: text(charts.cell) },
+    { name: 'counter.scxml', text: text(charts.counter) },
+    { name: 'player.scxml', text: text(charts.player) },
+    { name: 'timer.scxml', text: text(charts.timer) },
   ]);
   const host = new Host(compiled, {
     system: 'lab',
     clock,
-    datamodel,
     // quickjs keeps every actor's variables in its own heap, 1 GiB unless
     // a host sets more; WebAssembly addresses 4 GiB in all.
-    ...(datamodel === 'quickjs' ? { quickjs: { memoryLimit: 3 * 2 ** 30 } } : {}),
+    datamodels: native ? { browser: {} } : { ecmascript: { memoryLimit: 3 * 2 ** 30 } },
     // Sized for the peak up front: a pool that runs out grows by copying
     // the region, and WebAssembly memory keeps its peak. Every pending
     // delayed send holds a timer and an event, and a timer that falls due
