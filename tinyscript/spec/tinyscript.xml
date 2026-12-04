@@ -381,6 +381,7 @@
     <member path="BigInt.valueOf" status="implemented" prototype-length="0" evidence="tests/numeric-radix.js">Return the receiver's BigInt value. Unrelated receivers, including the BigInt prototype object, throw TypeError.</member>
     <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
+    <member path="Math.random" static-length="0" status="implemented" evidence="tests/embedding.c">As a method or an extracted function, each call asks the embedder for a Number between zero inclusive and one exclusive.</member>
     <member path="Math.abs" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
     <member path="Math.ceil" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
     <member path="Math.floor" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>

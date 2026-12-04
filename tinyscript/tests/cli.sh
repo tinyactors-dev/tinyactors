@@ -71,6 +71,7 @@ for js in 'let a=1,a=2;' 'let a=1; var a;' 'let a=1,b=2; var b;' 'const a=1,b;' 
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-list.js" > "$scratch/error" 2>&1; then exit 1; fi
 done
 test "$("$binary" run tests/uri.js)" = 0
+test "$("$binary" run tests/math-realm.js)" = 0
 test "$("$binary" run tests/numeric-globals.js)" = 0
 test "$("$binary" run tests/numeric-formatting.js)" = 0
 test "$("$binary" run tests/numeric-radix.js)" = 0
