@@ -27145,7 +27145,6 @@ language/expressions/multiplication/S11.5.1_A1.js
 language/expressions/multiplication/S11.5.1_A2.4_T1.js
 language/expressions/multiplication/S11.5.1_A2.4_T3.js
 language/expressions/new.target/unary-expr.js
-language/expressions/new.target/value-via-tagged-template.js
 language/expressions/new/S11.2.2_A1.1.js
 language/expressions/new/S11.2.2_A1.2.js
 language/expressions/new/ctorExpr-fn-ref-before-args-eval-fn-wrapup.js
@@ -27912,7 +27911,6 @@ language/expressions/object/setter-length-dflt.js
 language/expressions/object/setter-param-arguments-strict-outside.js
 language/expressions/object/setter-param-eval-strict-outside.js
 language/expressions/object/setter-prop-desc.js
-language/expressions/optional-chaining/call-expression.js
 language/expressions/optional-chaining/eval-optional-call.js
 language/expressions/optional-chaining/iteration-statement-for-await-of.js
 language/expressions/optional-chaining/iteration-statement-for-of-type-error.js
@@ -27965,8 +27963,6 @@ language/expressions/prefix-increment/target-cover-id.js
 language/expressions/property-accessors/S11.2.1_A1.1.js
 language/expressions/property-accessors/S11.2.1_A1.2.js
 language/expressions/property-accessors/S11.2.1_A4_T1.js
-language/expressions/property-accessors/S11.2.1_A4_T4.js
-language/expressions/property-accessors/S11.2.1_A4_T5.js
 language/expressions/property-accessors/S11.2.1_A4_T8.js
 language/expressions/property-accessors/S11.2.1_A4_T9.js
 language/expressions/right-shift/S11.7.2_A1.js
@@ -28025,7 +28021,6 @@ language/expressions/super/prop-expr-getsuperbase-before-topropertykey-putvalue-
 language/expressions/super/prop-expr-getsuperbase-before-topropertykey-putvalue.js
 language/expressions/super/prop-expr-obj-val-from-eval.js
 language/expressions/super/prop-expr-uninitialized-this-putvalue-increment.js
-language/expressions/super/prop-poisoned-underscore-proto.js
 language/expressions/super/realm.js
 language/expressions/tagged-template/cache-differing-expressions-eval.js
 language/expressions/tagged-template/cache-differing-expressions-new-function.js
