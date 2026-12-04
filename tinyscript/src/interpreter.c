@@ -779,9 +779,14 @@ static bool ta_throw_tag(ta_tinyscript_executor *state, uint32_t tag)
     return ta_unwind(state, tag, lane, carries, value);
 }
 
-static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscript_executor *state)
+/* A paused native (TA_ERROR_PAUSED) ends the run, its fuel spent; the next run finishes it. */
+static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscript_executor *state, uint64_t *spent, uint64_t fuel)
 {
     unsigned kind = state->hot.pending_error;
+    if (__builtin_expect(kind == TA_ERROR_PAUSED, 0)) {
+        *spent = fuel;
+        return false;
+    }
     state->hot.pending_error = 0;
     if (!ta_ascii_value(state, ta_text(state->hot.error_message))) return false;
     ta_binary64 message = state->hot.values[--state->hot.value_count];
@@ -1498,55 +1503,74 @@ static uint64_t ta_run_blocks(ta_tinyscript_executor *state, ta_frame *frame, ui
     return budget - remaining;
 }
 
+/* The session's status and pending error as one word: a run that starts with a session to go on
+ * and no error pending reads it once. */
+static inline uint64_t ta_entry_word(const ta_hot_state *hot)
+{
+    _Static_assert(offsetof(ta_hot_state, pending_error) == offsetof(ta_hot_state, status) + sizeof hot->status &&
+                   sizeof hot->status + sizeof hot->pending_error == sizeof(uint64_t), "status, then pending_error");
+    uint64_t word;
+    __builtin_memcpy(&word, &hot->status, sizeof word);
+    return word;
+}
+
+static inline uint64_t ta_yield_word(void)
+{
+    const uint32_t pair[2] = {TA_TINYSCRIPT_YIELD, 0};
+    uint64_t word;
+    __builtin_memcpy(&word, pair, sizeof word);
+    return word;
+}
+
+/* The native that paused in an earlier run finishes first (d-native-fuel): the steps it took, or
+ * the run's whole fuel when it pauses again or ends the run with an error no handler takes. */
+static __attribute__((noinline)) uint64_t ta_resume_paused(ta_tinyscript_executor *invocation, uint64_t fuel)
+{
+    if (!fuel) return 0;
+    invocation->hot.pending_error = 0;
+    uint64_t spent = 0;
+    if (!ta_native_resume(invocation) &&
+        (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) return fuel;
+    return fuel - invocation->native.journal.fuel;
+}
+
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome)
 {
     if (invocation == NULL || outcome == NULL) return TA_TINYSCRIPT_INVALID;
     uint64_t spent = 0;
-    invocation->journal.fuel = fuel; /* Natives take their steps from the run's fuel too (d-native-fuel). */
-    if (invocation->hot.status == TA_TINYSCRIPT_YIELD) {
-        for (; spent < fuel;) {
-            ta_frame *frame = &invocation->frames[invocation->frame_count - 1];
-            if (frame->function->blocks != NULL && frame->function->blocks[frame->position] != NULL &&
-                invocation->hot.value_count < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
-                spent += ta_run_blocks(invocation, frame, fuel - spent);
-                if (spent == fuel) break;
-            }
-            const ta_instruction *operation = &frame->function->instructions[frame->position++];
-            if (operation->packs_word && fuel - spent >= 4 && invocation->hot.value_count <= TA_VALUE_DEPTH - 2) {
-                double source = operation->opcode == TA_OP_LOCAL_GET ?
-                    frame->locals[operation->argument].number : operation->number;
-                invocation->hot.values[invocation->hot.value_count++].bits = ta_integer_bits(source) | operation[2].bits;
-                frame->position += 3;
-                spent += 4;
-                continue;
-            }
-            ++spent;
-            if (!ta_step(invocation, frame, operation) &&
-                (!invocation->hot.pending_error || !ta_dispatch_error(invocation))) break;
+    invocation->native.journal.fuel = fuel; /* Natives take as many steps as the run may (d-native-fuel). */
+    if (__builtin_expect(ta_entry_word(&invocation->hot) != ta_yield_word(), 0)) {
+        if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto finished;
+        if (invocation->hot.pending_error == TA_ERROR_PAUSED) {
+            spent = ta_resume_paused(invocation, fuel);
+            if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto finished;
         }
     }
+    for (; spent < fuel;) {
+        ta_frame *frame = &invocation->frames[invocation->frame_count - 1];
+        if (frame->function->blocks != NULL && frame->function->blocks[frame->position] != NULL &&
+            invocation->hot.value_count < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
+            spent += ta_run_blocks(invocation, frame, fuel - spent);
+            if (spent == fuel) break;
+        }
+        const ta_instruction *operation = &frame->function->instructions[frame->position++];
+        if (operation->packs_word && fuel - spent >= 4 && invocation->hot.value_count <= TA_VALUE_DEPTH - 2) {
+            double source = operation->opcode == TA_OP_LOCAL_GET ?
+                frame->locals[operation->argument].number : operation->number;
+            invocation->hot.values[invocation->hot.value_count++].bits = ta_integer_bits(source) | operation[2].bits;
+            frame->position += 3;
+            spent += 4;
+            continue;
+        }
+        ++spent;
+        if (!ta_step(invocation, frame, operation) &&
+            (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) break;
+    }
+finished:
     *outcome = invocation->effect;
     if (invocation->hot.status == TA_TINYSCRIPT_DONE && ta_wasm_type(invocation->result_type) != invocation->result_type)
         outcome->number = 0; /* The managed reference stays private to this invocation. */
-    /* What natives took counts too, at most the run's fuel in all. */
-    uint64_t native = fuel - invocation->journal.fuel;
-    outcome->instructions = native > fuel - spent ? fuel : spent + native;
+    outcome->instructions = spent;
     return (ta_tinyscript_status)invocation->hot.status;
-}
-
-/* A run of a session whose native paused (hot.pending): the native finishes first, then the run
- * goes on with what is left of its fuel. An error it throws is dispatched as the call's would
- * have been; one that pauses again, or an error no handler takes, ends the run. */
-__attribute__((noinline)) ta_tinyscript_status ta_executor_run_paused(ta_tinyscript_executor *invocation, uint64_t fuel,
-                                                                      ta_tinyscript_outcome *outcome)
-{
-    if (outcome == NULL) return TA_TINYSCRIPT_INVALID;
-    invocation->journal.fuel = fuel;
-    bool goes = invocation->hot.status == TA_TINYSCRIPT_YIELD && fuel && (ta_native_resume(invocation) ||
-        (invocation->hot.pending_error && ta_dispatch_error(invocation)));
-    uint64_t taken = fuel - invocation->journal.fuel;
-    ta_tinyscript_status status = ta_executor_run(invocation, goes ? fuel - taken : 0, outcome);
-    outcome->instructions += taken;
-    return status;
 }

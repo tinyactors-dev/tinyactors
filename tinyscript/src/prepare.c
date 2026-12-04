@@ -551,13 +551,13 @@ bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_by
 
 uint32_t *ta_regexp_workspace(ta_tinyscript_executor *state, uint32_t *words)
 {
-    *words = TA_REGEXP_WORDS;
+    *words = TA_REGEXP_WORDS - TA_NATIVE_JOURNAL_WORDS; /* The journal keeps the last words. */
     return state->regexp_words;
 }
 
 ta_native_journal *ta_native_journal_of(ta_tinyscript_executor *state)
 {
-    return &state->journal;
+    return &state->native.journal;
 }
 
 /* The slot names a guest function (ta_guest_function_reference, ta_function_target). */

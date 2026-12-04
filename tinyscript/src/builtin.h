@@ -354,22 +354,23 @@ ta_bytes ta_module_data(const ta_tinyscript_executor *state);
 bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_bytes *program);
 /* The executor's words for a match: captures, registers and the backtrack stack. */
 uint32_t *ta_regexp_workspace(ta_tinyscript_executor *state, uint32_t *words);
-/* What a native that may pause keeps on the executor while it runs (d-native-fuel). fuel is the
- * steps natives may still take in this run, which ta_executor_run sets and counts. A kernel whose
+/* What a native that may pause keeps on the executor while it runs (d-native-fuel), in the last
+ * words of the regular expression workspace, which the engine does not get. fuel is the steps
+ * natives may still take in this run: ta_executor_run sets it to the run's fuel. A kernel whose
  * replay repeats it exactly may pause (pausable): it logs the result of each engine run it
- * finishes, and when the fuel runs out in one, the paused run and the log go into the session's
- * resume object (hot.pending). Its replay takes the logged runs from the log and continues the
- * paused one (replaying, the paused run's ordinal in resumed). aside is a value the kernel read
- * before it changed it (@@search's lastIndex). A full log ends the pausing: that call runs to its
- * end. */
-enum { TA_NATIVE_LOG_WORDS = 4096 };
+ * finishes at the top of the engine's workspace, below the journal, and the engine's backtrack
+ * stack stops below the log. When the fuel runs out in a run, the paused run and the log go into
+ * the session's resume object (hot.pending). Its replay takes the logged runs from the log and
+ * continues the paused one (replaying, the paused run's ordinal in resumed). aside is a value the
+ * kernel read before it changed it (@@search's lastIndex). A run whose stack reaches the log drops
+ * it (overflowed), and so ends the pausing: that call runs to its end. */
 typedef struct {
-    uint64_t fuel;
-    bool pausable, replaying, overflowed;
+    uint64_t fuel, aside;
     uint32_t count, words, next, resumed;
-    uint64_t aside;
-    uint32_t log[TA_NATIVE_LOG_WORDS];
+    bool pausable, replaying, overflowed;
 } ta_native_journal;
+enum { TA_NATIVE_JOURNAL_WORDS = 10 };
+_Static_assert(sizeof(ta_native_journal) == TA_NATIVE_JOURNAL_WORDS * sizeof(uint32_t), "the journal's words");
 ta_native_journal *ta_native_journal_of(ta_tinyscript_executor *state);
 ta_guest_function ta_module_function(const ta_tinyscript_executor *state, uint32_t slot);
 ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_executor *state, uint8_t expected,
@@ -632,6 +633,9 @@ typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_regex
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);
 /* The kinds of a resume object (hot.pending): its first field. */
 enum { TA_PENDING_REGEXP = 1 };
+/* hot.pending_error while a native is paused: the run that paused ends, and the next run of the
+ * session finishes the native before it goes on (ta_executor_run). */
+enum { TA_ERROR_PAUSED = 0x7FFFFFFF };
 /* A paused call: the native, its receiver and arguments, and whether its caller wanted the result
  * as a truth (a bound @@hasInstance). */
 typedef struct { ta_regexp_call call; bool truth_result; } ta_pending_call;

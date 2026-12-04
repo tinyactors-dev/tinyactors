@@ -244,9 +244,15 @@ struct ta_tinyscript_executor {
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_DEPTH];
-    /* A regular expression match's captures, registers and backtrack stack (ta_regexp_workspace). */
-    uint32_t regexp_words[TA_REGEXP_WORDS];
-    ta_native_journal journal; /* ta_native_journal_of. */
+    /* A regular expression match's captures, registers and backtrack stack (ta_regexp_workspace),
+     * and in its last words the journal of a native that may pause (ta_native_journal_of). */
+    union {
+        uint32_t regexp_words[TA_REGEXP_WORDS];
+        struct {
+            uint32_t engine[TA_REGEXP_WORDS - TA_NATIVE_JOURNAL_WORDS];
+            ta_native_journal journal;
+        } native;
+    };
 };
 
 enum {
@@ -364,7 +370,6 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);
 
 /* realm.c */
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);
-ta_tinyscript_status ta_executor_run_paused(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);
 ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_binary64 value,
                                            ta_buffer *output, ta_buffer scratch);
 bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tinyscript_collection *result);
