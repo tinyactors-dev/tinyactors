@@ -6,6 +6,7 @@
 #include <tinyactors/cbor.h>
 #include <stdbool.h>
 #include "compile_util.h"
+#include "compile/xml.h"
 
 enum { IMAGE_SPACE = 512 * 1024, REALM_SPACE = 512 * 1024, COMPILE_SPACE = 16 * 1024 * 1024 };
 enum {
@@ -29,6 +30,7 @@ enum {
     EVENT_DATA,
     INIT_DATA,
     CAPTURE,
+    DOM, DOM_WIRE, DOM_METADATA,
     LOOP_BASE,
     SLOT_COUNT = LOOP_BASE + TA_COMPILE_MAX_CONTENT_NESTING
 };
@@ -45,7 +47,7 @@ typedef struct {
     chart_code *code;
     void *memory;
     ta_tinyscript_buffer scratch;
-    bool has_initial_data;
+    bool has_initial_data, has_dom;
     ta_tinyscript_invocation *realm;
     uint8_t *membership;
     uint32_t loops;
@@ -54,7 +56,7 @@ typedef struct {
 
 typedef struct {
     uint32_t refs;
-    size_t size;
+    size_t size, dom_size;
     uint8_t bytes[];
 } message_data;
 
@@ -286,7 +288,10 @@ static int write_module(FILE *source, FILE *declarations, chart_code *code, char
           "invokeid:unknown,raw:unknown,data:unknown){return "
           "{name,type,sendid,origin,origintype,invokeid,raw,data};}\n",
           source);
-    return !ferror(source);
+    static const unsigned char dom_source[] = {
+#include "scxml-dom.inc"
+    };
+    return fwrite(dom_source, 1, sizeof dom_source, source) == sizeof dom_source && !ferror(source);
 }
 
 static void detach(void *context, void *attached) {
@@ -425,12 +430,25 @@ static int initialize_system(chart_instance *instance, const ta_datamodel_system
            ta_tinyscript_save_result(instance->realm, FUNCTIONS) == TA_TINYSCRIPT_OK;
 }
 
+static bool ensure_dom(chart_instance *instance) {
+    if (!instance->has_dom)
+        instance->has_dom = run(instance, "createDom", NULL, 0) &&
+            ta_tinyscript_save_result(instance->realm, DOM) == TA_TINYSCRIPT_OK;
+    return instance->has_dom;
+}
+
 static bool import_payload(chart_instance *instance, uint32_t slot, ta_payload id) {
     if (!id) return ta_tinyscript_write_slot(instance->realm, slot, NULL) == TA_TINYSCRIPT_OK;
     const message_data *message = (const message_data *)(uintptr_t)id;
-    return ta_tinyscript_write_cbor_slot(instance->realm, slot,
-                                         (ta_tinyscript_bytes){message->bytes, message->size},
-                                         instance->scratch) == TA_TINYSCRIPT_OK;
+    if (ta_tinyscript_write_cbor_slot(instance->realm, slot,
+            (ta_tinyscript_bytes){message->bytes, message->size}, instance->scratch) != TA_TINYSCRIPT_OK)
+        return false;
+    if (!message->dom_size) return true;
+    const uint32_t args[] = {DOM, slot, DOM_METADATA};
+    return ensure_dom(instance) && ta_tinyscript_write_cbor_slot(instance->realm, DOM_METADATA,
+               (ta_tinyscript_bytes){message->bytes + message->size, message->dom_size}, instance->scratch) == TA_TINYSCRIPT_OK &&
+           run(instance, "unpackDocuments", args, 3) &&
+           ta_tinyscript_save_result(instance->realm, slot) == TA_TINYSCRIPT_OK;
 }
 
 static void release(void *context, ta_payload id) {
@@ -498,11 +516,66 @@ static int xml_space(char ch) {
     return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
 }
 
+/* A flat preorder table preserves element order at any XML nesting depth.
+ * The guest receives a single CBOR value and supplies this realm's DOM views. */
+static ta_status read_xml(chart_instance *instance, ta_string_view markup) {
+    ta_allocator allocator = ta_compile_default_allocator();
+    ta_growable_arena arena;
+    ta_growable_arena_init(&arena, &(ta_growable_arena_config){sizeof(ta_growable_arena_config), 0, 0, &allocator});
+    ta_diagnostics diagnostics = {.arena = &arena};
+    ta_vector_init(&diagnostics.list, &allocator, sizeof(ta_diagnostic));
+    int no_memory = 0;
+    ta_xml_parse_request request = {.source = markup, .diagnostics = &diagnostics,
+        .allocator = &allocator, .file = "SCXML content", .out_of_memory = &no_memory};
+    const ta_xml_node *node = ta_xml_parse(&arena, &request);
+    ta_cbor_writer writer;
+    ta_cbor_writer_init(&writer, (ta_buffer){0}, &allocator);
+    ta_status status = no_memory || diagnostics.out_of_memory || diagnostics.list.out_of_memory
+        ? TA_ERROR_NO_MEMORY : TA_ERROR_INVALID;
+    if (node) {
+        ta_cbor_write_array(&writer, 2);
+        ta_cbor_write_text(&writer, markup);
+        ta_cbor_write_array(&writer, TA_CBOR_COUNT_LATER);
+        uint32_t depth = 0;
+        while (node) {
+            ta_cbor_write_array(&writer, 5);
+            ta_cbor_write_uint(&writer, depth);
+            ta_cbor_write_text(&writer, ta_string(node->prefix ? node->prefix : ""));
+            ta_cbor_write_text(&writer, ta_string(node->name));
+            ta_cbor_write_text(&writer, ta_string(node->namespace_uri ? node->namespace_uri : ""));
+            ta_cbor_write_map(&writer, TA_CBOR_COUNT_LATER);
+            for (const ta_xml_attribute *attr = node->attributes; attr; attr = attr->next) {
+                ta_cbor_write_text(&writer, ta_string(attr->name));
+                ta_cbor_write_text(&writer, (ta_string_view){attr->value, attr->value_length});
+            }
+            ta_cbor_write_end(&writer);
+            if (node->first) { node = node->first; ++depth; continue; }
+            while (node->parent && !node->next) { node = node->parent; --depth; }
+            node = node->next;
+        }
+        ta_cbor_write_end(&writer);
+        ta_bytes wire;
+        status = ta_cbor_writer_bytes(&writer, &wire);
+        const uint32_t args[] = {DOM, DOM_WIRE};
+        if (status == TA_OK && (!ensure_dom(instance) ||
+            ta_tinyscript_write_cbor_slot(instance->realm, DOM_WIRE,
+                (ta_tinyscript_bytes){wire.pointer, wire.length}, instance->scratch) != TA_TINYSCRIPT_OK ||
+            !run(instance, "readDocument", args, 2))) status = TA_ERROR_EXECUTION;
+    }
+    ta_cbor_writer_free(&writer);
+    ta_vector_free(&diagnostics.list);
+    ta_growable_arena_free(&arena);
+    return status;
+}
+
 static ta_status read_content(chart_instance *instance, ta_string_view text_value) {
     uint32_t start = 0;
     while (start < text_value.length && xml_space(text_value.pointer[start]))
         ++start;
-    if (start < text_value.length && text_value.pointer[start] == '<') return TA_ERROR_UNSUPPORTED;
+    if (start < text_value.length && text_value.pointer[start] == '<') {
+        ta_status status = read_xml(instance, text_value);
+        if (status != TA_ERROR_INVALID) return status;
+    }
     const uint32_t slot = FIELD_VALUE;
     if (!put_text(instance, slot, text_value)) return TA_ERROR_NO_MEMORY;
     if (start < text_value.length && strchr("{[\"-0123456789tfn", text_value.pointer[start])) {
@@ -655,8 +728,11 @@ static ta_status log_text(const ta_datamodel_call *call, ta_expression expr, ta_
     uint8_t units[sizeof instance->log * 2];
     ta_tinyscript_buffer storage = {units, sizeof units, 0};
     ta_tinyscript_value result;
-    if (evaluate(call, expr, 0) != TA_OK ||
-        ta_tinyscript_read_result(instance->realm, &storage, &result) != TA_TINYSCRIPT_OK ||
+    if (evaluate(call, expr, 0) != TA_OK) return TA_ERROR_EXECUTION;
+    const uint32_t args[] = {DOM, VALUE};
+    if (instance->has_dom && (ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK ||
+        !run(instance, "documentText", args, 2))) return TA_ERROR_EXECUTION;
+    if (ta_tinyscript_read_result(instance->realm, &storage, &result) != TA_TINYSCRIPT_OK ||
         result.kind != TA_TINYSCRIPT_STRING_VALUE)
         return TA_ERROR_EXECUTION;
     ta_tinyscript_buffer utf8 = {(uint8_t *)instance->log, sizeof instance->log, 0};
@@ -751,18 +827,38 @@ static ta_status capture(const ta_datamodel_call *call, const ta_datamodel_captu
                 return TA_ERROR_EXECUTION;
         }
     }
+    if (instance->has_dom) {
+        const uint32_t args[] = {DOM, CAPTURE}, pair = DOM_WIRE;
+        if (!run(instance, "packDocuments", args, 2) ||
+            ta_tinyscript_save_result(instance->realm, pair) != TA_TINYSCRIPT_OK ||
+            !run(instance, "firstPart", &pair, 1) ||
+            ta_tinyscript_save_result(instance->realm, CAPTURE) != TA_TINYSCRIPT_OK ||
+            !run(instance, "secondPart", &pair, 1) ||
+            ta_tinyscript_save_result(instance->realm, DOM_METADATA) != TA_TINYSCRIPT_OK)
+            return TA_ERROR_EXECUTION;
+    }
     for (size_t capacity = 128; capacity <= REALM_SPACE; capacity *= 2) {
         message_data *message = malloc(sizeof *message + capacity);
         if (!message) return TA_ERROR_NO_MEMORY;
         ta_tinyscript_buffer bytes = {message->bytes, capacity, 0};
         ta_tinyscript_status status =
             ta_tinyscript_read_cbor_slot(instance->realm, CAPTURE, &bytes, instance->scratch);
+        message->dom_size = 0;
+        if (status == TA_TINYSCRIPT_OK && instance->has_dom) {
+            ta_tinyscript_buffer meta = {message->bytes + bytes.length, capacity - bytes.length, 0};
+            status = ta_tinyscript_read_cbor_slot(instance->realm, DOM_METADATA, &meta, instance->scratch);
+            /* The empty CBOR array has a one-byte encoding. Its side table
+             * adds nothing to a plain payload, even in a realm that read XML. */
+            if (meta.length > 1) message->dom_size = meta.length;
+        }
         if (status == TA_TINYSCRIPT_OK) {
             message->size = bytes.length;
             message->refs = 1;
             *out = (uintptr_t)message;
             ++((observation *)call->datamodel)->live_payloads;
             ta_tinyscript_write_slot(instance->realm, CAPTURE, NULL);
+            ta_tinyscript_write_slot(instance->realm, DOM_WIRE, NULL);
+            ta_tinyscript_write_slot(instance->realm, DOM_METADATA, NULL);
             return TA_OK;
         }
         free(message);
@@ -890,6 +986,7 @@ static bool http_loopback(ta_system *system, const ta_effect *effect, observatio
     ta_bytes data;
     if (ta_cbor_writer_bytes(&writer, &data) != TA_OK) { free(payload); return false; }
     payload->size = data.length;
+    payload->dom_size = 0;
     payload->refs = 1;
     ++stats->live_payloads;
     event.name = incoming.event;

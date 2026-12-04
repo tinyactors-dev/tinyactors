@@ -122,22 +122,18 @@ callgrind-upstream: build/benchmark/upstream/engines
 CORE ?= ../tinyactors-core
 CORE_LIB ?= $(CORE)/build/release/lib
 W3C_ECMASCRIPT ?= ../tinyactors-test/build/w3c/ecmascript
-W3C_CASES := 144 147 148 149 150 151 152 153 155 156 158 159 172 173 174 175 176 179 183 185 \
-             186 187 189 190 191 192 193 194 198 199 200 201 205 207 208 210 215 216 220 223 224 225 \
-             226 228 229 232 233 234 235 236 237 239 240 241 242 243 244 245 247 252 253 276 \
-             277 278 279 280 286 287 294 298 302 303 304 309 310 311 312 318 319 321 322 323 324 325 326 \
-             329 330 331 332 333 335 336 337 338 339 342 343 344 346 347 348 349 350 351 352 \
-             354 355 364 372 375 376 377 378 387 388 396 399 401 402 403 404 405 406 407 409 \
-             411 412 413 416 417 419 421 422 423 436 444 445 446 448 449 451 452 453 456 457 459 460 \
-             487 488 495 496 500 501 503 504 505 506 509 510 518 519 520 521 522 525 527 528 529 531 532 533 534 550 551 552 553 \
-             554 558 560 562 567 569 570 576 577 578 579 580
-build/scxml-test: tests/scxml.c $(CORE)/src/basic_http/basic_http.c build/libtinyscript.a
-	$(CC) -Iinclude -I$(CORE)/include -I$(CORE)/tests/support $(CFLAGS) $(WARN) $^ \
+# With no explicit cases, read the complete official manifest.
+W3C_CASES ?=
+build/scxml-dom.inc: tests/scxml-dom.ts | build
+	LC_ALL=C od -An -v -tu1 $< | awk '{for (i=1;i<=NF;i++) printf "%s,", $$i; print ""}' > $@
+
+build/scxml-test: build/scxml-dom.inc tests/scxml.c $(CORE)/src/basic_http/basic_http.c build/libtinyscript.a
+	$(CC) -Iinclude -Ibuild -I$(CORE)/include -I$(CORE)/src -I$(CORE)/tests/support $(CFLAGS) $(WARN) $(filter %.c %.a,$^) \
 	  -L$(CORE_LIB) -ltinyactors_system -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_base -o $@
 
 .PHONY: scxml-test scxml-survey
 scxml-test: build/scxml-test
-	./build/scxml-test tests/scxml-environment.scxml tests/scxml-foreach.scxml tests/scxml-payload.scxml tests/scxml-script.scxml
+	./build/scxml-test tests/scxml-environment.scxml tests/scxml-foreach.scxml tests/scxml-payload.scxml tests/scxml-script.scxml tests/scxml-dom.scxml
 	sh tests/scxml-suite.sh ./build/scxml-test "$(W3C_ECMASCRIPT)" $(W3C_CASES)
 
 scxml-survey: build/scxml-test
