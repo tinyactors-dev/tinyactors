@@ -24,10 +24,15 @@ export function retained() {
     top.tag = "static";
     const closure = factory(10);
     closure.prototype.payload = {value: 32};
+    const increment = 2;
+    const combine = function(part) { return this.value + part.n + increment; };
+    closure.prototype.bound = combine.bind({value: 20}, {n: 20});
+    closure.prototype.bound.back = closure.prototype;
     return closure.prototype;
 }
 export function surviving(proto) {
     return proto.constructor.prototype === proto && proto.constructor(proto.payload.value) === 42 &&
+           proto.bound.back === proto && proto.bound() === 42 &&
            top.tag === "static" ? 1 : 0;
 }
 export function staticOnly() { return top.tag === "static" ? 1 : 0; }

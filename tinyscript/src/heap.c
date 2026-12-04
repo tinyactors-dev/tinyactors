@@ -64,6 +64,14 @@ static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
 static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
 {
     switch (object->kind) {
+        case TA_OBJECT_BOUND_FUNCTION: {
+            const ta_bound_function *f = object->value.bound;
+            ta_mark_word(trace, f->target.bits);
+            ta_mark_word(trace, f->receiver.bits);
+            ta_mark_id(trace, f->properties);
+            for (uint32_t i = 0; i < f->count; ++i) ta_mark_word(trace, f->arguments[i].bits);
+            break;
+        }
         case TA_OBJECT_CELL: ta_mark_word(trace, object->value.cell); break;
         case TA_OBJECT_CLOSURE: {
             const ta_closure *c = object->value.closure;
@@ -167,6 +175,10 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             ta_table_spans(p, &obj->value.array->elements);
         case TA_OBJECT_TABLE: return ta_span(p, obj->value.table, sizeof(ta_ordered_table), _Alignof(ta_ordered_table), false) &&
             ta_table_spans(p, obj->value.table);
+        case TA_OBJECT_BOUND_FUNCTION: {
+            const ta_bound_function *f = obj->value.bound;
+            return ta_span(p, f, sizeof *f + f->count * sizeof *f->arguments, _Alignof(ta_bound_function), false);
+        }
         case TA_OBJECT_CLOSURE: {
             const ta_closure *c = obj->value.closure;
             return ta_span(p, c, sizeof *c + c->capacity * sizeof *c->cells, _Alignof(ta_closure), false);
@@ -249,6 +261,7 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
     switch (o->kind) {
         case TA_OBJECT_BIGINT: o->value.bigint = ta_moved(p, o->value.bigint); break;
         case TA_OBJECT_STRING: o->value.string.storage = ta_moved(p, o->value.string.storage); break;
+        case TA_OBJECT_BOUND_FUNCTION: o->value.bound = ta_moved(p, o->value.bound); break;
         case TA_OBJECT_CLOSURE: o->value.closure = ta_moved(p, o->value.closure); break;
         case TA_OBJECT_ITERATOR: o->value.iterator = ta_moved(p, o->value.iterator); break;
         case TA_OBJECT_ARRAY:

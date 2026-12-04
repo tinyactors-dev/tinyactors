@@ -7002,12 +7002,11 @@ static void ta_forward_call(ta_body *body, bool construct)
         ta_write_byte(&body->writer, 0);
     } else {
         if (construct) {
-            ta_write_byte(&body->writer, TA_OP_DROP); /* Native constructors allocate their own receiver. */
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 0);
         }
         for (uint32_t i = 0; i < program->arity + 2; ++i)
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee + i);
-        ta_call_intrinsic(body, construct ? TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME : TA_INTRINSIC_CALL_NATIVE_FRAME);
+        ta_call_intrinsic(body, construct ? TA_INTRINSIC_CONSTRUCT_BOUND_FRAME : TA_INTRINSIC_CALL_NATIVE_FRAME);
     }
 }
 
@@ -7077,12 +7076,13 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
         }
         for (unsigned mode = 0; mode < (constructs ? 2u : 1u); ++mode) {
             if (mode) ta_write_byte(&body.writer, TA_OP_ELSE);
+            if (mode) ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 0); /* allocated receiver */
             ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, mode ? program->arity + 2 : 0);
             ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 1);
             for (uint32_t i = 0; i < program->arity; ++i)
                 ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, i + 1);
             ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 3);
-            ta_call_intrinsic(&body, mode ? TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME : TA_INTRINSIC_CALL_NATIVE_FRAME);
+            ta_call_intrinsic(&body, mode ? TA_INTRINSIC_CONSTRUCT_BOUND_FRAME : TA_INTRINSIC_CALL_NATIVE_FRAME);
         }
         if (constructs) ta_write_byte(&body.writer, TA_OP_END);
         ta_write_byte(&body.writer, TA_OP_END);
@@ -7221,7 +7221,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
             if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
             if (!ta_is(source->tokens[j], ".")) continue;
             ta_token field = source->tokens[j + 1];
-            if (ta_is(field, "apply")) program->arity = TA_SOURCE_PARAMETERS;
+            if (ta_is(field, "apply") || ta_is(field, "bind")) program->arity = TA_SOURCE_PARAMETERS;
             if (!ta_is(source->tokens[j + 2], "(")) continue;
             if (j && ta_is(source->tokens[j - 1], "Reflect") && (ta_is(field, "apply") || ta_is(field, "construct"))) {
                 program->arity = TA_SOURCE_PARAMETERS;

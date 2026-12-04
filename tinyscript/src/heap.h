@@ -90,7 +90,13 @@ typedef struct {
     uint32_t cells[];
 } ta_closure;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_FREE } ta_object_kind;
+typedef struct {
+    ta_binary64 target, receiver;
+    uint32_t properties, count;
+    ta_binary64 arguments[];
+} ta_bound_function;
+
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_FREE } ta_object_kind;
 
 typedef struct {
     uint8_t kind;
@@ -107,6 +113,7 @@ typedef struct {
         ta_symbol symbol;
         struct { ta_record *record; uint32_t regexp; bool error, boxed; } ordinary;
         ta_closure *closure;
+        ta_bound_function *bound;
         uint64_t cell;
         uint64_t weak_target;
         uint32_t next_free;

@@ -50,11 +50,13 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         frame[image->call_arity] = TA_BOOLEAN; /* Guest frame has a new.target lane. */
         ta_type(writer, (ta_bytes){frame, image->call_arity + 1}, TA_DYNAMIC);
     }
-    frame[image->call_arity - 1] = TA_BOOLEAN; /* i32 count after all i64 lanes */
     for (uint32_t index = 0; index < types->count; ++index) {
         uint8_t signature = types->signatures[index];
         if (ta_signatures[signature].frame) {
-            ta_type(writer, (ta_bytes){frame, image->call_arity}, TA_DYNAMIC);
+            uint32_t count = image->call_arity + (ta_signatures[signature].count - 3);
+            frame[count - 1] = TA_BOOLEAN;
+            ta_type(writer, (ta_bytes){frame, count}, TA_DYNAMIC);
+            frame[count - 1] = TA_DYNAMIC;
             continue;
         }
         ta_type(writer, (ta_bytes){ta_signatures[signature].arguments, ta_signatures[signature].count},

@@ -129,6 +129,7 @@ typedef struct {
     const ta_prepared_function *function;
     uint32_t position;
     uint32_t value_base;
+    bool truth_result; /* Return conversion for bound target @@hasInstance. */
     ta_binary64 locals[TA_MAX_LOCALS];
 } ta_frame;
 
@@ -187,6 +188,7 @@ struct ta_tinyscript_invocation {
     uint32_t regexp_prototype;
     uint32_t error_prototypes[TA_ERROR_COUNT];
     uint32_t pending_intrinsic;
+    bool effect_truth_result;
     uint32_t resume_kind;
     unsigned pending_error;
     const char *error_message;
@@ -349,7 +351,7 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
         const ta_type *type = &module->types[type_index];
         uint8_t expected = ta_intrinsics[intrinsic].type;
         if (ta_signatures[expected].frame) {
-            if (type->result != TA_I64 || type->count < 3 || type->arguments[type->count - 1] != TA_BOOLEAN)
+            if (type->result != TA_I64 || type->count < ta_signatures[expected].count || type->arguments[type->count - 1] != TA_BOOLEAN)
                 return false;
             for (unsigned i = 0; i + 1 < type->count; ++i)
                 if (type->arguments[i] != TA_I64) return false;
@@ -1470,6 +1472,7 @@ static bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepar
     ta_frame *frame = &invocation->frames[invocation->frame_count++];
     frame->function = function;
     frame->position = 0;
+    frame->truth_result = false;
     invocation->value_count -= function->type->count;
     frame->value_base = invocation->value_count;
     ta_copy(frame->locals, invocation->values + frame->value_base, function->type->count * sizeof(double));
@@ -1757,7 +1760,7 @@ static bool ta_store_object(ta_tinyscript_invocation *invocation, ta_object obje
     invocation->objects[-(ptrdiff_t)id] = object;
     if (object.kind == TA_OBJECT_RECORD) object.value.ordinary.record->identity = id;
     double handle = id;
-    return ta_push(invocation, (object.kind == TA_OBJECT_STRING || object.kind == TA_OBJECT_CLOSURE) ? -handle : handle);
+    return ta_push(invocation, (object.kind == TA_OBJECT_STRING || object.kind == TA_OBJECT_CLOSURE || object.kind == TA_OBJECT_BOUND_FUNCTION) ? -handle : handle);
 }
 
 static bool ta_managed_store(ta_tinyscript_invocation *invocation, const ta_bigint *value)
@@ -2600,9 +2603,17 @@ static ta_closure *ta_closure_at(const ta_tinyscript_invocation *state, double r
     return slot ? slot->value.closure : NULL;
 }
 
+static const ta_bound_function *ta_bound_at(const ta_tinyscript_invocation *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_FUNCTION || (int32_t)value.bits >= 0) return NULL;
+    const ta_object *o = ta_object_at(state, -ta_unpack_scalar(value), TA_OBJECT_BOUND_FUNCTION);
+    return o ? o->value.bound : NULL;
+}
+
 static uint32_t ta_function_target(const ta_tinyscript_invocation *state, double ref)
 {
     if (ref >= 0) return ta_user_function(state->module, ref) ? (uint32_t)ref : 0;
+    if (ta_bound_at(state, ta_pack_value(TA_FUNCTION, ref))) return 1; /* Native forwarding table slot. */
     const ta_closure *closure = ta_closure_at(state, ref);
     return closure && closure->count == closure->capacity ? closure->function : 0;
 }
@@ -3088,6 +3099,12 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             break;
     }
     return ta_push(state, result);
+}
+
+static bool ta_boolean_result(ta_tinyscript_invocation *state)
+{
+    return ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH) &&
+        ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
 }
 
 static ta_binary64 ta_terminal_value(const ta_tinyscript_invocation *state)
@@ -4650,7 +4667,9 @@ static bool ta_instance_method(ta_tinyscript_invocation *state)
     if (!ta_push_slot(state, ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_HASINSTANCE)) ||
         !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ)) return false;
     ta_binary64 *method = &state->values[state->value_count - 1];
-    if (ta_tag_kind(method->bits) == TA_NULL || method->bits == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_HASINSTANCE).bits) *method = ta_pack_value(TA_VOID, 0);
+    ta_binary64 ordinary = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_HASINSTANCE);
+    if (method->bits == ordinary.bits || ta_tag_kind(method->bits) == TA_NULL || ta_tag_kind(method->bits) == TA_VOID)
+        *method = ta_bound_at(state, constructor) ? ordinary : ta_pack_value(TA_VOID, 0);
     return true;
 }
 
@@ -5111,6 +5130,8 @@ static bool ta_define_property(ta_tinyscript_invocation *, unsigned, ta_native_a
 static bool ta_descriptors(ta_tinyscript_invocation *, unsigned, ta_property_query);
 
 
+static bool ta_make_bound(ta_tinyscript_invocation *, ta_binary64, ta_native_arguments);
+
 static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 method,
                              ta_native_arguments args)
 {
@@ -5122,6 +5143,7 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     if (!id || id >= TA_NATIVE_COUNT)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (ta_static_intrinsics[id]) return ta_static_operation(state, ta_static_intrinsics[id], args);
+    if (id == TA_NATIVE_PROTO_FUNCTION_BIND) return ta_make_bound(state, receiver, args);
     if (id == TA_NATIVE_GLOBAL_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (id == TA_NATIVE_PROTO_FUNCTION_PROTOTYPE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     if (id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE) {
@@ -5252,17 +5274,47 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
  * imports carry one or two arguments and have no explicit count lane. */
 static bool ta_invoke_native_constructor(ta_tinyscript_invocation *, ta_binary64, ta_binary64, ta_native_arguments);
 
-static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counted, bool construct)
+static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counted, bool construct, bool has_receiver)
 {
     uint32_t count = counted ? (uint32_t)(int32_t)ta_pop(state) : width;
     if (count > width) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint32_t base = state->value_count - width - 2;
     ta_binary64 *frame = state->values + base;
+    ta_binary64 receiver = has_receiver ? state->values[--base] : ta_pack_value(TA_VOID, 0);
     /* Forward native call/apply in their operand window. Only the eventual
      * guest target gets a WASM frame, preserving ordinary effects and throws. */
     unsigned forwards = 0;
-    while (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+    bool truth_result = false;
+    for (;;) {
+        const ta_bound_function *bound = ta_bound_at(state, frame[1]);
+        if (bound) {
+            if (bound->count > width - count) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            for (uint32_t i = count; i; --i) frame[1 + bound->count + i] = frame[1 + i];
+            for (uint32_t i = 0; i < bound->count; ++i) frame[2 + i] = bound->arguments[i];
+            count += bound->count;
+            if (!construct) frame[0] = bound->receiver;
+            else if (frame[0].bits == frame[1].bits) frame[0] = bound->target;
+            frame[1] = bound->target;
+            continue;
+        }
+        if (construct || ta_tag_kind(frame[1].bits) != TA_NATIVE) break;
         uint32_t method = (uint32_t)frame[1].bits;
+        if (method == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && (bound = ta_bound_at(state, frame[0])) != NULL) {
+            /* OrdinaryHasInstance on a bound function invokes its target's
+             * full instanceof protocol, including an overridden guest hook. */
+            if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            frame[0] = bound->target;
+            if (!ta_push_slot(state, frame[0]) || !ta_instance_method(state)) return false;
+            ta_binary64 hook = state->values[--state->value_count];
+            if (ta_tag_kind(hook.bits) == TA_VOID) break;
+            if (!ta_callable(hook)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Instance hook must be callable");
+            if (!width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!count) frame[2] = ta_pack_value(TA_VOID, 0);
+            frame[1] = hook;
+            count = 1;
+            truth_result = true;
+            continue;
+        }
         if (method != TA_NATIVE_PROTO_FUNCTION_CALL && method != TA_NATIVE_PROTO_FUNCTION_APPLY) break;
         if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_binary64 target = frame[0], undef = ta_pack_value(TA_VOID, 0);
@@ -5292,17 +5344,28 @@ static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool
         if (!slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
         if (fn->type->count != width + 4u) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-        for (uint32_t i = 0; i < width; ++i) frame[1 + i] = i < count ? frame[2 + i] : ta_pack_value(TA_VOID, 0);
+        ta_binary64 new_target = construct ? frame[0] : ta_pack_value(TA_VOID, 0);
+        if (construct && !has_receiver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        state->values[base] = construct ? receiver : frame[0];
+        for (uint32_t i = 0; i < width; ++i) state->values[base + 1 + i] = i < count ? frame[2 + i] : ta_pack_value(TA_VOID, 0);
         state->value_count = base + width + 1;
-        return ta_push_slot(state, target) && ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && ta_push(state, count) &&
-            (ta_start_frame(state, fn) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
+        if (!ta_push_slot(state, target) || !ta_push_slot(state, new_target) || !ta_push(state, count) || !ta_start_frame(state, fn))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        state->frames[state->frame_count - 1].truth_result = truth_result;
+        return true;
     }
     ta_native_arguments args = {frame + 2, count};
     bool ok = construct ? ta_invoke_native_constructor(state, frame[0], frame[1], args) :
                           ta_invoke_native(state, frame[0], frame[1], args);
     ta_binary64 result = ok ? state->values[state->value_count - 1] : ta_pack_value(TA_VOID, 0);
     state->value_count = base;
-    return ok && ta_push_slot(state, result);
+    if (!ok) {
+        if (state->status == TA_TINYSCRIPT_EFFECT) state->effect_truth_result = truth_result;
+        return false;
+    }
+    if (!ta_push_slot(state, result)) return false;
+    if (!truth_result) return true;
+    return ta_boolean_result(state);
 }
 
 static bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto, const ta_map_pair *first)
@@ -5408,6 +5471,37 @@ static bool ta_function_header(ta_tinyscript_invocation *state, ta_record *recor
     return ta_hidden_field(state, record, size, length) && ta_hidden_field(state, record, label, name);
 }
 
+static bool ta_make_bound(ta_tinyscript_invocation *state, ta_binary64 target, ta_native_arguments args)
+{
+    if (!ta_callable(target)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Bind requires a callable");
+    ta_binary64 backing = target;
+    if (!ta_function_properties(state, &backing)) return false;
+    const ta_record *source = ta_record_at(state, ta_unpack_scalar(backing));
+    ta_binary64 value;
+    uint32_t count = args.count ? args.count - 1 : 0;
+    ta_key size = ta_fixed_key(TA_FIELD_LENGTH), name = ta_fixed_key(TA_FIELD_NAME);
+    double length = 0;
+    if (ta_record_own(source, &size, &value.bits) && ta_tag_kind(value.bits) == TA_NUMBER && value.number > count)
+        length = ta_round_integral(TA_OP_F64_TRUNC, value.number) - count;
+    uint32_t first = state->value_count;
+    if (!ta_ascii_value(state, ta_text("bound "))) return false;
+    state->values[first].number = ta_unpack_scalar(state->values[first]);
+    if (ta_chain_lookup(state, target, &name, &value.bits, NULL) && ta_tag_kind(value.bits) == TA_STRING &&
+        !ta_push(state, ta_unpack_scalar(value))) return false;
+    if (!ta_join_text_parts(state, first)) return false;
+    ta_binary64 label = state->values[--state->value_count];
+    if (!ta_new_record(state, NULL, NULL)) return false;
+    ta_record *record = ta_record_at(state, ta_pop(state));
+    record->prototype = ta_parent_ref(state, target);
+    if (!ta_function_header(state, record, ta_pack_value(TA_NUMBER, length), label)) return false;
+    ta_bound_function *f = ta_allocate(&state->managed, sizeof *f + count * sizeof *f->arguments, _Alignof(ta_bound_function));
+    if (!f) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *f = (ta_bound_function){target, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), record->identity, count};
+    for (uint32_t i = 0; i < count; ++i) f->arguments[i] = args.values[i + 1];
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_BOUND_FUNCTION, .value.bound = f})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_FUNCTION, ta_pop(state)));
+}
+
 static bool ta_ensure_function_prototype(ta_tinyscript_invocation *state)
 {
     if (state->function_prototype) return true;
@@ -5438,6 +5532,8 @@ static ta_record *ta_cached_function_record(const ta_tinyscript_invocation *stat
         if (slot) return ta_record_at(state, state->constructor_properties[slot]);
         ref = -ref; /* Native IDs and positive guest slots share a registry. */
     } else if (ref < 0) {
+        const ta_bound_function *bound = ta_bound_at(state, function);
+        if (bound) return ta_record_at(state, bound->properties);
         const ta_closure *closure = ta_closure_at(state, ref);
         return closure ? ta_record_at(state, closure->properties) : NULL;
     }
@@ -5599,6 +5695,8 @@ static bool ta_new_with_prototype(ta_tinyscript_invocation *state, ta_binary64 p
 
 static bool ta_require_constructor(ta_tinyscript_invocation *state, ta_binary64 callee)
 {
+    const ta_bound_function *bound;
+    while ((bound = ta_bound_at(state, callee)) != NULL) callee = bound->target;
     if (callee.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits) return true;
     if (ta_tag_kind(callee.bits) != TA_FUNCTION)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
@@ -5620,6 +5718,11 @@ static bool ta_constructor_prototype(ta_tinyscript_invocation *state, ta_binary6
 
 static bool ta_construct_receiver(ta_tinyscript_invocation *state, ta_binary64 callee, ta_binary64 new_target)
 {
+    const ta_bound_function *bound;
+    while ((bound = ta_bound_at(state, callee)) != NULL) {
+        if (callee.bits == new_target.bits) new_target = bound->target;
+        callee = bound->target;
+    }
     if (!ta_require_constructor(state, callee) ||
         (callee.bits != new_target.bits && !ta_require_constructor(state, new_target))) return false;
     if (ta_tag_kind(callee.bits) == TA_NATIVE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
@@ -7964,7 +8067,8 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
         invocation->status = TA_TINYSCRIPT_DONE;
         return false;
     }
-    return !has_result || ta_push_slot(invocation, value);
+    if (!has_result || !frame->truth_result) return !has_result || ta_push_slot(invocation, value);
+    return ta_push_slot(invocation, value) && ta_boolean_result(invocation);
 }
 
 static double ta_extremum(uint8_t opcode, double left, double right)
@@ -8644,11 +8748,13 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                         return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Value is not callable");
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
+                if (intrinsic == TA_INTRINSIC_CONSTRUCT_BOUND_FRAME)
+                    return ta_call_native(invocation, invocation->module->functions[callee].type->count - 4u, true, true, true);
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE_FRAME || intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME)
                     return ta_call_native(invocation, invocation->module->functions[callee].type->count - 3u, true,
-                                          intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME);
+                                          intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME, false);
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE || intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR)
-                    return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false, false);
+                    return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false, false, false);
                 if (intrinsic >= TA_INTRINSIC_ERROR_NEW && intrinsic <= TA_INTRINSIC_ERROR_IS_ERROR)
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
@@ -9164,6 +9270,10 @@ ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation, t
         if (!ta_push(invocation, number)) return TA_TINYSCRIPT_LIMIT;
     } else if (reply.value.kind != TA_WIRE_NULL) {
         return TA_TINYSCRIPT_INVALID;
+    }
+    if (invocation->effect_truth_result) {
+        invocation->effect_truth_result = false;
+        if (!ta_boolean_result(invocation)) return invocation->status;
     }
     invocation->status = TA_TINYSCRIPT_YIELD;
     invocation->effect = (ta_tinyscript_outcome){0};
