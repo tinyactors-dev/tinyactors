@@ -4055,6 +4055,7 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
     return ta_push_slot(state, result);
 }
 static bool ta_invoke_math_exact(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64);
+static bool ta_invoke_math_opcode(ta_tinyscript_invocation *, uint8_t, ta_native_arguments);
 
 static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 method,
                              ta_native_arguments args)
@@ -4066,6 +4067,7 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     if (ta_tag_kind(method.bits) != TA_NATIVE) return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not callable");
     if (!id || id >= TA_NATIVE_COUNT)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_math_function_opcodes[id]) return ta_invoke_math_opcode(state, ta_math_function_opcodes[id], args);
     switch (id) {
         case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_CLZ32:
         case TA_NATIVE_STATIC_MATH_ROUND: case TA_NATIVE_STATIC_MATH_SIGN: case TA_NATIVE_STATIC_MATH_F16ROUND:
@@ -6254,6 +6256,34 @@ static uint32_t ta_integer_count(uint8_t opcode, uint32_t bits)
         }
     }
     return count;
+}
+
+static bool ta_invoke_math_opcode(ta_tinyscript_invocation *state, uint8_t opcode, ta_native_arguments args)
+{
+    double result;
+    if (opcode == TA_OP_F64_MIN || opcode == TA_OP_F64_MAX) {
+        result = opcode == TA_OP_F64_MIN ? ta_binary64_infinity() : -ta_binary64_infinity();
+        for (uint32_t i = 0; i < args.count; ++i) {
+            double next;
+            if (!ta_require_number(state, args.values[i], &next)) return false;
+            result = ta_extremum(opcode, result, next);
+        }
+    } else {
+        ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+        if (!ta_require_number(state, first, &result)) return false;
+        switch (opcode) {
+            case TA_OP_F32_DEMOTE_F64: result = ta_promote_f32(ta_demote_f64(result)); break;
+            case TA_OP_F64_SQRT: result = ta_square_root(result); break;
+            case TA_OP_F64_ABS: {
+                ta_binary64 value = {.number = result};
+                value.bits &= UINT64_MAX >> 1;
+                result = value.number;
+                break;
+            }
+            default: result = ta_round_integral(opcode, result); break;
+        }
+    }
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
 }
 
 static bool ta_invoke_math_exact(ta_tinyscript_invocation *state, uint32_t method, ta_binary64 first, ta_binary64 second)
