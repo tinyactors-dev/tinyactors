@@ -207,6 +207,14 @@ implemented or partially implemented in the specification.
 
 ## Invocation memory
 
+A prepared WASM module shares its initial data across invocations. Modules
+with stores receive private pages in each invocation's workspace. Unaligned
+loads and stores can cross page boundaries. Growing a memory keeps existing
+page contents in place and preserves guest object handles. Growth returns
+the previous page count on success and -1 when the declared maximum or
+available workspace is exceeded. Read-only modules can use logical zero
+pages without reserving their backing bytes.
+
 Compiled programs collect under allocation pressure before entering a runtime
 import. The collector traces the guest frames and moves live payloads inside
 the invocation's workspace. Closures, cyclic objects, collection keys and

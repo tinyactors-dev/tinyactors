@@ -106,7 +106,7 @@
   <wasm-coverage>
     <family name="Numeric values and conversions" state="partial">Number arithmetic and comparisons plus i32 arithmetic, comparisons, bit operations and trapping division are implemented. The i64 lane preserves all 64 bits through locals, calls and branches. It implements arithmetic, trapping division, bit operations, counts, signed and unsigned comparisons, sign extension, i32 wrap/extend and f64 bit reinterpretation. Binary64 implements nearest-even rounding, square root, copy-sign, and checked truncation to signed and unsigned 32- and 64-bit integers. Both integer widths convert back to binary64. Binary32 implements scalar comparisons and arithmetic, conversions, and exact bit reinterpretation. Saturating conversions remain in scope.</family>
     <family name="Structured control and calls" state="partial">Blocks, loops, if/else, branch, return, direct calls and signature-checked indirect calls are implemented. Blocks may produce an i32, i64 or f64 result. Branches carry the label result and discard values above the target's stack base. Branch tables, parameterized and multi-value blocks and tail calls are in scope.</family>
-    <family name="Memory, globals and tables" state="partial">Data initialization and bounded read-only loads are implemented. Defined funcref tables support active element segments, null slots and signature-checked indirect calls. Stores, globals, mutable tables, memory growth, bulk operations and multi-resource modules are in scope.</family>
+    <family name="Memory, globals and tables" state="partial">One 32-bit memory supports all scalar loads and stores, signed extensions, unaligned addresses, active data segments, size and bounded growth. Each instance owns its writes. Modules without stores can read the initialized image directly. Defined funcref tables support active element segments, null slots and signature-checked indirect calls. Globals, mutable tables, bulk operations and multi-resource modules are in scope.</family>
     <family name="Reference and managed values" state="planned">Reference types, typed function references and the choice between WASM GC types and an explicit heap are future lowering decisions. A JS value must retain identity across suspension and inspection.</family>
     <family name="Concurrency and stack suspension" state="planned">Track atomic memory operations and stack-suspension support. The portable baseline carries continuations explicitly so it can also target hosts that lack stack switching.</family>
     <family name="SIMD and optional accelerators" state="planned">Use standard vector operations for suitable workloads while retaining an equivalent scalar path on hosts without SIMD.</family>
@@ -877,8 +877,31 @@
     <instruction code="32" name="local.get" operand="index" />
     <instruction code="33" name="local.set" operand="index" />
     <instruction code="34" name="local.tee" operand="index"/>
-    <instruction code="40" name="i32.load" operand="memory"/>
-    <instruction code="45" name="i32.load8_u" operand="memory"/>
+    <instruction code="40" name="i32.load" operand="memory" lane="i32" align="2"/>
+    <instruction code="41" name="i64.load" operand="memory" lane="i64" align="3"/>
+    <instruction code="42" name="f32.load" operand="memory" lane="f32" align="2"/>
+    <instruction code="43" name="f64.load" operand="memory" lane="f64" align="3"/>
+    <instruction code="44" name="i32.load8_s" operand="memory" lane="i32" align="0"/>
+    <instruction code="45" name="i32.load8_u" operand="memory" lane="i32" align="0"/>
+    <instruction code="46" name="i32.load16_s" operand="memory" lane="i32" align="1"/>
+    <instruction code="47" name="i32.load16_u" operand="memory" lane="i32" align="1"/>
+    <instruction code="48" name="i64.load8_s" operand="memory" lane="i64" align="0"/>
+    <instruction code="49" name="i64.load8_u" operand="memory" lane="i64" align="0"/>
+    <instruction code="50" name="i64.load16_s" operand="memory" lane="i64" align="1"/>
+    <instruction code="51" name="i64.load16_u" operand="memory" lane="i64" align="1"/>
+    <instruction code="52" name="i64.load32_s" operand="memory" lane="i64" align="2"/>
+    <instruction code="53" name="i64.load32_u" operand="memory" lane="i64" align="2"/>
+    <instruction code="54" name="i32.store" operand="memory" lane="i32" align="2"/>
+    <instruction code="55" name="i64.store" operand="memory" lane="i64" align="3"/>
+    <instruction code="56" name="f32.store" operand="memory" lane="f32" align="2"/>
+    <instruction code="57" name="f64.store" operand="memory" lane="f64" align="3"/>
+    <instruction code="58" name="i32.store8" operand="memory" lane="i32" align="0"/>
+    <instruction code="59" name="i32.store16" operand="memory" lane="i32" align="1"/>
+    <instruction code="60" name="i64.store8" operand="memory" lane="i64" align="0"/>
+    <instruction code="61" name="i64.store16" operand="memory" lane="i64" align="1"/>
+    <instruction code="62" name="i64.store32" operand="memory" lane="i64" align="2"/>
+    <instruction code="63" name="memory.size" operand="index"/>
+    <instruction code="64" name="memory.grow" operand="index"/>
     <instruction code="65" name="i32.const" operand="signed" />
     <instruction code="66" name="i64.const" operand="signed64"/>
     <instruction code="67" name="f32.const" operand="single"/>

@@ -2,7 +2,7 @@
                 xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:wasm="urn:tinyscript:wasm">
   <xsl:function name="wasm:type" as="xs:string">
     <xsl:param name="name" as="xs:string"/>
-    <xsl:sequence select="map { 'i32': 'TA_BOOLEAN', 'i64': 'TA_I64', 'f64': 'TA_NUMBER', 'void': 'TA_VOID' }($name)"/>
+    <xsl:sequence select="map { 'i32': 'TA_BOOLEAN', 'i64': 'TA_I64', 'f32': 'TA_F32', 'f64': 'TA_NUMBER', 'void': 'TA_VOID' }($name)"/>
   </xsl:function>
   <xsl:output method="text"/>
   <xsl:template match="/tinyscript">
@@ -13,6 +13,11 @@
     <xsl:text>};&#10;static const struct { const char *name; uint8_t operand; } ta_instructions[256] = {&#10;</xsl:text>
     <xsl:for-each select="instructions/instruction">
       <xsl:value-of select="'    [' || @code || '] = { &quot;' || @name || '&quot;, TA_' || upper-case(@operand) || ' },&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const struct { uint8_t lane, align; bool sign_extend; } ta_memory_ops[] = {&#10;</xsl:text>
+    <xsl:for-each select="instructions/instruction[@operand='memory']">
+      <xsl:value-of select="'    [' || @code || ' - TA_OP_I32_LOAD] = {' || wasm:type(string(@lane)) || ', ' || @align || ', ' || ends-with(@name,'_s') || '},&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { const char *name; uint64_t bits; } ta_number_constants[] = {&#10;</xsl:text>
