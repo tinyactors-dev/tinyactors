@@ -34,6 +34,13 @@ static uint8_t ta_identifier_class(uint32_t point)
     return TA_OTHER;
 }
 
+/* ID_Start or ID_Continue, for the group names of regular expressions (regexp-compile.c). */
+bool ta_unicode_identifier(uint32_t point, bool start)
+{
+    uint8_t kind = ta_identifier_class(point);
+    return kind == TA_ID_START || (!start && kind == TA_ID_CONTINUE);
+}
+
 typedef struct {
     bool escapes;
     size_t invalid;

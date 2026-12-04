@@ -1,0 +1,429 @@
+/* The regular expression VM (d-regexp-engine): one loop over the bytecode regexp-compile.c writes, with
+ * an explicit backtrack stack the caller lends. Every frame is four words: a kind and three operands.
+ * A choice is a place to go on from; a trail entry undoes a write to a slot; a look frame marks where a
+ * lookaround's body began; a star frame is a run of one character that can give back (greedy) or take
+ * (lazy) one more. Each instruction and each frame popped costs one unit of fuel (d-native-fuel). */
+#include "regexp.h"
+
+typedef enum { TA_FRAME_CHOICE = 1, TA_FRAME_TRAIL, TA_FRAME_LOOK, TA_FRAME_STAR } ta_frame_kind;
+
+typedef struct {
+    const uint8_t *code;
+    const uint8_t *input;
+    uint32_t length;  /* Of the input, in units. */
+    bool unicode;
+    uint32_t slot_count;
+    ta_regexp_state *state;
+} ta_machine;
+
+static uint32_t ta_vm_input_unit(const ta_machine *machine, uint32_t index)
+{
+    return ta_regexp_u16(machine->input + 2 * (size_t)index);
+}
+
+typedef struct { uint32_t point, width; } ta_character;
+
+/* The character after (forward) or before (backward) position; false at the input's edge. */
+static bool ta_vm_read(const ta_machine *machine, uint32_t position, bool backward, ta_character *character)
+{
+    if (!backward) {
+        if (position >= machine->length) return false;
+        uint32_t unit = ta_vm_input_unit(machine, position);
+        *character = (ta_character){unit, 1};
+        if (machine->unicode && unit >= 0xD800 && unit <= 0xDBFF && position + 1 < machine->length) {
+            uint32_t next = ta_vm_input_unit(machine, position + 1);
+            if (next >= 0xDC00 && next <= 0xDFFF)
+                *character = (ta_character){0x10000 + ((unit - 0xD800) << 10) + (next - 0xDC00), 2};
+        }
+        return true;
+    }
+    if (position == 0) return false;
+    uint32_t unit = ta_vm_input_unit(machine, position - 1);
+    *character = (ta_character){unit, 1};
+    if (machine->unicode && unit >= 0xDC00 && unit <= 0xDFFF && position >= 2) {
+        uint32_t lead = ta_vm_input_unit(machine, position - 2);
+        if (lead >= 0xD800 && lead <= 0xDBFF)
+            *character = (ta_character){0x10000 + ((lead - 0xD800) << 10) + (unit - 0xDC00), 2};
+    }
+    return true;
+}
+
+static bool ta_vm_class_has(const uint8_t *pairs, uint32_t count, uint32_t point)
+{
+    uint32_t low = 0, high = count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        const uint8_t *pair = pairs + 8 * (size_t)middle;
+        if (point < ta_regexp_u32(pair)) high = middle;
+        else if (point > ta_regexp_u32(pair + 4)) low = middle + 1;
+        else return true;
+    }
+    return false;
+}
+
+/* The length of the instruction at pc, for the single-character atoms a STAR repeats. */
+static uint32_t ta_vm_atom_length(const uint8_t *instruction)
+{
+    switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
+        case TA_REGEXP_OP_CHAR: case TA_REGEXP_OP_CHAR_FOLD: return 5;
+        case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD: return 6 + 8 * ta_regexp_u32(instruction + 2);
+        default: return 1;
+    }
+}
+
+/* Match one single-character atom at position; the new position, or UINT32_MAX. */
+static uint32_t ta_vm_atom(const ta_machine *machine, const uint8_t *instruction, uint32_t position)
+{
+    bool backward = (instruction[0] & TA_REGEXP_BACKWARD) != 0;
+    ta_character character;
+    if (!ta_vm_read(machine, position, backward, &character)) return UINT32_MAX;
+    bool good;
+    switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
+        case TA_REGEXP_OP_CHAR: good = character.point == ta_regexp_u32(instruction + 1); break;
+        case TA_REGEXP_OP_CHAR_FOLD:
+            good = ta_regexp_canonicalize(character.point, machine->unicode) == ta_regexp_u32(instruction + 1); break;
+        case TA_REGEXP_OP_ANY: good = !ta_regexp_line_terminator(character.point); break;
+        case TA_REGEXP_OP_ANY_ALL: good = true; break;
+        case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD: {
+            uint32_t point = (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) == TA_REGEXP_OP_CLASS_FOLD ?
+                ta_regexp_canonicalize(character.point, machine->unicode) : character.point;
+            good = ta_vm_class_has(instruction + 6, ta_regexp_u32(instruction + 2), point) != (instruction[1] != 0);
+            break;
+        }
+        default: good = false; break;
+    }
+    if (!good) return UINT32_MAX;
+    return backward ? position - character.width : position + character.width;
+}
+
+static bool ta_vm_push(ta_machine *machine, const uint32_t frame[TA_REGEXP_FRAME_WORDS])
+{
+    ta_regexp_state *state = machine->state;
+    if (state->stack_capacity - state->stack_count < TA_REGEXP_FRAME_WORDS) return false;
+    for (uint32_t word = 0; word < TA_REGEXP_FRAME_WORDS; ++word) state->stack[state->stack_count + word] = frame[word];
+    state->stack_count += TA_REGEXP_FRAME_WORDS;
+    return true;
+}
+
+static bool ta_vm_room(const ta_machine *machine, uint32_t frames)
+{
+    const ta_regexp_state *state = machine->state;
+    return (state->stack_capacity - state->stack_count) / TA_REGEXP_FRAME_WORDS >= frames;
+}
+
+/* Write a slot, keeping its old value on the trail. The caller made room. */
+static void ta_vm_write_slot(ta_machine *machine, uint32_t slot, uint32_t value)
+{
+    uint32_t frame[TA_REGEXP_FRAME_WORDS] = {TA_FRAME_TRAIL, slot, machine->state->slots[slot], 0};
+    (void)ta_vm_push(machine, frame);
+    machine->state->slots[slot] = value;
+}
+
+/* Compare the input at position with a capture: forward, or backward ending at position. */
+static uint32_t ta_vm_backreference(const ta_machine *machine, const uint8_t *instruction, uint32_t position)
+{
+    bool backward = (instruction[0] & TA_REGEXP_BACKWARD) != 0;
+    bool fold = (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) == TA_REGEXP_OP_BACKREF_FOLD;
+    uint32_t count = ta_regexp_u16(instruction + 1), start = TA_REGEXP_UNSET, end = TA_REGEXP_UNSET;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t group = ta_regexp_u16(instruction + 3 + 2 * index);
+        if (machine->state->slots[2 * group] != TA_REGEXP_UNSET && machine->state->slots[2 * group + 1] != TA_REGEXP_UNSET) {
+            start = machine->state->slots[2 * group];
+            end = machine->state->slots[2 * group + 1];
+            break;
+        }
+    }
+    if (start == TA_REGEXP_UNSET || start >= end) return position;
+    if (!fold) {
+        uint32_t length = end - start;
+        if (backward) {
+            if (position < length) return UINT32_MAX;
+            position -= length;
+        } else if (machine->length - position < length) return UINT32_MAX;
+        for (uint32_t index = 0; index < length; ++index)
+            if (ta_vm_input_unit(machine, position + index) != ta_vm_input_unit(machine, start + index)) return UINT32_MAX;
+        return backward ? position : position + length;
+    }
+    uint32_t captured = backward ? end : start;
+    while (backward ? captured > start : captured < end) {
+        ta_character expected, actual;
+        (void)ta_vm_read(machine, captured, backward, &expected);
+        if (!ta_vm_read(machine, position, backward, &actual)) return UINT32_MAX;
+        if (ta_regexp_canonicalize(expected.point, machine->unicode) != ta_regexp_canonicalize(actual.point, machine->unicode))
+            return UINT32_MAX;
+        captured = backward ? captured - expected.width : captured + expected.width;
+        position = backward ? position - actual.width : position + actual.width;
+    }
+    return position;
+}
+
+static void ta_vm_begin_attempt(ta_machine *machine)
+{
+    ta_regexp_state *state = machine->state;
+    for (uint32_t slot = 0; slot < machine->slot_count; ++slot) state->slots[slot] = TA_REGEXP_UNSET;
+    state->slots[0] = state->start;
+    state->position = state->start;
+    state->pc = 0;
+    state->stack_count = 0;
+}
+
+/* After an attempt failed: the next start, or false when none is left. */
+static bool ta_vm_next_start(ta_machine *machine, bool sticky)
+{
+    ta_regexp_state *state = machine->state;
+    if (sticky || state->start >= machine->length) return false;
+    ta_character character;
+    (void)ta_vm_read(machine, state->start, false, &character);
+    state->start += character.width;
+    ta_vm_begin_attempt(machine);
+    return true;
+}
+
+typedef enum { TA_STEP_GO, TA_STEP_FAIL, TA_STEP_SHORT, TA_STEP_MATCH } ta_step_result;
+
+/* Pop frames until one resumes; false when the stack is empty. */
+static bool ta_vm_backtrack(ta_machine *machine, uint64_t *fuel)
+{
+    ta_regexp_state *state = machine->state;
+    while (state->stack_count) {
+        if (*fuel) --*fuel;
+        state->stack_count -= TA_REGEXP_FRAME_WORDS;
+        const uint32_t *frame = state->stack + state->stack_count;
+        switch (frame[0]) {
+            case TA_FRAME_TRAIL: state->slots[frame[1]] = frame[2]; continue;
+            case TA_FRAME_CHOICE: state->pc = frame[1]; state->position = frame[2]; return true;
+            case TA_FRAME_LOOK:
+                if (!(frame[3] & TA_REGEXP_LOOK_NEGATIVE)) continue;
+                state->pc = frame[1];
+                state->position = frame[2];
+                return true;
+            case TA_FRAME_STAR: {
+                uint32_t at = frame[1], position = frame[2], count = frame[3];
+                const uint8_t *star = machine->code + at;
+                uint32_t min = ta_regexp_u32(star + 1), max = ta_regexp_u32(star + 5);
+                const uint8_t *atom = star + 14;
+                uint32_t continuation = at + 14 + ta_regexp_u32(star + 10);
+                if (star[9]) {
+                    /* Greedy: give one character back. */
+                    bool backward = (atom[0] & TA_REGEXP_BACKWARD) != 0;
+                    ta_character character;
+                    (void)ta_vm_read(machine, position, !backward, &character);
+                    position = backward ? position + character.width : position - character.width;
+                    --count;
+                } else {
+                    if (count == max) continue;
+                    position = ta_vm_atom(machine, atom, position);
+                    if (position == UINT32_MAX) continue;
+                    ++count;
+                }
+                if (star[9] ? count > min : count < max) {
+                    uint32_t again[TA_REGEXP_FRAME_WORDS] = {TA_FRAME_STAR, at, position, count};
+                    (void)ta_vm_push(machine, again); /* The popped frame's room. */
+                }
+                state->pc = continuation;
+                state->position = position;
+                return true;
+            }
+            default: continue;
+        }
+    }
+    return false;
+}
+
+static ta_step_result ta_vm_step(ta_machine *machine)
+{
+    ta_regexp_state *state = machine->state;
+    const uint8_t *instruction = machine->code + state->pc;
+    uint32_t position = state->position;
+    switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
+        case TA_REGEXP_OP_MATCH:
+            state->slots[1] = position;
+            return TA_STEP_MATCH;
+        case TA_REGEXP_OP_CHAR: case TA_REGEXP_OP_CHAR_FOLD: case TA_REGEXP_OP_ANY: case TA_REGEXP_OP_ANY_ALL:
+        case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD:
+            position = ta_vm_atom(machine, instruction, position);
+            if (position == UINT32_MAX) return TA_STEP_FAIL;
+            state->position = position;
+            state->pc += ta_vm_atom_length(instruction);
+            return TA_STEP_GO;
+        case TA_REGEXP_OP_BACKREF: case TA_REGEXP_OP_BACKREF_FOLD:
+            position = ta_vm_backreference(machine, instruction, position);
+            if (position == UINT32_MAX) return TA_STEP_FAIL;
+            state->position = position;
+            state->pc += 3 + 2 * ta_regexp_u16(instruction + 1);
+            return TA_STEP_GO;
+        case TA_REGEXP_OP_LINE_START: {
+            bool good = position == 0 || (instruction[1] && ta_regexp_line_terminator(ta_vm_input_unit(machine, position - 1)));
+            if (!good) return TA_STEP_FAIL;
+            state->pc += 2;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_LINE_END: {
+            bool good = position == machine->length ||
+                (instruction[1] && ta_regexp_line_terminator(ta_vm_input_unit(machine, position)));
+            if (!good) return TA_STEP_FAIL;
+            state->pc += 2;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_WORD_BOUNDARY: {
+            bool fold = instruction[2] != 0;
+            bool before = position > 0 && ta_regexp_word_character(ta_vm_input_unit(machine, position - 1), fold);
+            bool after = position < machine->length && ta_regexp_word_character(ta_vm_input_unit(machine, position), fold);
+            if ((before != after) == (instruction[1] != 0)) return TA_STEP_FAIL;
+            state->pc += 3;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_GOTO:
+            state->pc += 5 + ta_regexp_u32(instruction + 1);
+            return TA_STEP_GO;
+        case TA_REGEXP_OP_SPLIT_NEXT: case TA_REGEXP_OP_SPLIT_JUMP: {
+            uint32_t next = state->pc + 5, target = next + ta_regexp_u32(instruction + 1);
+            bool jump = (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) == TA_REGEXP_OP_SPLIT_JUMP;
+            uint32_t frame[TA_REGEXP_FRAME_WORDS] = {TA_FRAME_CHOICE, jump ? next : target, position, 0};
+            if (!ta_vm_push(machine, frame)) return TA_STEP_SHORT;
+            state->pc = jump ? target : next;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_SAVE:
+            if (!ta_vm_room(machine, 1)) return TA_STEP_SHORT;
+            ta_vm_write_slot(machine, ta_regexp_u16(instruction + 1), position);
+            state->pc += 3;
+            return TA_STEP_GO;
+        case TA_REGEXP_OP_RESET: {
+            uint32_t first = ta_regexp_u16(instruction + 1), last = ta_regexp_u16(instruction + 3);
+            if (!ta_vm_room(machine, last - first)) return TA_STEP_SHORT;
+            for (uint32_t slot = first; slot < last; ++slot)
+                if (state->slots[slot] != TA_REGEXP_UNSET) ta_vm_write_slot(machine, slot, TA_REGEXP_UNSET);
+            state->pc += 5;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_SET:
+            if (!ta_vm_room(machine, 1)) return TA_STEP_SHORT;
+            ta_vm_write_slot(machine, ta_regexp_u16(instruction + 1), ta_regexp_u32(instruction + 3));
+            state->pc += 7;
+            return TA_STEP_GO;
+        case TA_REGEXP_OP_INCREMENT: {
+            if (!ta_vm_room(machine, 1)) return TA_STEP_SHORT;
+            uint32_t slot = ta_regexp_u16(instruction + 1);
+            if (state->slots[slot] != UINT32_MAX) ta_vm_write_slot(machine, slot, state->slots[slot] + 1);
+            state->pc += 3;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_LOOP: {
+            uint32_t count = state->slots[ta_regexp_u16(instruction + 1)];
+            uint32_t min = ta_regexp_u32(instruction + 3), max = ta_regexp_u32(instruction + 7);
+            uint32_t next = state->pc + 16, exit = next + ta_regexp_u32(instruction + 12);
+            if (count < min) { state->pc = next; return TA_STEP_GO; }
+            if (count == max) { state->pc = exit; return TA_STEP_GO; }
+            bool greedy = instruction[11] != 0;
+            uint32_t frame[TA_REGEXP_FRAME_WORDS] = {TA_FRAME_CHOICE, greedy ? exit : next, position, 0};
+            if (!ta_vm_push(machine, frame)) return TA_STEP_SHORT;
+            state->pc = greedy ? next : exit;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_CHECK: {
+            uint32_t count = state->slots[ta_regexp_u16(instruction + 1)];
+            uint32_t min = ta_regexp_u32(instruction + 3), start = state->slots[ta_regexp_u16(instruction + 7)];
+            if (count >= min && start == position) return TA_STEP_FAIL;
+            state->pc += 9;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_STAR: {
+            uint32_t min = ta_regexp_u32(instruction + 1), max = ta_regexp_u32(instruction + 5);
+            bool greedy = instruction[9] != 0;
+            uint32_t length = ta_regexp_u32(instruction + 10), count = 0, at = position;
+            const uint8_t *atom = instruction + 14;
+            if (!ta_vm_room(machine, 1)) return TA_STEP_SHORT;
+            uint32_t limit = greedy ? max : min;
+            while (count < limit) {
+                uint32_t next = ta_vm_atom(machine, atom, at);
+                if (next == UINT32_MAX) break;
+                at = next;
+                ++count;
+            }
+            if (count < min) return TA_STEP_FAIL;
+            if (greedy ? count > min : count < max) {
+                uint32_t frame[TA_REGEXP_FRAME_WORDS] = {TA_FRAME_STAR, state->pc, at, count};
+                (void)ta_vm_push(machine, frame);
+            }
+            state->position = at;
+            state->pc += 14 + length;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_LOOK: {
+            uint32_t after = state->pc + 6 + ta_regexp_u32(instruction + 2);
+            uint32_t frame[TA_REGEXP_FRAME_WORDS] = {TA_FRAME_LOOK, after, position, instruction[1]};
+            if (!ta_vm_push(machine, frame)) return TA_STEP_SHORT;
+            state->pc += 6;
+            return TA_STEP_GO;
+        }
+        case TA_REGEXP_OP_LOOK_END: {
+            uint32_t found = state->stack_count;
+            while (found) {
+                found -= TA_REGEXP_FRAME_WORDS;
+                if (state->stack[found] == TA_FRAME_LOOK) break;
+            }
+            uint32_t *look = state->stack + found;
+            uint32_t after = look[1], start = look[2], kind = look[3];
+            if (kind & TA_REGEXP_LOOK_NEGATIVE) {
+                /* The body matched: undo its writes, drop the frame, and fail. */
+                while (state->stack_count > found + TA_REGEXP_FRAME_WORDS) {
+                    state->stack_count -= TA_REGEXP_FRAME_WORDS;
+                    const uint32_t *frame = state->stack + state->stack_count;
+                    if (frame[0] == TA_FRAME_TRAIL) state->slots[frame[1]] = frame[2];
+                }
+                state->stack_count = found;
+                return TA_STEP_FAIL;
+            }
+            /* Keep the body's trail (its captures stay, and later backtracking undoes them); drop its
+             * choices: a lookaround is atomic. */
+            uint32_t kept = found;
+            for (uint32_t frame = found + TA_REGEXP_FRAME_WORDS; frame < state->stack_count; frame += TA_REGEXP_FRAME_WORDS) {
+                if (state->stack[frame] != TA_FRAME_TRAIL) continue;
+                for (uint32_t word = 0; word < TA_REGEXP_FRAME_WORDS; ++word)
+                    state->stack[kept + word] = state->stack[frame + word];
+                kept += TA_REGEXP_FRAME_WORDS;
+            }
+            state->stack_count = kept;
+            state->position = start;
+            state->pc = after;
+            return TA_STEP_GO;
+        }
+        default:
+            return TA_STEP_FAIL;
+    }
+}
+
+ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *state, uint64_t *fuel)
+{
+    const ta_regexp_program *program = match->program;
+    ta_machine machine = {
+        .code = program->code.data, .input = match->input.data, .length = (uint32_t)(match->input.length / 2),
+        .unicode = (program->flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0,
+        .slot_count = 2 * program->captures + program->registers, .state = state,
+    };
+    if (!state->phase) {
+        state->phase = 1;
+        state->start = match->start;
+        if (match->start > machine.length) return TA_REGEXP_FAILED;
+        /* With u or v the input is code points: a start inside a pair is the pair's (22.2.7.2). */
+        if (machine.unicode && state->start > 0 && state->start < machine.length) {
+            uint32_t unit = ta_vm_input_unit(&machine, state->start), lead = ta_vm_input_unit(&machine, state->start - 1);
+            if (unit >= 0xDC00 && unit <= 0xDFFF && lead >= 0xD800 && lead <= 0xDBFF) --state->start;
+        }
+        ta_vm_begin_attempt(&machine);
+    }
+    for (;;) {
+        if (!*fuel) return TA_REGEXP_PAUSED;
+        --*fuel;
+        switch (ta_vm_step(&machine)) {
+            case TA_STEP_GO: continue;
+            case TA_STEP_MATCH: return TA_REGEXP_MATCHED;
+            case TA_STEP_SHORT: return TA_REGEXP_SHORT;
+            case TA_STEP_FAIL:
+                if (ta_vm_backtrack(&machine, fuel)) continue;
+                if (!ta_vm_next_start(&machine, match->sticky)) return TA_REGEXP_FAILED;
+                continue;
+        }
+    }
+}
