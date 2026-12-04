@@ -29,28 +29,41 @@ static void ta_type(ta_writer *writer, ta_bytes arguments, uint8_t result)
     if (result != TA_VOID) ta_write_byte(writer, result == TA_BIGINT ? TA_BOOLEAN : result);
 }
 
-static void ta_types(ta_writer *writer, const ta_image *image)
+typedef struct {
+    uint8_t signatures[TA_ALL_SIGNATURES];
+    uint8_t slots[TA_ALL_SIGNATURES];
+    uint32_t count;
+} ta_import_types;
+
+static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *types)
 {
-    uint32_t count = image->bigint ? TA_ALL_SIGNATURES : TA_BASE_SIGNATURES;
-    ta_write_unsigned(writer, image->count + count);
-    for (uint32_t index = 0; index < count; ++index)
-        ta_type(writer, (ta_bytes){ta_signatures[index].arguments, ta_signatures[index].count},
-                ta_signatures[index].result);
+    for (uint32_t index = 0; index < image->import_count; ++index) {
+        uint8_t signature = ta_intrinsics[image->imports[index]].type;
+        if (types->slots[signature] != 0) continue;
+        types->signatures[types->count++] = signature;
+        types->slots[signature] = (uint8_t)types->count;
+    }
+    ta_write_unsigned(writer, image->count + types->count);
+    for (uint32_t index = 0; index < types->count; ++index) {
+        uint8_t signature = types->signatures[index];
+        ta_type(writer, (ta_bytes){ta_signatures[signature].arguments, ta_signatures[signature].count},
+                ta_signatures[signature].result);
+    }
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
         ta_type(writer, (ta_bytes){function->parameter_types, function->parameter_count}, function->result_type);
     }
 }
 
-static void ta_imports(ta_writer *writer, const ta_image *image)
+static void ta_imports(ta_writer *writer, const ta_image *image, const ta_import_types *types)
 {
-    uint32_t count = image->bigint ? TA_ALL_INTRINSICS : TA_BASE_INTRINSICS;
+    uint32_t count = image->import_count;
     ta_write_unsigned(writer, count);
     for (uint32_t index = 0; index < count; ++index) {
         ta_name(writer, ta_text("tinyscript"));
-        ta_name(writer, ta_text(ta_intrinsics[index].name));
+        ta_name(writer, ta_text(ta_intrinsics[image->imports[index]].name));
         ta_write_byte(writer, 0);
-        ta_write_unsigned(writer, ta_intrinsics[index].type);
+        ta_write_unsigned(writer, types->slots[ta_intrinsics[image->imports[index]].type] - 1u);
     }
 }
 
@@ -60,8 +73,8 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
     for (uint32_t index = 0; index < image->count; ++index)
         if (image->functions[index].exported && image->functions[index].source == image->entry_source)
             ++count;
-    ta_write_unsigned(writer, count + (image->input_memory || image->bigint ? 1u : 0u));
-    if (image->input_memory || image->bigint) {
+    ta_write_unsigned(writer, count + (image->export_memory ? 1u : 0u));
+    if (image->export_memory) {
         ta_name(writer, ta_text("memory"));
         ta_write_byte(writer, 2);
         ta_write_byte(writer, 0);
@@ -71,7 +84,7 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
         if (!function->exported || function->source != image->entry_source) continue;
         ta_name(writer, function->name);
         ta_write_byte(writer, 0);
-        ta_write_unsigned(writer, (image->bigint ? TA_ALL_INTRINSICS : TA_BASE_INTRINSICS) + index);
+        ta_write_unsigned(writer, image->import_count + index);
     }
 }
 
@@ -107,7 +120,7 @@ static void ta_names(ta_writer *writer, const ta_image *image, ta_buffer *scratc
     ta_writer names = {scratch, false};
     ta_write_unsigned(&names, image->count);
     for (uint32_t index = 0; index < image->count; ++index) {
-        ta_write_unsigned(&names, (image->bigint ? TA_ALL_INTRINSICS : TA_BASE_INTRINSICS) + index);
+        ta_write_unsigned(&names, image->import_count + index);
         ta_name(&names, image->functions[index].name);
     }
     if (!names.failed) {
@@ -131,19 +144,28 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_writer body = {&section, false};
     ta_writer module = {output, false};
     ta_write(&module, (ta_bytes){header, sizeof header});
-    ta_types(&body, image);
+    ta_name(&body, ta_text("tinyscript.abi"));
+    ta_write_byte(&body, 1);
+    ta_write_byte(&body, image->input_memory ? 1 : 0);
+    ta_section(&module, 0, &body);
+    ta_import_types types = {0};
+    ta_types(&body, image, &types);
     ta_section(&module, 1, &body);
-    ta_imports(&body, image);
-    ta_section(&module, 2, &body);
+    if (image->import_count != 0) {
+        ta_imports(&body, image, &types);
+        ta_section(&module, 2, &body);
+    }
     ta_write_unsigned(&body, image->count);
     for (uint32_t index = 0; index < image->count; ++index)
-        ta_write_unsigned(&body, index + (image->bigint ? TA_ALL_SIGNATURES : TA_BASE_SIGNATURES));
+        ta_write_unsigned(&body, index + types.count);
     ta_section(&module, 3, &body);
-    ta_write_byte(&body, 1);
-    ta_write_byte(&body, 0);
-    ta_write_unsigned(&body, image->input_memory ? 2u :
-                      (uint32_t)((image->data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
-    ta_section(&module, 5, &body);
+    if (image->export_memory || image->data.length != 0) {
+        ta_write_byte(&body, 1);
+        ta_write_byte(&body, 0);
+        ta_write_unsigned(&body, image->input_memory ? 2u :
+                          (uint32_t)((image->data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
+        ta_section(&module, 5, &body);
+    }
     ta_exports(&body, image);
     ta_section(&module, 7, &body);
     ta_bodies(&body, image);

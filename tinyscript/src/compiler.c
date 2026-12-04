@@ -16,6 +16,12 @@ typedef struct {
     ta_bytes name;
 } ta_import;
 
+typedef struct ta_call_site {
+    struct ta_call_site *previous;
+    uint8_t *operand;
+    uint32_t function;
+} ta_call_site;
+
 typedef struct {
     ta_function functions[TA_MAX_FUNCTIONS];
     ta_import imports[TA_MAX_FUNCTIONS];
@@ -26,7 +32,12 @@ typedef struct {
     bool wanted[TA_MAX_FUNCTIONS];
     uint32_t module_count;
     bool input_memory;
-    bool bigint;
+    bool export_memory;
+    uint8_t intrinsics[TA_ALL_INTRINSICS];
+    uint8_t intrinsic_slots[TA_ALL_INTRINSICS];
+    uint32_t intrinsic_count;
+    ta_call_site *calls;
+    ta_arena *scratch;
     ta_buffer data;
     ta_buffer code;
 } ta_program;
@@ -345,15 +356,6 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
         uint32_t index = program->modules[offset];
         if (!ta_scan(scanner, (ta_scan_request){compilation, &program->sources[index], index})) return false;
         ta_reader reader = {compilation, &program->sources[index], index, 0};
-        if (!program->bigint) {
-            for (uint32_t token = 0; token < reader.source->count; ++token) {
-                ta_token item = reader.source->tokens[token];
-                if (ta_bigint_token(item) || ta_is(item, "bigint")) {
-                    program->bigint = true;
-                    break;
-                }
-            }
-        }
         while (reader.position < reader.source->count) {
             if (ta_take(&reader, ";")) continue;
             if (ta_take(&reader, "import")) {
@@ -440,6 +442,33 @@ static void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t ind
     ta_write_unsigned(writer, index);
 }
 
+static void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
+{
+    ta_program *program = body->program;
+    if (program->intrinsic_slots[intrinsic] == 0) {
+        program->intrinsics[program->intrinsic_count++] = (uint8_t)intrinsic;
+        program->intrinsic_slots[intrinsic] = (uint8_t)program->intrinsic_count;
+    }
+    ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
+}
+
+/* WASM numbers imports before definitions. Reserve two LEB bytes for a
+ * direct call so discovering a later import never moves instruction spans. */
+static void ta_call_definition(ta_body *body, uint32_t function)
+{
+    ta_call_site *call = ta_allocate(body->program->scratch, sizeof *call, _Alignof(ta_call_site));
+    if (call == NULL) {
+        body->writer.failed = true;
+        return;
+    }
+    ta_write_byte(&body->writer, TA_OP_CALL);
+    ta_buffer *output = body->writer.output;
+    *call = (ta_call_site){body->program->calls, output->data + output->length, function};
+    body->program->calls = call;
+    ta_write_byte(&body->writer, 128);
+    ta_write_byte(&body->writer, 0);
+}
+
 static bool ta_binary(ta_token token, ta_operator *operator)
 {
     static const struct { const char *text; uint8_t opcode; uint8_t precedence; } choices[] = {
@@ -464,20 +493,21 @@ static bool ta_binary(ta_token token, ta_operator *operator)
     return false;
 }
 
-static uint8_t ta_bigint_operation_code(ta_writer *writer, uint8_t opcode)
+static uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode)
 {
+    ta_writer *writer = &body->writer;
     switch (opcode) {
-        case TA_OP_F64_ADD: ta_index_instruction(writer, TA_OP_CALL, TA_INTRINSIC_BIGINT_ADD); return TA_BIGINT;
-        case TA_OP_F64_SUB: ta_index_instruction(writer, TA_OP_CALL, TA_INTRINSIC_BIGINT_SUBTRACT); return TA_BIGINT;
-        case TA_OP_F64_MUL: ta_index_instruction(writer, TA_OP_CALL, TA_INTRINSIC_BIGINT_MULTIPLY); return TA_BIGINT;
-        case TA_OP_F64_NEG: ta_index_instruction(writer, TA_OP_CALL, TA_INTRINSIC_BIGINT_NEGATE); return TA_BIGINT;
+        case TA_OP_F64_ADD: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_ADD); return TA_BIGINT;
+        case TA_OP_F64_SUB: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_SUBTRACT); return TA_BIGINT;
+        case TA_OP_F64_MUL: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_MULTIPLY); return TA_BIGINT;
+        case TA_OP_F64_NEG: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_NEGATE); return TA_BIGINT;
         default: break;
     }
     static const uint8_t comparison[] = {
         TA_OP_I32_EQ, TA_OP_I32_NE, TA_OP_I32_LT_S, TA_OP_I32_GT_S, TA_OP_I32_LE_S, TA_OP_I32_GE_S,
     };
     if (opcode < TA_OP_F64_EQ || opcode > TA_OP_F64_GE) return 0;
-    ta_index_instruction(writer, TA_OP_CALL, TA_INTRINSIC_BIGINT_COMPARE);
+    ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_COMPARE);
     ta_write_byte(writer, TA_OP_I32_CONST);
     ta_write_signed(writer, 0);
     ta_write_byte(writer, comparison[opcode - TA_OP_F64_EQ]);
@@ -515,7 +545,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
         uint32_t first = expression->depth - operands;
         if (expression->types[first] != TA_BIGINT)
             return ta_error(reader, "mixed BigInt and Number operands are outside the current profile");
-        uint8_t result = ta_bigint_operation_code(&body->writer, operator.opcode);
+        uint8_t result = ta_bigint_operation_code(body, operator.opcode);
         if (result == 0) return ta_error(reader, "BigInt operator is not implemented");
         expression->depth = first;
         expression->types[expression->depth++] = result;
@@ -535,7 +565,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
         }
         ta_write_byte(&body->writer, TA_OP_END);
     } else if (operator.kind == TA_YIELD_EXPRESSION)
-        ta_index_instruction(&body->writer, TA_OP_CALL, TA_INTRINSIC_YIELD_NUMBER);
+        ta_call_intrinsic(body, TA_INTRINSIC_YIELD_NUMBER);
     else ta_write_byte(&body->writer, operator.opcode);
     return true;
 }
@@ -560,7 +590,7 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
     if ((!clock && !ta_expect(reader, "Math")) || !ta_expect(reader, ".")) return false;
     if (clock) {
         if (!ta_expect(reader, "now") || !ta_expect(reader, "(") || !ta_expect(reader, ")")) return false;
-        ta_index_instruction(&body->writer, TA_OP_CALL, TA_INTRINSIC_CLOCK_NOW);
+        ta_call_intrinsic(body, TA_INTRINSIC_CLOCK_NOW);
     } else {
         ta_token name = ta_peek(reader);
         ++reader->position;
@@ -701,9 +731,10 @@ static bool ta_emit_bigint(ta_reader *reader, ta_body *body, ta_bytes literal)
     bool good = value != NULL && ta_bigint_encode(value, &encoded, TA_BIGINT_MAGNITUDE);
     arena->used = mark;
     if (!good) return ta_error(reader, "invalid BigInt literal or BigInt workspace exhausted");
+    body->program->export_memory = true;
     ta_integer(&body->writer, (uint32_t)data->length);
     ta_integer(&body->writer, (uint32_t)encoded.length);
-    ta_index_instruction(&body->writer, TA_OP_CALL, TA_INTRINSIC_BIGINT_LITERAL);
+    ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_LITERAL);
     data->length += encoded.length;
     return true;
 }
@@ -908,7 +939,7 @@ static void ta_call_scalar(ta_body *body, uint32_t index, size_t start)
     uint32_t needed = callee->local_count + (locals ? 0u : count);
     bool leaf = ta_leaf_expression(callee);
     if (callee == caller || needed > TA_MAX_LOCALS - base || (!leaf && !ta_inline_branch_body(callee))) {
-        ta_index_instruction(&body->writer, TA_OP_CALL, index + (body->program->bigint ? TA_ALL_INTRINSICS : TA_BASE_INTRINSICS));
+        ta_call_definition(body, index);
         return;
     }
     if (locals) {
@@ -941,7 +972,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
             return ta_error(reader, "parentheses must hold one expression");
     } else if (marker.kind == TA_MATH_CALL) {
         if (ta_math_methods[marker.function].kind == TA_MATH_HOST)
-            ta_index_instruction(&body->writer, TA_OP_CALL, TA_INTRINSIC_RANDOM_NEXT);
+            ta_call_intrinsic(body, TA_INTRINSIC_RANDOM_NEXT);
         else if (expression->wants_operand && marker.commas == 0) {
             uint8_t opcode = ta_math_methods[marker.function].opcode;
             double identity = opcode == TA_OP_F64_MIN ? ta_binary64_infinity() :
@@ -1076,6 +1107,7 @@ static bool ta_write_string(ta_reader *reader, ta_body *body)
     if (token.kind != TA_LITERAL_STRING || token.text.length < 2)
         return ta_error(reader, "expected string literal");
     ++reader->position;
+    body->program->export_memory = true;
     ta_writer writer = {&body->program->data, false};
     size_t start = writer.output->length;
     for (size_t index = 1; index + 1 < token.text.length; ++index) {
@@ -1120,7 +1152,7 @@ static bool ta_log(ta_reader *reader, ta_body *body)
             return ta_error(reader, "console.log accepts one Number, BigInt, or literal string");
     }
     if (!ta_expect(reader, ")")) return false;
-    ta_index_instruction(&body->writer, TA_OP_CALL, capability);
+    ta_call_intrinsic(body, capability);
     return ta_end_statement(reader);
 }
 
@@ -1137,7 +1169,7 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
     if (type != binding->type || (opcode != 0 && type != TA_NUMBER && type != TA_BIGINT))
         return ta_error(reader, "assignment type mismatch");
     if (opcode != 0 && type == TA_BIGINT) {
-        if (ta_bigint_operation_code(&body->writer, opcode) == 0)
+        if (ta_bigint_operation_code(body, opcode) == 0)
             return ta_error(reader, "BigInt compound assignment operator is not implemented");
     } else if (opcode != 0) {
         ta_write_byte(&body->writer, opcode);
@@ -1423,6 +1455,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     ta_program *program = ta_allocate(&compilation.arena, sizeof *program, _Alignof(ta_program));
     if (program == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program, sizeof *program);
+    program->scratch = &compilation.arena;
     size_t sources_size = (size_t)capacity_sources * sizeof(ta_tokens);
     program->sources = ta_allocate(&compilation.arena, sources_size, _Alignof(ta_tokens));
     if (program->sources == NULL) return TA_TINYSCRIPT_LIMIT;
@@ -1437,8 +1470,18 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     program->data = (ta_buffer){ta_allocate(&compilation.arena, capacity, 1), capacity, 0};
     if (program->data.data == NULL || !ta_compile_program(&compilation, program))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
-    ta_image image = {program->functions, program->function_count, request->entry_source,
-                      {program->data.data, program->data.length}, request->debug != 0, program->input_memory, program->bigint};
+    _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS <= (1 << 14), "two-byte call index");
+    for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
+        uint32_t target = program->intrinsic_count + call->function;
+        call->operand[0] = (uint8_t)((target & 127) | 128);
+        call->operand[1] = (uint8_t)(target >> 7);
+    }
+    ta_image image = {
+        .functions = program->functions, .count = program->function_count, .entry_source = request->entry_source,
+        .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
+        .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
+        .imports = program->intrinsics, .import_count = program->intrinsic_count,
+    };
     if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;
     if (!ta_emit(&image, &result->image, &compilation.arena)) {
         result->image.length = 0;
