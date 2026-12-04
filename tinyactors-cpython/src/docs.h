@@ -68,7 +68,7 @@ static const char ta_python_doc_compile_charts[] =
     "\n"
     "`resolver`, a callable resolver(base, source) -> str, is called at\n"
     "compile time for each static src= that is not among the sources (a\n"
-    "<script src>, an <invoke src>, a .py file of methods); it returns the\n"
+    "<script src>: a .py script or a .mjs module; an <invoke src>); it returns the\n"
     "text, or refuses by raising ResolveError, which the compiler reports at\n"
     "the line and column it names. It lives only for this call.\n"
     "\n"

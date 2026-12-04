@@ -5,6 +5,8 @@ import pathlib
 
 import tinyactors
 
+import workspace as workspace_logic  # the workspace chart's logic, workspace.py beside this file
+
 CHARTS = pathlib.Path(__file__).parent / "charts"
 
 
@@ -26,7 +28,7 @@ async def run():
     clock = tinyactors.SimulatedClock()
     processors = {"chat:client": client, "spawn": tinyactors.Spawner()}
     with tinyactors.compile_dir(CHARTS) as compiled:
-        host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, clock=clock, io_processors=processors)
+        host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, modules={"workspace": workspace_logic}, clock=clock, io_processors=processors)
     async with host:
         workspace = host.spawn("workspace", name="workspace")
         for name in ["ada", "bob", "cat"]:

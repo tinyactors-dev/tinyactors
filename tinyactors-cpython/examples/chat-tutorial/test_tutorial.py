@@ -4,16 +4,23 @@ what its README shows."""
 import asyncio
 import importlib.util
 import pathlib
+import sys
 import unittest
 
 HERE = pathlib.Path(__file__).parent
 
 
 def step(directory):
-    """A step's main.py, loaded under a name of its own."""
+    """A step's main.py, loaded under a name of its own, with the modules
+    beside it (its workspace.py) importable as when it runs."""
     spec = importlib.util.spec_from_file_location("step_" + directory.replace("-", "_"), HERE / directory / "main.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.path.insert(0, str(HERE / directory))
+    sys.modules.pop("workspace", None)  # each step has its own
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(HERE / directory))
     return module
 
 

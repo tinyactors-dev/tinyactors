@@ -161,12 +161,17 @@ refused.
 `compile_dir(path, *, resolver=None)` compiles every `*.scxml` file
 under a directory into one image, each document named by its path under
 the directory, in diagnostics and for a `src` between documents (sorted:
-the first is the default boot chart). A `src` (a `.py`
-helper a chart reads with `<script src>`, a chart it invokes) is read
-from under the directory, relative to the document that names it, and a
-path that leaves the directory, symbolic links included, is refused
-(`ResolveError`, so `CompileError`). Compile once, and give the result to
-any number of hosts:
+the first is the default boot chart). A `src` (a `.py` script or a
+`.mjs` module a chart reads with `<script src>`, a chart it invokes) is
+read from under the directory, relative to the document that names it,
+and a path that leaves the directory, symbolic links included, is
+refused (`ResolveError`, so `CompileError`). `compile_charts(sources,
+resolver=None)` takes the documents as `(name, text)` pairs and a
+resolver, any callable `resolver(base, source) -> str` called at compile
+time for each static `src=` that is not among the sources; it refuses a
+file by raising `ResolveError(message, line=None, column=None)`, which
+the compiler reports at that line and column. Compile once, and give
+the result to any number of hosts:
 
 ```python
 with tinyactors.compile_dir("charts") as compiled:
@@ -331,67 +336,49 @@ driver.
 ## Charts in Python
 
 A `datamodel="python"` chart gets a class of its own, and each actor of
-the chart is an instance of it.
+the chart is an instance of it. Its state lives in `<data>`; its logic
+lives in modules the host gives it (below).
 
 - **The variables** are the instance's slots: the chart's `<data>` ids,
-  and the names a `<foreach>` (`item`, `index`) or a `<script>` outside
-  its functions assigns. The chart declares these names too, as SCXML
-  4.6 and a module's top level do. Each is `None` until set.
+  and the names a `<foreach>` binds (`item`, `index`), which the chart
+  declares too, as SCXML 4.6 has it. Each is `None` until set.
 - **The system variables** `_event`, `_sessionid`, `_name` and
   `_ioprocessors` are read-only. `_event` is an `Event` and stays bound to
   the last event until the next one. `In(state)` is SCXML's `In()`.
 - **Expressions** are compiled once per chart, by a restrictive rewrite,
   into functions of the instance.
+- **A `<script>` is a function body.** Its statements run at each
+  execution; a name it assigns that the chart declares is the session's,
+  any other name is its own, gone when it returns. A `<script
+  src="setup.py">` is the same: the resolver you give the compile call
+  returns the file's text, and the rewrite checks it with the chart's
+  other code when its image is added to a host.
 
 The rewrite allows:
 
 - *in expressions:* literals, arithmetic, comparisons, boolean operations,
   conditional expressions, indexing and slicing, comprehensions and
-  generator expressions, f-strings, calls to the chart's methods and to
+  generator expressions, f-strings, calls to the host's modules and to
   the allowed builtins, and attribute access except to dunder names;
 - *in statements* (in `<script>` and in `.py` files a `src=` names):
-  assignment, plain or augmented, to a variable or to its items or
-  attributes; `if`, `for`, `while`, `pass` and expression statements; and
-  `def` at the top level of a script, which makes a method of the chart;
+  assignment, plain or augmented, to a variable, a name of the script's
+  own, or an item or attribute of either; `if`, `for`, `while`, `pass`
+  and expression statements;
 - *these builtins:* `len`, `min`, `max`, `sum`, `abs`, `round`, `sorted`,
   `reversed`, `enumerate`, `zip`, `range`, `any`, `all`, `isinstance`,
   `hasattr`, `str`, `int`, `float`, `bool`, `list`, `dict`, `tuple`,
   `set`, `frozenset`, `map`, `filter`.
 
-It refuses `import`, `global`, `nonlocal`, `lambda`, `await`, `yield`, the
-walrus (`:=`), `del`, `try`, `raise`, `with` and `class`.
+It refuses `def`, `return`, `import`, `global`, `nonlocal`, `lambda`,
+`await`, `yield`, the walrus (`:=`), `del`, `try`, `raise`, `with` and
+`class`.
 
-An undeclared name, a refused construct, or an assignment to a system
-variable raises `error.execution` in the chart when the expression is
-evaluated, as SCXML requires. In a `.py` file, the same mistakes are
-compile errors at their line.
-
-**Write logic in `.py` files.** Inside a chart an expression is XML text,
-so `<` is written `&lt;`, `&` is `&amp;`, and a quote inside a quoted
-attribute is `&quot;`. Anything longer than a comparison reads better as
-a method in a `.py` file that the chart names with `<script src>`. The
-file is plain Python, checked by the same rewrite at compile time:
-
-```python
-# rules.py
-def under_limit(tries, limit):
-    return tries < limit
-```
-
-```xml
-<script src="rules.py"/>
-...
-<transition event="retry" cond="under_limit(tries, 3)" target="trying"/>
-```
-
-The compiler reads `rules.py` through the resolver you give
-`compile_charts`. A resolver is any callable `resolver(base, source) ->
-str`, for example
-`lambda base, source: pathlib.Path("charts", source).read_text()`. It is
-called at compile time only, for each static `src=` that is not among
-the sources. It refuses a file by raising
-`ResolveError(message, line=None, column=None)`, which the compiler
-reports at that line and column.
+In an expression, an undeclared name, a refused construct, or an
+assignment to a system variable raises `error.execution` in the chart
+when the expression is evaluated, as SCXML requires. In a script they
+refuse the chart when its image is added to a host: `UnsupportedError`,
+naming the chart, its file, the `<script>`'s line and the line in its
+text.
 
 **Logic in host modules.** A host gets the Python its charts call with
 `modules=`: `Host(..., modules={"pricing": pricing})`, where a module is

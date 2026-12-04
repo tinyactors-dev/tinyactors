@@ -3,8 +3,8 @@
 # It is not a module of the wheel: expressions.c embeds this text (the
 # build writes it into build/<interpreter>/support.inc) and runs it once
 # per interpreter when the module is executed; C reads the names below
-# from its namespace. The rewrite runs once per chart, at chart_attach,
-# and once per `.py` file a resolver reads; nothing here runs per event.
+# from its namespace. The rewrite runs once per chart, at chart_attach;
+# nothing here runs per event.
 # AGENTS.md, "The "python" datamodel", holds the allow-list.
 import ast
 import copy
@@ -590,35 +590,37 @@ _EXPRESSIONS = (ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp, ast.BoolOp
                 ast.keyword, ast.Attribute, ast.Name, ast.List, ast.Tuple, ast.Dict, ast.Set,
                 ast.Starred, ast.Load, ast.Store, ast.operator, ast.unaryop, ast.boolop, ast.cmpop)
 _STATEMENTS = (ast.Module, ast.Assign, ast.AugAssign, ast.If, ast.For, ast.While, ast.Pass,
-               ast.Expr, ast.Break, ast.Continue, ast.Return, ast.FunctionDef, ast.arguments,
-               ast.arg)
+               ast.Expr, ast.Break, ast.Continue)
 _NAMES = {ast.Import: "import", ast.ImportFrom: "import", ast.Global: "global",
           ast.Nonlocal: "nonlocal", ast.Lambda: "lambda", ast.Await: "await", ast.Yield: "yield",
           ast.YieldFrom: "yield", ast.NamedExpr: "the walrus (:=)", ast.Delete: "del",
           ast.Try: "try", ast.Raise: "raise", ast.With: "with", ast.ClassDef: "class",
-          ast.AsyncFunctionDef: "async def", ast.AsyncFor: "async for", ast.AsyncWith: "async with"}
+          ast.Return: "return", ast.AsyncFunctionDef: "async def", ast.AsyncFor: "async for",
+          ast.AsyncWith: "async with"}
 
 
 class Rewrite:
     """Checks one source against the allow-list and rewrites the names of
     the session into attributes of the hidden parameter: `tries < 3`
-    becomes `_ta_s.tries < 3`. A refusal is a SyntaxError at the node,
-    with the document's line (`line` is where the source starts)."""
+    becomes `_ta_s.tries < 3`, `pricing.total(x)` a call of the host's
+    module. A refusal is a SyntaxError at the node, with the document's
+    line (`line` is where the source starts)."""
 
-    def __init__(self, names, file, line, modules=()):
-        self.names = names  # the session's: <data> ids, _event, methods
+    def __init__(self, names, file, line, modules):
+        self.names = names  # the session's: its variables and _event
         self.file = file
         self.line = line
         self.modules = modules  # the host's modules' names
         self.system = set()  # the system variables the source reads
-        self.methods = set()  # the chart's methods: names, not locations
 
     def refuse(self, node, message):
         line = getattr(node, "lineno", 1)
-        error = SyntaxError(message, (self.file, line + self.line - 1, getattr(node, "col_offset", 0) + 1, None))
-        raise error
+        raise SyntaxError(message, (self.file, line + self.line - 1, getattr(node, "col_offset", 0) + 1, None))
 
     def check(self, node):
+        if isinstance(node, ast.FunctionDef):
+            self.refuse(node, "def is not allowed in a \"python\" chart: give the host the function in a module "
+                              "(Host(..., modules=...)) and call it as module.%s(...)" % node.name)
         if not isinstance(node, _EXPRESSIONS + _STATEMENTS):
             self.refuse(node, "%s is not allowed in a chart" % _NAMES.get(type(node), type(node).__name__))
 
@@ -647,7 +649,8 @@ class Rewrite:
             keyword.value = self.expression(keyword.value, local)
         return ast.copy_location(ast.Call(ast.copy_location(ast.Name(CALL, ast.Load()), node), arguments, node.keywords), node)
 
-    # expressions, in the scope `local` (names bound in a def or comprehension)
+    # expressions, in the scope `local` (a script's own names, a
+    # comprehension's)
     def expression(self, node, local):
         self.check(node)
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
@@ -692,7 +695,7 @@ class Rewrite:
                 setattr(node, field, [self.expression(item, local) if isinstance(item, ast.AST) else item for item in value])
         return node
 
-    # a comprehension's or a for loop's local target in a def
+    # a comprehension's target
     def bind(self, target, local):
         self.check(target)
         if isinstance(target, ast.Name):
@@ -703,9 +706,9 @@ class Rewrite:
         else:
             self.refuse(target, "a comprehension binds names only")
 
-    # an assignment's target: a <data> id, its items or attributes; in a
-    # def, a local name too
-    def target(self, node, local, in_def):
+    # an assignment's target: a variable of the session, its items or
+    # attributes, or a name of the script's own
+    def target(self, node, local):
         self.check(node)
         if isinstance(node, ast.Name):
             if node.id in local:
@@ -714,11 +717,8 @@ class Rewrite:
                 self.refuse(node, "the system variable %s is read-only" % node.id)
             if node.id in self.modules:
                 self.refuse(node, "%s is the host's module, which a chart does not assign" % node.id)
-            if node.id in self.names and not node.id in self.methods:
+            if node.id in self.names:
                 return self.session(node, node.id, ast.Store())
-            if in_def and not node.id.startswith("_ta_"):
-                local.add(node.id)
-                return node
             self.refuse(node, "assignment to %s, which is not declared" % node.id)
         if isinstance(node, (ast.Attribute, ast.Subscript)):
             if isinstance(node, ast.Attribute) and (node.attr.startswith("__") and node.attr.endswith("__") or node.attr.startswith("_ta_")):
@@ -729,58 +729,33 @@ class Rewrite:
             node.ctx = ast.Store()
             return node
         if isinstance(node, (ast.Tuple, ast.List)):
-            node.elts = [self.target(element, local, in_def) for element in node.elts]
+            node.elts = [self.target(element, local) for element in node.elts]
             node.ctx = ast.Store()
             return node
         self.refuse(node, "this is not a location")
 
-    def statements(self, body, local, in_def):
-        return [self.statement(node, local, in_def) for node in body]
+    def statements(self, body, local):
+        return [self.statement(node, local) for node in body]
 
-    def statement(self, node, local, in_def):
+    def statement(self, node, local):
         self.check(node)
         if isinstance(node, ast.Assign):
             node.value = self.expression(node.value, local)
-            node.targets = [self.target(target, local, in_def) for target in node.targets]
+            node.targets = [self.target(target, local) for target in node.targets]
         elif isinstance(node, ast.AugAssign):
             node.value = self.expression(node.value, local)
-            node.target = self.target(node.target, local, in_def)
+            node.target = self.target(node.target, local)
         elif isinstance(node, (ast.If, ast.While)):
             node.test = self.expression(node.test, local)
-            node.body = self.statements(node.body, local, in_def)
-            node.orelse = self.statements(node.orelse, local, in_def)
+            node.body = self.statements(node.body, local)
+            node.orelse = self.statements(node.orelse, local)
         elif isinstance(node, ast.For):
             node.iter = self.expression(node.iter, local)
-            node.target = self.target(node.target, local, in_def)
-            node.body = self.statements(node.body, local, in_def)
-            node.orelse = self.statements(node.orelse, local, in_def)
+            node.target = self.target(node.target, local)
+            node.body = self.statements(node.body, local)
+            node.orelse = self.statements(node.orelse, local)
         elif isinstance(node, ast.Expr):
             node.value = self.expression(node.value, local)
-        elif isinstance(node, ast.Return):
-            if not in_def:
-                self.refuse(node, "return outside a def")
-            if node.value is not None:
-                node.value = self.expression(node.value, local)
-        elif isinstance(node, ast.FunctionDef):
-            self.refuse(node, "def is allowed only at the top level of a script")
-        return node
-
-    # a top-level def of a script: a method of the chart's class, its
-    # first parameter the session
-    def method(self, node):
-        if node.decorator_list or node.returns:
-            self.refuse(node, "a def has no decorators or annotations")
-        arguments = node.args
-        if arguments.posonlyargs or arguments.vararg or arguments.kwonlyargs or arguments.kwarg:
-            self.refuse(node, "a def takes plain parameters")
-        local = set()
-        for argument in arguments.args:
-            if argument.annotation is not None:
-                self.refuse(argument, "a def has no decorators or annotations")
-            local.add(argument.arg)
-        arguments.defaults = [self.expression(value, set()) for value in arguments.defaults]
-        arguments.args.insert(0, ast.copy_location(ast.arg(SESSION), node))
-        node.body = self.statements(node.body, local, True)
         return node
 
 
@@ -790,28 +765,6 @@ def _parse(source, mode, file, line):
     except SyntaxError as error:
         raise SyntaxError(error.msg, (file, (error.lineno or 1) + line - 1, error.offset or 0, None)) from None
     return tree
-
-
-def methods_of(source, file, line):
-    """The top-level defs of a script, by name (checked when attached)."""
-    return [node.name for node in _parse(source, "exec", file, line).body if isinstance(node, ast.FunctionDef)]
-
-
-def check_file(source, file, names):
-    """A `.py` file a resolver read: every construct against the
-    allow-list; names are checked when its chart is attached."""
-    tree = _parse(source, "exec", file, 1)
-    rewrite = Rewrite(_Anything(), file, 1)
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef):
-            rewrite.method(node)
-        else:
-            rewrite.statement(node, set(), False)
-
-
-class _Anything:
-    def __contains__(self, name):
-        return True
 
 
 def _function(body, parameters, namespace, file):
@@ -837,88 +790,76 @@ def _names_bound(target, names):
             _names_bound(element, names)
 
 
-def _declared_by(body, names):
-    """The names a script's statements assign or loop over outside its
-    defs: the variables it declares, as a module's top level does."""
+def _assigned(body, names):
+    """The names a script's statements assign or loop over: its own, but
+    for those the chart declares."""
     for node in body:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 _names_bound(target, names)
-        elif isinstance(node, ast.For):
+        elif isinstance(node, (ast.AugAssign, ast.For)):
             _names_bound(node.target, names)
         if isinstance(node, (ast.If, ast.While, ast.For)):
-            _declared_by(node.body, names)
-            _declared_by(node.orelse, names)
+            _assigned(node.body, names)
+            _assigned(node.orelse, names)
     return names
+
+
+def _script(rewrite, source, line):
+    """A script's statements as the body of a function of the session: a
+    name the chart declares is the session's, any other name it assigns
+    is local to the run (a function body's)."""
+    tree = _parse(source, "exec", rewrite.file, line)
+    ast.increment_lineno(tree, line - 1)
+    local = {identifier for identifier in _assigned(tree.body, set())
+             if identifier not in rewrite.names and identifier not in SYSTEM and identifier not in rewrite.modules
+             and not identifier.startswith("_ta_")}
+    return rewrite.statements(tree.body, local)
 
 
 def attach(name, data, expressions, namespace, file, modules):
     """A chart's class and its compiled expressions. `data` holds the
-    <data> ids, `expressions` (kind, source, line) per expression id.
-    Returns (class, functions, system, variables): functions[e] is a
-    function of the session (CONDITION, VALUE, STRING, SCRIPT, CONTENT),
-    a pair (getter, setter) for a LOCATION or an ITEM, or the SyntaxError
-    that refused it (an evaluation of it is error.execution); system the
-    set of system variables the chart reads; variables the session's
+    <data> ids, `expressions` (kind, source, line) per expression id,
+    `modules` the host's modules by name. Returns (class, functions,
+    system, variables): functions[e] is a function of the session
+    (CONDITION, VALUE, STRING, SCRIPT, CONTENT), a pair (getter, setter)
+    for a LOCATION or an ITEM, or the SyntaxError that refused an
+    expression (an evaluation of it is error.execution); system the set
+    of system variables the chart reads; variables the session's
     variables: the <data> ids, then the names a <foreach> item or index
-    or a <script> outside its defs binds, which the chart declares too
-    (SCXML 4.6, and as a module's top level does)."""
+    binds, which the chart declares too (SCXML 4.6). A script the rewrite
+    refuses, and a variable that is a module's name, refuse the chart:
+    ChartRefusal, its text naming the chart, its file and the line."""
     modules = modules or {}
     for identifier in data:
         if not identifier.isidentifier() or identifier.startswith("_"):
             raise ChartRefusal("chart `%s` (%s) declares <data id=\"%s\">, which is not a Python name a chart may "
                                "declare" % (name, file, identifier))
-    methods = {}
-    scripts = []
-    for index, (kind, source, line) in enumerate(expressions):
-        if kind in SCRIPTS:
-            try:
-                tree = _parse(source, "exec", file, line)
-            except SyntaxError:
-                continue
-            ast.increment_lineno(tree, line - 1)
-            scripts.append((index, tree))
-            for node in tree.body:
-                if isinstance(node, ast.FunctionDef):
-                    methods[node.name] = node
-    declared = set()
-    for index, tree in scripts:
-        _declared_by(tree.body, declared)
-    for kind, source, line in expressions:
-        if kind == ITEM and source.strip().isidentifier():
-            declared.add(source.strip())
-    declared = {identifier for identifier in declared - set(data) - set(methods)
-                if not identifier.startswith("_")}
-    variables = tuple(data) + tuple(sorted(declared))
+    declared = {source.strip() for kind, source, line in expressions
+                if kind == ITEM and source.strip().isidentifier() and not source.strip().startswith("_")}
+    variables = tuple(data) + tuple(sorted(declared - set(data)))
     for variable in variables:
         if variable in modules:
             raise ChartRefusal("chart `%s` (%s) declares `%s`, the name of the host's module `%s`: rename the "
                                "variable or the module" % (name, file, variable, variable))
-    names = set(variables) | {"_event"} | set(methods)
+    names = set(variables) | {"_event"}
     system = set()
-    compiled_methods = {}
-    for method_name, node in methods.items():
-        if method_name in variables or method_name in SYSTEM or method_name.startswith("_"):
-            raise SyntaxError("the def %s has the name of a variable" % method_name)
-        rewrite = Rewrite(names, file, 1, modules)
-        rewrite.methods = set(methods)
-        compiled_methods[method_name] = _function_from_def(rewrite.method(node), namespace, file)
-        system |= rewrite.system
     functions = []
-    script_trees = dict(scripts)
-    for index, (kind, source, line) in enumerate(expressions):
+    for kind, source, line in expressions:
         rewrite = Rewrite(names, file, 1 if kind in SCRIPTS else line, modules)
-        rewrite.methods = set(methods)
+        if kind in SCRIPTS:
+            try:
+                functions.append(_function(_script(rewrite, source, line), [SESSION], namespace, file))
+            except SyntaxError as error:
+                raise ChartRefusal("chart `%s` (%s), the <script> at line %d, line %d of its text: %s"
+                                   % (name, file, line, (error.lineno or line) - line + 1, error.msg)) from None
+            system |= rewrite.system
+            continue
         try:
-            if kind in SCRIPTS:
-                tree = script_trees.get(index) or _parse(source, "exec", file, line)
-                body = [rewrite.statement(node, set(), False) for node in tree.body
-                        if not isinstance(node, ast.FunctionDef)]
-                functions.append(_function(body, [SESSION], namespace, file))
-            elif kind in (LOCATION, ITEM):
+            if kind in (LOCATION, ITEM):
                 tree = _parse(source, "eval", file, line).body
                 getter = _expression(_moved(rewrite.expression(copy.deepcopy(tree), set()), line), namespace, file)
-                setter = ast.copy_location(ast.Assign([_moved(rewrite.target(tree, set(), False), line)],
+                setter = ast.copy_location(ast.Assign([_moved(rewrite.target(tree, set()), line)],
                                                       ast.Name(VALUE, ast.Load())), tree)
                 functions.append((getter, _function([setter], [SESSION, VALUE], namespace, file)))
             else:
@@ -937,7 +878,6 @@ def attach(name, data, expressions, namespace, file, modules):
     body["_sessionid"] = property(lambda session: session._ta_sys[0])
     body["_name"] = property(lambda session: session._ta_sys[1])
     body["_ioprocessors"] = property(lambda session: session._ta_sys[2])
-    body.update(compiled_methods)
     chart = type(name if name.isidentifier() else "Chart", (), body)
     return chart, tuple(functions), frozenset(system), variables
 
@@ -954,11 +894,3 @@ def _expression(tree, namespace, file):
 
 def _constant(text):
     return lambda session: text
-
-
-def _function_from_def(node, namespace, file):
-    module = ast.Module([node], [])
-    ast.fix_missing_locations(module)
-    local = {}
-    exec(compile(module, file, "exec"), namespace, local)
-    return local[node.name]

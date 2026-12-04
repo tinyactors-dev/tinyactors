@@ -46,7 +46,6 @@ typedef struct ta_python_module_state {
     PyObject *diagnostic;
     PyObject *builtins;       /* what a "python" chart's code may call */
     PyObject *attach;         /* support.attach: a chart's class and functions */
-    PyObject *check_file;     /* support.check_file: a .py file a resolver read */
     PyObject *settlers;       /* support.settlers: the handlers of a typed method given none */
     PyObject *event_kinds;    /* ("platform", "internal", "external") */
     PyObject *event_key;      /* "_event", interned: bind_event makes no key per event */
@@ -147,6 +146,8 @@ typedef struct ta_python_datamodel {
     PyObject *failure;          /* "Type: message" of the exception the last entry failed with, NULL
                                    when it did not; forgotten when the next entry starts */
     uint32_t failure_reason;    /* its TA_DATAMODEL_FAILURE_* */
+    PyObject *refused;          /* why deserialize refused a blob (a str), for the host's wake to raise;
+                                   NULL when it did not */
     PyObject *modules;          /* the host's modules: name -> {function name: function} (modules_of) */
     PyObject *origintypes;      /* the session's I/O processors' types (system variables, the same for
                                    every session of the host), by an event's origintype_id; NULL until
@@ -177,8 +178,6 @@ int ta_python_payload_new(ta_python_datamodel *datamodel, PyObject *value, ta_pa
 /* The value of a payload: a borrowed reference, NULL if there is none. */
 PyObject *ta_python_payload_value(ta_python_datamodel *datamodel, ta_payload payload);
 void ta_python_payload_release(ta_python_datamodel *datamodel, ta_payload payload);
-/* The datamodel's `.py` check of a resolved file (support.check_file). */
-int ta_python_check_file(ta_python_module_state *state, PyObject *file, PyObject *source);
 
 /* ---- the host (host.c) ------------------------------------------------------ */
 

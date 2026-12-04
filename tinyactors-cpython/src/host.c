@@ -1827,6 +1827,25 @@ void ta_python_host_evict(ta_python_host *host) {
     }
 }
 
+/* A wake's refusal: the "python" datamodel's reason when it refused the
+ * blob (InvalidError naming the variable), else the bare status. */
+static void ta_python_wake_refused(ta_python_host *host, ta_status status) {
+    PyObject *refused = host->python.refused;
+    host->python.refused = NULL;
+    if (status != TA_ERROR_INVALID || !refused) {
+        Py_XDECREF(refused);
+        ta_python_raise_status(host->state, status);
+        return;
+    }
+    PyObject *arguments = Py_BuildValue("(N)", refused);
+    PyObject *keywords = arguments ? Py_BuildValue("{s:s}", "status", "TA_ERROR_INVALID") : NULL;
+    PyObject *error = keywords ? ta_python_error_new(host->state, arguments, keywords) : NULL;
+    if (error) PyErr_SetObject((PyObject *)Py_TYPE(error), error);
+    Py_XDECREF(error);
+    Py_XDECREF(arguments);
+    Py_XDECREF(keywords);
+}
+
 void ta_python_host_load(ta_python_host *host, uint64_t session) {
     if (!host->store || host->store == Py_None) return; /* the session stays hibernated: its events wait */
     PyObject *key = PyLong_FromUnsignedLongLong(session);
@@ -1836,7 +1855,7 @@ void ta_python_host_load(ta_python_host *host, uint64_t session) {
         ta_status status = ta_host_wake(host->host, session, (ta_bytes){view.buf, (size_t)view.len});
         PyBuffer_Release(&view);
         if (status != TA_OK) {
-            ta_python_raise_status(host->state, status);
+            ta_python_wake_refused(host, status);
             ta_python_host_keep_error(host);
         } else {
             ta_python_loop_schedule(host); /* its mailbox runs at the next turn */
@@ -1867,7 +1886,7 @@ static PyObject *ta_python_host_wake(PyObject *self, PyObject *arguments) {
         if (status == TA_OK) {
             ta_python_loop_schedule(host); /* its mailbox runs at the next turn */
             result = Py_NewRef(Py_None);
-        } else ta_python_raise_status(host->state, status);
+        } else ta_python_wake_refused(host, status);
         ta_python_leave(&call);
     }
     PyBuffer_Release(&view);

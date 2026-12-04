@@ -2,8 +2,8 @@
  * datamodel"): the restrictive rewrite and the chart classes, in Python,
  * in support.py beside this file (the build writes it into support.inc as
  * a C string). The AST is not in the limited C API, so the rewrite walks
- * it with Python's own `ast` module, once per chart at chart_attach and
- * once per `.py` file a resolver reads; an evaluation is one call of a
+ * it with Python's own `ast` module, once per chart at chart_attach; an
+ * evaluation is one call of a
  * compiled function of the session. In() is C, over the evaluation's
  * environment. */
 #include "datamodel.h"
@@ -50,7 +50,6 @@ int ta_python_support_init(PyObject *module, ta_python_module_state *state) {
         state->resolve_error = ta_python_support_get(namespace, "ResolveError");
         state->diagnostic = ta_python_support_get(namespace, "Diagnostic");
         state->attach = ta_python_support_get(namespace, "attach");
-        state->check_file = ta_python_support_get(namespace, "check_file");
         state->settlers = ta_python_support_get(namespace, "settlers");
         state->actor_type = ta_python_support_get(namespace, "Actor");
         state->host_config = ta_python_support_get(namespace, "host_config");
@@ -71,7 +70,7 @@ int ta_python_support_init(PyObject *module, ta_python_module_state *state) {
         state->event_kinds = Py_BuildValue("(sss)", "platform", "internal", "external");
         state->event_key = PyUnicode_InternFromString("_event");
         if (!state->error || !state->compile_error || !state->resolve_error || !state->diagnostic || !state->attach ||
-            !state->check_file || !state->settlers || !state->actor_type || !state->host_config || !state->host_actors || !state->datamodels_of || !state->modules_of || !state->chart_refusal || !names || !state->builtins || !state->time_ns || !state->coroutine_function ||
+            !state->settlers || !state->actor_type || !state->host_config || !state->host_actors || !state->datamodels_of || !state->modules_of || !state->chart_refusal || !names || !state->builtins || !state->time_ns || !state->coroutine_function ||
             !state->event_kinds || !state->event_key)
             status = -1;
         static const char *const exported[] = {"TinyactorsError", "StaleError", "StateError", "InvalidError",
@@ -86,13 +85,6 @@ int ta_python_support_init(PyObject *module, ta_python_module_state *state) {
     Py_XDECREF(namespace);
     Py_XDECREF(builtins);
     return status;
-}
-
-int ta_python_check_file(ta_python_module_state *state, PyObject *file, PyObject *source) {
-    PyObject *done = PyObject_CallFunctionObjArgs(state->check_file, source, file, Py_None, NULL);
-    if (!done) return -1;
-    Py_DECREF(done);
-    return 0;
 }
 
 /* ---- In() ----------------------------------------------------------------------- */

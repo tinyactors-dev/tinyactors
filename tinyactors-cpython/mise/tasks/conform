@@ -31,8 +31,27 @@ end
 python = CPython.pinned('python')
 options = ARGV.reject { |argument| argument == '--' }
 datamodels = ENV.fetch('TA_PYTHON_DATAMODELS', CPython::GATE[:datamodels].join(',')).split(',')
+# The W3C suite runs on quickjs only: "python" runs the protocol vectors
+# and the scenarios (its scripts are function bodies, which W3C's
+# ECMAScript-shaped tests 302 and 304 do not expect).
+def suites_for(datamodel, options)
+  return options if datamodel == 'quickjs'
+
+  pairs = options.each_with_index.select { |argument, index| argument == '--suite' && options[index + 1] }
+  return options + %w[--suite protocol --suite scenarios] if pairs.empty?
+
+  options.each_with_index.reject do |argument, index|
+    (argument == '--suite' && options[index + 1] == 'w3c') || (argument == 'w3c' && options[index - 1] == '--suite')
+  end.map(&:first)
+end
+
 datamodels.each do |datamodel|
+  given = suites_for(datamodel, options)
+  if options.include?('--suite') && !given.include?('--suite')
+    puts "conform: #{datamodel}: skipped, the W3C suite runs on quickjs only"
+    next
+  end
   puts "conform: #{datamodel}"
-  CPython.run('mise', 'run', '//tinyactors-test:run', '--', '--kind', 'binding', '--datamodel', datamodel, *options,
+  CPython.run('mise', 'run', '//tinyactors-test:run', '--', '--kind', 'binding', '--datamodel', datamodel, *given,
               python, '-m', 'conform', env: { 'PYTHONPATH' => CPython::BUILD.join('abi3').to_s })
 end
