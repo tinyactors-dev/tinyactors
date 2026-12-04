@@ -660,7 +660,8 @@ static bool ta_regexp_species_field(ta_tinyscript_executor *state, ta_binary64 *
 }
 
 /* SpeciesConstructor(R, %RegExp%) (7.3.22) when it answers %RegExp%: no constructor, or one whose
- * @@species is undefined or null. Another species is a guest constructor: UNSUPPORTED. */
+ * @@species is undefined or null. Another species is a TypeError when it cannot construct, else a
+ * guest constructor: UNSUPPORTED. */
 static bool ta_regexp_species(ta_tinyscript_executor *state, ta_binary64 regexp)
 {
     ta_binary64 constructor = regexp;
@@ -671,7 +672,9 @@ static bool ta_regexp_species(ta_tinyscript_executor *state, ta_binary64 regexp)
     if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp species constructor is not an object");
     if (!ta_regexp_species_field(state, &constructor, &species)) return false;
     kind = ta_tag_kind(constructor.bits);
-    return kind == TA_VOID || kind == TA_NULL || ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (kind == TA_VOID || kind == TA_NULL) return true;
+    /* Another species: a TypeError when it is no constructor, else a guest construct. */
+    return ta_require_constructor(state, constructor) && ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
 }
 
 /* The splitter of @@split: R's program run sticky at each position, the pieces counted, or put into

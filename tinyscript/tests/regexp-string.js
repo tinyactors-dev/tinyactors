@@ -83,5 +83,9 @@ export function main() {
     let total = 0;
     for (const m of 'x1y22'.matchAll(/\d+/g)) total += m[0].length;
     if (total !== 3) return 56;
+    const odd = /a/g;
+    odd.constructor = {[Symbol.species]: 1};
+    try { odd[Symbol.matchAll]('a'); return 57; } catch (e) { if (!(e instanceof TypeError)) return 58; }
+    try { odd[Symbol.split]('a'); return 59; } catch (e) { if (!(e instanceof TypeError)) return 60; }
     return 0;
 }
