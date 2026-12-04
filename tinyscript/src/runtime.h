@@ -274,10 +274,6 @@ bool ta_script_environment(ta_tinyscript_invocation *state);
 bool ta_read_intrinsic_binding(ta_tinyscript_invocation *state);
 bool ta_constructor_original(ta_tinyscript_invocation *state);
 bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind);
-bool ta_error_cause(ta_tinyscript_invocation *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred);
-bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype);
-bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_parse_json(ta_tinyscript_invocation *state);
 bool ta_stringify_json(ta_tinyscript_invocation *state);
 
@@ -523,6 +519,12 @@ bool ta_apply_staged_properties(ta_tinyscript_invocation *state);
 bool ta_finish_descriptor(ta_tinyscript_invocation *state);
 bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_value_predicate(ta_tinyscript_invocation *state);
+
+/* builtin-error.c */
+bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind);
+bool ta_error_cause(ta_tinyscript_invocation *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred);
+bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype);
+bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 
 /* Small helpers the run loop and the built-ins inline. */
 
