@@ -4,7 +4,8 @@
   (docs/adr/0023-news-published-from-obsidian.md, decision 8).
 
   One actor, `login`, lives as long as the plugin runs. It is spawned with
-  what is on this device: whether tokens are in Obsidian's secret storage,
+  what is on this device: whether tokens are kept there (Obsidian's secret
+  storage, and a copy in the app's local storage for the vault),
   whom they were for, and how long the access token has left. The tokens
   themselves never reach it: the oauth processor holds them, as the
   support server's gateway hands its actors only hashes. Its I/O
@@ -21,6 +22,10 @@
               forget                        notification: the tokens deleted
     obsidian  open {url}                    the browser, at the authorization page
               report {state, login, message}  notification, for the settings and notices
+
+  `tokens.found`: another instance of the plugin stored tokens after this
+  actor started (the plugin reloaded during a sign-in); signed out, it
+  signs in with them.
 
   Obsidian hands the authorization's answer back as `callback` {code, state,
   error} (obsidian://tinyactors-news, the protocol handler): it counts only
@@ -114,6 +119,12 @@
       </onentry>
       <transition event="sign-in" target="beginning"/>
       <transition event="sign-out"/>
+      <!-- Tokens another instance of the plugin stored after this one
+           started (a reload during its sign-in): how long they last is
+           not known here, so the first 401 refreshes. -->
+      <transition event="tokens.found" target="signed-in">
+        <assign location="expiresIn" expr="-1"/>
+      </transition>
     </state>
 
     <!-- A sign-in: the verifier made, the browser opened, the callback awaited. -->

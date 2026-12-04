@@ -3,7 +3,8 @@
 // its stand-in GitHub and login): PKCE, the code for tokens, whoami, a
 // refresh on a 401 asked for twice at once (one refresh: the server
 // revokes a grant whose old refresh token comes back), a callback that is
-// not this sign-in's, signing out, and a restart that keeps the sign-in.
+// not this sign-in's, signing out, a restart that keeps the sign-in (also
+// when the secret storage forgets), and a reload during a sign-in.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -11,7 +12,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { tinyactors } = require("../src/actors.js");
-const { startLogin, ACCESS, REFRESH } = require("../src/login.js");
+const { startLogin, deviceSecrets, ACCESS, REFRESH } = require("../src/login.js");
 const { client } = require("../src/core.js");
 const chart = readFileSync(new URL("../charts/login.scxml", import.meta.url), "utf8");
 
@@ -52,17 +53,35 @@ const until = async (what, check, ms = 10_000) => {
   throw new Error(`timed out waiting for ${what}`);
 };
 
-function device() {
+function device({ store } = {}) {
   const secrets = new Map();
   const data = { remembered: {} };
   const opened = [], reports = [];
-  const start = () => startLogin({
+  const start = (options = {}) => startLogin({
     chart, server: base, clientID, redirectURI, request,
-    secrets: { get: (k) => secrets.get(k) || "", set: (k, v) => secrets.set(k, v) },
+    secrets: store ? store() : { get: (k) => secrets.get(k) || "", set: (k, v) => secrets.set(k, v) },
     remembered: data.remembered, remember: (value) => (data.remembered = value),
-    open: (url) => opened.push(url), onReport: (r) => reports.push(r)
+    open: (url) => opened.push(url), onReport: (r) => reports.push(r), ...options
   });
   return { secrets, data, opened, reports, start };
+}
+
+// Obsidian's secret storage, as a phone was seen to keep it: a fresh one at
+// each start of the app (nothing survives the restart).
+const forgetful = () => {
+  const kept = new Map();
+  return { getSecret: (id) => kept.get(id) ?? null, setSecret: (id, value) => kept.set(id, value), kept };
+};
+// The app's local storage for the vault: survives restarts.
+const localStorage = () => {
+  const kept = new Map();
+  return { load: (key) => (kept.has(key) ? kept.get(key) : null), save: (key, value) => (value === null ? kept.delete(key) : kept.set(key, value)), kept };
+};
+
+async function signInAs(d, login, who) {
+  login.signIn();
+  const url = new URL(await until("the browser", () => d.opened.at(-1)));
+  return browse(url.toString(), who);
 }
 
 // The browser: the authorization page, the stand-in login as `who`, and the
@@ -142,4 +161,97 @@ test("a code refused by the server, or an error from the authorization, signs no
   assert.match((await until("denied", () => d.reports.filter((r) => r.state === "signed-out" && /access_denied/.test(r.message))[0])).message, /said no/);
   assert.equal(d.secrets.get(ACCESS) || "", "");
   login.close();
+});
+
+test("deviceSecrets: both written, the copy kept when the secret storage forgets or misses a write, both forgotten", () => {
+  const local = localStorage();
+  let secretStorage = forgetful();
+  const store = () => deviceSecrets({ secretStorage, local });
+  store().set(ACCESS, "a1");
+  assert.equal(secretStorage.kept.get(ACCESS), "a1");
+  assert.equal(local.kept.get(ACCESS), "a1");
+
+  secretStorage = forgetful(); // a restart
+  assert.equal(store().get(ACCESS), "a1", "the device's copy");
+
+  secretStorage.setSecret(REFRESH, "r1");
+  local.save(REFRESH, "r2"); // a rotation the secret storage lost
+  assert.equal(store().get(REFRESH), "r2", "never an old refresh token");
+
+  local.kept.clear(); // signed in before the copy existed
+  assert.equal(store().get(REFRESH), "r1");
+
+  const asynchronous = deviceSecrets({ secretStorage: { getSecret: async () => "x", setSecret: () => {} }, local });
+  asynchronous.set(ACCESS, "a3");
+  assert.equal(asynchronous.get(ACCESS), "a3", "a secret storage that answers with a Promise: the copy");
+  const refusing = deviceSecrets({ secretStorage: { getSecret: () => { throw new Error("no"); }, setSecret: () => { throw new Error("no"); } }, local });
+  const error = console.error;
+  console.error = () => {};
+  try { refusing.set(ACCESS, "a4"); } finally { console.error = error; }
+  assert.equal(refusing.get(ACCESS), "a4", "a secret storage that throws: the copy");
+  assert.equal(deviceSecrets({ secretStorage: null, local: null }).get(ACCESS), "");
+
+  store().set(ACCESS, "");
+  assert.equal(local.kept.has(ACCESS), false, "forgotten from the device's copy");
+  assert.equal(secretStorage.kept.get(ACCESS), "", "and from the secret storage");
+});
+
+test("signed in across restarts when the secret storage forgets everything at each", async () => {
+  const local = localStorage();
+  let secretStorage = forgetful();
+  const d = device({ store: () => deviceSecrets({ secretStorage, local }) });
+  let login = await d.start();
+  await until("signed out", () => d.reports.find((r) => r.state === "signed-out"));
+  login.callback(await signInAs(d, login, "ann"));
+  assert.equal((await until("signed in", () => d.reports.find((r) => r.state === "signed-in"))).login, "ann");
+  login.close();
+
+  secretStorage = forgetful(); // Obsidian restarted
+  d.reports.length = 0;
+  login = await d.start();
+  assert.equal((await until("signed in after the restart", () => d.reports.find((r) => r.state === "signed-in"))).login, "ann");
+  assert.ok(login.token(), "a token to send");
+
+  login.signOut();
+  await until("signed out", () => d.reports.find((r) => r.state === "signed-out"));
+  assert.equal(local.kept.size, 0, "nothing left on the device");
+  login.close();
+  secretStorage = forgetful();
+  d.reports.length = 0;
+  login = await d.start();
+  await until("still signed out", () => d.reports.find((r) => r.state === "signed-out"));
+  login.close();
+});
+
+test("a reload of the plugin during a sign-in: the tokens the old instance got sign the new one in", async () => {
+  const d = device();
+  let starting = null; // as main.js: the new instance's login, once it is being started
+  let exchanging = false, answered;
+  const slow = new Promise((resolve) => (answered = resolve)); // the uplink: the answer waits for the test
+  const old = await d.start({
+    onTokens: () => starting && starting.then((login) => login.found()),
+    request: async (r) => {
+      if (!r.url.endsWith("/token")) return request(r);
+      exchanging = true;
+      const response = await request(r);
+      await slow;
+      return response;
+    }
+  });
+  await until("signed out", () => d.reports.find((r) => r.state === "signed-out"));
+  const answer = await signInAs(d, old, "bob");
+  old.callback(answer);              // the code goes to the token endpoint...
+  await until("the exchange", () => exchanging);
+  old.close();                       // ...and the updater reloads the plugin meanwhile
+  assert.ok(!d.secrets.get(ACCESS), "no tokens yet when the new instance starts");
+  d.reports.length = 0;
+  starting = d.start();
+  const fresh = await starting;
+  await until("the new instance starts signed out", () => d.reports.find((r) => r.state === "signed-out"));
+  answered();
+  const signedIn = await until("signed in with the old instance's tokens", () => d.reports.find((r) => r.state === "signed-in"));
+  assert.equal(signedIn.login, "bob");
+  assert.ok(fresh.token());
+  await fresh.found();               // found again (its own sign-in, say): nothing changes
+  fresh.close();
 });

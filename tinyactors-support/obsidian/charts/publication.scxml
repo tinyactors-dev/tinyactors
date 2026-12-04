@@ -46,7 +46,12 @@
     <!-- given at spawn -->
     <data id="slug" expr="''"/>
     <data id="images" expr="[]"/>
+    <!-- each image's size in bytes, by index; an image's request may take
+         as long as its bytes take at uploadRate (bytes a second), over
+         requestTimeout -->
+    <data id="sizes" expr="[]"/>
     <data id="requestTimeout" expr="60 * 1000"/>
+    <data id="uploadRate" expr="2048"/>
     <data id="giveUpAfter" expr="24 * 60 * 60 * 1000"/>
     <data id="watchFirst" expr="5 * 1000"/>
     <data id="watchMost" expr="30 * 1000"/>
@@ -79,6 +84,15 @@
     // takes minutes, so soon at first, then every half minute.
     function watchDelay(watches) {
       return Math.min(watchFirst * Math.pow(1.5, watches), watchMost);
+    }
+    // How long the request in flight may take before it is sent again: a
+    // minute, and for an image the time its bytes take at uploadRate too
+    // (2 KB/s, a phone's uplink on a plane's Wi-Fi: 387 KB about four
+    // minutes, 5 MB about 43). A shorter wait abandons every attempt at a
+    // large image on a slow uplink, and the next competes with the last.
+    function timeoutFor(step) {
+      var bytes = step === 'images' ? Number(sizes[index]) || 0 : 0;
+      return requestTimeout + Math.ceil(bytes * 1000 / uploadRate);
     }
     // Which request the current step sends, for the http processor.
     function requestFor(step) {
@@ -140,14 +154,15 @@
       <transition target="sending"/>
     </state>
 
-    <!-- One request in flight, with a timeout. -->
+    <!-- One request in flight, with a timeout (timeoutFor: longer for a
+         large image). -->
     <state id="sending">
       <onentry>
         <send type="http" eventexpr="requestFor(step)" idlocation="request">
           <param name="index" expr="index"/>
           <param name="revision" expr="revision"/>
         </send>
-        <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+        <send event="request.timeout" id="request-timeout" delayexpr="timeoutFor(step) + 'ms'"/>
         <send type="progress" event="sending">
           <param name="step" expr="step"/>
           <param name="index" expr="index"/>

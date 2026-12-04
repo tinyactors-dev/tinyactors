@@ -2,7 +2,7 @@
 
 // Signing in to tinyactors-support: charts/login.scxml, and the two I/O
 // processors it acts through -- oauth (PKCE, the token endpoint, the
-// tokens in Obsidian's secret storage, whoami) and obsidian (the browser,
+// tokens on the device (deviceSecrets), whoami) and obsidian (the browser,
 // reports) -- each a thin adapter over what is passed in, so main.js gives
 // it Obsidian and test/ gives it stand-ins or the real server.
 //
@@ -28,21 +28,75 @@ async function challengeOf(verifier) {
 }
 
 /**
+ * Where the tokens are kept on this device: Obsidian's secret storage
+ * (`app.secretStorage`, whose getSecret and setSecret are synchronous in
+ * obsidian.d.ts 1.11.4 to 1.16.0), and a copy in the app's local storage
+ * for this vault (`app.loadLocalStorage`, `saveLocalStorage`: on the
+ * device, not a file in the vault, never synced).
+ *
+ * The copy is there because a phone was found signed out after every
+ * restart of Obsidian, with nothing refused by the server: whatever the
+ * secret storage keeps there across a restart, the copy does. Both are
+ * written; a read takes the secret storage's value unless the copy holds
+ * another, which then wins: the two are written together, so they differ
+ * only when a write to the secret storage was lost, and an old refresh
+ * token sent again makes the server revoke the sign-in. A secret storage
+ * that is missing, throws, or answers with anything but a string (a
+ * Promise, should it ever be asynchronous) counts as holding nothing.
+ *
+ *   secretStorage  { getSecret(id), setSecret(id, value) }, or null
+ *   local          { load(key), save(key, value or null) }, or null
+ */
+function deviceSecrets({ secretStorage = null, local = null } = {}) {
+  const stored = (name) => {
+    try {
+      const value = secretStorage ? secretStorage.getSecret(name) : null;
+      return typeof value === "string" ? value : "";
+    } catch (_) {
+      return "";
+    }
+  };
+  const copied = (name) => {
+    try {
+      const value = local ? local.load(name) : null;
+      return typeof value === "string" ? value : "";
+    } catch (_) {
+      return "";
+    }
+  };
+  return {
+    get(name) {
+      return copied(name) || stored(name);
+    },
+    set(name, value) {
+      try {
+        if (secretStorage) secretStorage.setSecret(name, value || "");
+      } catch (error) {
+        console.error("tinyactors-news: the secret storage refused", name, error);
+      }
+      if (local) local.save(name, value || null);
+    }
+  };
+}
+
+/**
  * Starts the login actor.
  *
  *   chart        the text of charts/login.scxml (tinyactors is already loaded)
  *   server       https://mcp.tinyactors.dev
  *   clientID     its client metadata document's URL; redirectURI its callback
  *   request      Obsidian's HTTP request function with throw: false, or a stand-in
- *   secrets      { get(name) -> string, set(name, value) }: Obsidian's secret storage
+ *   secrets      { get(name) -> string, set(name, value) }: deviceSecrets(...)
  *   remembered   { login, expiresAt }: what data.json says about the last sign-in
  *   remember     ({ login, expiresAt }) => void: written to data.json (no secret in it)
  *   open         (url) => void: the browser
  *   onReport     ({ state, login, maintainerOf, message }) for the settings and notices
+ *   onTokens     () => void: new tokens were stored (another instance of the
+ *                plugin, started by a reload during this sign-in, calls its found())
  *   clock, timeouts { request, signIn }
  */
 async function startLogin({ chart, server, clientID, redirectURI, request, secrets, remembered = {}, remember = () => {}, open, onReport = () => {},
-                            clock, timeouts = {}, now = () => Date.now() }) {
+                            onTokens = () => {}, clock, timeouts = {}, now = () => Date.now() }) {
   const root = String(server).replace(/\/+$/, "");
   const verifiers = new Map(); // state -> verifier, for this sign-in only
   let last = { state: "starting" };
@@ -56,6 +110,11 @@ async function startLogin({ chart, server, clientID, redirectURI, request, secre
       secrets.set(REFRESH, body.refresh_token);
       const expiresIn = Number(body.expires_in) > 0 ? Number(body.expires_in) * 1000 : -1;
       remember({ login: last.login || "", expiresAt: expiresIn > 0 ? now() + expiresIn : null });
+      try {
+        onTokens();
+      } catch (error) {
+        console.error("tinyactors-news: onTokens", error);
+      }
       return ["response", { status: 200, expiresIn }];
     }
     return ["response", { status: response.status, error: body.error || "", error_description: body.error_description || "" }];
@@ -81,14 +140,14 @@ async function startLogin({ chart, server, clientID, redirectURI, request, secre
           return tokenRequest({ grant_type: "authorization_code", code: data.code, code_verifier: verifier, redirect_uri: redirectURI, client_id: clientID });
         }
         if (event === "refresh") {
-          const refresh = secrets.get(REFRESH);
+          const refresh = await secrets.get(REFRESH);
           if (!refresh) return ["response", { status: 400, error: "invalid_grant", error_description: "no refresh token on this device" }];
           return tokenRequest({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientID });
         }
         if (event === "whoami") {
           const response = await request({
             url: `${root}/mcp`, method: "POST", contentType: "application/json", throw: false,
-            headers: { Accept: "application/json, text/event-stream", Authorization: `Bearer ${secrets.get(ACCESS) || ""}` },
+            headers: { Accept: "application/json, text/event-stream", Authorization: `Bearer ${(await secrets.get(ACCESS)) || ""}` },
             body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whoami", arguments: {} } })
           });
           const result = (parseJSON(response.text) || {}).result;
@@ -127,9 +186,10 @@ async function startLogin({ chart, server, clientID, redirectURI, request, secre
     original(remembered);
   };
 
+  const held = async () => !!((await secrets.get(ACCESS)) && (await secrets.get(REFRESH)));
   const params = {
     server: root, clientID, redirectURI,
-    hasTokens: !!(secrets.get(ACCESS) && secrets.get(REFRESH)),
+    hasTokens: await held(),
     login: remembered.login || "",
     expiresIn: remembered.expiresAt ? Math.max(remembered.expiresAt - now(), 0) : -1
   };
@@ -147,6 +207,15 @@ async function startLogin({ chart, server, clientID, redirectURI, request, secre
     callback: (params) => actor.send("callback", {
       code: params.code || "", state: params.state || "", error: params.error || "", error_description: params.error_description || ""
     }),
+    /**
+     * Tokens stored since this actor started, by another instance of the
+     * plugin (the updater reloads the plugin; a sign-in the old one was
+     * finishing stores its tokens after the new one started): signed in
+     * with them, when signed out.
+     */
+    async found() {
+      if (await held()) actor.send("tokens.found");
+    },
     /** The access token now, or "". */
     token: () => (last.state === "signed-out" ? "" : secrets.get(ACCESS) || ""),
     /** After a 401: true when there is a fresh token to try again with. */
@@ -165,4 +234,4 @@ async function startLogin({ chart, server, clientID, redirectURI, request, secre
   };
 }
 
-module.exports = { startLogin, ACCESS, REFRESH, challengeOf };
+module.exports = { startLogin, deviceSecrets, ACCESS, REFRESH, challengeOf };

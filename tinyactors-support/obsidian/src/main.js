@@ -21,13 +21,16 @@
 const obsidian = require("obsidian");
 const core = require("./core.js");
 const { startPublications } = require("./publications.js");
-const { startLogin } = require("./login.js");
+const { startLogin, deviceSecrets } = require("./login.js");
 const { startUpdater } = require("./updates.js");
 const { tinyactors } = require("./actors.js");
 const panel = require("./panel.js");
 
 const { NewsError, StaleCache, IMAGE_TYPES, SLUG } = core;
 const PROTOCOL = "tinyactors-news";
+// A workspace event: one instance of the plugin stored tokens (the updater
+// reloads the plugin; a sign-in the old instance was finishing ends there).
+const TOKENS_STORED = "tinyactors-news:tokens-stored";
 
 const DEFAULTS = {
   // tinyactors-support: the news API, the sign-in, the plugin's updates
@@ -68,6 +71,9 @@ class NewsPlugin extends obsidian.Plugin {
 
     // obsidian://tinyactors-news?code=...&state=...: the end of a sign-in,
     // handed over by https://mcp.tinyactors.dev/obsidian/callback.
+    this.registerEvent(this.app.workspace.on(TOKENS_STORED, (from) => {
+      if (from !== this && this.signing) this.signing.then((login) => login.found(), () => {});
+    }));
     this.registerObsidianProtocolHandler(PROTOCOL, (params) => {
       this.logins().then((login) => login.callback(params), (error) => new obsidian.Notice(`Could not finish signing in.\n${error.message}`));
     });
@@ -153,6 +159,7 @@ class NewsPlugin extends obsidian.Plugin {
   }
 
   onunload() {
+    this.unloaded = true;
     for (const started of [this.started, this.signing]) if (started) started.then((s) => s.close(), () => {});
     if (this.updater) this.updater.close();
   }
@@ -219,21 +226,27 @@ class NewsPlugin extends obsidian.Plugin {
     if (!this.signing) {
       this.signing = (async () => {
         await tinyactors.init(await this.wasm());
-        const secrets = this.app.secretStorage;
+        const app = this.app;
         return startLogin({
           chart: await this.chart("login.scxml"),
           server: this.settings.server,
           clientID: `${this.base()}/obsidian/client.json`,
           redirectURI: `${this.base()}/obsidian/callback`,
           request: obsidian.requestUrl,
-          secrets: { get: (name) => secrets.getSecret(name) || "", set: (name, value) => secrets.setSecret(name, value) },
+          secrets: deviceSecrets({
+            secretStorage: app.secretStorage || null,
+            local: typeof app.loadLocalStorage === "function" ? { load: (key) => app.loadLocalStorage(key), save: (key, value) => app.saveLocalStorage(key, value) } : null
+          }),
           remembered: this.settings.account,
           remember: async (account) => {
+            // Unloaded mid-request (a reload): data.json is the new instance's now.
+            if (this.unloaded) return;
             this.settings.account = { login: account.login || "", expiresAt: account.expiresAt ?? null };
             await this.saveData(this.settings);
           },
           open: (url) => window.open(url),
-          onReport: (report) => this.loginReported(report)
+          onReport: (report) => this.loginReported(report),
+          onTokens: () => app.workspace.trigger(TOKENS_STORED, this)
         });
       })();
       this.signing.catch(() => (this.signing = null));
@@ -1290,7 +1303,7 @@ class NewsSettings extends obsidian.PluginSettingTab {
     const status = plugin.loginStatus || { state: "starting" };
     const account = new obsidian.Setting(containerEl).setName("Signed in");
     if (status.state === "signed-in") {
-      account.setDesc(`As ${status.login || settings.account.login || "(not known yet)"} on GitHub${status.maintainerOf ? `, maintainer of ${status.maintainerOf.length} repositor${status.maintainerOf.length === 1 ? "y" : "ies"}` : ""}. The tokens are in Obsidian's secret storage, not in the vault.`);
+      account.setDesc(`As ${status.login || settings.account.login || "(not known yet)"} on GitHub${status.maintainerOf ? `, maintainer of ${status.maintainerOf.length} repositor${status.maintainerOf.length === 1 ? "y" : "ies"}` : ""}. The tokens are in Obsidian's secret storage and this device's app storage, not in the vault.`);
       account.addButton((b) => b.setButtonText("Sign out").onClick(() => plugin.logins().then((l) => l.signOut())));
     } else if (status.state === "signing-in") {
       account.setDesc("Finish signing in with GitHub in the browser.");

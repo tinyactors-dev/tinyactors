@@ -13,6 +13,7 @@
 // network and a SimulatedClock.
 
 const { tinyactors, deferred, find, compile } = require("./actors.js");
+const { IMAGE_MAX } = require("./core.js");
 const { init, Host } = tinyactors;
 
 const CHART = "publication";
@@ -28,7 +29,9 @@ const nameOf = (slug) => `${CHART}.${slug}`;
  *               flight are written down, so a publish survives a restart
  *   onProgress  (key, event, data) for the user
  *   clock       a SimulatedClock, in tests
- *   timeouts    { request, giveUp, watchFirst, watchMost } in ms, over the chart's
+ *   timeouts    { request, giveUp, watchFirst, watchMost } in ms, and uploadRate
+ *               in bytes a second (an image's request may take as long as
+ *               its bytes take at that rate, over `request`), over the chart's
  */
 async function startPublications({ wasm, chart, api, outbox, onProgress = () => {}, clock, timeouts = {}, hostOptions = {} }) {
   await init(wasm);
@@ -110,8 +113,10 @@ async function startPublications({ wasm, chart, api, outbox, onProgress = () => 
         // Written down before anything is sent: a publication the app
         // forgets is one it cannot finish after a restart.
         await outbox.remember({ key, path, slug, since: Date.now() });
-        const params = { slug, images: prepared.images.map((image) => image.name) };
-        for (const [option, param] of [["request", "requestTimeout"], ["giveUp", "giveUpAfter"], ["watchFirst", "watchFirst"], ["watchMost", "watchMost"]])
+        // An image whose size is not known is given the time of the largest the site takes.
+        const sizes = prepared.images.map((image) => (Number.isFinite(image.size) && image.size >= 0 ? image.size : IMAGE_MAX));
+        const params = { slug, images: prepared.images.map((image) => image.name), sizes };
+        for (const [option, param] of [["request", "requestTimeout"], ["giveUp", "giveUpAfter"], ["watchFirst", "watchFirst"], ["watchMost", "watchMost"], ["uploadRate", "uploadRate"]])
           if (timeouts[option]) params[param] = timeouts[option];
         const actor = host.spawn(CHART, { name, params });
         jobs.set(String(actor.id), { key, slug, prepared, readBinary });

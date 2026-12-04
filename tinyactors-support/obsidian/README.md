@@ -47,7 +47,9 @@ holds. The plugin's client ID is its metadata document,
 `https://mcp.tinyactors.dev/obsidian/client.json`.
 
 The access token and the refresh token are kept in Obsidian's secret
-storage, never in the vault. The plugin refreshes them before they expire,
+storage, and a copy in the app's local storage for the vault (on the device,
+never in the vault and never synced), since a phone was found signed out
+after every restart with the secret storage alone. The plugin refreshes them before they expire,
 and once more when the server answers 401. Refreshes are made one at a time:
 the server rotates the refresh token and revokes the grant if an old one is
 used again. The settings say who is signed in. **Sign out** forgets both

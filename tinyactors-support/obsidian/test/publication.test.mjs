@@ -82,10 +82,12 @@ async function start(network, timeouts = {}, { onProgress } = {}) {
   return { clock, outbox, progress, publications };
 }
 
-const prepared = (markdown = "---\ntitle: x\n---\n\nHello\n") => ({
+const prepared = (markdown = "---\ntitle: x\n---\n\nHello\n", sizes = [3565158, 2048]) => ({
   markdown,
-  images: [{ name: "a.png", contentType: "image/png", size: 3565158 }, { name: "b.webp", contentType: "image/webp", size: 2048 }]
+  images: [{ name: "a.png", contentType: "image/png", size: sizes[0] }, { name: "b.webp", contentType: "image/webp", size: sizes[1] }]
 });
+// Images small enough that their requests time out as any other does.
+const small = () => prepared(undefined, [1024, 1024]);
 const readBinary = async (image) => new TextEncoder().encode(`bytes of ${image.name}`);
 
 // Moves the clock a second at a time, letting the host and the promises run, until `done` settles.
@@ -132,8 +134,8 @@ test("no answer, a lost answer, a 502 and a dropped connection: waited out, sent
 test("an answer that comes after its timeout and says yes moves on at once", async () => {
   const net = standIn({ script: ["late"] });
   const { clock, publications } = await start(net, { request: 5000 });
-  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(), readBinary });
-  for (let i = 0; i < 6; i++) { await publications.host.idle(); clock.increment(1000); }
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: small(), readBinary });
+  for (let i = 0; i < 8; i++) { await publications.host.idle(); clock.increment(1000); }
   net.releaseLate();
   const done = await run(clock, publications.host, outcome);
   assert.equal(done.outcome, "published");
@@ -236,7 +238,7 @@ test("a late failure for an earlier attempt is dropped: only the request in flig
   // The first PUT times out; its 502 arrives while the second is in flight.
   const net = standIn({ script: ["late-502", "drop"] });
   const { clock, progress, publications } = await start(net, { request: 5000 });
-  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(), readBinary });
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: small(), readBinary });
   for (let i = 0; i < 9; i++) { await publications.host.idle(); clock.increment(1000); }
   const waiting = () => progress.filter(([event]) => event === "waiting").length;
   assert.equal(waiting(), 1, "the first attempt timed out");
@@ -244,6 +246,62 @@ test("a late failure for an earlier attempt is dropped: only the request in flig
   net.releaseLate();
   for (let i = 0; i < 3; i++) { await publications.host.idle(); await new Promise((r) => setImmediate(r)); }
   assert.equal(waiting(), 1, "the earlier attempt's 502 changed nothing");
+  publications.cancel("x");
+  assert.equal((await run(clock, publications.host, outcome)).outcome, "cancelled");
+  publications.close();
+});
+
+test("an image's request may take as long as its bytes take at 2 KB/s, over the minute; other requests a minute", async () => {
+  // 387 KB on a plane's uplink: 60 s + 396,288 B / 2,048 B/s = 253.5 s.
+  const net = standIn({ script: ["late", "drop", "ok", "drop"] });
+  const { clock, progress, publications } = await start(net);
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(undefined, [387 * 1024, 1024]), readBinary });
+  const sending = () => progress.filter(([event]) => event === "sending");
+  const waiting = () => progress.filter(([event]) => event === "waiting");
+  const tick = async (seconds) => {
+    for (let i = 0; i < seconds; i++) { await publications.host.idle(); await new Promise((r) => setImmediate(r)); clock.increment(1000); }
+    await publications.host.idle();
+    await new Promise((r) => setImmediate(r));
+  };
+  await tick(253);
+  assert.equal(waiting().length, 0, "still uploading after 253 s: not abandoned at a minute");
+  await tick(1);
+  assert.equal(waiting().length, 1, "given up at 253.5 s, and sent again after the backoff");
+  await tick(3);
+  assert.equal(sending().length, 2, "the second attempt is in flight");
+  assert.equal(sending()[1][1].index, 0);
+
+  // The first attempt's answer comes after all, and it worked: on to the next image.
+  net.releaseLate();
+  await tick(0);
+  assert.equal(sending().length, 3);
+  assert.equal(sending()[2][1].index, 1, "a late success of an earlier attempt moves on");
+  assert.ok(net.server.images.has("a.png"));
+
+  // b.webp (1 KB) went through; the draft's request gets a minute, no more.
+  await tick(0);
+  const draft = sending().findIndex(([, data]) => data.step === "draft");
+  assert.ok(draft > 0, "the draft is in flight");
+  await tick(59);
+  assert.equal(waiting().length, 1, "the draft's request waits its minute");
+  await tick(1);
+  assert.equal(waiting().length, 2, "and no more");
+  publications.cancel("x");
+  assert.equal((await run(clock, publications.host, outcome)).outcome, "cancelled");
+  publications.close();
+});
+
+test("an image of a size nobody knows is given the time of the largest the site takes", async () => {
+  const net = standIn({ script: ["drop"] });
+  const { clock, progress, publications } = await start(net, { request: 1000 });
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(undefined, [null, 1024]), readBinary });
+  // 1 s + 5 MB / 2 KB/s = 2561 s.
+  for (let i = 0; i < 2560; i++) { await publications.host.idle(); clock.increment(1000); }
+  await publications.host.idle();
+  assert.equal(progress.filter(([event]) => event === "waiting").length, 0, "not given up before 2561 s");
+  clock.increment(1000);
+  await publications.host.idle();
+  assert.equal(progress.filter(([event]) => event === "waiting").length, 1);
   publications.cancel("x");
   assert.equal((await run(clock, publications.host, outcome)).outcome, "cancelled");
   publications.close();

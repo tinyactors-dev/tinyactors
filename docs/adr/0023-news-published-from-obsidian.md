@@ -158,7 +158,10 @@ Following [docs/roles.md](../roles.md):
    code to `obsidian://tinyactors-news` (Obsidian's protocol handler), so
    it works on desktop and mobile and the server accepts no new kind of
    redirect. The access and refresh tokens are kept in Obsidian's secret
-   storage, never in the vault.
+   storage, never in the vault. (Amended 2026-12-04: a phone was signed
+   out after every restart, so the plugin also keeps them in the app's
+   local storage for the vault, on the device and never synced, writes
+   both, prefers that copy when the two differ, and forgets both.)
 9. **The plugin's commands:** new news post, publish current note,
    unpublish, open on the site, import posts from the site, insert image,
    set share image, show share preview (the server's `preview`, updated
