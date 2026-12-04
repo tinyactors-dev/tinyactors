@@ -203,7 +203,8 @@ class Snapshot(unittest.TestCase):
             time.sleep(0.05)
             blob = host.snapshot()
         with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, clock=tinyactors.SimulatedClock()) as host:
-            self.assertGreaterEqual(host.now(), before + 0.05)
+            # the clock ticks in milliseconds: compare those, not a float sum
+            self.assertGreaterEqual(round((host.now() - before) * 1000), 50)
 
     def test_a_value_nests_as_deep_in_a_snapshot_as_in_a_send(self):
         deep = 1
