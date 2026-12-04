@@ -4598,6 +4598,64 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
     return ta_push_slot(state, result);
 }
 static bool ta_effect(ta_tinyscript_invocation *, uint32_t);
+/* Conversions have finished before copying. The native operand stack holds
+ * one UTF-16 string reference per piece. A single piece can be returned
+ * directly, including an immediate surrogate pair produced by fromCodePoint. */
+static bool ta_join_text_parts(ta_tinyscript_invocation *state, uint32_t first)
+{
+    uint32_t count = state->value_count - first;
+    if (count < 2) {
+        double reference = count ? ta_pop(state) : (double)INT32_MIN;
+        return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
+    }
+    ta_arena *arena = &state->managed;
+    size_t before = arena->used;
+    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *storage = (ta_buffer){arena->data + arena->used, arena->capacity - arena->used, 0};
+    ta_writer output = {storage, false};
+    for (uint32_t i = first; i < state->value_count; ++i) {
+        ta_string_view text;
+        if (!ta_string_view_at(state, state->values[i].number, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_write(&output, text.units);
+    }
+    if (output.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    state->value_count = first;
+    if (!ta_finish_string(state, storage, before)) return false;
+    return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+static bool ta_string_codes(ta_tinyscript_invocation *state, ta_native_arguments args, bool points)
+{
+    uint32_t first = state->value_count;
+    for (uint32_t i = 0; i < args.count; ++i) {
+        double number;
+        if (!ta_require_number(state, args.values[i], &number)) return false;
+        uint32_t code;
+        if (points) {
+            if (!(number >= 0 && number <= 0x10ffff) || (uint32_t)number != number)
+                return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid code point");
+            code = (uint32_t)number;
+        } else code = ta_number_word(number) & 0xffffu;
+        if (!ta_push(state, (double)INT32_MIN + 1 + code)) return false;
+    }
+    return ta_join_text_parts(state, first);
+}
+
+static bool ta_string_concat_arguments(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_native_arguments args)
+{
+    uint32_t first = state->value_count;
+    if (ta_tag_kind(receiver.bits) == TA_VOID || ta_tag_kind(receiver.bits) == TA_NULL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.concat requires a receiver");
+    for (uint32_t i = 0; i <= args.count; ++i) {
+        ta_binary64 value = i == 0 ? receiver : args.values[i - 1];
+        if (ta_tag_kind(value.bits) == TA_SYMBOL)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+        if (!ta_value_string(state, value)) return false;
+    }
+    return ta_join_text_parts(state, first);
+}
+
 static bool ta_invoke_math_exact(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64);
 static bool ta_invoke_math_opcode(ta_tinyscript_invocation *, uint8_t, ta_native_arguments);
 
@@ -4614,6 +4672,9 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     if (ta_math_function_opcodes[id]) return ta_invoke_math_opcode(state, ta_math_function_opcodes[id], args);
     switch (id) {
         case TA_NATIVE_STATIC_MATH_RANDOM: return ta_effect(state, TA_INTRINSIC_RANDOM_NEXT);
+        case TA_NATIVE_STATIC_STRING_FROMCHARCODE: return ta_string_codes(state, args, false);
+        case TA_NATIVE_STATIC_STRING_FROMCODEPOINT: return ta_string_codes(state, args, true);
+        case TA_NATIVE_PROTO_STRING_CONCAT: return ta_string_concat_arguments(state, receiver, args);
         case TA_NATIVE_GLOBAL_ARRAY: return ta_array_from_arguments(state, args, true);
         case TA_NATIVE_STATIC_ARRAY_OF: return ta_array_from_arguments(state, args, false);
         case TA_NATIVE_STATIC_ARRAY_ISARRAY: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(arg.bits) == TA_ARRAY));

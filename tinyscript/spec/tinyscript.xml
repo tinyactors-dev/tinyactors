@@ -447,6 +447,9 @@
     <member path="Symbol.dispose" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
     <member path="Symbol.asyncDispose" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
     <member path="String.String" status="partial" evidence="tests/to-string.ts">Converts current value kinds to primitive UTF-16 strings. Constructor boxing remains in scope.</member>
+    <member path="String.fromCharCode" status="implemented" static-length="1" evidence="tests/string-builders.js">Converts each argument to a 16-bit code unit in order. Preserves isolated surrogates and returns an empty string with no arguments.</member>
+    <member path="String.fromCodePoint" status="implemented" static-length="1" evidence="tests/string-builders.js">Accepts integral code points from zero through U+10FFFF, including isolated surrogates. Encodes supplementary points as surrogate pairs and throws RangeError for invalid numbers.</member>
+    <member path="String.concat" status="implemented" prototype-length="1" evidence="tests/string-builders.js">Converts the receiver and each supplied argument to strings in order, preserving UTF-16 code units. A nullish receiver or a Symbol throws TypeError.</member>
     <member path="String.at" status="partial" evidence="tests/string-methods.ts">Relative UTF-16 code-unit index including negative positions.</member>
     <member path="String.codePointAt" status="partial" evidence="tests/string-methods.ts">Decode the code point beginning at a UTF-16 index.</member>
     <member path="String.slice" status="partial" evidence="tests/string-methods.ts">Select a UTF-16 range with negative positions relative to the end.</member>
