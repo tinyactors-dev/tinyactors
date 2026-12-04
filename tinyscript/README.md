@@ -443,7 +443,7 @@ the plan, so update both in one commit):
 
 | Packet | Status | What |
 |---|---|---|
-| p0-land | todo | Tinyscript lands on main under the repository's rules |
+| p0-land | todo | Tinyscript follows the repository's rules on its branch |
 | p0-plan | done (c1f3d9b2) | The plan is part of the checked specification |
 | p0-census | todo | Each feature carries its measured tier and frequency |
 | p0-corpus-upstream | todo | The pinned projects become corpus programs |
@@ -453,10 +453,12 @@ the plan, so update both in one commit):
 | p0-test262 | todo | test262 in strict mode, per feature |
 | p0-bench | todo | One instruction gate over every workload |
 | p0-memory | todo | Bytes per session beside QuickJS |
+| p1-sessions-spike | todo | What a session needs, measured before the heap is frozen |
+| p1-split | todo | The compiler and interpreter in reviewable modules |
+| p1-heap-api | todo | A frozen internal heap and object interface |
 | p1-sessions | todo | Many sessions in one instance's memory |
 | p1-state | todo | A session is stored as its values |
 | p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
-| p1-split | todo | The compiler and interpreter in reviewable modules |
 | p1-errors | todo | An uncaught exception says what and where |
 | p1-runtime-compiler | todo | The compiler callable inside an invocation |
 | p2-bindings | todo | Destructuring, spread, rest and default values |
