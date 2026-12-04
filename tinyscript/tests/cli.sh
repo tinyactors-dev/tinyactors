@@ -79,6 +79,7 @@ test "$("$binary" run tests/numeric-radix.js)" = 0
 test "$("$binary" run tests/numeric-boxes.js)" = 0
 test "$("$binary" run tests/construct.js)" = 0
 test "$("$binary" run tests/new-target.js)" = 0
+test "$("$binary" run tests/classes.js)" = 0
 test "$("$binary" run tests/reflect-construct.js)" = 0
 test "$("$binary" run tests/reflect-properties.js)" = 0
 for statement in 'const invalid = new.target;' 'const invalid = () => new.target;'; do

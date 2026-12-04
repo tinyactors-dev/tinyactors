@@ -64,7 +64,7 @@
       <constraint>Conversions, accessors and proxy traps can execute arbitrary JavaScript. Evaluate references and arguments in ECMAScript order. Preserve managed roots across callbacks and recheck facts that a callback can invalidate.</constraint>
       <witness>A computed property key changes its target's prototype inside Symbol.toPrimitive. A setter reenters the caller before a compound assignment completes.</witness>
     </case>
-    <case name="construction-and-class-initialization" state="planned">
+    <case name="construction-and-class-initialization" state="partial">
       <constraint>Track new.target, lexical super, uninitialized this, private brands and the order of field initialization for base and derived classes.</constraint>
       <witness>A base constructor returns a replacement object. A derived field installs a private brand on that object. Observe field order and the result of reading this before super returns.</witness>
     </case>
@@ -214,7 +214,7 @@
     <feature name="Unicode identifiers" area="language" status="implemented" evidence="tests/unicode-identifiers.js">Unicode 17.0 ID_Start and ID_Continue govern literal and escaped names in JavaScript and TypeScript. ASCII dollar and underscore are admitted at the start. Binding lookup compares decoded spellings without normalization. Space_Separator, BOM and the four ECMAScript line terminators delimit names. Literal contents and diagnostics refer to the original source bytes.</feature>
     <feature name="iteration" area="language" evidence="tests/iterators.ts" status="partial">Built-in array, string, Set and Map iterators advance through for-of and collection constructors. User-defined Symbol.iterator hooks and IteratorClose remain open.</feature>
     <feature name="objects" area="language" status="partial">Ordinary objects can store string and symbol data properties, inherit from another ordinary object, and retain identity in collections. Prototypes are traversed without C recursion. Descriptors, accessors and intrinsic prototypes remain in scope.</feature>
-    <feature name="classes" area="language" status="planned">Class construction, inheritance and private fields after the object model.</feature>
+    <feature name="classes" area="language" status="partial" evidence="tests/classes.js">Base class declarations and expressions create distinct construct-only functions, including default constructors. Instance and static methods define writable nonenumerable properties under literal, computed and Symbol keys. Methods capture the immutable inner class name; declarations initialize their separate mutable outer binding in source order. Fields, private names, accessors and derived initialization remain open.</feature>
     <feature name="exceptions" area="language" evidence="tests/exceptions.ts" status="partial">Ordinary functions propagate thrown values across call frames and preserve object identity across catch and rethrow. Numeric generators can suspend while unwinding. Explicit resource disposal remains open.</feature>
     <feature name="async" area="language" status="planned">Host-driven resumption without an ambient job scheduler.</feature>
     <feature name="dynamic import" area="language" status="planned">Resolve against the embedder module loader using explicit version and resource policy.</feature>
@@ -1011,6 +1011,7 @@
     <signature name="tagged-to-tagged" arguments="i64" result="i64" extension="symbol"/>
     <signature name="three-values" arguments="i64 i64 i64" result="i64" extension="property"/>
     <signature name="record-field" arguments="i32 i32" result="i64" extension="object"/>
+    <signature name="install-method" arguments="i32 i64 i32 i32" result="i32" extension="object"/>
     <signature name="record-init" arguments="i32 i64 i64" result="i32" extension="object"/>
     <signature name="numeric-operation" arguments="i64 i64 i32" result="i64" extension="value"/>
     <signature name="shape-slot-write" arguments="i64 i32 i32 i64" result="i64" extension="object"/>
@@ -1236,6 +1237,7 @@
     <intrinsic id="202" name="require_constructor" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="203" name="construct_with_target" type="value-pair" extension="object"/>
     <intrinsic id="204" name="construct_native_frame" type="counted-frame" extension="object"/>
+    <intrinsic id="205" name="class_method" type="install-method" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

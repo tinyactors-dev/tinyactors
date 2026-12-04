@@ -383,3 +383,11 @@ ta_tinyscript_status ta_tinyscript_encode_utf8(ta_bytes units, ta_buffer *output
     output->length = result.length;
     return TA_TINYSCRIPT_OK;
 }
+
+bool ta_equals_ascii(ta_bytes utf16, ta_bytes ascii)
+{
+    if (utf16.length / 2 != ascii.length || (utf16.length & 1)) return false;
+    for (size_t i = 0; i < ascii.length; ++i)
+        if (utf16.data[2*i] != ascii.data[i] || utf16.data[2*i + 1] != 0) return false;
+    return true;
+}
