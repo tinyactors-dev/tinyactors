@@ -30950,8 +30950,6 @@ language/statements/for-of/array-expand-contract.js
 language/statements/for-of/array-expand.js
 language/statements/for-of/array-key-get-error.js
 language/statements/for-of/array.js
-language/statements/for-of/body-dstr-assign-error.js
-language/statements/for-of/body-put-error.js
 language/statements/for-of/break-from-catch.js
 language/statements/for-of/break-from-finally.js
 language/statements/for-of/break-from-try.js
@@ -31136,7 +31134,6 @@ language/statements/for-of/iterator-as-proxy.js
 language/statements/for-of/iterator-close-non-throw-get-method-is-null.js
 language/statements/for-of/iterator-close-via-break.js
 language/statements/for-of/iterator-close-via-continue.js
-language/statements/for-of/iterator-close-via-return.js
 language/statements/for-of/iterator-close-via-throw.js
 language/statements/for-of/iterator-next-reference.js
 language/statements/for-of/iterator-next-result-done-attr.js

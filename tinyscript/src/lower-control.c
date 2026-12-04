@@ -15,7 +15,8 @@ typedef struct {
     bool single; /* Close when one complete statement has been emitted. */
     bool closes; /* A for-of over a value that may follow the iteration protocol. */
     ta_iterator_slots record; /* Its iterator and next method, once cursor is -1. */
-    uint32_t cursor; /* i32 local: the built-in iterator; 0 before GetIterator, -1 after (TA_ITER_PROTOCOL). */
+    uint32_t cursor; /* i32 local: the built-in iterator; 0 before GetIterator, then -1, and -2 while the body runs (TA_ITER_PROTOCOL). */
+    bool guards; /* return and throw reach IteratorClose through cleanup (not in a generator). */
     uint32_t source; /* Its value, for GetIterator. */
 } ta_scope;
 
@@ -58,12 +59,18 @@ static bool ta_head_target(const ta_reader *reader, ta_body *body, ta_head_assig
  * or 0, left on the stack (TA_ITER_PROTOCOL). With 0 the loop's first step
  * ends, and the end runs GetIterator (ECMA-262 7.4.3): a built-in iterable
  * pays no test before its end. */
+static void ta_open_try(ta_body *body);
+
 static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     ta_function *fn = body->function;
     scope->source = ta_frame_local(fn, TA_DYNAMIC);
     scope->record = (ta_iterator_slots){ta_frame_local(fn, TA_DYNAMIC), ta_frame_local(fn, TA_DYNAMIC)};
-    if (scope->source == UINT32_MAX || scope->record.iterator == UINT32_MAX || scope->record.method == UINT32_MAX)
+    scope->guards = !fn->generator;
+    if (scope->guards) scope->cleanup = (ta_cleanup){.parent = body->cleanup, .value = ta_frame_local(fn, TA_DYNAMIC),
+                                                    .kind = ta_frame_local(fn, TA_BOOLEAN)};
+    if (scope->source == UINT32_MAX || scope->record.iterator == UINT32_MAX || scope->record.method == UINT32_MAX ||
+        (scope->guards && (scope->cleanup.value == UINT32_MAX || scope->cleanup.kind == UINT32_MAX)))
         return ta_error(reader, "for-of exceeds local limit");
     scope->closes = true;
     ta_writer *w = &body->writer;
@@ -109,14 +116,19 @@ static void ta_protocol_step(ta_body *body, const ta_scope *scope, ta_iterator_s
     ta_integer(w, UINT32_MAX); /* -1 */
     ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.iterator);
     ta_write_byte(w, TA_OP_END);
+    ta_integer(w, UINT32_MAX); /* -1: an error from next, done or value leaves the iterator open. */
+    ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.iterator);
     ta_dispatch_no_arguments(body, scope->record.iterator, scope->record.method);
     ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
     ta_read_protocol_property(body, cursor.method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
     ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
-    ta_index_instruction(w, TA_OP_BR_IF, 3); /* ended, loop, stop, after */
+    /* ended, loop, stop, then the try region's try_table, i64 block and block and the cleanup block, then after. */
+    ta_index_instruction(w, TA_OP_BR_IF, scope->guards ? 7 : 3);
     ta_read_protocol_property(body, cursor.method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
     ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
+    ta_integer(w, UINT32_MAX - 1); /* -2: the body runs */
+    ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.iterator);
     ta_write_byte(w, TA_OP_END);
 
 }
@@ -189,6 +201,14 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         if (!ta_open_protocol(reader, body, scope)) return false;
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
         ta_open_label(body, TA_OP_BLOCK); /* after IteratorClose */
+        if (scope->guards) {
+            /* return and throw from the body (or the head's binding) reach
+             * IteratorClose at the end of the cleanup block, as a finally. */
+            body->program->exception_tag = true;
+            scope->cleanup.label = body->labels + 1;
+            ta_open_label(body, TA_OP_BLOCK);
+            ta_open_try(body);
+        }
     } else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
     if (indexed) {
         ta_number_constant(&body->writer, 0);
@@ -854,6 +874,86 @@ static void ta_forward_completion(ta_body *body, const ta_cleanup *cleanup)
     ta_close_label(body);
 }
 
+/* The end of a native cleanup region (a finally, or a for-of's
+ * IteratorClose): the completion that entered it goes on, a throw rethrown,
+ * a return returned, a loop exit forwarded. */
+static bool ta_finish_native_cleanup(ta_reader *reader, ta_body *body, const ta_cleanup *cleanup)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
+    ta_integer(&body->writer, TA_TINYSCRIPT_THROW);
+    ta_write_byte(&body->writer, TA_OP_I32_EQ);
+    ta_open_label(body, TA_OP_IF);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->value);
+    ta_index_instruction(&body->writer, TA_OP_THROW, 0);
+    ta_close_label(body);
+    if (cleanup->returns) {
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
+        ta_integer(&body->writer, TA_TINYSCRIPT_RETURN);
+        ta_write_byte(&body->writer, TA_OP_I32_EQ);
+        ta_open_label(body, TA_OP_IF);
+        if (cleanup->return_slot) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->return_slot - 1);
+        if (!ta_ordinary_return(reader, body, body->function->result_type)) return false;
+        ta_close_label(body);
+    }
+    if (cleanup->breaks) ta_forward_loop_exit(body, cleanup, true);
+    if (cleanup->continues) ta_forward_loop_exit(body, cleanup, false);
+    return true;
+}
+
+/* Whether the body of a for-of that follows the protocol is running, so
+ * that leaving it closes the iterator: its cursor is -2. One register block. */
+static void ta_protocol_inside(ta_body *body, const ta_scope *scope)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->cursor);
+    ta_integer(&body->writer, UINT32_MAX - 1); /* -2 */
+    ta_write_byte(&body->writer, TA_OP_I32_EQ);
+}
+
+/* The end of a for-of that may follow the protocol (ECMA-262 14.7.5.7):
+ * IteratorClose when break, return, throw or an outer loop's exit leaves
+ * the body (7.4.11). The loop's end and its break leave the try region,
+ * close after a break, and branch past the cleanup block; return, throw
+ * and outer exits reach its end, close (a throw discards the errors of
+ * closing) and go on. A done iterator branched past all of this. */
+static bool ta_close_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
+{
+    ta_writer *w = &body->writer;
+    if (scope->guards) ta_close_label(body); /* try_table */
+    ta_protocol_inside(body, scope);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_close_iterator(reader, body, scope->record)) return false;
+    ta_write_byte(w, TA_OP_END);
+    if (scope->guards) {
+        ta_index_instruction(w, TA_OP_BR, 3); /* i64 block, block, cleanup, after */
+        ta_close_label(body); /* i64 block: a thrown value */
+        ta_index_instruction(w, TA_OP_LOCAL_SET, scope->cleanup.value);
+        ta_integer(w, TA_TINYSCRIPT_THROW);
+        ta_index_instruction(w, TA_OP_LOCAL_SET, scope->cleanup.kind);
+        ta_close_label(body); /* block */
+        ta_close_label(body); /* cleanup: return and outer exits arrive here */
+        body->cleanup = scope->cleanup.parent;
+        ta_protocol_inside(body, scope);
+        ta_open_label(body, TA_OP_IF);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, scope->cleanup.kind);
+        ta_integer(w, TA_TINYSCRIPT_THROW);
+        ta_write_byte(w, TA_OP_I32_EQ);
+        ta_open_label(body, TA_OP_IF);
+        ta_open_try(body);
+        if (!ta_close_iterator(reader, body, scope->record)) return false;
+        ta_enter_handler(body);
+        ta_write_byte(w, TA_OP_DROP);
+        ta_close_label(body);
+        ta_write_byte(w, TA_OP_ELSE);
+        if (!ta_close_iterator(reader, body, scope->record)) return false;
+        ta_close_label(body);
+        ta_close_label(body);
+        if (!ta_finish_native_cleanup(reader, body, &scope->cleanup)) return false;
+    }
+    ta_close_label(body); /* after */
+    scope->closes = false;
+    return true;
+}
+
 static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     body->binding_count = scope->binding_count;
@@ -887,25 +987,7 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         return ta_expect(reader, "finally") && ta_expect(reader, "{") && ta_scope_cells(reader, body);
     }
     if (scope->kind == TA_SCOPE_NATIVE_FINALLY) {
-        ta_cleanup *cleanup = &scope->cleanup;
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
-        ta_integer(&body->writer, TA_TINYSCRIPT_THROW);
-        ta_write_byte(&body->writer, TA_OP_I32_EQ);
-        ta_open_label(body, TA_OP_IF);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->value);
-        ta_index_instruction(&body->writer, TA_OP_THROW, 0);
-        ta_close_label(body);
-        if (cleanup->returns) {
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
-            ta_integer(&body->writer, TA_TINYSCRIPT_RETURN);
-            ta_write_byte(&body->writer, TA_OP_I32_EQ);
-            ta_open_label(body, TA_OP_IF);
-            if (cleanup->return_slot) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->return_slot - 1);
-            if (!ta_ordinary_return(reader, body, body->function->result_type)) return false;
-            ta_close_label(body);
-        }
-        if (cleanup->breaks) ta_forward_loop_exit(body, cleanup, true);
-        if (cleanup->continues) ta_forward_loop_exit(body, cleanup, false);
+        if (!ta_finish_native_cleanup(reader, body, &scope->cleanup)) return false;
         scope->returns = scope->returns || scope->first_returns;
         scope->kind = TA_SCOPE_FUNCTION;
         return true;
@@ -971,17 +1053,7 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         body->loop = scope->loop.parent;
     }
     ta_close_label(body);
-    if (scope->closes) {
-        /* break left a protocol iterator that is not done (ECMA-262 14.7.5.7, 7.4.11). */
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->cursor);
-        ta_integer(&body->writer, UINT32_MAX); /* -1 */
-        ta_write_byte(&body->writer, TA_OP_I32_EQ);
-        ta_empty_block(&body->writer, TA_OP_IF);
-        if (!ta_close_iterator(reader, body, scope->record)) return false;
-        ta_write_byte(&body->writer, TA_OP_END);
-        ta_close_label(body);
-        scope->closes = false;
-    }
+    if (scope->closes && !ta_close_protocol(reader, body, scope)) return false;
     scope->returns = scope->returns && (scope->kind == TA_SCOPE_BLOCK ||
                                        (scope->kind == TA_SCOPE_ELSE && scope->first_returns));
     scope->kind = TA_SCOPE_FUNCTION;
@@ -1037,7 +1109,8 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
             if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
             complete = false;
             scopes[depth] = scope;
-            if (scope.kind == TA_SCOPE_TRY || (scope.kind == TA_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)))
+            if (scope.kind == TA_SCOPE_TRY || (scope.kind == TA_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)) ||
+                (scope.closes && scope.guards))
                 body->cleanup = &scopes[depth].cleanup;
             if (scope.kind == TA_SCOPE_SWITCH) body->loop = &scopes[depth].loop;
             if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_DO || scope.kind == TA_SCOPE_FOR) {
