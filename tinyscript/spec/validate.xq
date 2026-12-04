@@ -1,5 +1,6 @@
 let $root := /tinyscript
 let $instructions := $root/instructions/instruction
+let $signatures := $root/wasm-signatures/signature
 let $intrinsics := $root/wasm-intrinsics/intrinsic
 let $methods := $root/host-protocol/method/@name
 let $features := $root/features/feature
@@ -20,6 +21,14 @@ return
     then error((), 'Invalid intrinsic identifier')
   else if (count($intrinsics) != count(distinct-values($intrinsics/@name)))
     then error((), 'Duplicate intrinsic')
+  else if (count($signatures) != count(distinct-values($signatures/@name)) or
+           exists($intrinsics[not(@type = $signatures/@name)]))
+    then error((), 'Invalid intrinsic signature')
+  else if (exists($signatures[count(tokenize(@arguments, ' ')) > 2 or not(@result = ('i32', 'f64', 'void'))]))
+    then error((), 'Unsupported intrinsic signature shape')
+  else if (exists($intrinsics[not(@extension)][preceding-sibling::intrinsic[@extension]]) or
+           exists($signatures[not(@extension)][preceding-sibling::signature[@extension]]))
+    then error((), 'Extension imports must follow the base imports')
   else if (count($methods) != count(distinct-values($methods)) or exists($methods[not(matches(., '^[a-z]+[.][a-z]+$'))]))
     then error((), 'Invalid host method name')
   else if (exists($intrinsics[@method and not(@method = $methods)]))

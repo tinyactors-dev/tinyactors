@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "tinyscript.h"
 #include "wire.h"
+#include "bigint.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -243,7 +244,17 @@ static int output_effect(ta_wire_value value)
 {
     if (value.kind == TA_WIRE_NUMBER)
         return printf("%.17g\n", value.number) >= 0;
-    return value.kind == TA_WIRE_BYTES && print_text(value.bytes) && putchar('\n') != EOF;
+    if (value.kind == TA_WIRE_BYTES) return print_text(value.bytes) && putchar('\n') != EOF;
+    if (value.kind != TA_WIRE_BIGINT_POSITIVE && value.kind != TA_WIRE_BIGINT_NEGATIVE) return 0;
+    _Alignas(ta_bigint) uint8_t storage[sizeof(ta_bigint) + TA_BIGINT_BYTES + sizeof(uint32_t)];
+    ta_arena arena = {storage, sizeof storage, 0};
+    ta_bigint_encoding encoding = value.kind == TA_WIRE_BIGINT_NEGATIVE ?
+        TA_BIGINT_CBOR_NEGATIVE : TA_BIGINT_MAGNITUDE;
+    ta_bigint *integer = ta_bigint_decode(&arena, value.bytes, encoding);
+    uint8_t digits[TA_BIGINT_BYTES * 3 + 1]; /* A byte contributes at most three decimal digits. */
+    ta_buffer output = {digits, sizeof digits, 0};
+    return integer != NULL && ta_bigint_decimal(integer, &output) &&
+        print_text((ta_bytes){output.data, output.length}) && putchar('\n') != EOF;
 }
 
 static int effect_value(ta_bytes method, double *number)

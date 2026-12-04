@@ -9,17 +9,88 @@
     <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. The planned object protocol must implement iterator lookup, iterator closing on early exit, and generator next, throw, and return completions through finally blocks. Suspension is represented separately from a host effect reply.</section>
     <section title="Effects">The core has no ambient filesystem, clock, output or random source. Effects use a capability message boundary. The runtime parks an invocation on a request and resumes it on a validated reply carrying the same invocation-local request number. Generators suspend through a separate execution mechanism.</section>
     <section title="Standard runtime">Use ECMA-262 algorithms and published implementations as references for arithmetic and object behavior. Keep the low-level WASM artifact format separate from the JavaScript realm and object model. A standard built-in may require scheduling, locale data, or entropy. The embedder supplies those policies or inputs through an explicit boundary.</section>
-    <section title="BigInt representation">Use the vendored QuickJS-ng limb arithmetic as an implementation reference. Its BigInt representation uses normalized little-endian 32-bit two's-complement limbs. Tinyscript can specialize values proven to fit a machine word, with overflow promoting to the arena representation. Capture the BigInt and Number coercion rules before optimizing mixed comparisons. Keep the image and wire encodings independent of machine word size.</section>
+    <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
     <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
     <section title="Target">The runtime target includes JavaScript standard built-in functions and classes, including BigInt, and SCXML interoperability. The first executable profile is scalar and command-line oriented. Planned status is work in scope. Excluded status denotes a source feature outside the chosen profile.</section>
     <section title="Performance">Measure cold compile, prepare and steady-state invocation separately. Compare the same program and result against QuickJS. Prefer shared code, known bindings, typed locals and eliminating host crossings over instruction tuning.</section>
   </design>
+  <architecture-cases>
+    <case name="closures-and-bindings" state="planned">
+      <constraint>Capture binding cells, preserve lexical identity and temporal dead zones, and share immutable code across invocations.</constraint>
+      <witness>A closure observes later writes and a for-let loop creates distinct per-iteration bindings.</witness>
+    </case>
+    <case name="modules-and-dynamic-code" state="partial">
+      <constraint>Module linking, live export cells, top-level await, strict eval and new Function have distinct environment and initialization rules. Hold compiled code by image version.</constraint>
+      <witness>Cycle two imports through uninitialized exports, then compile a dynamic function while an earlier module version remains live.</witness>
+    </case>
+    <case name="exception-and-cleanup-unwind" state="planned">
+      <constraint>Carry pending normal, return, throw, break and continue completions through finally and resource disposal. Completion replacement is observable.</constraint>
+      <witness>Return through a finally block that throws, while a using declaration disposes its resource.</witness>
+    </case>
+    <case name="generators-and-coroutines" state="partial">
+      <constraint>Store suspended frames, live managed roots and pending completion records outside the native C stack. Preserve the continuation and the originating image.</constraint>
+      <witness>Suspend inside a finally block, resume a sibling coroutine, then return or throw into a delegated generator with yield*.</witness>
+    </case>
+    <case name="async-and-jobs" state="planned">
+      <constraint>Model thenable assimilation, promise reaction jobs, async iteration and rejection hooks under an explicit scheduler.</constraint>
+      <witness>Replay two promises that settle in opposite orders, including thenable reentry and IteratorClose for an async source.</witness>
+    </case>
+    <case name="objects-and-metaobject-protocol" state="planned">
+      <constraint>Implement own keys, descriptors, prototypes, accessors, Proxy invariants, receiver binding, class brands and private slots over a shared object representation.</constraint>
+      <witness>An inherited getter observes the receiver while Reflect, a proxy trap and a private field each enforce their own rules.</witness>
+    </case>
+    <case name="identity-and-collections" state="planned">
+      <constraint>Preserve Symbol identity, well-known protocol keys and SameValueZero without conflating them with string equality or allocation addresses.</constraint>
+      <witness>Mutate Map and Set during iteration and distinguish two Symbols with the same description from a registry Symbol.</witness>
+    </case>
+    <case name="managed-heap-and-weak-reachability" state="partial">
+      <constraint>Trace frames, suspended continuations, images, embedder handles and ephemerons. Govern WeakRef and finalization observations through explicit job and collection scheduling.</constraint>
+      <witness>A WeakMap value makes another key reachable. A suspended generator retains one key and releases it on completion.</witness>
+    </case>
+    <case name="number-and-bigint" state="partial">
+      <constraint>Keep ECMAScript coercion, NaN and signed zero semantics while separating exact BigInt payloads and numeric representation proofs.</constraint>
+      <witness>Multiply beyond 64 bits, round-trip a negative CBOR BigInt, and run mixed comparisons around 2**53 without integer loss.</witness>
+    </case>
+    <case name="strings-regex-and-unicode" state="partial">
+      <constraint>Preserve UTF-16 code units, lone surrogates, Unicode sets and normalization. Compile regular fragments to automata and budget stateful matching for features such as captures and backreferences.</constraint>
+      <witness>Compare a surrogate-pair string with code-point iteration, then exercise lastIndex and a quantified backreference.</witness>
+    </case>
+    <case name="binary-memory-and-sharing" state="planned">
+      <constraint>Preserve shared buffer identity, view offsets, detachment, resize and atomic ordering across Wasm and JS. Keep interleavings controllable by the embedder.</constraint>
+      <witness>Resize a backing buffer with two live views, then suspend an Atomics waiter while a second agent wakes it.</witness>
+    </case>
+    <case name="realm-and-host-policies" state="partial">
+      <constraint>Track realm-specific constructors and prototypes. Inject time, randomness, time-zone and locale data through explicit policies and record effect sequences.</constraint>
+      <witness>Replay Date, Temporal and Intl across a daylight-saving boundary and a locale-data upgrade.</witness>
+    </case>
+    <case name="image-deployment-and-inspection" state="partial">
+      <constraint>Keep immutable code separate from mutable state, track image versions through suspended work, and use stable handle and source identities for inspection and migration.</constraint>
+      <witness>Prepare a new image while an old coroutine is suspended, inspect both, and apply an explicit compatibility check before moving its state.</witness>
+    </case>
+    <case name="scxml-datamodel-boundaries" state="planned">
+      <constraint>Model datamodel environments, event values, initialization order, action failures and location writes at the SCXML adapter. Treat specialization facts as proved or guarded properties.</constraint>
+      <witness>Evaluate a guard, assignment and script against the same event, recording type errors and effects in SCXML order.</witness>
+    </case>
+    <case name="wasm-execution-and-budgets" state="partial">
+      <constraint>Use standard instructions and validation rules. Budget memory, stack, execution and bulk work. Keep browser engines able to validate and run emitted modules through versioned imports.</constraint>
+      <witness>Compare independently executed artifacts including block results, traps, i64 and floating conversion cases, and pause across an indirect call.</witness>
+    </case>
+  </architecture-cases>
+  <wasm-coverage>
+    <family name="Numeric values and conversions" state="partial">Number arithmetic and comparisons plus i32 arithmetic, comparisons, bit operations and trapping division are implemented. i64 and f32 values, conversions and the remaining floating-point operators are in scope.</family>
+    <family name="Structured control and calls" state="partial">Blocks, loops, if/else, branch, return and direct calls are implemented. Branch tables, general block signatures, indirect calls and tail calls are in scope.</family>
+    <family name="Memory, globals and tables" state="partial">Data initialization and bounded read-only loads are implemented. Stores, globals, table initialization, memory growth, bulk operations and multi-resource modules are in scope.</family>
+    <family name="Reference and managed values" state="planned">Reference types, typed function references and the choice between WASM GC types and an explicit heap are future lowering decisions. A JS value must retain identity across suspension and inspection.</family>
+    <family name="Concurrency and stack suspension" state="planned">Track atomic memory operations and stack-suspension support. The portable baseline carries continuations explicitly so it can also target hosts that lack stack switching.</family>
+    <family name="SIMD and optional accelerators" state="planned">Use standard vector operations for suitable workloads while retaining an equivalent scalar path on hosts without SIMD.</family>
+  </wasm-coverage>
   <sources>
     <source name="MDN JavaScript built-ins" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects" />
     <source name="MDN JavaScript statements" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements" />
     <source name="MDN JavaScript operators" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators" />
     <source name="ECMAScript Language Specification" href="https://tc39.es/ecma262/"/>
+    <source name="WebAssembly Core Specification" href="https://webassembly.github.io/spec/core/"/>
     <source name="CBOR, RFC 8949" href="https://www.rfc-editor.org/rfc/rfc8949"/>
     <source name="TypeScript Handbook" href="https://www.typescriptlang.org/docs/handbook/intro.html"/>
     <source name="TypeScript erasableSyntaxOnly" href="https://www.typescriptlang.org/tsconfig/erasableSyntaxOnly.html"/>
@@ -35,7 +106,7 @@
     <feature name="AsyncGeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncIterator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Atomics" area="built-in" status="planned">Build on shared memory with explicit scheduling and replay of interleavings. Blocking and wake ordering need a host scheduling contract.</feature>
-    <feature name="BigInt" area="built-in" status="planned">Support arbitrary-precision signed integers, literal and constructor forms, coercion and standard BigInt operators, and BigInt typed arrays. Keep BigInt exact at the WASM and message boundaries.</feature>
+    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, unary minus and comparisons are implemented. Console output preserves exact values. Constructors, division, shifts, bitwise operations, exponentiation, mixed comparisons and managed export values are in scope.</feature>
     <feature name="BigInt64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="BigUint64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Boolean" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -93,15 +164,15 @@
     <feature name="decodeURIComponent" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="encodeURI" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="encodeURIComponent" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="escape" area="built-in" status="excluded">Legacy Annex B API.</feature>
-    <feature name="eval" area="built-in" status="excluded">Dynamic scope injection prevents reliable binding resolution.</feature>
+    <feature name="escape" area="built-in" status="planned">The legacy function remains in scope as a standard-library task.</feature>
+    <feature name="eval" area="built-in" status="planned">Strict direct eval needs lexical access and early-error validation. Indirect eval runs in its realm environment. Dynamic source compilation has explicit policy and resource budgets.</feature>
     <feature name="globalThis" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="isFinite" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="isNaN" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="parseFloat" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="parseInt" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="undefined" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="unescape" area="built-in" status="excluded">Legacy Annex B API.</feature>
+    <feature name="unescape" area="built-in" status="planned">The legacy function remains in scope as a standard-library task.</feature>
     <feature name="function" area="language" status="partial">Named scalar functions, typed numeric parameters, local bindings and direct calls.</feature>
     <feature name="module" area="language" status="partial">Named function exports and explicit relative named imports. A host may supply sources up front or resolve each missing source on demand.</feature>
     <feature name="let and const" area="language" status="partial">Function-local numeric and boolean bindings; initialization precedes use.</feature>
@@ -115,10 +186,10 @@
     <feature name="classes" area="language" status="planned">Class construction, inheritance and private fields after the object model.</feature>
     <feature name="exceptions" area="language" status="planned">Throw, catch, finally and completion propagation.</feature>
     <feature name="async" area="language" status="planned">Host-driven resumption without an ambient job scheduler.</feature>
-    <feature name="dynamic import" area="language" status="excluded">Image dependencies are resolved before deployment.</feature>
+    <feature name="dynamic import" area="language" status="planned">Resolve against the embedder module loader using explicit version and resource policy.</feature>
     <feature name="with" area="language" status="excluded">Lexical binding remains statically resolvable.</feature>
     <feature name="JSX" area="language" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
-    <feature name="regular-expression backreferences" area="language" status="excluded">Outside the automata profile.</feature>
+    <feature name="regular-expression backreferences" area="language" status="planned">Compile a matching path with capture state and an explicit work budget. Finite automata still handle regular fragments.</feature>
     <feature name="SCXML datamodel" area="language" status="planned">Separate adapter for a chart environment. This standalone profile does not claim W3C conformance.</feature>
     <feature name="Empty" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Expression_statement" area="statements" status="planned">Outside the first executable profile.</feature>
@@ -214,8 +285,8 @@
     <feature name="delete" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="function" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="function*" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="import" area="operators" status="excluded">Outside the first executable profile.</feature>
-    <feature name="import.meta" area="operators" status="excluded">Outside the first executable profile.</feature>
+    <feature name="import" area="operators" status="planned">Dynamic import uses the explicit module loading policy.</feature>
+    <feature name="import.meta" area="operators" status="planned">Expose stable metadata from the embedding module loader.</feature>
     <feature name="in" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="instanceof" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="new" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -227,7 +298,7 @@
     <feature name="void" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Generator objects and unwind semantics are planned.</feature>
     <feature name="yield*" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Scalar annotations" area="TypeScript" status="implemented">Optional number and boolean annotations on named function parameters, return types, and initialized local bindings. A void return annotation marks a procedure. The compiler checks the supported representations and emits no annotation data in the WASM body.</feature>
+    <feature name="Scalar annotations" area="TypeScript" status="implemented">Optional number, bigint and boolean annotations on named function parameters, return types, and initialized local bindings. A void return annotation marks a procedure. The compiler checks the supported representations and emits no annotation data in the WASM body.</feature>
     <feature name="Command-line argument annotation" area="TypeScript" status="implemented">The single string[] parameter on exported main uses the CLI input boundary. This syntax supports that parameter convention alone.</feature>
     <feature name="Relative TypeScript imports" area="TypeScript" status="implemented">Explicit named value imports with a literal .ts specifier relative to the importing source. Source discovery uses the same module graph as JavaScript.</feature>
     <feature name="Type aliases and interfaces" area="TypeScript" status="planned">A future structural facts layer can erase these declarations after resolving and validating them.</feature>
@@ -244,6 +315,7 @@
   <modules>
     <module path="../tinyparse/grammars/std/javascript/grammar.scm" layer="tool">Shared JavaScript lexical and syntactic grammar.</module>
     <module path="../tinyparse/grammars/std/typescript/grammar.scm" layer="tool">Shared TypeScript extension to the JavaScript grammar.</module>
+    <module path="grammar/typescript.scm" layer="tool">TypeScript grammar overlay keeping non-null assertions distinct from inequality operators.</module>
     <module path="tools/generate-parser.c" layer="tool">Build-only driver for native C parser generation.</module>
     <module path="spec/tinyscript.xml" layer="tool">Source catalogue, API inventory and instruction numbers.</module>
     <module path="spec/tinyscript.xsd" layer="tool">SXML schema for the catalogue.</module>
@@ -255,6 +327,8 @@
     <module path="src/regex.c" layer="compiler">Compile anchored ASCII regular expressions to DFA tables.</module>
     <module path="src/emit.c" layer="compiler">Standard binary sections, LEB128 and optional debug names.</module>
     <module path="src/wasm.c" layer="runtime">Decoder, structural validation, disassembly and interpreter.</module>
+    <module path="src/bigint.c" layer="runtime">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
+    <module path="src/bigint.h" layer="runtime">Private immutable BigInt contracts shared by the compiler and interpreter.</module>
     <module path="src/wire.c" layer="runtime">Bounded CBOR encoding and decoding for the host message protocol.</module>
     <module path="src/wire.h" layer="runtime">Internal typed records for the host message codec.</module>
     <module path="src/common.c" layer="runtime">Supplied memory and byte handling.</module>
@@ -284,11 +358,20 @@
     <rule>Request identifiers are positive unsigned 64-bit integers scoped to an invocation. Transport must retain that invocation identity. Replies with the wrong version, identifier, payload, or trailing data leave the request pending.</rule>
     <rule>The caller owns the transport and authorizes methods. The core exposes a byte view while parked and never calls the clock, entropy source, output sink, or a transport.</rule>
     <rule>One protocol operation per external service action. Value types belong in payloads. VM instructions and portable image imports are private adapter details.</rule>
-    <rule>BigInt is reserved for the managed-value profile. A future codec can use CBOR tags 2 and 3 to preserve exact magnitude and distinguish BigInt from Number. These tags are not accepted by the current effect codec.</rule>
-    <method name="console.write" arguments="[number-or-bytes]" result="null">Write one numeric value or byte string formed inside the invocation. Numeric output, text output and an argument join use the same host method.</method>
+    <rule>BigInt output uses CBOR tags 2 and 3 even when the magnitude fits an ordinary CBOR integer. Magnitudes are minimal unsigned big-endian bytes. Tag 3 represents minus one minus the magnitude. No current host method returns BigInt.</rule>
+    <method name="console.write" arguments="[number-bigint-or-bytes]" result="null">Write one Number, BigInt, or byte string formed inside the invocation. Numeric output, text output and an argument join use the same host method.</method>
     <method name="clock.now" arguments="[]" result="number">Return an integral epoch timestamp in milliseconds within the Date range.</method>
     <method name="random.next" arguments="[]" result="number">Return a value in the interval [0, 1).</method>
   </host-protocol>
+  <wasm-signatures>
+    <signature name="number-to-void" arguments="f64" result="void"/>
+    <signature name="bytes-to-void" arguments="i32 i32" result="void"/>
+    <signature name="void-to-number" arguments="" result="f64"/>
+    <signature name="number-to-number" arguments="f64" result="f64"/>
+    <signature name="pair-to-i32" arguments="i32 i32" result="i32" extension="bigint"/>
+    <signature name="i32-to-i32" arguments="i32" result="i32" extension="bigint"/>
+    <signature name="i32-to-void" arguments="i32" result="void" extension="bigint"/>
+  </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
     <intrinsic id="1" name="log_text" method="console.write" type="bytes-to-void"/>
@@ -296,6 +379,13 @@
     <intrinsic id="3" name="clock_now" method="clock.now" type="void-to-number"/>
     <intrinsic id="4" name="random_next" method="random.next" type="void-to-number"/>
     <intrinsic id="5" name="yield_number" type="number-to-number"/>
+    <intrinsic id="6" name="bigint_literal" type="pair-to-i32" extension="bigint"/>
+    <intrinsic id="7" name="bigint_add" type="pair-to-i32" extension="bigint"/>
+    <intrinsic id="8" name="bigint_subtract" type="pair-to-i32" extension="bigint"/>
+    <intrinsic id="9" name="bigint_multiply" type="pair-to-i32" extension="bigint"/>
+    <intrinsic id="10" name="bigint_negate" type="i32-to-i32" extension="bigint"/>
+    <intrinsic id="11" name="bigint_compare" type="pair-to-i32" extension="bigint"/>
+    <intrinsic id="12" name="bigint_log" method="console.write" type="i32-to-void" extension="bigint"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
@@ -316,6 +406,12 @@
     <instruction code="65" name="i32.const" operand="signed" />
     <instruction code="68" name="f64.const" operand="double" />
     <instruction code="69" name="i32.eqz" operand="none" />
+    <instruction code="70" name="i32.eq" operand="none"/>
+    <instruction code="71" name="i32.ne" operand="none"/>
+    <instruction code="72" name="i32.lt_s" operand="none"/>
+    <instruction code="74" name="i32.gt_s" operand="none"/>
+    <instruction code="76" name="i32.le_s" operand="none"/>
+    <instruction code="78" name="i32.ge_s" operand="none"/>
     <instruction code="79" name="i32.ge_u" operand="none"/>
     <instruction code="97" name="f64.eq" operand="none" />
     <instruction code="98" name="f64.ne" operand="none" />
@@ -323,8 +419,24 @@
     <instruction code="100" name="f64.gt" operand="none" />
     <instruction code="101" name="f64.le" operand="none" />
     <instruction code="102" name="f64.ge" operand="none" />
+    <instruction code="103" name="i32.clz" operand="none"/>
+    <instruction code="104" name="i32.ctz" operand="none"/>
+    <instruction code="105" name="i32.popcnt" operand="none"/>
     <instruction code="106" name="i32.add" operand="none"/>
+    <instruction code="107" name="i32.sub" operand="none"/>
     <instruction code="108" name="i32.mul" operand="none"/>
+    <instruction code="109" name="i32.div_s" operand="none"/>
+    <instruction code="110" name="i32.div_u" operand="none"/>
+    <instruction code="111" name="i32.rem_s" operand="none"/>
+    <instruction code="112" name="i32.rem_u" operand="none"/>
+    <instruction code="113" name="i32.and" operand="none"/>
+    <instruction code="114" name="i32.or" operand="none"/>
+    <instruction code="115" name="i32.xor" operand="none"/>
+    <instruction code="116" name="i32.shl" operand="none"/>
+    <instruction code="117" name="i32.shr_s" operand="none"/>
+    <instruction code="118" name="i32.shr_u" operand="none"/>
+    <instruction code="119" name="i32.rotl" operand="none"/>
+    <instruction code="120" name="i32.rotr" operand="none"/>
     <instruction code="154" name="f64.neg" operand="none" />
     <instruction code="160" name="f64.add" operand="none" />
     <instruction code="161" name="f64.sub" operand="none" />

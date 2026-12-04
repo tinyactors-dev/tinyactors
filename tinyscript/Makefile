@@ -33,8 +33,8 @@ build/javascript-parser.c: $(JAVASCRIPT_GRAMMAR) build/generate-parser
 	./build/generate-parser $(JAVASCRIPT_GRAMMAR) > $@.tmp
 	mv $@.tmp $@
 
-build/typescript-parser.c: $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) build/generate-parser
-	./build/generate-parser $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) > $@.tmp
+build/typescript-parser.c: $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) grammar/typescript.scm build/generate-parser
+	./build/generate-parser $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) grammar/typescript.scm > $@.tmp
 	mv $@.tmp $@
 
 build/%-parser.o: build/%-parser.c

@@ -50,6 +50,20 @@ positive ASCII classes, selected escapes, simple quantifiers, and an
 optional outer noncapturing alternation. Captures, flags, and general
 `RegExp` objects are planned.
 
+`examples/bigint` multiplies integers beyond 64 bits, compares signed
+values, and logs decimal results. BigInt literals and local values stay
+exact through WASM execution and use CBOR tags 2 and 3 in `console.write`.
+The preview supports up to 8,192 bits of magnitude and keeps objects in
+the invocation workspace through completion. Its public invocation
+parameters and results still use the scalar interface. BigInt-enabled
+images add private imports and export their literal memory so another
+WASM host can supply equivalent operations.
+
+The runner also accepts standalone WASM modules using a supported
+instruction family, including modules without Tinyscript imports. The
+spec records coverage by instruction family and lists scenarios that
+exercise the design constraints for the remaining runtime.
+
 ## Implementation and scope
 
 [The checked specification](spec/tinyscript.xml) inventories the source tree,
