@@ -571,10 +571,12 @@
     </ol>
   </xsl:template>
 
-  <!-- The newest post, in one line across the page: its date, a toggle
-       between the date as a person says it and the date itself
-       (<ta-when>, components/when.mjs; without scripts, the date itself),
-       then one link of its picture and the headline. The picture is the
+  <!-- The newest post, in one line across the page: one link of its
+       picture and the headline, which the whole row is (the link's
+       overlay covers it), then its date at the right, a toggle between
+       the date as a person says it and the date itself (<ta-when>,
+       components/when.mjs; without scripts, the date itself), above the
+       overlay so a click on it toggles and does not follow the link. The picture is the
        post's share image as a small card with the author's portrait on
        its corner, or the portrait alone for a post without one; neither
        has an alt, since the headline is beside them. -->
@@ -586,12 +588,6 @@
     <xsl:variable name="date" select="string($post/s:hero/s:published)"/>
     <aside class="latest" aria-label="{normalize-space($post/s:hero/s:headline)}">
       <div class="wrap latest__row">
-        <ta-when class="latest__when">
-          <button type="button" aria-pressed="true" disabled="">
-            <span class="latest__relative"/>
-            <time class="latest__date" datetime="{$date}">{$date}</time>
-          </button>
-        </ta-when>
         <a class="latest__link" href="{$post/@path}">
           <xsl:choose>
             <xsl:when test="$post/s:share">
@@ -605,8 +601,13 @@
             </xsl:otherwise>
           </xsl:choose>
           <span class="latest__title"><xsl:apply-templates select="$post/s:hero/s:headline/node()"/></span>
-          <span class="latest__arrow" aria-hidden="true">→</span>
         </a>
+        <ta-when class="latest__when">
+          <button type="button" aria-pressed="true" disabled="">
+            <span class="latest__relative"/>
+            <time class="latest__date" datetime="{$date}">{$date}</time>
+          </button>
+        </ta-when>
       </div>
     </aside>
   </xsl:template>
