@@ -140,6 +140,7 @@ struct ta_tinyscript_module {
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
     uint32_t array_visitor;
+    uint8_t array_visitor_version; /* 1: five parameters; 2: the wide form's six. */
     ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
     bool explicit_abi;

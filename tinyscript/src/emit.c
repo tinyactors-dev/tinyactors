@@ -249,7 +249,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_section(&module, 0, &body);
     if (image->array_visitor) {
         ta_name(&body, ta_text("tinyscript.array-visitor"));
-        ta_write_byte(&body, 1);
+        ta_write_byte(&body, image->wide_visitor ? 2 : 1);
         ta_write_unsigned(&body, image->import_count + image->array_visitor - 1);
         ta_section(&module, 0, &body);
     }
