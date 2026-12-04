@@ -1,0 +1,1498 @@
+/* The regular expression compiler (ECMA-262, 22.2.1 and Annex B.1.2): a pattern to bytecode for the VM
+ * in regexp-vm.c. A first pass counts the capturing groups and collects their names; the second emits
+ * code in one loop over the pattern, with the open groups on an explicit stack in scratch memory. */
+#include "regexp.h"
+
+enum { TA_REGEXP_LIMIT_GROUPS = 65535, TA_REGEXP_LIMIT_REGISTERS = 60000 };
+
+static const char ta_flag_letters[TA_REGEXP_FLAG_COUNT] = {'d', 'g', 'i', 'm', 's', 'u', 'v', 'y'};
+
+bool ta_regexp_parse_flags(ta_bytes units, uint32_t *flags)
+{
+    uint32_t set = 0;
+    for (size_t index = 0; index + 1 < units.length; index += 2) {
+        uint32_t unit = ta_regexp_u16(units.data + index), bit = 0;
+        for (uint32_t letter = 0; letter < TA_REGEXP_FLAG_COUNT; ++letter)
+            if (unit == (uint32_t)ta_flag_letters[letter]) bit = 1u << letter;
+        if (!bit || (set & bit)) return false;
+        set |= bit;
+    }
+    if ((set & TA_REGEXP_UNICODE) && (set & TA_REGEXP_UNICODE_SETS)) return false;
+    *flags = set;
+    return true;
+}
+
+size_t ta_regexp_flags_text(uint32_t flags, char text[TA_REGEXP_FLAG_COUNT])
+{
+    size_t length = 0;
+    for (uint32_t letter = 0; letter < TA_REGEXP_FLAG_COUNT; ++letter)
+        if (flags & (1u << letter)) text[length++] = ta_flag_letters[letter];
+    return length;
+}
+
+bool ta_regexp_line_terminator(uint32_t point)
+{
+    return point == '\n' || point == '\r' || point == 0x2028 || point == 0x2029;
+}
+
+bool ta_regexp_word_character(uint32_t point, bool unicode_fold)
+{
+    if ((point >= 'a' && point <= 'z') || (point >= 'A' && point <= 'Z') || (point >= '0' && point <= '9') ||
+        point == '_') return true;
+    return unicode_fold && (point == 0x017F || point == 0x212A);
+}
+
+uint32_t ta_regexp_canonicalize(uint32_t point, bool unicode)
+{
+    if (point < 128) return unicode ? (point >= 'A' && point <= 'Z' ? point + 32 : point) :
+        (point >= 'a' && point <= 'z' ? point - 32 : point);
+    if (unicode) return ta_unicode_simple_case(ta_unicode_simple_case(point, true), false);
+    if (point > 0xFFFF || ta_unicode_special_upper(point)) return point;
+    uint32_t upper = ta_unicode_simple_case(point, true);
+    return upper < 128 || upper > 0xFFFF ? point : upper;
+}
+
+/* ---- Range sets: sorted, disjoint, inclusive pairs of u32 in scratch memory. ---- */
+
+typedef struct { uint32_t first, last; } ta_range;
+
+typedef struct {
+    ta_buffer *scratch;
+    size_t start;   /* Byte offset of the first range. */
+    size_t count;
+} ta_range_set;
+
+static ta_range *ta_pattern_ranges(const ta_range_set *set)
+{
+    return (ta_range *)(void *)(set->scratch->data + set->start);
+}
+
+/* Ranges are appended only to the set on top of the scratch stack. */
+static bool ta_pattern_range_add(ta_range_set *set, uint32_t first, uint32_t last)
+{
+    ta_buffer *scratch = set->scratch;
+    if (scratch->length != set->start + set->count * sizeof(ta_range) ||
+        scratch->capacity - scratch->length < sizeof(ta_range)) return false;
+    ta_range range = {first, last};
+    ta_copy(scratch->data + scratch->length, &range, sizeof range);
+    scratch->length += sizeof range;
+    ++set->count;
+    return true;
+}
+
+static bool ta_pattern_range_less(ta_range left, ta_range right)
+{
+    return left.first < right.first || (left.first == right.first && left.last < right.last);
+}
+
+static void ta_pattern_range_sift(ta_range *ranges, size_t root, size_t end)
+{
+    for (;;) {
+        size_t child = 2 * root + 1;
+        if (child >= end) return;
+        if (child + 1 < end && ta_pattern_range_less(ranges[child], ranges[child + 1])) ++child;
+        if (!ta_pattern_range_less(ranges[root], ranges[child])) return;
+        ta_range swap = ranges[root];
+        ranges[root] = ranges[child];
+        ranges[child] = swap;
+        root = child;
+    }
+}
+
+/* Heap sort, then merge overlapping and adjacent ranges. */
+static void ta_pattern_range_normalize(ta_range_set *set)
+{
+    ta_range *ranges = ta_pattern_ranges(set);
+    size_t count = set->count;
+    for (size_t root = count / 2; root > 0; --root) ta_pattern_range_sift(ranges, root - 1, count);
+    for (size_t end = count; end > 1; --end) {
+        ta_range swap = ranges[0];
+        ranges[0] = ranges[end - 1];
+        ranges[end - 1] = swap;
+        ta_pattern_range_sift(ranges, 0, end - 1);
+    }
+    size_t kept = 0;
+    for (size_t index = 0; index < count; ++index) {
+        if (kept && (ranges[kept - 1].last == UINT32_MAX || ranges[index].first <= ranges[kept - 1].last + 1)) {
+            if (ranges[index].last > ranges[kept - 1].last) ranges[kept - 1].last = ranges[index].last;
+        } else ranges[kept++] = ranges[index];
+    }
+    set->count = kept;
+    set->scratch->length = set->start + kept * sizeof(ta_range);
+}
+
+/* Replace the normalized set by its complement within [0, top], in place: the gap before range i is
+ * written at an index no greater than i, after range i is read. */
+static bool ta_pattern_range_complement(ta_range_set *set, uint32_t top)
+{
+    if (set->scratch->capacity - set->scratch->length < sizeof(ta_range)) return false;
+    ta_range *ranges = ta_pattern_ranges(set);
+    size_t written = 0;
+    uint64_t next = 0;
+    for (size_t index = 0; index < set->count; ++index) {
+        ta_range current = ranges[index];
+        if (current.first > top) break;
+        if (current.first > next) ranges[written++] = (ta_range){(uint32_t)next, current.first - 1};
+        next = (uint64_t)current.last + 1;
+    }
+    if (next <= top) ranges[written++] = (ta_range){(uint32_t)next, top};
+    set->count = written;
+    set->scratch->length = set->start + written * sizeof(ta_range);
+    return true;
+}
+
+/* Fold a set under i. ADD: add the canonical value of every cased member, so a point matches when its
+ * own canonical value is in the set (u and legacy mode, d-regexp-engine). MAP (v mode): replace each
+ * member by its canonical value, as MaybeSimpleCaseFolding does. DROP: keep only the members that are
+ * their own canonical value, for a complement taken among canonical values. */
+typedef enum { TA_FOLD_ADD, TA_FOLD_MAP, TA_FOLD_DROP } ta_fold_mode;
+
+static bool ta_pattern_range_fold(ta_range_set *set, bool unicode, ta_fold_mode mode)
+{
+    size_t bounds_count;
+    const uint32_t *bounds = ta_unicode_cased_bounds(&bounds_count);
+    size_t original = set->count;
+    bool strict = mode != TA_FOLD_ADD;
+    ta_range_set result = {set->scratch, set->scratch->length, 0};
+    for (size_t index = 0; index < original; ++index) {
+        ta_range range = ta_pattern_ranges(set)[index];
+        uint32_t cursor = range.first; /* Points before cursor are done. */
+        for (size_t bound = 0; bound + 1 < bounds_count; bound += 2) {
+            uint32_t first = bounds[bound], last = bounds[bound + 1] - 1;
+            if (last < range.first) continue;
+            if (first > range.last) break;
+            if (first < range.first) first = range.first;
+            if (last > range.last) last = range.last;
+            if (strict && first > cursor && !ta_pattern_range_add(&result, cursor, first - 1)) return false;
+            for (uint32_t point = first; point <= last; ++point) {
+                uint32_t canonical = ta_regexp_canonicalize(point, unicode);
+                if (mode == TA_FOLD_DROP ? canonical != point : mode == TA_FOLD_ADD && canonical == point) continue;
+                if (!ta_pattern_range_add(&result, mode == TA_FOLD_DROP ? point : canonical, mode == TA_FOLD_DROP ? point : canonical)) return false;
+            }
+            cursor = last + 1;
+            if (last == range.last) break;
+        }
+        if (strict && cursor <= range.last && cursor >= range.first && !ta_pattern_range_add(&result, cursor, range.last))
+            return false;
+    }
+    if (strict) {
+        ta_copy(set->scratch->data + set->start, ta_pattern_ranges(&result), result.count * sizeof(ta_range));
+        set->count = result.count;
+    } else set->count += result.count;
+    set->scratch->length = set->start + set->count * sizeof(ta_range);
+    ta_pattern_range_normalize(set);
+    return true;
+}
+
+/* ---- The parser. ---- */
+
+typedef enum { TA_GROUP_ROOT, TA_GROUP_CAPTURE, TA_GROUP_PLAIN, TA_GROUP_LOOK, TA_GROUP_MODIFIER } ta_group_kind;
+
+typedef struct {
+    uint32_t kind;
+    uint32_t term_start;        /* Code offset of the group's first instruction. */
+    uint32_t alternative_start; /* Code offset of the current alternative. */
+    uint32_t pending;           /* Offset + 1 of the last GOTO to the group's end, chained. */
+    uint32_t capture;
+    uint32_t captures_before;
+    uint32_t outer_flags;
+    uint32_t look;
+    bool outer_backward;
+    uint32_t disjunction;       /* For duplicate names: the id of this group's disjunction. */
+    uint32_t alternative;       /* And the index of the current alternative in it. */
+} ta_group;
+
+typedef struct {
+    ta_bytes pattern;
+    size_t position, length; /* In units. */
+    uint32_t flags;          /* The flags in effect (modifiers change i, m and s). */
+    bool unicode, sets, named, backward, failed;
+    uint32_t captures;       /* Groups, group 0 included, from the first pass. */
+    uint32_t next_capture;
+    uint32_t registers;
+    ta_buffer *code;
+    ta_buffer *scratch;
+    size_t names_start;      /* Offset of the name table in the program. */
+    uint32_t name_count;
+    const char *error;
+    ta_regexp_status status;
+} ta_parser;
+
+static bool ta_pattern_fail(ta_parser *parser, const char *error)
+{
+    if (!parser->failed) {
+        parser->failed = true;
+        parser->error = error;
+        parser->status = TA_REGEXP_SYNTAX;
+    }
+    return false;
+}
+
+static bool ta_pattern_short(ta_parser *parser)
+{
+    if (!parser->failed) {
+        parser->failed = true;
+        parser->error = "regular expression exceeds its workspace";
+        parser->status = TA_REGEXP_SHORT;
+    }
+    return false;
+}
+
+static bool ta_pattern_unsupported(ta_parser *parser, const char *error)
+{
+    if (!parser->failed) {
+        parser->failed = true;
+        parser->error = error;
+        parser->status = TA_REGEXP_UNSUPPORTED;
+    }
+    return false;
+}
+
+static uint32_t ta_pattern_unit(const ta_parser *parser, size_t position)
+{
+    return position < parser->length ? ta_regexp_u16(parser->pattern.data + 2 * position) : UINT32_MAX;
+}
+
+/* The pattern's next character: a code point with u or v, else a unit. UINT32_MAX at the end. */
+static uint32_t ta_pattern_peek(const ta_parser *parser, size_t *width)
+{
+    uint32_t unit = ta_pattern_unit(parser, parser->position);
+    *width = 1;
+    if (unit >= 0xD800 && unit <= 0xDBFF && parser->unicode) {
+        uint32_t next = ta_pattern_unit(parser, parser->position + 1);
+        if (next >= 0xDC00 && next <= 0xDFFF) {
+            *width = 2;
+            return 0x10000 + ((unit - 0xD800) << 10) + (next - 0xDC00);
+        }
+    }
+    return unit;
+}
+
+static uint32_t ta_pattern_next(ta_parser *parser)
+{
+    size_t width;
+    uint32_t point = ta_pattern_peek(parser, &width);
+    if (point != UINT32_MAX) parser->position += width;
+    return point;
+}
+
+static bool ta_pattern_take(ta_parser *parser, uint32_t expected)
+{
+    if (ta_pattern_unit(parser, parser->position) != expected) return false;
+    ++parser->position;
+    return true;
+}
+
+static uint32_t ta_pattern_hex_digit(uint32_t unit)
+{
+    if (unit >= '0' && unit <= '9') return unit - '0';
+    if (unit >= 'a' && unit <= 'f') return unit - 'a' + 10;
+    if (unit >= 'A' && unit <= 'F') return unit - 'A' + 10;
+    return 16;
+}
+
+/* count hex digits at the position, or false (the position is left unchanged). */
+static bool ta_pattern_hex(ta_parser *parser, uint32_t count, uint32_t *value)
+{
+    uint32_t result = 0;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t digit = ta_pattern_hex_digit(ta_pattern_unit(parser, parser->position + index));
+        if (digit == 16) return false;
+        result = result * 16 + digit;
+    }
+    parser->position += count;
+    *value = result;
+    return true;
+}
+
+/* \u after the u: RegExpUnicodeEscapeSequence. In unicode mode a lead and trail escape pair is one
+ * code point and \u{...} is allowed. */
+static bool ta_pattern_unicode_escape(ta_parser *parser, bool unicode, uint32_t *value)
+{
+    size_t saved = parser->position;
+    if (unicode && ta_pattern_take(parser, '{')) {
+        uint32_t result = 0, digits = 0, digit;
+        while ((digit = ta_pattern_hex_digit(ta_pattern_unit(parser, parser->position))) != 16) {
+            result = result * 16 + digit;
+            if (result > 0x10FFFF) return ta_pattern_fail(parser, "code point out of range");
+            ++parser->position;
+            ++digits;
+        }
+        if (!digits || !ta_pattern_take(parser, '}')) return ta_pattern_fail(parser, "invalid Unicode escape");
+        *value = result;
+        return true;
+    }
+    if (!ta_pattern_hex(parser, 4, value)) {
+        parser->position = saved;
+        return unicode ? ta_pattern_fail(parser, "invalid Unicode escape") : false;
+    }
+    if (unicode && *value >= 0xD800 && *value <= 0xDBFF && ta_pattern_unit(parser, parser->position) == '\\' &&
+        ta_pattern_unit(parser, parser->position + 1) == 'u') {
+        size_t lead_end = parser->position;
+        parser->position += 2;
+        uint32_t trail;
+        if (ta_pattern_hex(parser, 4, &trail) && trail >= 0xDC00 && trail <= 0xDFFF)
+            *value = 0x10000 + ((*value - 0xD800) << 10) + (trail - 0xDC00);
+        else parser->position = lead_end;
+    }
+    return true;
+}
+
+/* GroupName (22.2.1): '<' RegExpIdentifierName '>'. The name is written as UTF-16 units to out when
+ * out is given. */
+static bool ta_pattern_group_name(ta_parser *parser, ta_writer *out)
+{
+    if (!ta_pattern_take(parser, '<')) return ta_pattern_fail(parser, "invalid group name");
+    bool first = true;
+    for (;;) {
+        uint32_t unit = ta_pattern_unit(parser, parser->position);
+        if (unit == '>') { ++parser->position; break; }
+        uint32_t point;
+        if (unit == '\\') {
+            ++parser->position;
+            if (!ta_pattern_take(parser, 'u') || !ta_pattern_unicode_escape(parser, true, &point))
+                return ta_pattern_fail(parser, "invalid group name");
+        } else {
+            if (unit == UINT32_MAX) return ta_pattern_fail(parser, "invalid group name");
+            ++parser->position;
+            point = unit;
+            if (unit >= 0xD800 && unit <= 0xDBFF) {
+                uint32_t next = ta_pattern_unit(parser, parser->position);
+                if (next >= 0xDC00 && next <= 0xDFFF) {
+                    ++parser->position;
+                    point = 0x10000 + ((unit - 0xD800) << 10) + (next - 0xDC00);
+                }
+            }
+        }
+        bool valid = point == '$' || point == '_' || ta_unicode_identifier(point, true) ||
+            (!first && (point == 0x200C || point == 0x200D || ta_unicode_identifier(point, false)));
+        if (!valid) return ta_pattern_fail(parser, "invalid group name");
+        first = false;
+        if (out) {
+            if (point > 0xFFFF) {
+                uint32_t lead = 0xD800 + ((point - 0x10000) >> 10), trail = 0xDC00 + ((point - 0x10000) & 0x3FF);
+                uint8_t units[4] = {(uint8_t)lead, (uint8_t)(lead >> 8), (uint8_t)trail, (uint8_t)(trail >> 8)};
+                ta_write(out, (ta_bytes){units, 4});
+            } else {
+                uint8_t units[2] = {(uint8_t)point, (uint8_t)(point >> 8)};
+                ta_write(out, (ta_bytes){units, 2});
+            }
+        }
+    }
+    if (first) return ta_pattern_fail(parser, "invalid group name");
+    return true;
+}
+
+/* A name's entry in the program: u16 group, u16 units, the units. Returns the group of index's entry. */
+uint32_t ta_regexp_name_at(const ta_regexp_program *program, uint32_t index, ta_bytes *units)
+{
+    const uint8_t *entry = program->name_table.data;
+    for (uint32_t skip = 0; skip < index; ++skip) entry += 4 + 2 * ta_regexp_u16(entry + 2);
+    *units = (ta_bytes){entry + 4, 2 * ta_regexp_u16(entry + 2)};
+    return ta_regexp_u16(entry);
+}
+
+typedef struct { uint32_t disjunction, alternative; } ta_name_path_step;
+
+/* Two groups of one name may both participate unless some disjunction holds them in different
+ * alternatives. A group's path is the (disjunction, alternative) of each open group around it. */
+typedef struct {
+    size_t path_start; /* Byte offset in scratch of the steps, and their count. */
+    uint32_t path_count;
+    uint32_t name_offset; /* In the program. */
+    uint32_t name_bytes;
+} ta_name_record;
+
+/* The first pass: count the capturing groups, write the name table and check duplicate names. The
+ * open groups' (disjunction, alternative) steps are a stack in scratch, bounded by the pattern's length;
+ * each name's record and a copy of its path follow it. */
+static bool ta_pattern_scan(ta_parser *parser)
+{
+    ta_buffer *scratch = parser->scratch;
+    size_t stack_start = scratch->length, stack_bytes = (parser->length + 1) * sizeof(ta_name_path_step);
+    if (scratch->capacity - stack_start < stack_bytes) return ta_pattern_short(parser);
+    scratch->length = stack_start + stack_bytes;
+    size_t records_start = scratch->length;
+    uint32_t depth = 0, disjunctions = 1, record_count = 0, class_depth = 0;
+    ta_name_path_step *stack = (ta_name_path_step *)(void *)(scratch->data + stack_start);
+    stack[0] = (ta_name_path_step){0, 0};
+    ta_writer names = {parser->code, false};
+    parser->captures = 1;
+    parser->position = 0;
+    while (parser->position < parser->length) {
+        uint32_t unit = ta_pattern_unit(parser, parser->position++);
+        if (unit == '\\') { ++parser->position; continue; }
+        if (class_depth) {
+            if (unit == ']') --class_depth;
+            else if (unit == '[' && parser->sets) ++class_depth;
+            continue;
+        }
+        if (unit == '[') { ++class_depth; continue; }
+        if (unit == '|') { ++stack[depth].alternative; continue; }
+        if (unit == ')') { if (depth) --depth; continue; }
+        if (unit != '(') continue;
+        stack[++depth] = (ta_name_path_step){disjunctions++, 0};
+        if (ta_pattern_unit(parser, parser->position) != '?') {
+            ++parser->captures;
+            continue;
+        }
+        uint32_t after = ta_pattern_unit(parser, parser->position + 2);
+        if (ta_pattern_unit(parser, parser->position + 1) != '<' || after == '=' || after == '!') continue;
+        ++parser->position;
+        uint32_t group = parser->captures++;
+        size_t entry = parser->code->length;
+        ta_write(&names, (ta_bytes){(const uint8_t[]){(uint8_t)group, (uint8_t)(group >> 8), 0, 0}, 4});
+        if (!ta_pattern_group_name(parser, &names)) return false;
+        if (names.failed) return ta_pattern_short(parser);
+        uint32_t name_bytes = (uint32_t)(parser->code->length - entry - 4);
+        parser->code->data[entry + 2] = (uint8_t)(name_bytes / 2);
+        parser->code->data[entry + 3] = (uint8_t)((name_bytes / 2) >> 8);
+        ta_bytes name = {parser->code->data + entry + 4, name_bytes};
+        /* The path of the group is the stack below it: the group opened a disjunction of its own. */
+        size_t cursor = records_start;
+        for (uint32_t index = 0; index < record_count; ++index) {
+            ta_name_record record;
+            ta_copy(&record, scratch->data + cursor, sizeof record);
+            cursor = record.path_start + record.path_count * sizeof(ta_name_path_step);
+            if (!ta_equal(name, (ta_bytes){parser->code->data + record.name_offset + 4, record.name_bytes})) continue;
+            const ta_name_path_step *path = (const ta_name_path_step *)(void *)(scratch->data + record.path_start);
+            bool exclusive = false;
+            for (uint32_t step = 0; step < record.path_count && step < depth; ++step) {
+                if (path[step].disjunction != stack[step].disjunction) break;
+                if (path[step].alternative != stack[step].alternative) { exclusive = true; break; }
+            }
+            if (!exclusive) return ta_pattern_fail(parser, "duplicate group name");
+        }
+        ta_name_record record = {cursor + sizeof(ta_name_record), depth, (uint32_t)entry, name_bytes};
+        if (scratch->capacity - cursor < sizeof record + depth * sizeof(ta_name_path_step)) return ta_pattern_short(parser);
+        ta_copy(scratch->data + cursor, &record, sizeof record);
+        ta_copy(scratch->data + record.path_start, stack, depth * sizeof(ta_name_path_step));
+        scratch->length = record.path_start + depth * sizeof(ta_name_path_step);
+        ++record_count;
+        parser->named = true;
+        ++parser->name_count;
+        if (parser->captures > TA_REGEXP_LIMIT_GROUPS) return ta_pattern_fail(parser, "too many groups");
+    }
+    if (parser->captures > TA_REGEXP_LIMIT_GROUPS) return ta_pattern_fail(parser, "too many groups");
+    return true;
+}
+
+/* ---- Code emission. ---- */
+
+static void ta_pattern_emit(ta_parser *parser, const uint8_t *bytes, size_t length)
+{
+    ta_writer writer = {parser->code, false};
+    ta_write(&writer, (ta_bytes){bytes, length});
+    if (writer.failed) ta_pattern_short(parser);
+}
+
+static void ta_pattern_emit_u8(ta_parser *parser, uint32_t value)
+{
+    uint8_t byte = (uint8_t)value;
+    ta_pattern_emit(parser, &byte, 1);
+}
+
+static void ta_pattern_emit_u16(ta_parser *parser, uint32_t value)
+{
+    uint8_t bytes[2] = {(uint8_t)value, (uint8_t)(value >> 8)};
+    ta_pattern_emit(parser, bytes, 2);
+}
+
+static void ta_pattern_emit_u32(ta_parser *parser, uint32_t value)
+{
+    uint8_t bytes[4] = {(uint8_t)value, (uint8_t)(value >> 8), (uint8_t)(value >> 16), (uint8_t)(value >> 24)};
+    ta_pattern_emit(parser, bytes, 4);
+}
+
+static void ta_pattern_put_u32(ta_parser *parser, size_t offset, uint32_t value)
+{
+    uint8_t *at = parser->code->data + offset;
+    at[0] = (uint8_t)value; at[1] = (uint8_t)(value >> 8); at[2] = (uint8_t)(value >> 16); at[3] = (uint8_t)(value >> 24);
+}
+
+static size_t ta_pattern_here(const ta_parser *parser)
+{
+    return parser->code->length;
+}
+
+/* Open a gap of length bytes at offset. */
+static bool ta_pattern_insert(ta_parser *parser, size_t offset, size_t length)
+{
+    ta_buffer *code = parser->code;
+    if (parser->failed) return false;
+    if (code->capacity - code->length < length) return ta_pattern_short(parser);
+    for (size_t index = code->length; index > offset; --index) code->data[index - 1 + length] = code->data[index - 1];
+    code->length += length;
+    return true;
+}
+
+static void ta_pattern_reverse(uint8_t *bytes, size_t length)
+{
+    for (size_t left = 0, right = length; left + 1 < right; ++left, --right) {
+        uint8_t swap = bytes[left]; bytes[left] = bytes[right - 1]; bytes[right - 1] = swap;
+    }
+}
+
+/* Move [middle, end) in front of [first, middle). */
+static void ta_pattern_rotate(ta_parser *parser, size_t first, size_t middle)
+{
+    uint8_t *data = parser->code->data;
+    size_t end = parser->code->length;
+    if (first == middle || middle == end) return;
+    ta_pattern_reverse(data + first, middle - first);
+    ta_pattern_reverse(data + middle, end - middle);
+    ta_pattern_reverse(data + first, end - first);
+}
+
+static uint8_t ta_pattern_direction(const ta_parser *parser, uint32_t opcode)
+{
+    return (uint8_t)(opcode | (parser->backward ? TA_REGEXP_BACKWARD : 0));
+}
+
+static void ta_pattern_emit_char(ta_parser *parser, uint32_t point)
+{
+    bool letter = (point >= 'a' && point <= 'z') || (point >= 'A' && point <= 'Z');
+    if ((parser->flags & TA_REGEXP_IGNORE_CASE) && (letter || point >= 128)) {
+        ta_pattern_emit_u8(parser, ta_pattern_direction(parser, TA_REGEXP_OP_CHAR_FOLD));
+        ta_pattern_emit_u32(parser, ta_regexp_canonicalize(point, parser->unicode));
+        return;
+    }
+    ta_pattern_emit_u8(parser, ta_pattern_direction(parser, TA_REGEXP_OP_CHAR));
+    ta_pattern_emit_u32(parser, point);
+}
+
+/* Emit a set as a class instruction, folding it under i. The set is on top of scratch and is
+ * released. */
+static void ta_pattern_emit_set(ta_parser *parser, ta_range_set *set, bool invert)
+{
+    bool fold = (parser->flags & TA_REGEXP_IGNORE_CASE) != 0;
+    if (fold && !ta_pattern_range_fold(set, parser->unicode, TA_FOLD_ADD)) ta_pattern_short(parser);
+    ta_pattern_emit_u8(parser, ta_pattern_direction(parser, fold ? TA_REGEXP_OP_CLASS_FOLD : TA_REGEXP_OP_CLASS));
+    ta_pattern_emit_u8(parser, invert);
+    ta_pattern_emit_u32(parser, (uint32_t)set->count);
+    for (size_t index = 0; index < set->count && !parser->failed; ++index) {
+        ta_range range = ta_pattern_ranges(set)[index];
+        ta_pattern_emit_u32(parser, range.first);
+        ta_pattern_emit_u32(parser, range.last);
+    }
+    parser->scratch->length = set->start;
+}
+
+static bool ta_pattern_set_begin(ta_parser *parser, ta_range_set *set)
+{
+    *set = (ta_range_set){parser->scratch, parser->scratch->length, 0};
+    return true;
+}
+
+static bool ta_pattern_add(ta_parser *parser, ta_range_set *set, uint32_t first, uint32_t last)
+{
+    return ta_pattern_range_add(set, first, last) || ta_pattern_short(parser);
+}
+
+static const ta_range ta_space_ranges[] = {
+    {9, 13}, {32, 32}, {160, 160}, {0x1680, 0x1680}, {0x2000, 0x200A}, {0x2028, 0x2029},
+    {0x202F, 0x202F}, {0x205F, 0x205F}, {0x3000, 0x3000}, {0xFEFF, 0xFEFF},
+};
+
+/* CharacterClassEscape d, D, s, S, w, W into the set (22.2.2.9). */
+static bool ta_pattern_class_escape(ta_parser *parser, ta_range_set *set, uint32_t letter)
+{
+    uint32_t top = parser->unicode ? 0x10FFFF : 0xFFFF;
+    ta_range_set part;
+    ta_pattern_set_begin(parser, &part);
+    uint32_t lower = letter | 0x20;
+    if (lower == 'd') ta_pattern_add(parser, &part, '0', '9');
+    else if (lower == 's') {
+        for (size_t index = 0; index < sizeof ta_space_ranges / sizeof *ta_space_ranges; ++index)
+            ta_pattern_add(parser, &part, ta_space_ranges[index].first, ta_space_ranges[index].last);
+    } else {
+        ta_pattern_add(parser, &part, '0', '9');
+        ta_pattern_add(parser, &part, 'A', 'Z');
+        ta_pattern_add(parser, &part, '_', '_');
+        ta_pattern_add(parser, &part, 'a', 'z');
+        if (parser->unicode && (parser->flags & TA_REGEXP_IGNORE_CASE)) {
+            ta_pattern_add(parser, &part, 0x017F, 0x017F);
+            ta_pattern_add(parser, &part, 0x212A, 0x212A);
+        }
+    }
+    if (parser->failed) return false;
+    ta_pattern_range_normalize(&part);
+    if (letter != lower && !ta_pattern_range_complement(&part, top)) return ta_pattern_short(parser);
+    /* The part sits just above the set: merge it in. */
+    set->count += part.count;
+    return true;
+}
+
+typedef enum { TA_ESCAPE_CHAR, TA_ESCAPE_CLASS, TA_ESCAPE_DONE } ta_escape_kind;
+
+/* CharacterEscape (and Annex B's), after the backslash, shared by atoms and classes. Sets *point. */
+static bool ta_pattern_character_escape(ta_parser *parser, bool in_class, uint32_t *point)
+{
+    size_t width;
+    uint32_t letter = ta_pattern_peek(parser, &width);
+    if (letter == UINT32_MAX) return ta_pattern_fail(parser, "\\ at end of pattern");
+    parser->position += width;
+    switch (letter) {
+        case 'f': *point = '\f'; return true;
+        case 'n': *point = '\n'; return true;
+        case 'r': *point = '\r'; return true;
+        case 't': *point = '\t'; return true;
+        case 'v': *point = '\v'; return true;
+        case 'c': {
+            uint32_t control = ta_pattern_unit(parser, parser->position);
+            bool letter_control = (control >= 'a' && control <= 'z') || (control >= 'A' && control <= 'Z');
+            if (letter_control || (in_class && !parser->unicode && ((control >= '0' && control <= '9') || control == '_'))) {
+                ++parser->position;
+                *point = control % 32;
+                return true;
+            }
+            if (parser->unicode) return ta_pattern_fail(parser, "invalid control escape");
+            /* Annex B: the backslash is itself, and c follows. */
+            parser->position -= 1;
+            *point = '\\';
+            return true;
+        }
+        case '0':
+            if (!(ta_pattern_unit(parser, parser->position) >= '0' && ta_pattern_unit(parser, parser->position) <= '9')) { *point = 0; return true; }
+            if (parser->unicode) return ta_pattern_fail(parser, "invalid decimal escape");
+            break;
+        case 'x': {
+            uint32_t value;
+            if (ta_pattern_hex(parser, 2, &value)) { *point = value; return true; }
+            if (parser->unicode) return ta_pattern_fail(parser, "invalid hexadecimal escape");
+            *point = 'x';
+            return true;
+        }
+        case 'u': {
+            uint32_t value;
+            if (ta_pattern_unicode_escape(parser, parser->unicode, &value)) { *point = value; return true; }
+            if (parser->failed) return false;
+            *point = 'u';
+            return true;
+        }
+        default: break;
+    }
+    if (letter >= '0' && letter <= '7' && !parser->unicode) {
+        /* Annex B LegacyOctalEscapeSequence. */
+        uint32_t value = letter - '0';
+        uint32_t next = ta_pattern_unit(parser, parser->position);
+        if (next >= '0' && next <= '7') {
+            value = value * 8 + (next - '0');
+            ++parser->position;
+            next = ta_pattern_unit(parser, parser->position);
+            if (letter <= '3' && next >= '0' && next <= '7') {
+                value = value * 8 + (next - '0');
+                ++parser->position;
+            }
+        }
+        *point = value;
+        return true;
+    }
+    if (parser->unicode) {
+        bool syntax = letter == '^' || letter == '$' || letter == '\\' || letter == '.' || letter == '*' ||
+            letter == '+' || letter == '?' || letter == '(' || letter == ')' || letter == '[' || letter == ']' ||
+            letter == '{' || letter == '}' || letter == '|' || letter == '/';
+        if (syntax || (in_class && letter == '-')) { *point = letter; return true; }
+        if (parser->sets && in_class) {
+            bool punctuator = letter == '&' || letter == '-' || letter == '!' || letter == '#' || letter == '%' ||
+                letter == ',' || letter == ':' || letter == ';' || letter == '<' || letter == '=' || letter == '>' ||
+                letter == '@' || letter == '`' || letter == '~';
+            if (punctuator) { *point = letter; return true; }
+        }
+        return ta_pattern_fail(parser, "invalid escape");
+    }
+    if (letter == 'k' && parser->named && !in_class) return ta_pattern_fail(parser, "invalid named reference");
+    *point = letter;
+    return true;
+}
+
+/* ---- Classes. ---- */
+
+/* A ClassAtom: a character, or a class escape added to the set (*point is then UINT32_MAX). */
+static bool ta_pattern_class_atom(ta_parser *parser, ta_range_set *set, uint32_t *point)
+{
+    uint32_t unit = ta_pattern_next(parser);
+    if (unit != '\\') { *point = unit; return true; }
+    uint32_t letter = ta_pattern_unit(parser, parser->position);
+    if (letter == 'd' || letter == 'D' || letter == 's' || letter == 'S' || letter == 'w' || letter == 'W') {
+        ++parser->position;
+        *point = UINT32_MAX;
+        return ta_pattern_class_escape(parser, set, letter);
+    }
+    if ((letter == 'p' || letter == 'P') && parser->unicode)
+        return ta_pattern_unsupported(parser, "Unicode property escapes are not implemented");
+    if (letter == 'b') { ++parser->position; *point = '\b'; return true; }
+    if (letter == '-' && parser->unicode) { ++parser->position; *point = '-'; return true; }
+    if (!parser->unicode && letter >= '1' && letter <= '9') {
+        /* Annex B: a decimal escape in a class is an octal escape or the digit itself. */
+        if (letter >= '8') { ++parser->position; *point = letter; return true; }
+    }
+    return ta_pattern_character_escape(parser, true, point);
+}
+
+/* A NonemptyClassRanges body after '[' (and '^'), up to and including ']'. */
+static bool ta_pattern_class_ranges(ta_parser *parser, ta_range_set *set)
+{
+    for (;;) {
+        uint32_t unit = ta_pattern_unit(parser, parser->position);
+        if (unit == UINT32_MAX) return ta_pattern_fail(parser, "unterminated character class");
+        if (unit == ']') { ++parser->position; break; }
+        uint32_t first;
+        if (!ta_pattern_class_atom(parser, set, &first)) return false;
+        if (ta_pattern_unit(parser, parser->position) != '-' || ta_pattern_unit(parser, parser->position + 1) == ']' ||
+            ta_pattern_unit(parser, parser->position + 1) == UINT32_MAX) {
+            if (first != UINT32_MAX && !ta_pattern_add(parser, set, first, first)) return false;
+            continue;
+        }
+        ++parser->position;
+        uint32_t last;
+        if (!ta_pattern_class_atom(parser, set, &last)) return false;
+        if (first == UINT32_MAX || last == UINT32_MAX) {
+            if (parser->unicode) return ta_pattern_fail(parser, "invalid character class range");
+            /* Annex B: a range with a class escape is the escape, '-' and the other atom. */
+            if (first != UINT32_MAX && !ta_pattern_add(parser, set, first, first)) return false;
+            if (last != UINT32_MAX && !ta_pattern_add(parser, set, last, last)) return false;
+            if (!ta_pattern_add(parser, set, '-', '-')) return false;
+            continue;
+        }
+        if (first > last) return ta_pattern_fail(parser, "range out of order in character class");
+        if (!ta_pattern_add(parser, set, first, last)) return false;
+    }
+    ta_pattern_range_normalize(set);
+    return true;
+}
+
+/* ---- v-mode classes (22.2.1, ClassSetExpression): unions, intersections and subtractions of nested
+ * classes, with the open levels on a stack at the top of scratch growing down and their sets at the
+ * bottom growing up. Strings (\q{...} of more than one character, properties of strings) are not
+ * implemented yet. Under i every operand is mapped to canonical values (MaybeSimpleCaseFolding) and a
+ * complement is taken among canonical values. ---- */
+
+typedef enum { TA_SET_NONE, TA_SET_UNION, TA_SET_INTERSECTION, TA_SET_SUBTRACTION } ta_set_operator;
+
+typedef struct {
+    size_t start, count;  /* The accumulated set in scratch. */
+    uint32_t operator, operands;
+    bool invert, expecting, ranged;
+} ta_set_level;
+
+/* Combine the operand (on top of scratch, just above the accumulated set) into it. */
+static bool ta_pattern_set_combine(ta_parser *parser, ta_set_level *level, ta_range_set *operand)
+{
+    ta_range_set accumulated = {parser->scratch, level->start, level->count};
+    if (!level->operands || level->operator == TA_SET_NONE || level->operator == TA_SET_UNION) {
+        accumulated.count += operand->count;
+        ta_pattern_range_normalize(&accumulated);
+        level->count = accumulated.count;
+        return true;
+    }
+    ta_range_set result = {parser->scratch, parser->scratch->length, 0};
+    for (size_t left_index = 0; left_index < accumulated.count; ++left_index) {
+        ta_range piece = ta_pattern_ranges(&accumulated)[left_index];
+        if (level->operator == TA_SET_INTERSECTION) {
+            for (size_t index = 0; index < operand->count; ++index) {
+                ta_range other = ta_pattern_ranges(operand)[index];
+                uint32_t first = piece.first > other.first ? piece.first : other.first;
+                uint32_t last = piece.last < other.last ? piece.last : other.last;
+                if (first <= last && !ta_pattern_add(parser, &result, first, last)) return false;
+            }
+            continue;
+        }
+        uint64_t cursor = piece.first;
+        for (size_t index = 0; index < operand->count && cursor <= piece.last; ++index) {
+            ta_range other = ta_pattern_ranges(operand)[index];
+            if (other.last < cursor) continue;
+            if (other.first > piece.last) break;
+            if (other.first > cursor && !ta_pattern_add(parser, &result, (uint32_t)cursor, other.first - 1)) return false;
+            cursor = (uint64_t)other.last + 1;
+        }
+        if (cursor <= piece.last && !ta_pattern_add(parser, &result, (uint32_t)cursor, piece.last)) return false;
+    }
+    for (size_t index = 0; index < result.count; ++index) ta_pattern_ranges(&accumulated)[index] = ta_pattern_ranges(&result)[index];
+    level->count = result.count;
+    parser->scratch->length = level->start + result.count * sizeof(ta_range);
+    return true;
+}
+
+static bool ta_pattern_set_character(ta_parser *parser, uint32_t *point)
+{
+    size_t width;
+    uint32_t unit = ta_pattern_peek(parser, &width);
+    if (unit == '\\') {
+        ++parser->position;
+        if (ta_pattern_take(parser, 'b')) { *point = '\b'; return true; }
+        return ta_pattern_character_escape(parser, true, point);
+    }
+    /* ClassSetSyntaxCharacter and the reserved double punctuators are not characters. */
+    if (unit == '(' || unit == ')' || unit == '[' || unit == ']' || unit == '{' || unit == '}' || unit == '/' ||
+        unit == '-' || unit == '|' || unit == UINT32_MAX) return ta_pattern_fail(parser, "invalid set character");
+    uint32_t next = ta_pattern_unit(parser, parser->position + 1);
+    if (next == unit && (unit == '&' || unit == '!' || unit == '#' || unit == '$' || unit == '%' || unit == '*' ||
+        unit == '+' || unit == ',' || unit == '.' || unit == ':' || unit == ';' || unit == '<' || unit == '=' ||
+        unit == '>' || unit == '?' || unit == '@' || unit == '^' || unit == '`' || unit == '~'))
+        return ta_pattern_fail(parser, "reserved double punctuator");
+    parser->position += width;
+    *point = unit;
+    return true;
+}
+
+static bool ta_pattern_is_class_escape_letter(uint32_t letter)
+{
+    return letter == 'd' || letter == 'D' || letter == 's' || letter == 'S' || letter == 'w' || letter == 'W';
+}
+
+/* One operand that is not a nested class: a class escape, \q{...}, a character or a range. */
+static bool ta_pattern_set_operand(ta_parser *parser, ta_set_level *level, ta_range_set *operand)
+{
+    uint32_t unit = ta_pattern_unit(parser, parser->position), letter = ta_pattern_unit(parser, parser->position + 1);
+    if (unit == '\\' && ta_pattern_is_class_escape_letter(letter)) {
+        parser->position += 2;
+        return ta_pattern_class_escape(parser, operand, letter);
+    }
+    if (unit == '\\' && (letter == 'p' || letter == 'P'))
+        return ta_pattern_unsupported(parser, "Unicode property escapes are not implemented");
+    if (unit == '\\' && letter == 'q') {
+        parser->position += 2;
+        if (!ta_pattern_take(parser, '{')) return ta_pattern_fail(parser, "invalid \\q escape");
+        for (;;) {
+            if (ta_pattern_take(parser, '}')) break;
+            if (ta_pattern_take(parser, '|')) continue;
+            uint32_t point;
+            if (ta_pattern_take(parser, '\\')) {
+                if (!ta_pattern_character_escape(parser, true, &point)) return false;
+            } else {
+                point = ta_pattern_next(parser);
+                if (point == UINT32_MAX) return ta_pattern_fail(parser, "unterminated \\q escape");
+            }
+            uint32_t after = ta_pattern_unit(parser, parser->position);
+            if (after != '|' && after != '}')
+                return ta_pattern_unsupported(parser, "strings in a class set are not implemented");
+            if (!ta_pattern_add(parser, operand, point, point)) return false;
+        }
+        ta_pattern_range_normalize(operand);
+        return true;
+    }
+    uint32_t first;
+    if (!ta_pattern_set_character(parser, &first)) return false;
+    uint32_t last = first;
+    if (ta_pattern_unit(parser, parser->position) == '-' && ta_pattern_unit(parser, parser->position + 1) != '-') {
+        ++parser->position;
+        if (!ta_pattern_set_character(parser, &last)) return false;
+        if (first > last) return ta_pattern_fail(parser, "range out of order in character class");
+        level->ranged = true;
+    }
+    return ta_pattern_add(parser, operand, first, last);
+}
+
+static bool ta_pattern_set_add_operand(ta_parser *parser, ta_set_level *level, ta_range_set *operand)
+{
+    if (parser->flags & TA_REGEXP_IGNORE_CASE) {
+        if (!ta_pattern_range_fold(operand, true, TA_FOLD_MAP)) return ta_pattern_short(parser);
+    }
+    if (level->operator == TA_SET_INTERSECTION || level->operator == TA_SET_SUBTRACTION) {
+        if (!level->expecting) return ta_pattern_fail(parser, "missing operator in character class");
+        if (level->ranged) return ta_pattern_fail(parser, "range in a set operation");
+    }
+    if (!ta_pattern_set_combine(parser, level, operand)) return false;
+    ++level->operands;
+    level->expecting = false;
+    return true;
+}
+
+static bool ta_pattern_class_sets_body(ta_parser *parser, ta_range_set *outer, bool *invert)
+{
+    ta_buffer *scratch = parser->scratch;
+    size_t records_top = scratch->capacity;
+    uint32_t depth = 0;
+    bool fold = (parser->flags & TA_REGEXP_IGNORE_CASE) != 0;
+    ta_set_level level = {scratch->length, 0, TA_SET_NONE, 0, false, false, false};
+    level.invert = ta_pattern_take(parser, '^');
+    for (;;) {
+        uint32_t unit = ta_pattern_unit(parser, parser->position);
+        if (unit == UINT32_MAX) return ta_pattern_fail(parser, "unterminated character class");
+        if (unit == ']') {
+            ++parser->position;
+            if (level.expecting) return ta_pattern_fail(parser, "missing operand in character class");
+            ta_range_set accumulated = {scratch, level.start, level.count};
+            if (!depth) {
+                *outer = accumulated;
+                *invert = level.invert;
+                return true;
+            }
+            if (level.invert) {
+                if (!ta_pattern_range_complement(&accumulated, 0x10FFFF)) return ta_pattern_short(parser);
+                if (fold && !ta_pattern_range_fold(&accumulated, true, TA_FOLD_DROP)) return ta_pattern_short(parser);
+            }
+            ta_set_level nested = level;
+            ta_copy(&level, scratch->data + records_top, sizeof level);
+            records_top += sizeof level;
+            scratch->capacity = records_top;
+            --depth;
+            ta_range_set operand = {scratch, nested.start, accumulated.count};
+            bool saved_fold = fold;
+            parser->flags &= ~(uint32_t)TA_REGEXP_IGNORE_CASE; /* Already folded. */
+            bool good = ta_pattern_set_add_operand(parser, &level, &operand);
+            if (saved_fold) parser->flags |= TA_REGEXP_IGNORE_CASE;
+            if (!good) return false;
+            continue;
+        }
+        bool and = unit == '&' && ta_pattern_unit(parser, parser->position + 1) == '&';
+        bool minus = unit == '-' && ta_pattern_unit(parser, parser->position + 1) == '-';
+        if (and || minus) {
+            uint32_t operator = and ? TA_SET_INTERSECTION : TA_SET_SUBTRACTION;
+            if (level.expecting || !level.operands) return ta_pattern_fail(parser, "missing operand in character class");
+            if (level.operator == TA_SET_NONE) {
+                if (level.operands != 1 || level.ranged) return ta_pattern_fail(parser, "mixed operators in character class");
+                level.operator = operator;
+            } else if (level.operator != operator) return ta_pattern_fail(parser, "mixed operators in character class");
+            parser->position += 2;
+            if (and && ta_pattern_unit(parser, parser->position) == '&') return ta_pattern_fail(parser, "invalid && in character class");
+            level.expecting = true;
+            continue;
+        }
+        if (level.operator == TA_SET_INTERSECTION || level.operator == TA_SET_SUBTRACTION) {
+            if (!level.expecting) return ta_pattern_fail(parser, "missing operator in character class");
+        } else if (level.operands) level.operator = TA_SET_UNION;
+        if (unit == '[') {
+            ++parser->position;
+            if (records_top - sizeof level < scratch->length + 4 * sizeof(ta_range)) return ta_pattern_short(parser);
+            records_top -= sizeof level;
+            ta_copy(scratch->data + records_top, &level, sizeof level);
+            scratch->capacity = records_top;
+            ++depth;
+            level = (ta_set_level){scratch->length, 0, TA_SET_NONE, 0, false, false, false};
+            level.invert = ta_pattern_take(parser, '^');
+            continue;
+        }
+        ta_range_set operand = {scratch, scratch->length, 0};
+        bool was_ranged = level.ranged;
+        level.ranged = false;
+        if (!ta_pattern_set_operand(parser, &level, &operand)) return false;
+        bool ranged = level.ranged;
+        if (ranged && (level.operator == TA_SET_INTERSECTION || level.operator == TA_SET_SUBTRACTION))
+            return ta_pattern_fail(parser, "range in a set operation");
+        level.ranged = false;
+        if (!ta_pattern_set_add_operand(parser, &level, &operand)) return false;
+        level.ranged = was_ranged || ranged;
+    }
+}
+
+/* The nested levels' records take the top of scratch: hide them from the sets below. */
+static bool ta_pattern_class_sets(ta_parser *parser, ta_range_set *outer, bool *invert)
+{
+    size_t capacity = parser->scratch->capacity;
+    bool good = ta_pattern_class_sets_body(parser, outer, invert);
+    parser->scratch->capacity = capacity;
+    return good;
+}
+
+/* ---- Groups and quantifiers. ---- */
+
+static ta_group *ta_pattern_top(ta_parser *parser, size_t groups_start, uint32_t depth)
+{
+    return (ta_group *)(void *)(parser->scratch->data + groups_start) + depth;
+}
+
+/* Parse {n}, {n,}, {n,m} at the position; false (position unchanged) when it is not one. */
+static bool ta_pattern_braces(ta_parser *parser, uint32_t *min, uint32_t *max)
+{
+    size_t saved = parser->position;
+    if (!ta_pattern_take(parser, '{')) return false;
+    uint64_t first = 0, second;
+    size_t digits = 0;
+    while (ta_pattern_unit(parser, parser->position) >= '0' && ta_pattern_unit(parser, parser->position) <= '9') {
+        first = first * 10 + (ta_pattern_unit(parser, parser->position++) - '0');
+        if (first > UINT32_MAX) first = UINT32_MAX;
+        ++digits;
+    }
+    if (!digits) { parser->position = saved; return false; }
+    second = first;
+    if (ta_pattern_take(parser, ',')) {
+        digits = 0;
+        second = 0;
+        while (ta_pattern_unit(parser, parser->position) >= '0' && ta_pattern_unit(parser, parser->position) <= '9') {
+            second = second * 10 + (ta_pattern_unit(parser, parser->position++) - '0');
+            if (second > UINT32_MAX) second = UINT32_MAX;
+            ++digits;
+        }
+        if (!digits) second = TA_REGEXP_INFINITY;
+    }
+    if (!ta_pattern_take(parser, '}')) { parser->position = saved; return false; }
+    *min = (uint32_t)first;
+    *max = (uint32_t)second;
+    return true;
+}
+
+/* Whether the code at [start, end) is one instruction that consumes exactly one character. */
+static bool ta_pattern_single_character(const ta_parser *parser, size_t start, size_t end)
+{
+    const uint8_t *code = parser->code->data;
+    uint32_t opcode = code[start] & ~(uint32_t)TA_REGEXP_BACKWARD;
+    size_t length;
+    switch (opcode) {
+        case TA_REGEXP_OP_CHAR: case TA_REGEXP_OP_CHAR_FOLD: length = 5; break;
+        case TA_REGEXP_OP_ANY: case TA_REGEXP_OP_ANY_ALL: length = 1; break;
+        case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD:
+            length = 6 + 8 * (size_t)ta_regexp_u32(code + start + 2); break;
+        default: return false;
+    }
+    return start + length == end;
+}
+
+static uint32_t ta_pattern_register(ta_parser *parser)
+{
+    if (parser->registers >= TA_REGEXP_LIMIT_REGISTERS) { ta_pattern_fail(parser, "pattern too complex"); return 0; }
+    return parser->registers++;
+}
+
+/* Apply a quantifier (if one follows) to the term at [start, end of code). captures_before is the
+ * capture count when the term started; assertion terms may not be quantified. */
+static bool ta_pattern_quantify(ta_parser *parser, size_t start, uint32_t captures_before, bool quantifiable)
+{
+    uint32_t unit = ta_pattern_unit(parser, parser->position), min, max;
+    if (unit == '*') { min = 0; max = TA_REGEXP_INFINITY; ++parser->position; }
+    else if (unit == '+') { min = 1; max = TA_REGEXP_INFINITY; ++parser->position; }
+    else if (unit == '?') { min = 0; max = 1; ++parser->position; }
+    else if (unit == '{') {
+        if (!ta_pattern_braces(parser, &min, &max)) {
+            if (parser->unicode) return ta_pattern_fail(parser, "incomplete quantifier");
+            return true; /* Annex B: '{' is a character, parsed as the next atom. */
+        }
+        if (min > max) return ta_pattern_fail(parser, "numbers out of order in quantifier");
+    } else return true;
+    if (!quantifiable) return ta_pattern_fail(parser, "nothing to repeat");
+    bool greedy = !ta_pattern_take(parser, '?');
+    size_t end = ta_pattern_here(parser);
+    if (max == 0) {
+        parser->code->length = start;
+        return true;
+    }
+    if (min == 1 && max == 1) return true;
+    size_t length = end - start;
+    if (ta_pattern_single_character(parser, start, end)) {
+        /* STAR u32 min, u32 max, u8 greedy, u32 atom length, atom. */
+        if (!ta_pattern_insert(parser, start, 14)) return false;
+        uint8_t *at = parser->code->data + start;
+        at[0] = TA_REGEXP_OP_STAR;
+        ta_pattern_put_u32(parser, start + 1, min);
+        ta_pattern_put_u32(parser, start + 5, max);
+        at[9] = greedy;
+        ta_pattern_put_u32(parser, start + 10, (uint32_t)length);
+        return true;
+    }
+    uint32_t first_slot = 2 * captures_before, last_slot = 2 * parser->next_capture;
+    if (min == 0 && max == 1) {
+        /* SPLIT over SAVE position, [RESET], body, CHECK: an iteration that matched empty fails
+         * (RepeatMatcher). CHECK's count register is the position's, which is at least its min, 0. */
+        uint32_t position_slot = 2 * parser->captures + ta_pattern_register(parser);
+        if (parser->failed) return false;
+        size_t reset = last_slot > first_slot ? 5 : 0;
+        if (!ta_pattern_insert(parser, start, 5 + 3 + reset)) return false;
+        uint8_t *at = parser->code->data + start;
+        at[0] = greedy ? TA_REGEXP_OP_SPLIT_NEXT : TA_REGEXP_OP_SPLIT_JUMP;
+        ta_pattern_put_u32(parser, start + 1, (uint32_t)(3 + reset + length + 9));
+        at[5] = TA_REGEXP_OP_SAVE;
+        at[6] = (uint8_t)position_slot; at[7] = (uint8_t)(position_slot >> 8);
+        if (reset) {
+            at[8] = TA_REGEXP_OP_RESET;
+            at[9] = (uint8_t)first_slot; at[10] = (uint8_t)(first_slot >> 8);
+            at[11] = (uint8_t)last_slot; at[12] = (uint8_t)(last_slot >> 8);
+        }
+        ta_pattern_emit_u8(parser, TA_REGEXP_OP_CHECK);
+        ta_pattern_emit_u16(parser, position_slot);
+        ta_pattern_emit_u32(parser, 0);
+        ta_pattern_emit_u16(parser, position_slot);
+        return !parser->failed;
+    }
+    /*   SET count 0
+     * loop: LOOP count min max greedy -> exit
+     *   SET position (the position register is written with SAVE)
+     *   RESET captures
+     *   body
+     *   CHECK count min position
+     *   INCREMENT count
+     *   GOTO loop
+     * exit: */
+    uint32_t count_slot = 2 * parser->captures + ta_pattern_register(parser);
+    uint32_t position_slot = 2 * parser->captures + ta_pattern_register(parser);
+    if (parser->failed) return false;
+    size_t reset = last_slot > first_slot ? 5 : 0;
+    /* SET (7 bytes), LOOP (16), SAVE (3), RESET (5) */
+    if (!ta_pattern_insert(parser, start, 7 + 16 + 3 + reset)) return false;
+    uint8_t *at = parser->code->data + start;
+    size_t loop = 7, save = loop + 16;
+    at[0] = TA_REGEXP_OP_SET;
+    at[1] = (uint8_t)count_slot; at[2] = (uint8_t)(count_slot >> 8);
+    ta_pattern_put_u32(parser, start + 3, 0);
+    at[loop] = TA_REGEXP_OP_LOOP;
+    at[loop + 1] = (uint8_t)count_slot; at[loop + 2] = (uint8_t)(count_slot >> 8);
+    ta_pattern_put_u32(parser, start + loop + 3, min);
+    ta_pattern_put_u32(parser, start + loop + 7, max);
+    at[loop + 11] = greedy;
+    at[save] = TA_REGEXP_OP_SAVE;
+    at[save + 1] = (uint8_t)position_slot; at[save + 2] = (uint8_t)(position_slot >> 8);
+    if (reset) {
+        at[save + 3] = TA_REGEXP_OP_RESET;
+        at[save + 4] = (uint8_t)first_slot; at[save + 5] = (uint8_t)(first_slot >> 8);
+        at[save + 6] = (uint8_t)last_slot; at[save + 7] = (uint8_t)(last_slot >> 8);
+    }
+    ta_pattern_emit_u8(parser, TA_REGEXP_OP_CHECK);
+    ta_pattern_emit_u16(parser, count_slot);
+    ta_pattern_emit_u32(parser, min);
+    ta_pattern_emit_u16(parser, position_slot);
+    ta_pattern_emit_u8(parser, TA_REGEXP_OP_INCREMENT);
+    ta_pattern_emit_u16(parser, count_slot);
+    ta_pattern_emit_u8(parser, TA_REGEXP_OP_GOTO);
+    ta_pattern_emit_u32(parser, (uint32_t)-(int64_t)(ta_pattern_here(parser) + 4 - (start + loop)));
+    if (parser->failed) return false;
+    ta_pattern_put_u32(parser, start + loop + 12, (uint32_t)(ta_pattern_here(parser) - (start + loop + 16)));
+    return true;
+}
+
+/* After a term: quantify, then in a backward alternative move it before the earlier terms. */
+static bool ta_pattern_finish_term(ta_parser *parser, ta_group *group, size_t start, uint32_t captures_before, bool quantifiable)
+{
+    if (!ta_pattern_quantify(parser, start, captures_before, quantifiable)) return false;
+    if (parser->backward) ta_pattern_rotate(parser, group->alternative_start, start);
+    return !parser->failed;
+}
+
+/* Close the current alternative of a group at '|' or at its end. */
+static bool ta_pattern_alternative(ta_parser *parser, ta_group *group, bool last)
+{
+    if (last && !group->pending) return true;
+    if (!last) {
+        /* SPLIT_NEXT to the next alternative before this one, and a GOTO to the end after it. */
+        size_t start = group->alternative_start;
+        if (!ta_pattern_insert(parser, start, 5)) return false;
+        parser->code->data[start] = TA_REGEXP_OP_SPLIT_NEXT;
+        size_t goto_at = ta_pattern_here(parser);
+        ta_pattern_emit_u8(parser, TA_REGEXP_OP_GOTO);
+        ta_pattern_emit_u32(parser, group->pending);
+        if (parser->failed) return false;
+        group->pending = (uint32_t)goto_at + 1;
+        ta_pattern_put_u32(parser, start + 1, (uint32_t)(ta_pattern_here(parser) - (start + 5)));
+        group->alternative_start = (uint32_t)ta_pattern_here(parser);
+        ++group->alternative;
+        return true;
+    }
+    size_t end = ta_pattern_here(parser);
+    for (uint32_t link = group->pending; link;) {
+        size_t at = link - 1;
+        link = ta_regexp_u32(parser->code->data + at + 1);
+        ta_pattern_put_u32(parser, at + 1, (uint32_t)(end - (at + 5)));
+    }
+    group->pending = 0;
+    return true;
+}
+
+static void ta_pattern_emit_save(ta_parser *parser, uint32_t slot)
+{
+    ta_pattern_emit_u8(parser, TA_REGEXP_OP_SAVE);
+    ta_pattern_emit_u16(parser, slot);
+}
+
+/* A backreference by number or by name. */
+static bool ta_pattern_emit_backreference(ta_parser *parser, const uint32_t *groups, uint32_t count)
+{
+    bool fold = (parser->flags & TA_REGEXP_IGNORE_CASE) != 0;
+    ta_pattern_emit_u8(parser, ta_pattern_direction(parser, fold ? TA_REGEXP_OP_BACKREF_FOLD : TA_REGEXP_OP_BACKREF));
+    ta_pattern_emit_u16(parser, count);
+    for (uint32_t index = 0; index < count; ++index) ta_pattern_emit_u16(parser, groups[index]);
+    return !parser->failed;
+}
+
+static bool ta_pattern_named_backreference(ta_parser *parser)
+{
+    ta_buffer *scratch = parser->scratch;
+    size_t mark = scratch->length;
+    ta_writer out = {scratch, false};
+    if (!ta_pattern_group_name(parser, &out)) return false;
+    if (out.failed) return ta_pattern_short(parser);
+    ta_bytes name = {scratch->data + mark, scratch->length - mark};
+    ta_regexp_program program = {.name_table = {parser->code->data + parser->names_start, 0}};
+    uint32_t count = 0;
+    for (uint32_t index = 0; index < parser->name_count; ++index) {
+        ta_bytes other;
+        (void)ta_regexp_name_at(&program, index, &other);
+        count += ta_equal(name, other);
+    }
+    if (!count) { scratch->length = mark; return ta_pattern_fail(parser, "undefined group name"); }
+    bool fold = (parser->flags & TA_REGEXP_IGNORE_CASE) != 0;
+    ta_pattern_emit_u8(parser, ta_pattern_direction(parser, fold ? TA_REGEXP_OP_BACKREF_FOLD : TA_REGEXP_OP_BACKREF));
+    ta_pattern_emit_u16(parser, count);
+    for (uint32_t index = 0; index < parser->name_count; ++index) {
+        ta_bytes other;
+        uint32_t group = ta_regexp_name_at(&program, index, &other);
+        /* The name table is read from the code buffer, which emission may not move: it only appends. */
+        if (ta_equal(name, other)) ta_pattern_emit_u16(parser, group);
+    }
+    scratch->length = mark;
+    return !parser->failed;
+}
+
+/* Modifiers: (?ims-ims:. Returns false on a syntax error. */
+static bool ta_pattern_modifiers(ta_parser *parser, uint32_t *flags)
+{
+    uint32_t add = 0, remove = 0, *target = &add;
+    bool dash = false;
+    for (;;) {
+        uint32_t unit = ta_pattern_unit(parser, parser->position);
+        uint32_t bit = unit == 'i' ? TA_REGEXP_IGNORE_CASE : unit == 'm' ? TA_REGEXP_MULTILINE :
+            unit == 's' ? TA_REGEXP_DOT_ALL : 0;
+        if (bit) {
+            if ((add | remove) & bit) return ta_pattern_fail(parser, "repeated modifier");
+            *target |= bit;
+            ++parser->position;
+            continue;
+        }
+        if (unit == '-' && !dash) { dash = true; target = &remove; ++parser->position; continue; }
+        if (unit == ':') { ++parser->position; break; }
+        return ta_pattern_fail(parser, "invalid group");
+    }
+    if (dash && !add && !remove) return ta_pattern_fail(parser, "invalid modifiers");
+    *flags = (*flags | add) & ~remove;
+    return true;
+}
+
+static bool ta_pattern_parse(ta_parser *parser)
+{
+    ta_buffer *scratch = parser->scratch;
+    size_t groups_start = scratch->length;
+    uint32_t depth = 0;
+    if (scratch->capacity - scratch->length < sizeof(ta_group)) return ta_pattern_short(parser);
+    scratch->length += sizeof(ta_group);
+    *ta_pattern_top(parser, groups_start, 0) = (ta_group){.kind = TA_GROUP_ROOT, .term_start = (uint32_t)ta_pattern_here(parser),
+        .alternative_start = (uint32_t)ta_pattern_here(parser), .outer_flags = parser->flags};
+    parser->position = 0;
+    parser->next_capture = 1;
+    while (!parser->failed) {
+        ta_group *group = ta_pattern_top(parser, groups_start, depth);
+        size_t width;
+        uint32_t point = ta_pattern_peek(parser, &width);
+        size_t start = ta_pattern_here(parser);
+        uint32_t captures_before = parser->next_capture;
+        if (point == UINT32_MAX) {
+            if (depth) return ta_pattern_fail(parser, "unterminated group");
+            return ta_pattern_alternative(parser, group, true);
+        }
+        parser->position += width;
+        switch (point) {
+            case '|':
+                if (!ta_pattern_alternative(parser, group, false)) return false;
+                continue;
+            case ')': {
+                if (!depth) return ta_pattern_fail(parser, "unmatched ')'");
+                if (!ta_pattern_alternative(parser, group, true)) return false;
+                ta_group closed = *group;
+                bool quantifiable = true;
+                if (closed.kind == TA_GROUP_CAPTURE)
+                    ta_pattern_emit_save(parser, 2 * closed.capture + (parser->backward ? 0u : 1u));
+                else if (closed.kind == TA_GROUP_LOOK) {
+                    ta_pattern_emit_u8(parser, TA_REGEXP_OP_LOOK_END);
+                    ta_pattern_put_u32(parser, closed.term_start + 2, (uint32_t)(ta_pattern_here(parser) - (closed.term_start + 6)));
+                    quantifiable = !parser->unicode && !(closed.look & TA_REGEXP_LOOK_BEHIND);
+                }
+                parser->flags = closed.outer_flags;
+                parser->backward = closed.outer_backward;
+                scratch->length -= sizeof(ta_group);
+                --depth;
+                if (!ta_pattern_finish_term(parser, ta_pattern_top(parser, groups_start, depth), closed.term_start, closed.captures_before, quantifiable))
+                    return false;
+                continue;
+            }
+            case '(': {
+                if (scratch->capacity - scratch->length < sizeof(ta_group)) return ta_pattern_short(parser);
+                ta_group opened = {.kind = TA_GROUP_PLAIN, .term_start = (uint32_t)start,
+                    .captures_before = captures_before, .outer_flags = parser->flags, .outer_backward = parser->backward};
+                if (ta_pattern_take(parser, '?')) {
+                    uint32_t next = ta_pattern_unit(parser, parser->position);
+                    if (next == '=' || next == '!') {
+                        ++parser->position;
+                        opened.kind = TA_GROUP_LOOK;
+                        opened.look = next == '!' ? TA_REGEXP_LOOK_NEGATIVE : 0;
+                    } else if (next == '<' && (ta_pattern_unit(parser, parser->position + 1) == '=' || ta_pattern_unit(parser, parser->position + 1) == '!')) {
+                        opened.kind = TA_GROUP_LOOK;
+                        opened.look = TA_REGEXP_LOOK_BEHIND | (ta_pattern_unit(parser, parser->position + 1) == '!' ? TA_REGEXP_LOOK_NEGATIVE : 0);
+                        parser->position += 2;
+                    } else if (next == '<') {
+                        opened.kind = TA_GROUP_CAPTURE;
+                        if (!ta_pattern_group_name(parser, NULL)) return false;
+                    } else if (next == ':') {
+                        ++parser->position;
+                    } else {
+                        uint32_t flags = parser->flags;
+                        if (!ta_pattern_modifiers(parser, &flags)) return false;
+                        opened.kind = TA_GROUP_MODIFIER;
+                        parser->flags = flags;
+                    }
+                } else opened.kind = TA_GROUP_CAPTURE;
+                if (opened.kind == TA_GROUP_CAPTURE) {
+                    opened.capture = parser->next_capture++;
+                    ta_pattern_emit_save(parser, 2 * opened.capture + (parser->backward ? 1u : 0u));
+                } else if (opened.kind == TA_GROUP_LOOK) {
+                    ta_pattern_emit_u8(parser, TA_REGEXP_OP_LOOK);
+                    ta_pattern_emit_u8(parser, opened.look);
+                    ta_pattern_emit_u32(parser, 0);
+                    parser->backward = (opened.look & TA_REGEXP_LOOK_BEHIND) != 0;
+                }
+                opened.alternative_start = (uint32_t)ta_pattern_here(parser);
+                scratch->length += sizeof(ta_group);
+                *ta_pattern_top(parser, groups_start, ++depth) = opened;
+                continue;
+            }
+            case '^': case '$':
+                ta_pattern_emit_u8(parser, point == '^' ? TA_REGEXP_OP_LINE_START : TA_REGEXP_OP_LINE_END);
+                ta_pattern_emit_u8(parser, (parser->flags & TA_REGEXP_MULTILINE) != 0);
+                if (!ta_pattern_finish_term(parser, group, start, captures_before, false)) return false;
+                continue;
+            case '.':
+                ta_pattern_emit_u8(parser, ta_pattern_direction(parser, (parser->flags & TA_REGEXP_DOT_ALL) ? TA_REGEXP_OP_ANY_ALL : TA_REGEXP_OP_ANY));
+                break;
+            case '*': case '+': case '?':
+                return ta_pattern_fail(parser, "nothing to repeat");
+            case '{': {
+                uint32_t min, max;
+                parser->position -= 1;
+                if (parser->unicode || ta_pattern_braces(parser, &min, &max)) return ta_pattern_fail(parser, "nothing to repeat");
+                ++parser->position;
+                ta_pattern_emit_char(parser, '{');
+                break;
+            }
+            case '}': case ']':
+                if (parser->unicode) return ta_pattern_fail(parser, "lone quantifier brackets");
+                ta_pattern_emit_char(parser, point);
+                break;
+            case '[': {
+                ta_range_set set;
+                ta_pattern_set_begin(parser, &set);
+                bool invert = false;
+                if (parser->sets) {
+                    if (!ta_pattern_class_sets(parser, &set, &invert)) return false;
+                } else {
+                    invert = ta_pattern_take(parser, '^');
+                    if (!ta_pattern_class_ranges(parser, &set)) return false;
+                }
+                /* Under i, a v-mode set is folded already: it holds canonical values. */
+                if (parser->sets && (parser->flags & TA_REGEXP_IGNORE_CASE)) {
+                    ta_pattern_emit_u8(parser, ta_pattern_direction(parser, TA_REGEXP_OP_CLASS_FOLD));
+                    ta_pattern_emit_u8(parser, invert);
+                    ta_pattern_emit_u32(parser, (uint32_t)set.count);
+                    for (size_t index = 0; index < set.count && !parser->failed; ++index) {
+                        ta_pattern_emit_u32(parser, ta_pattern_ranges(&set)[index].first);
+                        ta_pattern_emit_u32(parser, ta_pattern_ranges(&set)[index].last);
+                    }
+                    scratch->length = set.start;
+                } else ta_pattern_emit_set(parser, &set, invert);
+                break;
+            }
+            case '\\': {
+                uint32_t letter = ta_pattern_unit(parser, parser->position);
+                if (letter == 'b' || letter == 'B') {
+                    ++parser->position;
+                    ta_pattern_emit_u8(parser, TA_REGEXP_OP_WORD_BOUNDARY);
+                    ta_pattern_emit_u8(parser, letter == 'B');
+                    ta_pattern_emit_u8(parser, parser->unicode && (parser->flags & TA_REGEXP_IGNORE_CASE));
+                    if (!ta_pattern_finish_term(parser, group, start, captures_before, false)) return false;
+                    continue;
+                }
+                if (letter == 'd' || letter == 'D' || letter == 's' || letter == 'S' || letter == 'w' || letter == 'W') {
+                    ++parser->position;
+                    ta_range_set set;
+                    ta_pattern_set_begin(parser, &set);
+                    if (!ta_pattern_class_escape(parser, &set, letter)) return false;
+                    ta_pattern_emit_set(parser, &set, false);
+                    break;
+                }
+                if ((letter == 'p' || letter == 'P') && parser->unicode)
+                    return ta_pattern_unsupported(parser, "Unicode property escapes are not implemented");
+                if (letter == 'k' && (parser->unicode || parser->named)) {
+                    ++parser->position;
+                    if (!ta_pattern_named_backreference(parser)) return false;
+                    break;
+                }
+                if (letter >= '1' && letter <= '9') {
+                    size_t saved = parser->position;
+                    uint64_t value = 0;
+                    while (ta_pattern_unit(parser, parser->position) >= '0' && ta_pattern_unit(parser, parser->position) <= '9') {
+                        value = value * 10 + (ta_pattern_unit(parser, parser->position++) - '0');
+                        if (value > 1000000) value = 1000000;
+                    }
+                    if (value < parser->captures) {
+                        uint32_t group_index = (uint32_t)value;
+                        if (!ta_pattern_emit_backreference(parser, &group_index, 1)) return false;
+                        break;
+                    }
+                    if (parser->unicode) return ta_pattern_fail(parser, "invalid backreference");
+                    parser->position = saved;
+                    if (letter >= '8') {
+                        ++parser->position;
+                        ta_pattern_emit_char(parser, letter);
+                        break;
+                    }
+                }
+                uint32_t character;
+                if (!ta_pattern_character_escape(parser, false, &character)) return false;
+                ta_pattern_emit_char(parser, character);
+                break;
+            }
+            default:
+                ta_pattern_emit_char(parser, point);
+                break;
+        }
+        if (!ta_pattern_finish_term(parser, ta_pattern_top(parser, groups_start, depth), start, captures_before, true)) return false;
+    }
+    return false;
+}
+
+ta_regexp_status ta_regexp_compile(const ta_regexp_source *source, ta_regexp_output *output)
+{
+    ta_buffer *code = output->program;
+    size_t program_start = code->length, scratch_mark = output->scratch->length;
+    ta_parser parser = {
+        .pattern = source->pattern, .length = source->pattern.length / 2, .flags = source->flags,
+        .unicode = (source->flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0,
+        .sets = (source->flags & TA_REGEXP_UNICODE_SETS) != 0,
+        .code = code, .scratch = output->scratch, .status = TA_REGEXP_OK,
+    };
+    if (code->capacity - code->length < TA_REGEXP_HEADER_BYTES) return TA_REGEXP_SHORT;
+    code->length += TA_REGEXP_HEADER_BYTES;
+    parser.names_start = code->length;
+    bool good = ta_pattern_scan(&parser);
+    output->scratch->length = scratch_mark;
+    size_t code_start = code->length;
+    if (good) good = ta_pattern_parse(&parser);
+    output->scratch->length = scratch_mark;
+    if (good) ta_pattern_emit_u8(&parser, TA_REGEXP_OP_MATCH);
+    if (!good || parser.failed) {
+        code->length = program_start;
+        output->error = parser.error;
+        return parser.status == TA_REGEXP_OK ? TA_REGEXP_SYNTAX : parser.status;
+    }
+    if (parser.registers + 2 * parser.captures > 0xFFFF) {
+        code->length = program_start;
+        output->error = "pattern too complex";
+        return TA_REGEXP_SYNTAX;
+    }
+    uint8_t *header = code->data + program_start;
+    uint32_t fields[] = {source->flags, parser.captures | (parser.registers << 16), parser.name_count,
+                         (uint32_t)(code_start - parser.names_start), (uint32_t)(code->length - code_start)};
+    for (size_t index = 0; index < sizeof fields / sizeof *fields; ++index)
+        for (unsigned byte = 0; byte < 4; ++byte) header[4 * index + byte] = (uint8_t)(fields[index] >> (8 * byte));
+    return TA_REGEXP_OK;
+}
+
+bool ta_regexp_program_read(ta_bytes bytes, ta_regexp_program *program)
+{
+    if (bytes.length < TA_REGEXP_HEADER_BYTES) return false;
+    uint32_t counts = ta_regexp_u32(bytes.data + 4), names = ta_regexp_u32(bytes.data + 12),
+             code = ta_regexp_u32(bytes.data + 16);
+    if (names > bytes.length - TA_REGEXP_HEADER_BYTES || code > bytes.length - TA_REGEXP_HEADER_BYTES - names) return false;
+    *program = (ta_regexp_program){
+        .flags = ta_regexp_u32(bytes.data), .captures = counts & 0xFFFF, .registers = counts >> 16,
+        .names = ta_regexp_u32(bytes.data + 8),
+        .name_table = {bytes.data + TA_REGEXP_HEADER_BYTES, names},
+        .code = {bytes.data + TA_REGEXP_HEADER_BYTES + names, code},
+    };
+    return true;
+}

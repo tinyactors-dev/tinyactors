@@ -1,6 +1,7 @@
 /* Built-in String: concatenation, positions and searches, trimming, well-formedness, padding and
  * repetition, code units and text methods. */
 #include "builtin.h"
+#include "regexp.h"
 #define TA_UNICODE_TEXT
 #include "unicode.inc"
 
@@ -1087,4 +1088,21 @@ static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, 
         case TA_NATIVE_PROTO_STRING_NORMALIZE: return ta_string_normalize(state, call);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
+}
+
+/* The case tables, for the regular expression engine's Canonicalize (regexp.h). */
+uint32_t ta_unicode_simple_case(uint32_t point, bool upper)
+{
+    return ta_simple_case(point, upper);
+}
+
+bool ta_unicode_special_upper(uint32_t point)
+{
+    return ta_special_case(point, true) != 0;
+}
+
+const uint32_t *ta_unicode_cased_bounds(size_t *count)
+{
+    *count = sizeof ta_ucd_cased / sizeof *ta_ucd_cased;
+    return ta_ucd_cased;
 }
