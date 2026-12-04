@@ -25,13 +25,24 @@ static tinyparse_string read_grammar(const char *path)
     return (tinyparse_string){bytes, bytes == NULL ? 0 : (uint32_t)length};
 }
 
-static tinyparse_result resolve_javascript(void *context, tinyparse_string name, tinyparse_source *out)
+typedef struct {
+    tinyparse_string javascript;
+    tinyparse_string typescript;
+} grammar_sources;
+
+static int name_is(tinyparse_string name, const char *target)
 {
-    static const char module[] = "std.javascript";
-    if (name.length != sizeof module - 1 || memcmp(name.pointer, module, sizeof module - 1) != 0)
-        return TINYPARSE_INVALID;
-    out->bytes = *(const tinyparse_string *)context;
-    return TINYPARSE_OK;
+    size_t length = strlen(target);
+    return name.length == length && memcmp(name.pointer, target, length) == 0;
+}
+
+static tinyparse_result resolve_grammar(void *context, tinyparse_string name, tinyparse_source *out)
+{
+    const grammar_sources *sources = context;
+    if (name_is(name, "std.javascript")) out->bytes = sources->javascript;
+    else if (name_is(name, "std.typescript")) out->bytes = sources->typescript;
+    else return TINYPARSE_INVALID;
+    return out->bytes.pointer == NULL ? TINYPARSE_INVALID : TINYPARSE_OK;
 }
 
 static int generate(tinyparse_engine *engine, tinyparse_string grammar_source, tinyparse_string *output)
@@ -51,22 +62,27 @@ static int generate(tinyparse_engine *engine, tinyparse_string grammar_source, t
 
 int main(int count, char **arguments)
 {
-    if (count != 2 && count != 3) return 1;
-    tinyparse_string javascript_source = read_grammar(arguments[1]);
-    tinyparse_string source = count == 3 ? read_grammar(arguments[2]) : javascript_source;
+    if (count != 2 && count != 4) return 1;
+    grammar_sources sources = {.javascript = read_grammar(arguments[1])};
+    tinyparse_string source = sources.javascript;
+    if (count == 4) {
+        sources.typescript = read_grammar(arguments[2]);
+        source = read_grammar(arguments[3]);
+    }
     void *grant = malloc(GRANT_BYTES);
     tinyparse_engine *engine = grant == NULL ? NULL : tinyparse_open((tinyparse_configuration){
         .memory = {.base = grant, .size = GRANT_BYTES},
     });
     static const uint8_t types[] = "types";
     tinyparse_string output;
-    int good = engine != NULL && javascript_source.pointer != NULL &&
-        tinyparse_set_module_resolver(engine, resolve_javascript, &javascript_source) == TINYPARSE_OK &&
-        tinyparse_set_param(engine, (tinyparse_string){types, sizeof types - 1}, count == 3) == TINYPARSE_OK &&
+    int good = engine != NULL && sources.javascript.pointer != NULL &&
+        tinyparse_set_module_resolver(engine, resolve_grammar, &sources) == TINYPARSE_OK &&
+        tinyparse_set_param(engine, (tinyparse_string){types, sizeof types - 1}, count == 4) == TINYPARSE_OK &&
         generate(engine, source, &output);
     if (good) good = fwrite(output.pointer, 1, output.length, stdout) == output.length;
     free(grant);
-    if (count == 3) free((void *)source.pointer);
-    free((void *)javascript_source.pointer);
+    if (count == 4) free((void *)source.pointer);
+    free((void *)sources.typescript.pointer);
+    free((void *)sources.javascript.pointer);
     return good ? 0 : 1;
 }

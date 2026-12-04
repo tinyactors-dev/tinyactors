@@ -14,7 +14,7 @@ enum {
     TA_NUMBER = 0x7c,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,
-    TA_IMPORT_COUNT = 6,
+    TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_MAX_PARAMETERS = 16,
     TA_MAX_LOCALS = 128,
     TA_MAX_FUNCTIONS = 256,
@@ -68,6 +68,7 @@ typedef struct {
     ta_bytes data;
     bool debug;
     bool input_memory;
+    bool bigint;
 } ta_image;
 
 void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);

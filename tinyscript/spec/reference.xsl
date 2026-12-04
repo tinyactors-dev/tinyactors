@@ -3,6 +3,14 @@
   <xsl:template match="/tinyscript">
     <xsl:text># Tinyscript reference&#10;</xsl:text>
     <xsl:for-each select="design/section"><xsl:value-of select="'&#10;## ' || @title || '&#10;&#10;' || . || '&#10;'"/></xsl:for-each>
+    <xsl:text>&#10;## Architecture cases&#10;&#10;</xsl:text>
+    <xsl:for-each select="architecture-cases/case">
+      <xsl:value-of select="'- **' || @name || '** (' || @state || '). ' || constraint || ' Scenario to exercise. ' || witness || '&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>&#10;## WASM coverage&#10;&#10;</xsl:text>
+    <xsl:for-each select="wasm-coverage/family">
+      <xsl:value-of select="'- **' || @name || '** (' || @state || '). ' || . || '&#10;'"/>
+    </xsl:for-each>
     <xsl:text>&#10;## Feature inventory&#10;&#10;</xsl:text>
     <xsl:for-each-group select="features/feature" group-by="@area">
       <xsl:value-of select="'&#10;### ' || current-grouping-key() || '&#10;&#10;'"/>

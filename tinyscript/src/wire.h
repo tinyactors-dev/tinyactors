@@ -4,7 +4,7 @@
 #include "internal.h"
 
 enum { TA_WIRE_REPLY_BYTES = 20 };
-enum { TA_WIRE_NULL, TA_WIRE_NUMBER, TA_WIRE_BYTES };
+enum { TA_WIRE_NULL, TA_WIRE_NUMBER, TA_WIRE_BYTES, TA_WIRE_BIGINT_POSITIVE, TA_WIRE_BIGINT_NEGATIVE };
 
 typedef struct {
     uint8_t kind;

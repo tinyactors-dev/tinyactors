@@ -13,9 +13,9 @@ two numeric loops and `2450000` for the reconnect policy.
 
 | Workload | Tinyscript instructions | QuickJS-ng instructions | Tinyscript change relative to QuickJS-ng |
 | --- | ---: | ---: | ---: |
-| Numeric loop | 143,100,995 | 155,584,103 | 8.0% fewer |
-| Numeric loop with a helper | 143,101,014 | 236,884,493 | 39.6% fewer |
-| Branching reconnect policy | 667,601,288 | 576,553,929 | 15.8% more |
+| Numeric loop | 144,301,010 | 155,584,103 | 7.3% fewer |
+| Numeric loop with a helper | 144,301,029 | 236,884,493 | 39.1% fewer |
+| Branching reconnect policy | 676,301,311 | 576,553,929 | 17.3% more |
 
 The first scalar implementation retired 178,200,819 instructions on the
 numeric loop. Resolving arithmetic operands at image preparation removed

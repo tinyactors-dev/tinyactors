@@ -12,6 +12,26 @@ grep -q 'func 6 main' "$scratch/assembly"
 grep -q 'call 2' "$scratch/assembly"
 test "$("$binary" run examples/retry)" = 16
 test "$("$binary" run examples/retry/index.js)" = 16
+cat > "$scratch/expected-bigint" <<'OUTPUT'
+-18014398509613055
+9007199254806528
+0
+-1
+340282366920938463463374607431768211455
+OUTPUT
+"$binary" run examples/bigint > "$scratch/actual-bigint"
+cmp "$scratch/expected-bigint" "$scratch/actual-bigint"
+"$binary" compile --out "$scratch/build/" examples/bigint
+"$binary" run "$scratch/build/index.wasm" > "$scratch/actual-bigint"
+cmp "$scratch/expected-bigint" "$scratch/actual-bigint"
+# Standalone (module (func (export "main") (result i32)
+#   i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor)).
+printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\014\001\012\000\101\005\101\002\164\101\003\163\013' > "$scratch/integer.wasm"
+test "$("$binary" run "$scratch/integer.wasm")" = 23
+# The same shape with i32.const 1, i32.const 0, i32.div_s.
+printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\011\001\007\000\101\001\101\000\155\013' > "$scratch/divide.wasm"
+if "$binary" run "$scratch/divide.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'execution trapped' "$scratch/error"
 printf '%s\n' 'export function main(): number { return 12 / 3; }' > "$scratch/typed.ts"
 test "$("$binary" run "$scratch/typed.ts")" = 4
 cp "$scratch/typed.ts" "$scratch/wrong-dialect.js"

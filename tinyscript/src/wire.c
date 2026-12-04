@@ -1,7 +1,8 @@
 #include "wire.h"
 #include "instructions.inc"
 
-enum { TA_CBOR_UNSIGNED = 0, TA_CBOR_NEGATIVE = 1, TA_CBOR_BYTES = 2, TA_CBOR_TEXT = 3, TA_CBOR_ARRAY = 4,
+enum { TA_CBOR_UNSIGNED = 0, TA_CBOR_NEGATIVE = 1, TA_CBOR_BYTES = 2, TA_CBOR_TEXT = 3, TA_CBOR_ARRAY = 4, TA_CBOR_TAG = 6,
+       TA_CBOR_POSITIVE_BIGNUM = 2, TA_CBOR_NEGATIVE_BIGNUM = 3,
        TA_CBOR_NULL = 0xf6, TA_CBOR_FLOAT64 = 0xfb };
 
 static void ta_cbor_bytes(ta_writer *writer, uint64_t value, uint32_t width)
@@ -54,6 +55,12 @@ static void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, c
             ta_cbor_bytes(writer, bits, 8);
             break;
         }
+        case TA_WIRE_BIGINT_POSITIVE: case TA_WIRE_BIGINT_NEGATIVE:
+            ta_cbor_head(writer, TA_CBOR_TAG, value->kind == TA_WIRE_BIGINT_POSITIVE ?
+                TA_CBOR_POSITIVE_BIGNUM : TA_CBOR_NEGATIVE_BIGNUM);
+            ta_cbor_head(writer, TA_CBOR_BYTES, value->bytes.length);
+            ta_write(writer, value->bytes);
+            break;
         case TA_WIRE_BYTES:
             if (join == NULL) {
                 ta_cbor_head(writer, TA_CBOR_BYTES, value->bytes.length);
@@ -155,6 +162,16 @@ static bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value)
             .number = major == TA_CBOR_UNSIGNED ? (double)magnitude : -1.0 - (double)magnitude,
         };
         return true;
+    }
+    if (major == TA_CBOR_TAG) {
+        uint64_t tag;
+        if (!ta_cbor_read_head(input, TA_CBOR_TAG, &tag) ||
+            (tag != TA_CBOR_POSITIVE_BIGNUM && tag != TA_CBOR_NEGATIVE_BIGNUM)) return false;
+        *value = (ta_wire_value){
+            .kind = tag == TA_CBOR_POSITIVE_BIGNUM ? TA_WIRE_BIGINT_POSITIVE : TA_WIRE_BIGINT_NEGATIVE,
+        };
+        return ta_cbor_read_span(input, TA_CBOR_BYTES, &value->bytes) &&
+            (value->bytes.length == 0 || value->bytes.data[0] != 0);
     }
     if (input->data[0] == TA_CBOR_NULL) {
         *value = (ta_wire_value){.kind = TA_WIRE_NULL};

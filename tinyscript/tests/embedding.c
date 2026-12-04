@@ -145,7 +145,8 @@ int main(void)
 {
     static const uint8_t filename[] = "clock.js";
     static const uint8_t source[] =
-        "export function main() { let now = Date.now(); console.log(now); return now + Math.random(); }";
+        "export function main() { let now = Date.now(); console.log(now); console.log(-1n); "
+        "return now + Math.random(); }";
     static const uint8_t name[] = "main";
     void *compilation = malloc(COMPILE_BYTES);
     void *image = malloc(IMAGE_BYTES);
@@ -200,10 +201,17 @@ int main(void)
                check_request(outcome, "console.write", (ta_wire_reply){2, {TA_WIRE_NUMBER, 123, {0}}}) &&
                ta_tinyscript_reply(first, (ta_bytes){output_reply, sizeof output_reply}) == TA_TINYSCRIPT_OK,
                "accept first log")) return 1;
+    static const uint8_t integer_request[] = {0x84, 0x01, 0x03, 0x6d,
+        'c', 'o', 'n', 's', 'o', 'l', 'e', '.', 'w', 'r', 'i', 't', 'e', 0x81, 0xc3, 0x40};
+    static const uint8_t integer_reply[] = {0x83, 0x01, 0x03, 0xf6};
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
-               check_request(outcome, "random.next", (ta_wire_reply){.id = 3}), "request random")) return 1;
-    if (!check(reply(first, (ta_wire_reply){3, {TA_WIRE_NUMBER, 1, {0}}}) == TA_TINYSCRIPT_INVALID &&
-               reply(first, (ta_wire_reply){3, {TA_WIRE_NUMBER, 0.5, {0}}}) == TA_TINYSCRIPT_OK,
+               ta_equal(outcome.message, (ta_bytes){integer_request, sizeof integer_request}) &&
+               ta_tinyscript_reply(first, (ta_bytes){integer_reply, sizeof integer_reply}) == TA_TINYSCRIPT_OK,
+               "encode minus one as an empty tag-3 magnitude")) return 1;
+    if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
+               check_request(outcome, "random.next", (ta_wire_reply){.id = 4}), "request random")) return 1;
+    if (!check(reply(first, (ta_wire_reply){4, {TA_WIRE_NUMBER, 1, {0}}}) == TA_TINYSCRIPT_INVALID &&
+               reply(first, (ta_wire_reply){4, {TA_WIRE_NUMBER, 0.5, {0}}}) == TA_TINYSCRIPT_OK,
                "validate random range")) return 1;
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
