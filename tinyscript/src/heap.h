@@ -13,6 +13,7 @@ typedef struct {
 
 typedef struct {
     ta_ordered_table elements;
+    ta_binary64 prototype; /* Zero uses the realm's intrinsic Array.prototype. */
     uint32_t length;
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
 } ta_array;
@@ -38,7 +39,7 @@ typedef struct {
 } ta_record_shape;
 
 typedef struct ta_record {
-    struct ta_record *prototype;
+    ta_binary64 prototype;
     union {
         ta_map_pair fields[TA_INLINE_FIELDS];
         struct { const ta_record_shape *shape; uint64_t values[TA_SHAPE_FIELDS]; } compact;

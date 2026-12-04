@@ -74,7 +74,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         case TA_OBJECT_RECORD: {
             const ta_record *r = object->value.ordinary.record;
             if (object->value.ordinary.boxed) ta_mark_word(trace, ((const ta_boxed_record *)r)->primitive.bits);
-            if (r->prototype) ta_mark_id(trace, r->prototype->identity);
+            ta_mark_word(trace, r->prototype.bits);
             if (r->field_count == TA_RECORD_SHAPED) {
                 ta_mark_id(trace, r->compact.shape->identity);
                 for (uint32_t i = 0; i < r->compact.shape->count; ++i) ta_mark_word(trace, r->compact.values[i]);
@@ -88,7 +88,10 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         case TA_OBJECT_TABLE:
             if (!object->value.table->weak) ta_mark_table(trace, object->value.table);
             break;
-        case TA_OBJECT_ARRAY: ta_mark_table(trace, &object->value.array->elements); break;
+        case TA_OBJECT_ARRAY:
+            ta_mark_word(trace, object->value.array->prototype.bits);
+            ta_mark_table(trace, &object->value.array->elements);
+            break;
         case TA_OBJECT_ITERATOR: {
             const ta_iterator *it = object->value.iterator;
             ta_mark_typed(trace, it->source, it->receiver);
@@ -254,7 +257,6 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
         case TA_OBJECT_LAYOUT: o->value.shape = ta_moved(p, o->value.shape); break;
         case TA_OBJECT_RECORD:
             o->value.ordinary.record = ta_moved(p, o->value.ordinary.record);
-            o->value.ordinary.record->prototype = ta_moved(p, o->value.ordinary.record->prototype);
             if (o->value.ordinary.record->field_count == TA_RECORD_SHAPED)
                 o->value.ordinary.record->compact.shape = ta_moved(p, o->value.ordinary.record->compact.shape);
             else if (o->value.ordinary.record->field_count == TA_RECORD_TABLE) ta_fix_table(p, &o->value.ordinary.record->properties);
