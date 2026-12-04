@@ -249,13 +249,6 @@ extern const uint8_t ta_host_source[];
 
 
 /* compiler.c */
-bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_table *table, bool cli);
-bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *expression);
-bool ta_emit_bigint(ta_reader *reader, ta_body *body, ta_bytes literal);
-bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32_t *offset, ta_bytes *decoded_units);
-bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
-ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);
-bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal);
 bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id);
 unsigned ta_math_method(ta_token name);
 bool ta_class_runtime_name(ta_reader *r, ta_body *body, uint32_t start);
@@ -266,14 +259,8 @@ uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uin
 bool ta_strict_delete(const ta_reader *reader, const ta_body *body);
 bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr);
 const ta_lexical *ta_nonarrow_scope(const ta_body *body);
-bool ta_duplicate_receiver(ta_reader *reader, ta_body *body);
-bool ta_read_for_write(ta_reader *reader, ta_body *body);
-bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
-unsigned ta_literal_layout(ta_reader *reader, ta_body *body, uint32_t *descriptor);
 bool ta_class_method(ta_reader *r, ta_body *body, ta_operator *marker);
 bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr);
-bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *expr);
-bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
 bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);
 
@@ -399,5 +386,23 @@ bool ta_leaf_expression(const ta_function *function);
 ta_inline_exit ta_inline_branch_body(const ta_function *function, uint32_t first_writable);
 void ta_loop_iterator_value(ta_body *body, uint32_t cursor, uint32_t value);
 bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression);
+
+/* lower-literal.c */
+bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_table *table, bool cli);
+bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_emit_bigint(ta_reader *reader, ta_body *body, ta_bytes literal);
+bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32_t *offset, ta_bytes *decoded_units);
+bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
+ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);
+bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
+bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal);
+bool ta_duplicate_receiver(ta_reader *reader, ta_body *body);
+bool ta_read_for_write(ta_reader *reader, ta_body *body);
+bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
+uint8_t ta_accessor_prefix(ta_reader *r);
+bool ta_check_accessor(ta_reader *r, const ta_body *body, uint8_t accessor);
+unsigned ta_literal_layout(ta_reader *reader, ta_body *body, uint32_t *descriptor);
+bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *expr);
+bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
 
 #endif
