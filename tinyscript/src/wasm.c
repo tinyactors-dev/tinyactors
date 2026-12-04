@@ -121,6 +121,7 @@ struct ta_tinyscript_module {
     ta_bytes abi_records, callable_records, source_records, layout_records;
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
+    uint32_t array_visitor;
     ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
     bool explicit_abi;
@@ -1312,6 +1313,13 @@ static bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
 
 static bool ta_finish_abi(ta_tinyscript_module *module)
 {
+    if (module->array_visitor) {
+        uint32_t i = module->array_visitor - 1;
+        if (i < module->import_count || i >= module->function_count) return false;
+        const ta_type *signature = module->functions[i].type;
+        const uint8_t args[] = {TA_I64, TA_I64, TA_I64, TA_BOOLEAN, TA_NUMBER};
+        if (signature->result != TA_I64 || !ta_equal((ta_bytes){args,sizeof args}, (ta_bytes){signature->arguments, signature->count})) return false;
+    }
     if (!ta_bind_callables(module)) return false;
     if (module->dispatch) {
         if (module->dispatch <= module->import_count || module->dispatch > module->function_count) return false;
@@ -1362,6 +1370,13 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
 {
     ta_bytes name = ta_read_name(section);
     if (section->failed) return false;
+    if (ta_equal(name, ta_text("tinyscript.array-visitor"))) {
+        if (module->array_visitor || ta_byte(section) != 1) return false;
+        uint32_t index = ta_unsigned(section);
+        if (index == UINT32_MAX) return false;
+        module->array_visitor = index + 1;
+        return !section->failed && section->position == section->bytes.length;
+    }
     if (ta_equal(name, ta_text("tinyscript.sources"))) {
         if (module->source_records.data || ta_byte(section) != 1) return false;
         module->source_records = ta_slice(section, section->bytes.length - section->position);
@@ -3336,6 +3351,12 @@ static ta_key ta_native_key(unsigned id)
     return key;
 }
 
+static bool ta_is_native_name(const ta_key *key, unsigned id)
+{
+    ta_key name = ta_native_key(id);
+    return ta_same_property(key, &name);
+}
+
 static ta_key ta_fixed_key(int32_t reference)
 {
     unsigned i = (unsigned)(reference - TA_FIELD_LENGTH);
@@ -4350,8 +4371,14 @@ static bool ta_property_access_raw(ta_tinyscript_invocation *state, uint32_t int
         bool found = ta_array_lookup(state, array, &pair.key, &value.bits);
         if (has) return ta_push(state, found);
         if (found && !ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;
-        if (!found && intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD &&
-            ta_ancestor(state, ta_pack_value(TA_ARRAY, state->array_prototype), receiver)) value.bits = ta_tag_prefix(0);
+        if (intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) {
+            uint32_t id = (uint32_t)value.bits;
+            if (found && ta_tag_kind(value.bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_visitor_modes[id] &&
+                ta_is_native_name(&pair.key, id))
+                value.bits = ta_tag_prefix(0);
+            else if (!found && pair.key.type == TA_STRING && ta_equals_ascii(pair.key.tail, ta_text("concat")) &&
+                ta_ancestor(state, ta_pack_value(TA_ARRAY, state->array_prototype), receiver)) value.bits = ta_tag_prefix(0);
+        }
     }
     return ta_push_slot(state, value);
 }
@@ -5943,9 +5970,27 @@ static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool
         state->frames[state->frame_count - 1].truth_result = truth_result;
         return true;
     }
+    unsigned id = (uint32_t)frame[1].bits;
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_visitor_modes[id]) {
+        if (!state->module->array_visitor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        ta_binary64 list = frame[0], undef = ta_pack_value(TA_VOID, 0);
+        if (ta_tag_kind(list.bits) == TA_NULL || ta_tag_kind(list.bits) == TA_VOID)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Array method requires a receiver");
+        if (!ta_object_type(ta_tag_kind(list.bits))) {
+            if (!ta_box_object(state, list, TA_BOX_TO_OBJECT)) return false;
+            list = state->values[--state->value_count];
+        }
+        ta_binary64 callback = count ? frame[2] : undef, option = count > 1 ? frame[3] : undef;
+        state->value_count = base;
+        if (!ta_push_slot(state, list) || !ta_push_slot(state, callback) || !ta_push_slot(state, option) ||
+            !ta_push(state, count > 1) || !ta_push(state, ta_visitor_modes[id]) ||
+            !ta_start_frame(state, &state->module->functions[state->module->array_visitor - 1]))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        state->frames[state->frame_count - 1].truth_result = truth_result;
+        return true;
+    }
     ta_native_arguments args = {frame + 2, count};
     ta_accessor_call access = {0};
-    unsigned id = (uint32_t)frame[1].bits;
     if (!construct && count && (id == TA_NATIVE_STATIC_OBJECT_VALUES || id == TA_NATIVE_STATIC_OBJECT_ENTRIES) &&
         ta_needs_own_visits(state, args.values[0])) {
         ta_binary64 source = args.values[0];
@@ -9765,6 +9810,18 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                         return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Value is not callable");
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
+                if (intrinsic == TA_INTRINSIC_ARRAY_DEFINE_ELEMENT) {
+                    ta_binary64 v = invocation->values[--invocation->value_count], k = invocation->values[--invocation->value_count];
+                    ta_binary64 receiver = invocation->values[--invocation->value_count];
+                    ta_array *out = ta_tag_kind(receiver.bits) == TA_ARRAY ? ta_array_at(invocation, ta_unpack_scalar(receiver)) : NULL;
+                    ta_map_pair item = {.key = ta_index_key(k.number), .value = v.bits};
+                    if (!out || ta_tag_kind(k.bits) != TA_NUMBER || !ta_array_index(&item.key))
+                        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                    if (!ta_array_put(invocation, out, &item)) return false;
+                    if (k.number >= out->length) out->length = (uint32_t)k.number + 1;
+                    return ta_push_slot(invocation, v);
+                }
+                if (intrinsic == TA_INTRINSIC_EMPTY_REDUCE) return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Reduce of empty array with no initial value");
                 if (intrinsic == TA_INTRINSIC_CONSTRUCT_BOUND_FRAME)
                     return ta_call_native(invocation, invocation->module->functions[callee].type->count - 4u, true, true, true);
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE_FRAME || intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME)

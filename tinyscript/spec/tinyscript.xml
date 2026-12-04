@@ -20,6 +20,7 @@
     <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
     <section title="Deployment">Native-function references embedded in an image use the stable native-abi table. The assignments are pinned starting at revision 126f6be9. Earlier experimental images that used different implicit ordinals must be recompiled from source. An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from the syntax of calls, declared parameters and the arguments passed by built-in callbacks. Each guest table entry receives the receiver, positional arguments, callee identity, new.target and supplied argument count in distinct lanes. Ordinary calls supply undefined for new.target. Reflect.apply reserves the supported width and reports a resource limit for a longer argument list. A native call borrows the live lanes of one statically typed WebAssembly import specialized to that image width. Its frame signature inserts one i64 per positional lane between the i64 receiver/callee pair and the final i32 argument count. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. The generic frame receives the callee. One table entry invokes all supported native methods, and each user closure receives its own environment. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construct calls remain pending. Map, Set, WeakMap, WeakSet and WeakRef methods are also callable through computed keys and Reflect.apply. Each method checks its receiver's brand before accessing storage. Collection expandos and mutable collection prototypes remain pending.</section>
+    <section title="Array visitor dispatch">The optional tinyscript.array-visitor section contains version byte 1 and the unsigned LEB128 index of a defined WASM function taking receiver, callback, option, provided flag and method mode. Its validated guest frame runs borrowed and dynamically selected methods with ordinary suspension, callback and exception semantics. Direct array calls use the corresponding typed loop only while property lookup resolves to that exact native function. Arrays returned by map and filter currently use the realm default. Custom result constructors through Symbol.species remain open.</section>
     <section title="Property accessors">An accessor descriptor stores two callable identities in a traced heap cell. Ordinary and reflective property reads and writes enter the same WASM dispatcher used for JavaScript calls. The optional tinyscript.dispatch custom section locates its validated signature and the descriptor-conversion driver. A getter on a descriptor can mutate later fields or throw before the definition commits. The receiver and the assignment result remain rooted in VM lanes across effects, exceptions and nested calls.</section>
     <section title="Array callback methods">The compiler generates private traversal bodies from the iteration policy of each method and links them on demand. The callback and traversal both run on resumable WASM frames. A proven scalar reducer can execute in the traversal frame over bounded spans of numbers. A hole or mixed value resumes the ordinary callback at the same index.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
@@ -520,17 +521,17 @@
     <member path="Array.indexOf" status="partial" evidence="tests/array-search.js">Generic forward strict-equality search on dense or sparse arrays, ordinary array-like records and strings. Inherited indices participate, holes are skipped. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.lastIndexOf" status="partial" evidence="tests/array-search.js">Generic reverse strict-equality search. An absent fromIndex starts at the end and explicit undefined starts at zero. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.includes" status="partial" evidence="tests/array-search.js">Generic SameValueZero search. Missing entries compare as undefined, NaN matches NaN, and signed zeros compare equal. Proxy and accessor descriptors depend on their respective object protocols.</member>
-    <member path="Array.forEach" status="partial" evidence="tests/array-visitors.ts">Invokes the callback on each present index in ascending order.</member>
-    <member path="Array.map" status="partial" evidence="tests/array-visitors.ts">Preserves holes and length while collecting callback results.</member>
-    <member path="Array.filter" status="partial" evidence="tests/array-visitors.ts">Collects the visited values selected by the callback in a dense array.</member>
-    <member path="Array.some" status="partial" evidence="tests/array-visitors.ts">Stops on the first truthy callback result.</member>
-    <member path="Array.every" status="partial" evidence="tests/array-visitors.ts">Stops on the first falsy callback result.</member>
-    <member path="Array.find" status="partial" evidence="tests/array-visitors.ts">Visits holes as undefined and returns the first matching value.</member>
-    <member path="Array.findIndex" status="partial" evidence="tests/array-visitors.ts">Visits holes as undefined and returns the first matching index.</member>
-    <member path="Array.findLast" status="partial" evidence="tests/array-visitors.ts">Searches in descending order and returns the first matching value.</member>
-    <member path="Array.findLastIndex" status="partial" evidence="tests/array-visitors.ts">Searches in descending order and returns the first matching index.</member>
-    <member path="Array.reduce" status="partial" evidence="tests/array-visitors.ts">Folds present elements from left to right with optional initial accumulator.</member>
-    <member path="Array.reduceRight" status="partial" evidence="tests/array-visitors.ts">Folds present elements from right to left with optional initial accumulator.</member>
+    <member path="Array.forEach" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Invokes the callback on each present index in ascending order.</member>
+    <member path="Array.map" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Preserves holes and length while collecting callback results.</member>
+    <member path="Array.filter" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Collects the visited values selected by the callback in a dense array.</member>
+    <member path="Array.some" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Stops on the first truthy callback result.</member>
+    <member path="Array.every" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Stops on the first falsy callback result.</member>
+    <member path="Array.find" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Visits holes as undefined and returns the first matching value.</member>
+    <member path="Array.findIndex" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Visits holes as undefined and returns the first matching index.</member>
+    <member path="Array.findLast" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Searches in descending order and returns the first matching value.</member>
+    <member path="Array.findLastIndex" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Searches in descending order and returns the first matching index.</member>
+    <member path="Array.reduce" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Folds present elements from left to right with optional initial accumulator.</member>
+    <member path="Array.reduceRight" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Folds present elements from right to left with optional initial accumulator.</member>
     <member path="Array.length" status="partial" evidence="tests/arrays.ts">Read length or assign an unsigned 32-bit numeric length. Truncation removes indexed properties, preserving non-index properties.</member>
     <member path="Array.keys" status="partial" evidence="tests/array-iterator-dispatch.js">Returns a live built-in array iterator of indices. The method is extractable and generic over array-like receivers.</member>
     <member path="Array.values" status="partial" evidence="tests/array-iterator-dispatch.js">Returns a live built-in array iterator of values. Borrowed calls read inherited indices and UTF-16 code units.</member>
@@ -608,8 +609,8 @@
   </member-coverage>
   <array-visitors>
     <method name="forEach" result="void"><visit>invokeCallback(option, callback, value, index, list);</visit></method>
-    <method name="map" result="array"><initial>const out = Array(length);</initial><visit>out[index] = invokeCallback(option, callback, value, index, list);</visit><finish>return out;</finish></method>
-    <method name="filter" result="array"><initial>const out = [];</initial><visit>if (invokeCallback(option, callback, value, index, list)) out.push(value);</visit><finish>return out;</finish></method>
+    <method name="map" result="array"><initial>const out = []; out.length=length;</initial><visit>defineResult(out, index, invokeCallback(option, callback, value, index, list));</visit><finish>return out;</finish></method>
+    <method name="filter" result="array"><initial>const out = [];</initial><visit>if (invokeCallback(option, callback, value, index, list)) defineResult(out, out.length, value);</visit><finish>return out;</finish></method>
     <method name="some" result="boolean"><visit>if (invokeCallback(option, callback, value, index, list)) return true;</visit><finish>return false;</finish></method>
     <method name="every" result="boolean"><visit>if (!invokeCallback(option, callback, value, index, list)) return false;</visit><finish>return true;</finish></method>
     <method name="find" result="dynamic" holes="visit"><visit>if (invokeCallback(option, callback, value, index, list)) return value;</visit><finish>return undefined;</finish></method>
@@ -989,6 +990,17 @@
     <entry id="169" name="PROTO_SYMBOL_VALUEOF"/>
     <entry id="170" name="GET_SYMBOL_DESCRIPTION"/>
     <entry id="171" name="PROTO_SYMBOL_TOPRIMITIVE"/>
+    <entry id="172" name="PROTO_ARRAY_FOREACH"/>
+    <entry id="173" name="PROTO_ARRAY_MAP"/>
+    <entry id="174" name="PROTO_ARRAY_FILTER"/>
+    <entry id="175" name="PROTO_ARRAY_SOME"/>
+    <entry id="176" name="PROTO_ARRAY_EVERY"/>
+    <entry id="177" name="PROTO_ARRAY_FIND"/>
+    <entry id="178" name="PROTO_ARRAY_FINDLAST"/>
+    <entry id="179" name="PROTO_ARRAY_FINDINDEX"/>
+    <entry id="180" name="PROTO_ARRAY_FINDLASTINDEX"/>
+    <entry id="181" name="PROTO_ARRAY_REDUCE"/>
+    <entry id="182" name="PROTO_ARRAY_REDUCERIGHT"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
@@ -1318,6 +1330,8 @@
     <intrinsic id="223" name="field_register" type="field-registration" extension="object"/>
     <intrinsic id="224" name="field_define" type="field-definition" extension="object"/>
     <intrinsic id="225" name="function_name" type="set-value" extension="object"/>
+    <intrinsic id="226" name="empty_reduce" type="void-to-i32" extension="object"/>
+    <intrinsic id="227" name="array_define_element" type="three-values" extension="array"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

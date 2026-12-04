@@ -35,6 +35,25 @@
       <xsl:value-of select="'static const char ta_lib_' || @name || '[] = {' || string-join(string-to-codepoints($source) ! string(.), ',') || ',0};&#10;'"/>
       <xsl:if test="@name = ('reduce', 'reduceRight')"><xsl:call-template name="numeric-fold"/></xsl:if>
     </xsl:for-each>
+    <!-- A first-class method may be obtained through an arbitrary property
+         key. One linked guest loop handles all such calls, including borrowed
+         operations on array-like objects. Its callback can suspend or throw. -->
+    <xsl:variable name="methods" select="array-visitors/method"/>
+    <xsl:variable name="source" select="string-join((
+      'function visit(list:any,callback:any,option:any,provided:boolean,mode:number):any {',
+      'const n = +list.length; const length = n &gt; 0 ? (n &gt;= 9007199254740991 ? 9007199254740991 : n - n % 1) : 0;',
+      'requireCallable(callback); let out:any;',
+      'if (mode === ' || index-of($methods/@name/string(),'map') || ') { out = []; out.length=length; }',
+      'if (mode === ' || index-of($methods/@name/string(),'filter') || ') out = [];',
+      'const reverse = ' || string-join($methods[@reverse='true'] ! ('mode === ' || (count(preceding-sibling::method)+1)), ' || ') || ';',
+      'const holes = ' || string-join($methods[@holes='visit'] ! ('mode === ' || (count(preceding-sibling::method)+1)), ' || ') || ';',
+      'let index=reverse ? length-1 : 0;',
+      'while (reverse ? index &gt;= 0 : index &lt; length) { if (holes || index in list) { const value=list[index]; switch(mode) {',
+      for $m in $methods return 'case ' || (count($m/preceding-sibling::method)+1) || ': ' || string($m/visit) || ' break;',
+      '} } if (reverse) index--; else index++; } switch(mode) {',
+      for $m in $methods return 'case ' || (count($m/preceding-sibling::method)+1) || ': ' || (if ($m/finish) then string($m/finish) else 'return undefined;'),
+      '} return undefined; }'), '&#10;')"/>
+    <xsl:value-of select="'static const char ta_dynamic_visitors[] = {' || string-join(string-to-codepoints($source) ! string(.), ',') || ',0};&#10;'"/>
     <xsl:text>static const struct { const char *name, *source, *numeric; uint8_t result; } ta_array_visitors[] = {&#10;</xsl:text>
     <xsl:for-each select="array-visitors/method"><xsl:value-of select="'    { &quot;' || @name || '&quot;, ta_lib_' || @name || ', ' || (if (@name = ('reduce','reduceRight')) then 'ta_numeric_' || @name else 'NULL') || ', TA_' || upper-case(@result) || ' },&#10;'"/></xsl:for-each>
     <xsl:text>};&#10;enum { TA_ARRAY_VISITORS = sizeof ta_array_visitors / sizeof ta_array_visitors[0] };&#10;</xsl:text>

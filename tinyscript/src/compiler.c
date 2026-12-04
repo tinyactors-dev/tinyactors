@@ -88,7 +88,8 @@ typedef struct {
     ta_import imports[TA_MAX_FUNCTIONS];
     ta_tokens *sources;
     uint32_t function_count;
-    uint32_t definitions, closure_count;
+    uint32_t definitions, closure_count, array_visitor;
+    bool dynamic_visitors;
     ta_lexical *closures[TA_MAX_FUNCTIONS];
     ta_private_worker *workers[TA_MAX_FUNCTIONS];
     uint32_t import_count;
@@ -3260,10 +3261,18 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .function = TA_INTRINSIC_DISPATCH_SLOT, .value_type = invoke ? TA_DYNAMIC : TA_BOOLEAN};
         return true;
     }
+    if (body->library && ta_is(token, "defineResult")) {
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
+            .opcode = 3, .function = TA_INTRINSIC_ARRAY_DEFINE_ELEMENT, .value_type = TA_DYNAMIC};
+        return true;
+    }
     if (body->library && ta_is(token, "failEmptyReduce")) {
         ++reader->position;
         if (!ta_expect(reader, "(") || !ta_expect(reader, ")")) return false;
-        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+        ta_call_intrinsic(body, TA_INTRINSIC_EMPTY_REDUCE);
+        ta_write_byte(&body->writer, TA_OP_DROP);
         expression->types[expression->depth++] = TA_VOID;
         expression->wants_operand = false;
         return true;
@@ -7843,9 +7852,31 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     return !body.writer.failed;
 }
 
-/* Link one guest implementation for each referenced standard-library method.
- * The loop and the callback use ordinary WASM frames. A host effect or fuel
- * boundary can therefore suspend mid-iteration without a C continuation. */
+/* Guest frames preserve a suspended loop and callback across effects and fuel
+ * boundaries. Runtime-selected methods share one loop. Proven static calls
+ * can also link a typed loop from the same method definitions. */
+static bool ta_compile_visitor(ta_compilation *compilation, ta_program *p,
+                               ta_tinyscript_compiler *scanner, uint32_t source,
+                               const char *code, uint8_t result_type, uint32_t reducer)
+{
+    if (p->function_count == TA_MAX_FUNCTIONS) return false;
+    ta_function *fn = &p->functions[p->function_count++];
+    compilation->sources[source] = (ta_tinyscript_source){ta_text("Array.prototype.ts"), ta_text(code)};
+    ta_tokens *tokens = &p->sources[source];
+    *tokens = (ta_tokens){0};
+    if (!ta_scan(scanner, (ta_scan_request){compilation, tokens, source})) return false;
+    ta_reader reader = {compilation, tokens, source, 0};
+    fn->source = source;
+    if (!ta_expect(&reader, "function") || !ta_signature(&reader, fn)) return false;
+    reader.position = fn->body;
+    ta_body body = {.function = fn, .program = p, .owner = UINT32_MAX, .library = true, .reducer = reducer,
+        .private_disabled = true, .writer = {&p->code, false}};
+    size_t start = p->code.length;
+    if (!ta_compile_body(&reader, &body) || fn->result_type != result_type) return false;
+    fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
+    return true;
+}
+
 static bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
                               ta_tinyscript_compiler *scanner, uint32_t source)
 {
@@ -7858,25 +7889,15 @@ static bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
         uint32_t entry = 0;
         while (entry < count && entries[entry].key != key) ++entry;
         if (entry < count) { call->function = entries[entry].index; continue; }
-        if (p->function_count == TA_MAX_FUNCTIONS) return false;
-        entries[count].key = key;
-        entries[count++].index = p->function_count;
         call->function = p->function_count;
-        ta_function *fn = &p->functions[p->function_count++];
+        entries[count].key = key;
+        entries[count++].index = call->function;
         const char *code = reducer ? ta_array_visitors[method].numeric : ta_array_visitors[method].source;
-        compilation->sources[source] = (ta_tinyscript_source){ta_text("Array.prototype.ts"), ta_text(code)};
-        ta_tokens *tokens = &p->sources[source];
-        *tokens = (ta_tokens){0};
-        if (!ta_scan(scanner, (ta_scan_request){compilation, tokens, source})) return false;
-        ta_reader reader = {compilation, tokens, source, 0};
-        fn->source = source;
-        if (!ta_expect(&reader, "function") || !ta_signature(&reader, fn)) return false;
-        reader.position = fn->body;
-        ta_body body = {.function = fn, .program = p, .owner = UINT32_MAX, .library = true, .reducer = reducer,
-            .private_disabled = true, .writer = {&p->code, false}};
-        size_t start = p->code.length;
-        if (!ta_compile_body(&reader, &body) || fn->result_type != ta_array_visitors[method].result) return false;
-        fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
+        if (!ta_compile_visitor(compilation, p, scanner, source, code, ta_array_visitors[method].result, reducer)) return false;
+    }
+    if (p->dispatch && p->dynamic_visitors) {
+        p->array_visitor = p->function_count + 1;
+        if (!ta_compile_visitor(compilation, p, scanner, source, ta_dynamic_visitors, TA_DYNAMIC, 0)) return false;
     }
     return true;
 }
@@ -7942,8 +7963,12 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         const ta_tokens *source = &program->sources[i];
         for (uint32_t j = 0; j + 2 < source->count; ++j) {
             if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
-            if (!ta_is(source->tokens[j], ".")) continue;
+            ta_token token = source->tokens[j];
+            if (ta_is(token, "[") || ta_is(token, "Reflect") || ta_is(token, "Object")) program->dynamic_visitors = true;
+            if (!ta_is(token, ".")) continue;
             ta_token field = source->tokens[j + 1];
+            for (unsigned k = 0; k < TA_ARRAY_VISITORS; ++k)
+                if (ta_is(field, ta_array_visitors[k].name)) program->dynamic_visitors = true;
             if (ta_is(field, "apply") || ta_is(field, "bind")) program->arity = TA_SOURCE_PARAMETERS;
             if (!ta_is(source->tokens[j + 2], "(")) continue;
             if (j && ta_is(source->tokens[j - 1], "Reflect") && (ta_is(field, "apply") || ta_is(field, "construct"))) {
@@ -7958,6 +7983,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
             }
         }
     }
+    if (program->dynamic_visitors && program->arity < 4) program->arity = 4;
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
     if (!program->data.data) return TA_TINYSCRIPT_LIMIT;
@@ -8000,6 +8026,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .iterable_driver = program->iterable_driver ? program->iterable_driver + program->intrinsic_count : 0,
         .definition_driver = program->definition_driver ? program->definition_driver + program->intrinsic_count : 0,
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
+        .array_visitor = program->array_visitor,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
     };
