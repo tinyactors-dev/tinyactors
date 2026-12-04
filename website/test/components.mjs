@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 globalThis.HTMLElement = class {};
 globalThis.customElements = { define() {}, get() {} };
 const { buildTree, flatten, formatTime, ticks } = await import('../components/trace-view.mjs');
+const { ago } = await import('../components/when.mjs');
 
 const span = (id, parent, start, end = start + 1) => ({ span: id, parent, start, end, name: id, attributes: {}, events: [], status: 0 });
 
@@ -35,4 +36,11 @@ assert.deepEqual(rows(['child-a', 'missing:gone']), ['0:root', '1:child-a', '1:c
 assert.deepEqual([0, 850, 12e3, 3.4e6, 30e9, 90e9, 900e9].map(formatTime), ['0', '850 ns', '12 µs', '3.40 ms', '30 s', '90 s', '15 min']);
 assert.deepEqual(ticks(120e9).map(formatTime), ['0', '25 s', '50 s', '75 s', '100 s']);
 
-console.log('the trace view builds, folds and labels its tree');
+// The newest post's date reads as a person says it: days under a week,
+// then weeks, months and years; a date ahead of today reads as today.
+const today = new Date(2026, 11, 4);
+assert.deepEqual(
+  ['2026-12-04', '2026-12-03', '2026-12-02', '2026-11-27', '2026-11-13', '2026-11-04', '2025-12-01', '2026-12-09'].map((date) => ago(date, today)),
+  ['Today', 'Yesterday', '2d ago', '1w ago', '3w ago', '1mo ago', '1y ago', 'Today']);
+
+console.log('the trace view builds, folds and labels its tree; a date reads as a person says it');

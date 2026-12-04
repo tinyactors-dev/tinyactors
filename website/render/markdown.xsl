@@ -411,13 +411,11 @@
            || (?summary ! (': ' || normalize-space(.)))), $nl)"/>
   </xsl:template>
 
-  <!-- The newest post, as the HTML shows it: its headline linking to its
-       Markdown, its date and author, then the link to read it. -->
+  <!-- The newest post, as the HTML shows it: its date, then its headline
+       linking to its Markdown. -->
   <xsl:template match="s:latest-post" mode="md" as="xs:string">
     <xsl:variable name="post" select="f:posts()[1]"/>
-    <xsl:sequence select="'**[' || f:md-inline($post/s:hero/s:headline) || '](' || $origin || f:md-path($post/@path) || ')**, '
-      || f:date($post/s:hero/s:published) || ', ' || normalize-space($post/s:hero/s:author) || ': ' || normalize-space($post/s:description)
-      || $blank || '[' || normalize-space(s:more) || '](' || $origin || f:md-path($post/@path) || ')'"/>
+    <xsl:sequence select="$post/s:hero/s:published || ': [' || f:md-inline($post/s:hero/s:headline) || '](' || $origin || f:md-path($post/@path) || ')'"/>
   </xsl:template>
 
   <!-- A post's picture, as Markdown's image with its alt, then its caption. -->

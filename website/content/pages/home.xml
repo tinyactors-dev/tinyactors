@@ -22,12 +22,8 @@
       <action to="docs-agents">Build with a coding agent</action>
       <action to="anthill">Start the live anthill</action>
     </actions>
+    <latest-post/>
   </hero>
-
-  <section id="news">
-    <heading>News</heading>
-    <latest-post><more>Read more</more></latest-post>
-  </section>
 
   <section id="use-cases">
     <heading>What to build with tinyactors</heading>

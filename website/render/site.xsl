@@ -258,6 +258,9 @@
         <xsl:if test=".//s:code[@role = 'output'][@language = $output-formats]">
           <script type="module" src="/assets/components/output.mjs?v={$version}"></script>
         </xsl:if>
+        <xsl:if test=".//s:latest-post">
+          <script type="module" src="/assets/components/when.mjs?v={$version}"></script>
+        </xsl:if>
         <xsl:if test=".//s:playground">
           <script type="module" src="/assets/components/playground.mjs?v={$version}"></script>
         </xsl:if>
@@ -481,6 +484,7 @@
         </div>
       </div>
     </section>
+    <xsl:apply-templates select="s:latest-post"/>
   </xsl:template>
 
   <!-- An application page: the tool's name for screen readers, then the
@@ -561,35 +565,32 @@
     </ol>
   </xsl:template>
 
-  <!-- The newest post, in short: its picture (the share image with the
-       author's portrait in its corner, or the portrait alone), its
-       headline linking to it, and a link to read it. The picture is
-       decoration (the headline says what the post is), so it is no link
-       and has no alt; "Read more" names the post for a screen reader. -->
+  <!-- The newest post, in one line across the page: its date, a toggle
+       between the date as a person says it and the date itself
+       (<ta-when>, components/when.mjs; without scripts, the date itself),
+       then one link of the author's portrait (no alt: the headline is
+       beside it) and the headline. -->
   <xsl:template match="s:latest-post">
     <xsl:variable name="post" select="f:posts()[1]"/>
     <xsl:if test="empty($post)">
       <xsl:message terminate="yes">site: {f:where(.)}: a &lt;latest-post&gt;, and the site has no post</xsl:message>
     </xsl:if>
-    <xsl:variable name="author" select="$post/s:hero/s:author"/>
-    <article class="latest">
-      <div class="latest__picture{if ($post/s:share) then '' else ' latest__picture--portrait'}" aria-hidden="true">
-        <xsl:choose>
-          <xsl:when test="$post/s:share">
-            <img class="latest__cover" src="{f:image-path($post/s:share/@src)}" alt="" loading="lazy"/>
-            <img class="latest__avatar" src="{f:image-path($author/@src)}" alt="" width="48" height="48" loading="lazy"/>
-          </xsl:when>
-          <xsl:otherwise>
-            <img class="latest__cover" src="{f:image-path($author/@src)}" alt="" loading="lazy"/>
-          </xsl:otherwise>
-        </xsl:choose>
+    <xsl:variable name="date" select="string($post/s:hero/s:published)"/>
+    <aside class="latest" aria-label="{normalize-space($post/s:hero/s:headline)}">
+      <div class="wrap latest__row">
+        <ta-when class="latest__when">
+          <button type="button" aria-pressed="true" disabled="">
+            <span class="latest__relative"/>
+            <time class="latest__date" datetime="{$date}">{$date}</time>
+          </button>
+        </ta-when>
+        <a class="latest__link" href="{$post/@path}">
+          <img class="latest__avatar" src="{f:image-path($post/s:hero/s:author/@src)}" alt="" width="40" height="40"/>
+          <span class="latest__title"><xsl:apply-templates select="$post/s:hero/s:headline/node()"/></span>
+          <span class="latest__arrow" aria-hidden="true">→</span>
+        </a>
       </div>
-      <div class="latest__words">
-        <h3 class="latest__title"><a href="{$post/@path}"><xsl:apply-templates select="$post/s:hero/s:headline/node()"/></a></h3>
-        <p class="latest__meta"><time datetime="{$post/s:hero/s:published}">{f:date($post/s:hero/s:published)}</time> · {normalize-space($author)}</p>
-        <a class="latest__more" href="{$post/@path}">{normalize-space(s:more)}<span class="visually-hidden">: {normalize-space($post/s:hero/s:headline)}</span></a>
-      </div>
-    </article>
+    </aside>
   </xsl:template>
 
   <!-- A post's picture, with what it shows as its alt, and its caption

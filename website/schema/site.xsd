@@ -596,6 +596,7 @@
         <xs:element ref="install" minOccurs="0"/>
         <xs:element ref="actions" minOccurs="0"/>
         <xs:element ref="playground" minOccurs="0"/>
+        <xs:element ref="latest-post" minOccurs="0"/>
       </xs:sequence>
       <xs:assert test="(: a post names who wrote it :) not(published) or exists(author)"/>
     </xs:complexType>
@@ -753,17 +754,15 @@
 
   <xs:element name="latest-post">
     <xs:annotation><xs:documentation>
-      The site's newest post, in short: its picture, its headline linking to
-      it, and `more`, the words of a link to it ("Read more"). The picture
-      is the post's share image (its `share`), with its author's portrait
-      round in its corner, or, for a post without one, the author's
-      portrait alone. The build refuses it on a site with no post.
+      The site's newest post, in one line under the hero, across the whole
+      width: when it was published, its author's portrait and its headline,
+      all but the date one link to it. The date reads as a person says it
+      ("Today", "2d ago"), worked out in the reader's browser from the
+      post's date, and a tap on it shows the date itself (2026-12-04);
+      without scripts the date itself shows. It has no words of its own:
+      the post gives them. The build refuses it on a site with no post.
     </xs:documentation></xs:annotation>
-    <xs:complexType>
-      <xs:sequence>
-        <xs:element name="more" type="plain"/>
-      </xs:sequence>
-    </xs:complexType>
+    <xs:complexType/>
   </xs:element>
 
   <xs:element name="section">
@@ -824,7 +823,6 @@
       <xs:element ref="playground"/>
       <xs:element ref="changelog"/>
       <xs:element ref="news"/>
-      <xs:element ref="latest-post"/>
       <xs:element ref="image"/>
       <xs:element ref="features"/>
       <xs:element ref="commands"/>
