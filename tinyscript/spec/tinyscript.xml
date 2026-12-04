@@ -1789,6 +1789,7 @@ while (true) {
     <intrinsic id="236" name="generator_yield" type="map-value-result" extension="completion"/>
     <intrinsic id="237" name="generator_return" type="map-value-result" extension="completion"/>
     <intrinsic id="238" name="namespace_new" type="handle-to-value" extension="object"/>
+    <intrinsic id="239" name="generator_delegate" type="map-value-result" extension="completion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none"/>

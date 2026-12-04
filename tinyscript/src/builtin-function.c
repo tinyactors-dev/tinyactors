@@ -168,6 +168,39 @@ static bool ta_generator_prototype_base(ta_tinyscript_executor *state, ta_binary
     return true;
 }
 
+/* %GeneratorFunction.prototype% (27.3.3), the [[Prototype]] of every generator function: over
+ * Function.prototype, its prototype %GeneratorPrototype% (whose constructor it is) and its
+ * @@toStringTag "GeneratorFunction". The function registry keeps it under index 1, which names
+ * no function either. */
+static bool ta_generator_function_prototype(ta_tinyscript_executor *state, ta_binary64 *prototype)
+{
+    ta_record *registry = ta_get_function_registry(state);
+    if (!registry) return false;
+    ta_key slot = ta_index_key(1);
+    if (ta_record_lookup(state, registry, &slot, &prototype->bits)) return true;
+    ta_binary64 generator;
+    if (!ta_ensure_function_prototype(state) || !ta_generator_prototype_base(state, &generator) ||
+        !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_record *base = ta_new_record_at(state, ta_pop(state));
+    base->prototype = ta_function_proto_ref();
+    ta_key field = ta_fixed_key(TA_FIELD_PROTOTYPE);
+    field.read_only = true;
+    if (!ta_hidden_field(state, base, field, generator) || !ta_ascii_value(state, ta_text("GeneratorFunction"))) return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_hidden_field(state, base, tag, ta_pop_slot(state))) return false;
+    *prototype = ta_pack_value(TA_RECORD, base->identity);
+    ta_record *generator_record = ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(generator)));
+    field = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
+    field.read_only = true;
+    if (!generator_record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_hidden_field(state, generator_record, field, *prototype)) return false;
+    registry = ta_get_function_registry(state);
+    if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return true;
+}
+
 /* Ordinary closures have no spare cell. Only a source method containing a
  * lexical super property reserves one, filled once at its definition site. */
 bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binary64 home)
@@ -212,6 +245,8 @@ static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binar
             return false;
         ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, true, false), prototype)) return false;
+        if (!ta_generator_function_prototype(state, &prototype)) return false;
+        record->prototype = prototype;
     }
     ta_binary64 backing = ta_pack_value(TA_RECORD, record->identity);
     if (closure) closure->properties = record->identity;

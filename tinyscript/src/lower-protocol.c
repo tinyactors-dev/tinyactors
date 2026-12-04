@@ -742,6 +742,8 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     bool needs_dispatch = program->needs_descriptors || program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
     for (ta_call_site *site = program->calls; site; site = site->previous)
         if (site->function >= TA_CALL_DISPATCH) needs_dispatch = true;
+    for (uint32_t i = 0; i < definitions; ++i) /* A generator's generic entry is its only compiled body. */
+        if (program->addressed[i] && program->functions[i].generator) needs_dispatch = true;
     if (!needs_dispatch && !program->closure_count) {
         /* Identity comparisons, collection keys and proven direct calls need
          * a valid identity but never enter a generic body. */

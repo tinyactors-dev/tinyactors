@@ -360,7 +360,7 @@ bool ta_signature(ta_reader *reader, ta_function *function)
         } else if (ta_take(reader, "return")) {
             if (function->result_type == 0 && !ta_line_break(reader) &&
                 !ta_is(ta_peek(reader), ";") && !ta_is(ta_peek(reader), "}"))
-                function->result_type = TA_NUMBER;
+                function->result_type = function->generator ? TA_DYNAMIC : TA_NUMBER; /* A generator's completes any value. */
         } else {
             ++reader->position;
         }

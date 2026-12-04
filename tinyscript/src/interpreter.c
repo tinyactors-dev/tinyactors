@@ -192,6 +192,17 @@ static bool ta_generator_yield(ta_tinyscript_executor *state)
     return ta_generator_leave(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
 
+/* generator_delegate(generator, result): yield* gives next's caller the inner iterator's result
+ * object itself (27.5.3.7 with an IteratorResult; 15.5.5 yield*). */
+static bool ta_generator_delegate(ta_tinyscript_executor *state)
+{
+    ta_binary64 result = ta_pop_slot(state);
+    double handle = ta_pop(state);
+    if (!ta_running_generator(state, handle) || !ta_generator_save(state, handle)) return false;
+    ta_generator_at(state, handle)->state = TA_GENERATOR_SUSPENDED_YIELD;
+    return ta_generator_leave(state, result);
+}
+
 /* generator_return(generator, value): the body completes with value (27.5.3.2). */
 static bool ta_generator_return(ta_tinyscript_executor *state)
 {
@@ -354,11 +365,14 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     } else if (intrinsic == TA_INTRINSIC_PLANNED_GLOBAL) {
         --invocation->next_request; /* Off the path of every other effect: a refusal takes no request. */
         return ta_refuse_planned_global(invocation);
-    } else if (intrinsic - TA_INTRINSIC_GENERATOR_START <= TA_INTRINSIC_GENERATOR_RETURN - TA_INTRINSIC_GENERATOR_START) {
-        /* No effect either: a generator object's frame switch, kept off every other intrinsic's path. */
+    } else if (intrinsic - TA_INTRINSIC_GENERATOR_START <= TA_INTRINSIC_GENERATOR_RETURN - TA_INTRINSIC_GENERATOR_START ||
+               intrinsic == TA_INTRINSIC_GENERATOR_DELEGATE) {
+        /* No effect either: a generator object's frame switch, kept off every other intrinsic's path
+         * (yield*'s delegate came after the module namespace's id, so it is tested on its own). */
         --invocation->next_request;
         return intrinsic == TA_INTRINSIC_GENERATOR_START ? ta_generator_start(invocation) :
-            intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) : ta_generator_return(invocation);
+            intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) :
+            intrinsic == TA_INTRINSIC_GENERATOR_RETURN ? ta_generator_return(invocation) : ta_generator_delegate(invocation);
     }
     /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
      * packed session's heap always needs (d-heap-sizing-small). */

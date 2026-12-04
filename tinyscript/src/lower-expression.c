@@ -639,12 +639,20 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     } else if (ta_is(token, "yield")) {
         if (!ta_generator_body(body) || (expression->count != 0 &&
             expression->operators[expression->count - 1].kind >= TA_UNARY &&
-            expression->operators[expression->count - 1].kind != TA_ALTERNATE))
-            return ta_error(reader, "yield must start a generator expression");
+            expression->operators[expression->count - 1].kind != TA_ALTERNATE &&
+            expression->operators[expression->count - 1].kind != TA_YIELD_EXPRESSION &&
+            expression->operators[expression->count - 1].kind != TA_ARRAY_WRITE))
+            return ta_error(reader, "yield must start a generator expression"); /* an AssignmentExpression */
         ++reader->position;
-        if (ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}"))
-            return ta_error(reader, "yield needs a number on the same line");
-        --reader->position;
+        /* yield* delegates (15.5.5); a yield with nothing after it on its line yields undefined. */
+        bool delegate = ta_is(ta_peek(reader), "*") && !ta_line_break(reader);
+        if (delegate && !body->generator) return ta_error(reader, "yield* needs a generator object");
+        ta_token next = ta_peek(reader);
+        bool bare = !delegate && (reader->position == reader->source->count || ta_line_break(reader) ||
+            ta_is(next, ";") || ta_is(next, "}") || ta_is(next, ")") || ta_is(next, "]") || ta_is(next, ",") || ta_is(next, ":"));
+        if (bare && !body->generator) return ta_error(reader, "yield needs a number on the same line");
+        if (bare && ta_is(next, "*")) return ta_error(reader, "yield* needs its * on the yield's line");
+        if (!delegate) --reader->position;
         /* A host generator's yield where a return or throw must run code resumes inside a block
          * that carries the number out (ta_host_yield). */
         bool guarded = !body->generator && (body->cleanup != NULL || body->catches != 0);
@@ -653,7 +661,12 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             ta_write_byte(&body->writer, TA_NUMBER);
             ++body->labels;
         }
-        expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION, .opcode = guarded};
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION, .opcode = guarded,
+                                                                   .has_object = delegate};
+        if (bare) {
+            expression->types[expression->depth++] = TA_VOID;
+            expression->wants_operand = false;
+        }
     } else if (ta_is(token, "-") || ta_is(token, "~") || ta_is(token, "!") || ta_is(token, "+") || ta_is(token, "void") || ta_is(token, "(")) {
         expression->operators[expression->count++] = (ta_operator){
             .kind = ta_is(token, "(") ? TA_GROUP : ta_is(token, "void") ? TA_VOID_EXPRESSION :

@@ -532,6 +532,110 @@ static bool ta_yield(ta_reader *reader, ta_body *body, ta_expression *expression
     return true;
 }
 
+/* yield* (15.5.5): GetIterator of the operand, then each resumption forwarded to the inner
+ * iterator's next, throw or return as it came; a result that is not done goes to next's caller
+ * as it is (generator_delegate), a done one ends the expression with its value, or, for return,
+ * the generator. A missing throw closes the inner iterator and throws a TypeError; a missing
+ * return returns the value at once. */
+static bool ta_yield_star(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    ta_writer *w = &body->writer;
+    ta_box_value(body, expression->types[--expression->depth]);
+    uint32_t self = body->generator - 1, received = self + 1, kind = self + 2;
+    uint32_t iterator = ta_frame_local(body->function, TA_DYNAMIC), next = ta_frame_local(body->function, TA_DYNAMIC),
+             method = ta_frame_local(body->function, TA_DYNAMIC);
+    if (iterator == UINT32_MAX || next == UINT32_MAX || method == UINT32_MAX) return ta_error(reader, "yield* exceeds local limit");
+    ta_index_instruction(w, TA_OP_LOCAL_SET, iterator);
+    ta_read_protocol_property(body, iterator, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ITERATOR);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_dispatch_no_arguments(body, iterator, method);
+    ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, iterator);
+    ta_read_protocol_property(body, iterator, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_NEXT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, next);
+    ta_dynamic_constant(w, TA_VOID);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, received);
+    ta_integer(w, TA_TINYSCRIPT_NEXT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, kind);
+    ta_open_label(body, TA_OP_BLOCK);
+    ta_open_label(body, TA_OP_LOOP);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, next);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
+    ta_integer(w, TA_TINYSCRIPT_NEXT);
+    ta_write_byte(w, TA_OP_I32_NE);
+    ta_open_label(body, TA_OP_IF); /* throw or return: read the inner iterator's method of that name */
+    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
+    ta_integer(w, TA_TINYSCRIPT_THROW);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_open_label(body, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, iterator);
+    if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = ta_text("throw")})) return false;
+    ta_box_value(body, TA_STRING);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, iterator);
+    if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = ta_text("return")})) return false;
+    ta_box_value(body, TA_STRING);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, method);
+    ta_dynamic_constant(w, TA_VOID);
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, method);
+    ta_dynamic_constant(w, TA_NULL);
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_write_byte(w, TA_OP_I32_OR);
+    ta_open_label(body, TA_OP_IF); /* no such method */
+    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
+    ta_integer(w, TA_TINYSCRIPT_THROW);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_open_label(body, TA_OP_IF);
+    if (!ta_close_iterator(reader, body, (ta_iterator_slots){iterator, method}) ||
+        !ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("The iterator yield* delegates to has no throw method"))) return false;
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, received);
+    if (!ta_ordinary_return(reader, body, TA_DYNAMIC)) return false;
+    ta_close_label(body);
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, iterator);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, method);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, received);
+    for (unsigned i = 1; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
+    ta_integer(w, 1);
+    ta_call_definition(body, TA_CALL_DISPATCH);
+    ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_read_protocol_property(body, method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
+    ta_open_label(body, TA_OP_IF); /* done: the expression's value, or the generator's return */
+    ta_read_protocol_property(body, method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, received);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
+    ta_integer(w, TA_TINYSCRIPT_RETURN);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_open_label(body, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, received);
+    if (!ta_ordinary_return(reader, body, TA_DYNAMIC)) return false;
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_BR, 2); /* if, loop, block */
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, self);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, method);
+    ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_DELEGATE);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, received);
+    ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, kind);
+    ta_index_instruction(w, TA_OP_BR, 0);
+    ta_close_label(body);
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, received);
+    expression->types[expression->depth++] = TA_DYNAMIC;
+    return true;
+}
+
 bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
@@ -848,7 +952,7 @@ bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
         return true;
     }
     if (operator.kind == TA_YIELD_EXPRESSION)
-        return body->generator ? ta_yield(reader, body, expression) : ta_host_yield(reader, body, expression, operator.opcode);
+        return body->generator ? (operator.has_object ? ta_yield_star(reader, body, expression) : ta_yield(reader, body, expression)) : ta_host_yield(reader, body, expression, operator.opcode);
     for (uint32_t index = 0; index < operands; ++index)
         if (expression->types[--expression->depth] != input)
             return ta_error(reader, "operand types are outside the scalar profile");
