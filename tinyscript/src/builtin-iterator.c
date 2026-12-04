@@ -143,8 +143,8 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (!ta_push_slot(state, value)) return false;
         return intrinsic == TA_INTRINSIC_ITER_RESULT_VALUE || ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH);
     }
-    /* A for-of that follows the protocol holds 0 or -1 for its built-in iterator (TA_ITER_PROTOCOL). */
-    if (intrinsic == TA_INTRINSIC_ITER_STEP && (ref == 0 || ref == -1)) return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(0)});
+    /* A for-of that follows the protocol holds 0, -1 or -2 for its built-in iterator (TA_ITER_PROTOCOL). */
+    if (intrinsic == TA_INTRINSIC_ITER_STEP && (ref == 0 || ref == -1 || ref == -2)) return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(0)});
     const ta_object *object = ta_iterator_object(state, ref);
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
