@@ -257,7 +257,7 @@ static const struct { uint8_t length; uint8_t units[24]; } ta_field_names[] = {
     {18, "l\0a\0s\0t\0I\0n\0d\0e\0x"}, {12, "s\0o\0u\0r\0c\0e"}, {10, "f\0l\0a\0g\0s"}, {8, "(\0?\0:\0)"},
     {16, "w\0r\0i\0t\0a\0b\0l\0e"}, {20, "e\0n\0u\0m\0e\0r\0a\0b\0l\0e"}, {24, "c\0o\0n\0f\0i\0g\0u\0r\0a\0b\0l\0e"}, {6, "g\0e\0t"}, {6, "s\0e\0t"},
     {10, "e\0r\0r\0o\0r"}, {20, "s\0u\0p\0p\0r\0e\0s\0s\0e\0d"},
-    {12, "e\0r\0r\0o\0r\0s"}, {8, "n\0e\0x\0t"},
+    {12, "e\0r\0r\0o\0r\0s"}, {8, "n\0e\0x\0t"}, {12, "c\0a\0l\0l\0e\0e"},
 };
 
 typedef struct {
