@@ -285,7 +285,7 @@ test "$("$binary" run tests/module-types)" = "orders A-7
 test "$("$binary" run tests/module-forms)" = 0
 test "$("$binary" run tests/module-namespace)" = 0
 if "$binary" run tests/module-namespace-refusal 2> "$scratch/refusal"; then exit 1; fi
-grep -q 'unsupported runtime operation: object spread of a module namespace object' "$scratch/refusal"
+grep -q 'unsupported runtime operation: a module namespace object as a prototype' "$scratch/refusal"
 test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0

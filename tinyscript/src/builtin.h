@@ -781,6 +781,13 @@ bool ta_unsupported(ta_tinyscript_executor *state, const char *reason);
 /* A failed ta_own_source_for: a module namespace object refused by the path's name (namespace.c). */
 bool ta_own_source_refused(ta_tinyscript_executor *state, ta_binary64 receiver, const char *path);
 bool ta_module_namespace_integrity(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t method);
+/* A namespace's own properties (namespace.c, d-namespace-object): [[GetOwnProperty]]'s attributes,
+ * [[Get]] of a converted key (an export read live; an uninitialized one throws) and its keys. */
+typedef struct { ta_binary64 receiver; const ta_key *key; } ta_namespace_query;
+ta_own_attributes ta_module_namespace_attributes(const ta_tinyscript_executor *state, ta_namespace_query query,
+                                                 ta_property_flags *flags);
+bool ta_module_namespace_get(ta_tinyscript_executor *state, ta_namespace_query query);
+bool ta_module_namespace_keys(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t op);
 
 /* Handles and allocation.
  *

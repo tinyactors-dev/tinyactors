@@ -432,14 +432,10 @@ bool ta_builtin_override(ta_tinyscript_executor *state);
 bool ta_vm_property_on(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual);
 
 /* namespace.c (d-namespace-object) */
-typedef struct { ta_binary64 receiver; const ta_key *key; } ta_namespace_query;
 bool ta_module_namespace_new(ta_tinyscript_executor *state);
 const ta_namespace_entry *ta_module_namespace_find(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key);
 bool ta_module_namespace_access(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *operands);
-ta_own_attributes ta_module_namespace_attributes(const ta_tinyscript_executor *state, ta_namespace_query query,
-                                                 ta_property_flags *flags);
 bool ta_module_namespace_initialized(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key);
-bool ta_module_namespace_keys(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t op);
 
 /* own-property.c */
 bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source);

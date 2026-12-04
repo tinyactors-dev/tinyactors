@@ -2,6 +2,6 @@
 import * as invoices from "./invoices.js";
 
 export function main() {
-    const copy = { ...invoices };
-    return copy.total;
+    const draft = Object.create(invoices);
+    return draft.total;
 }

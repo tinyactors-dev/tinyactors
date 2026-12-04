@@ -96,6 +96,28 @@ bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source
 typedef struct { uint32_t handle; ta_binary64 result; } ta_property_output;
 static bool ta_begin_own_visits(ta_tinyscript_executor *, ta_binary64, uint32_t, ta_property_output);
 
+/* CopyDataProperties from a module namespace (ECMA-262 10.4.6): each export in code-unit order,
+ * read live, so an uninitialized one throws; @@toStringTag is not enumerable. */
+static bool ta_spread_namespace(ta_tinyscript_executor *state, ta_binary64 source, double target)
+{
+    if (!ta_module_namespace_keys(state, source, TA_INTRINSIC_OBJECT_NAMES)) return false;
+    double names = ta_pop(state);
+    for (uint32_t i = 0;; ++i) {
+        const ta_array *list = ta_array_at(state, names);
+        if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (i >= list->length) break;
+        ta_map_pair property = {0};
+        if (!ta_property_key(state, (ta_binary64){.bits = list->elements.values[i]}, &property.key) ||
+            !ta_module_namespace_get(state, (ta_namespace_query){source, &property.key})) return false;
+        property.value = ta_pop_slot(state).bits;
+        const ta_record *existing = ta_record_at(state, target);
+        ta_record *record = existing ? ta_writable_record(state, existing) : NULL;
+        if (!record || !ta_record_store(record, &property, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    ta_invalidate_fields(state);
+    return true;
+}
+
 bool ta_object_spread(ta_tinyscript_executor *state)
 {
     ta_binary64 value = state->hot.values[--state->hot.value_count];
@@ -107,8 +129,9 @@ bool ta_object_spread(ta_tinyscript_executor *state)
         --state->hot.value_count;
         return ta_begin_own_visits(state, value, TA_INTRINSIC_OBJECT_SPREAD, (ta_property_output){target->identity, {.number = target->identity}});
     }
+    if (kind == TA_NAMESPACE) return ta_spread_namespace(state, value, state->hot.values[state->hot.value_count - 1].number);
     ta_own_source source = {0};
-    if (!ta_own_source_for(state, value, &source)) return ta_own_source_refused(state, value, "object spread of a module namespace object");
+    if (!ta_own_source_for(state, value, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_record *writable = ta_writable_record(state, target);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
