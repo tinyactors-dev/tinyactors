@@ -794,16 +794,18 @@
 
   (hidden
     (rule exponent_expression
-      (seq (field left: unary_expression)
-           (repeat (seq (field operator: "**") (field right: unary_expression)))))
+      ; Only an UpdateExpression may precede **. Parentheses turn a unary
+      ; expression into a primary, so (-2) ** 2 and 2 ** -2 are both legal.
+      (choice prefixed_unary_expression
+        (seq (field left: update_expression)
+             (optional (seq (field operator: "**") (field right: exponent_expression))))))
   )
 
+  (hidden (rule unary_expression (choice prefixed_unary_expression update_expression)))
   (hidden
-    (rule unary_expression
-      (choice
-        (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
-             (field argument: unary_expression))
-        update_expression))
+    (rule prefixed_unary_expression
+      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+           (field argument: unary_expression)))
   )
 
   (hidden

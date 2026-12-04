@@ -3,6 +3,8 @@
 
 #include "internal.h"
 
+double ta_number_power(double base, double exponent);
+
 typedef enum { TA_NUMBER_SOURCE, TA_NUMBER_STRING, TA_NUMBER_DECIMAL_PREFIX } ta_number_syntax;
 
 /* Input is an unsigned ASCII source literal or a complete UTF-16LE string. */

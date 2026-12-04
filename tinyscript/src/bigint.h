@@ -28,6 +28,7 @@ ta_bigint *ta_bigint_literal(ta_arena *arena, ta_bytes literal);
 ta_bigint *ta_bigint_decode(ta_arena *arena, ta_bytes bytes, ta_bigint_encoding encoding);
 bool ta_bigint_encode(const ta_bigint *value, ta_buffer *output, ta_bigint_encoding encoding);
 ta_bigint *ta_bigint_calculate(ta_arena *arena, ta_bigint_operation operation);
+const ta_bigint *ta_bigint_power(ta_arena *arena, const ta_bigint *base, const ta_bigint *exponent);
 const ta_bigint *ta_bigint_narrow(ta_arena *arena, const ta_bigint *value, uint64_t bits, bool signed_result);
 const ta_bigint *ta_bigint_bits(ta_arena *arena, const ta_bigint *left, const ta_bigint *right, uint8_t opcode);
 ta_bigint *ta_bigint_negate(ta_arena *arena, const ta_bigint *value);

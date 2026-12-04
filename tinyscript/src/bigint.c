@@ -408,6 +408,39 @@ ta_bigint *ta_bigint_calculate(ta_arena *arena, ta_bigint_operation operation)
     return result->count <= TA_BIGINT_LIMBS ? result : NULL;
 }
 
+/* Exponentiation by squaring. Bound work before multiplying: a magnitude
+ * of at least two needs at least exponent + 1 result bits. Keep only the
+ * final product in the managed arena. */
+const ta_bigint *ta_bigint_power(ta_arena *arena, const ta_bigint *base, const ta_bigint *exponent)
+{
+    if (!exponent->count || (base->count == 1 && base->limbs[0] == 1)) {
+        if (exponent->count && (!base->negative || (exponent->limbs[0] & 1u))) return base;
+        ta_bigint *one = ta_bigint_allocate(arena, 1);
+        if (one) { one->count = 1; one->limbs[0] = 1; }
+        return one;
+    }
+    if (!base->count) return base;
+    if (exponent->count != 1 || exponent->limbs[0] >= TA_BIGINT_LIMBS * 32) return NULL;
+    uint32_t power = exponent->limbs[0];
+    if (power == 1) return base;
+    uint32_t leading = 1;
+    while ((leading << 1) <= power) leading <<= 1;
+    ta_arena temporary = *arena;
+    const ta_bigint *result = base;
+    for (uint32_t bit = leading >> 1; bit; bit >>= 1) {
+        result = ta_bigint_calculate(&temporary, (ta_bigint_operation){result, result, TA_BIGINT_MULTIPLY});
+        if (!result) return NULL;
+        if (power & bit) {
+            result = ta_bigint_calculate(&temporary, (ta_bigint_operation){result, base, TA_BIGINT_MULTIPLY});
+            if (!result) return NULL;
+        }
+    }
+    size_t size = sizeof *result + result->count * sizeof *result->limbs;
+    ta_bigint *out = ta_allocate(arena, size, _Alignof(ta_bigint));
+    if (out) ta_copy(out, result, size);
+    return out;
+}
+
 ta_bigint *ta_bigint_negate(ta_arena *arena, const ta_bigint *value)
 {
     ta_bigint *result = ta_bigint_allocate(arena, value->count);
