@@ -10067,7 +10067,7 @@ built-ins/SharedArrayBuffer/toindex-length.js
 built-ins/SharedArrayBuffer/undefined-newtarget-throws.js
 built-ins/SharedArrayBuffer/zero-length.js
 
-# built-ins/String: 479 failing (compile-error 227, runtime-error 252); most often execution trapped or output failed
+# built-ins/String: 475 failing (compile-error 223, runtime-error 252); most often execution trapped or output failed
 built-ins/String/S15.5.1.1_A1_T6.js
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.1.1_A1_T9.js
@@ -10538,15 +10538,11 @@ built-ins/String/prototype/valueOf/non-generic-realm.js
 built-ins/String/raw/length.js
 built-ins/String/raw/name.js
 built-ins/String/raw/raw.js
-built-ins/String/raw/return-the-string-value-from-template.js
 built-ins/String/raw/returns-abrupt-from-next-key-toString.js
 built-ins/String/raw/returns-abrupt-from-next-key.js
 built-ins/String/raw/returns-abrupt-from-substitution.js
-built-ins/String/raw/special-characters.js
 built-ins/String/raw/template-length-throws.js
 built-ins/String/raw/template-raw-throws.js
-built-ins/String/raw/template-substitutions-are-appended-on-same-index.js
-built-ins/String/raw/zero-literal-segments.js
 
 # built-ins/StringIteratorPrototype: 4 failing (compile-error 3, runtime-error 1); most often propertyHelper.js: first-class access to this global is not implemented
 built-ins/StringIteratorPrototype/Symbol.toStringTag.js
@@ -21761,7 +21757,7 @@ language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 language/eval-code/indirect/var-env-var-strict.js
 
-# language/expressions: 6664 failing (compile-error 6396, runtime-error 268); most often test: expected identifier
+# language/expressions: 6636 failing (compile-error 6368, runtime-error 268); most often test: expected identifier
 language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T2.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
@@ -28297,33 +28293,18 @@ language/expressions/super/prop-expr-obj-val-from-eval.js
 language/expressions/super/prop-expr-uninitialized-this-putvalue-increment.js
 language/expressions/super/prop-poisoned-underscore-proto.js
 language/expressions/super/realm.js
-language/expressions/tagged-template/cache-different-functions-same-site.js
 language/expressions/tagged-template/cache-differing-expressions-eval.js
 language/expressions/tagged-template/cache-differing-expressions-new-function.js
-language/expressions/tagged-template/cache-differing-expressions.js
-language/expressions/tagged-template/cache-differing-raw-strings.js
-language/expressions/tagged-template/cache-differing-string-count.js
 language/expressions/tagged-template/cache-eval-inner-function.js
 language/expressions/tagged-template/cache-identical-source-eval.js
 language/expressions/tagged-template/cache-identical-source-new-function.js
-language/expressions/tagged-template/cache-identical-source.js
 language/expressions/tagged-template/cache-realm.js
-language/expressions/tagged-template/cache-same-site-top-level.js
-language/expressions/tagged-template/cache-same-site.js
 language/expressions/tagged-template/call-expression-argument-list-evaluation.js
-language/expressions/tagged-template/call-expression-context-strict.js
-language/expressions/tagged-template/chained-application.js
-language/expressions/tagged-template/constructor-invocation.js
-language/expressions/tagged-template/invalid-escape-sequences.js
 language/expressions/tagged-template/member-expression-argument-list-evaluation.js
-language/expressions/tagged-template/member-expression-context.js
 language/expressions/tagged-template/tco-call.js
 language/expressions/tagged-template/tco-member.js
-language/expressions/tagged-template/template-object-frozen-strict.js
-language/expressions/tagged-template/template-object-template-map.js
 language/expressions/tagged-template/template-object.js
 language/expressions/tco-pos.js
-language/expressions/template-literal/evaluation-order.js
 language/expressions/template-literal/literal-expr-obj.js
 language/expressions/template-literal/literal-expr-tostr-error.js
 language/expressions/template-literal/middle-list-many-expr-obj.js
@@ -28331,19 +28312,6 @@ language/expressions/template-literal/middle-list-many-expr-tostr-error.js
 language/expressions/template-literal/middle-list-one-expr-obj.js
 language/expressions/template-literal/middle-list-one-expr-tostr-error.js
 language/expressions/template-literal/mongolian-vowel-separator-eval.js
-language/expressions/template-literal/tv-character-escape-sequence.js
-language/expressions/template-literal/tv-hex-escape-sequence.js
-language/expressions/template-literal/tv-line-continuation.js
-language/expressions/template-literal/tv-line-terminator-sequence.js
-language/expressions/template-literal/tv-no-substitution.js
-language/expressions/template-literal/tv-null-character-escape-sequence.js
-language/expressions/template-literal/tv-template-character.js
-language/expressions/template-literal/tv-template-characters.js
-language/expressions/template-literal/tv-template-head.js
-language/expressions/template-literal/tv-template-middle.js
-language/expressions/template-literal/tv-template-tail.js
-language/expressions/template-literal/tv-utf16-escape-sequence.js
-language/expressions/template-literal/tv-zwnbsp.js
 language/expressions/this/11.1.1-1.js
 language/expressions/this/S11.1.1_A3.2.js
 language/expressions/this/S11.1.1_A4.1.js

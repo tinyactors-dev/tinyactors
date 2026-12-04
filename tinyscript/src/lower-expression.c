@@ -837,6 +837,257 @@ static bool ta_finish_optional(ta_reader *reader, ta_body *body, ta_expression *
     return true;
 }
 
+/* The callee on top becomes the target of a call whose arguments follow. A delayed member
+ * reference keeps its receiver as the call's this. */
+static bool ta_open_call(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    uint8_t callee = expression->types[--expression->depth];
+    ta_box_value(body, callee);
+    bool method = expression->reference_call == reader->position;
+    if (method) {
+        uint32_t saved = ta_scratch_slot(body, TA_DYNAMIC);
+        if (saved == UINT32_MAX) return ta_error(reader, "method call exceeds local limit");
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, saved);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[0]);
+        ta_box_value(body, TA_VOID);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[0]);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, saved);
+        expression->reference_call = 0;
+    }
+    expression->operators[expression->count++] = (ta_operator){.kind = TA_METHOD_CALL, .base = expression->depth,
+        .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC, .bare_call = !method};
+    expression->wants_operand = true;
+    return true;
+}
+
+/* Tagged templates (ECMA-262, 13.3.11). Each site's template object lives in a hidden module
+ * binding that inventory allocates, so that one site gives one object (13.2.8.4) however often
+ * its function is lowered. A site is a template that follows a token an operand can end with;
+ * lowering decides which of them are calls. */
+static const ta_bytes ta_site_name = {(const uint8_t *)"#template", 9};
+
+static bool ta_site_follows(ta_token previous)
+{
+    static const char *const operators[] = {"return", "typeof", "void", "delete", "throw", "case", "yield", "await",
+                                            "in", "of", "instanceof", "new", "else", "do", "extends"};
+    if (previous.kind == TA_WORD) {
+        for (size_t i = 0; i < sizeof operators / sizeof operators[0]; ++i)
+            if (!previous.identifier && ta_is(previous, operators[i])) return false;
+        return true;
+    }
+    return previous.kind == TA_LITERAL_NUMBER || previous.kind == TA_LITERAL_STRING || previous.kind == TA_LITERAL_REGEX ||
+           previous.kind == TA_TEMPLATE_END || ta_is(previous, ")") || ta_is(previous, "]") || ta_is(previous, "}");
+}
+
+/* The token that ends the substitution opened at position. */
+static uint32_t ta_substitution_end(const ta_tokens *source, uint32_t position)
+{
+    unsigned depth = 0;
+    for (; position < source->count; ++position) {
+        uint32_t kind = source->tokens[position].kind;
+        if (kind == TA_SUBSTITUTION_BEGIN) ++depth;
+        else if (kind == TA_SUBSTITUTION_END && --depth == 0) return position;
+    }
+    return position;
+}
+
+/* The next delimiter of the template whose text resumes after position. */
+static uint32_t ta_template_delimiter(const ta_tokens *source, uint32_t position)
+{
+    while (position < source->count && source->tokens[position].kind == TA_TEMPLATE_CHUNK) ++position;
+    return position;
+}
+
+bool ta_template_sites(ta_compilation *compilation, ta_program *program)
+{
+    for (uint32_t index = 0; index < compilation->source_count; ++index) {
+        const ta_tokens *source = &program->sources[index];
+        for (uint32_t site = 1; site < source->count; ++site) {
+            if (source->tokens[site].kind != TA_TEMPLATE_BEGIN || !ta_site_follows(source->tokens[site - 1])) continue;
+            uint32_t arguments = 1;
+            for (uint32_t at = ta_template_delimiter(source, site + 1);
+                 at < source->count && source->tokens[at].kind == TA_SUBSTITUTION_BEGIN;
+                 at = ta_template_delimiter(source, ta_substitution_end(source, at) + 1))
+                ++arguments;
+            /* Object.defineProperty takes three while the template object is built. */
+            if (arguments < 3) arguments = 3;
+            if (compilation->supplied_arguments < arguments) compilation->supplied_arguments = arguments;
+            ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
+            if (!binding) {
+                ta_reader at = {compilation, source, index, site};
+                return ta_error(&at, "template sites exceed workspace");
+            }
+            *binding = (ta_module_binding){.name = ta_site_name, .source = index, .index = program->binding_count++,
+                .begin = site, .end = site, .type = TA_DYNAMIC, .bits = ta_tag_prefix(TA_VOID), .writable = true, .hoisted = true};
+            if (program->last_binding) program->last_binding->next = binding;
+            else program->bindings = binding;
+            program->last_binding = binding;
+        }
+    }
+    return true;
+}
+
+static const ta_module_binding *ta_site_binding(const ta_program *program, uint32_t source, uint32_t site)
+{
+    for (const ta_module_binding *b = program->bindings; b; b = b->next)
+        if (b->source == source && b->begin == site && ta_equal(b->name, ta_site_name)) return b;
+    return NULL;
+}
+
+/* The source text of a template part: from the end of one delimiter to the start of the next. */
+static ta_bytes ta_template_text(const ta_reader *reader, uint32_t opening, uint32_t closing)
+{
+    const ta_tokens *source = reader->source;
+    ta_token first = source->tokens[opening];
+    uint32_t start = first.offset + (uint32_t)first.text.length, end = source->tokens[closing].offset;
+    ta_tinyscript_bytes text = reader->compilation->sources[reader->source_index].text;
+    return (ta_bytes){text.data + start, end - start};
+}
+
+/* One element of the strings or raw array: the cooked string, undefined where an escape is
+ * not valid (13.2.8.6), or the raw text with its line terminators normalized (12.9.6). */
+static bool ta_template_element(ta_reader *reader, ta_body *body, ta_bytes text, bool raw)
+{
+    ta_token literal = {.kind = TA_TEMPLATE_CHUNK, .text = text};
+    if (raw) {
+        uint8_t *normal = text.length ? ta_allocate(body->program->scratch, text.length, 1) : NULL;
+        if (text.length && !normal) return ta_error(reader, "template exceeds compiler workspace");
+        size_t length = 0;
+        for (size_t i = 0; i < text.length; ++i) {
+            if (text.data[i] == '\r' && i + 1 < text.length && text.data[i + 1] == '\n') continue;
+            normal[length++] = text.data[i] == '\r' ? '\n' : text.data[i];
+        }
+        literal = (ta_token){.kind = TA_LITERAL_REGEX, .text = {normal, length}};
+    } else {
+        ta_buffer *data = &body->program->data;
+        ta_buffer probe = {data->data + data->length, data->capacity - data->length, 0};
+        if (!ta_template_decode(text, &probe)) {
+            ta_box_value(body, TA_VOID);
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+            return true;
+        }
+    }
+    if (!ta_emit_string(reader, body, literal)) return false;
+    ta_box_value(body, TA_STRING);
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+    return true;
+}
+
+/* A built-in function as the target of a call with no receiver. */
+static bool ta_builtin_target(ta_reader *reader, ta_body *body, const char *path)
+{
+    ta_box_value(body, TA_VOID);
+    if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = ta_text(path)})) return false;
+    ta_call_intrinsic(body, TA_INTRINSIC_BUILTIN_FUNCTION);
+    return true;
+}
+
+/* Calls the target below argc arguments and drops the result. */
+static void ta_builtin_call(ta_body *body, uint32_t argc)
+{
+    for (uint32_t i = argc; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
+    ta_integer(&body->writer, argc);
+    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_write_byte(&body->writer, TA_OP_DROP);
+}
+
+/* Builds one array of the site's strings, cooked or raw, from the template at site. */
+static bool ta_template_array(ta_reader *reader, ta_body *body, uint32_t site, bool raw)
+{
+    const ta_tokens *source = reader->source;
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+    uint32_t opening = site;
+    for (;;) {
+        uint32_t closing = ta_template_delimiter(source, opening + 1);
+        if (closing >= source->count) return ta_error(reader, "unterminated template");
+        if (!ta_template_element(reader, body, ta_template_text(reader, opening, closing), raw)) return false;
+        if (source->tokens[closing].kind != TA_SUBSTITUTION_BEGIN) break;
+        opening = ta_substitution_end(source, closing);
+        if (opening >= source->count) return ta_error(reader, "unterminated template substitution");
+    }
+    ta_box_value(body, TA_ARRAY);
+    return true;
+}
+
+/* GetTemplateObject (13.2.8.4): the strings array, frozen, with its frozen raw array as a
+ * non-enumerable, non-writable raw property, made at the site's first evaluation. */
+static bool ta_template_object(ta_reader *reader, ta_body *body, uint32_t site)
+{
+    const ta_module_binding *binding = ta_site_binding(body->program, reader->source_index, site);
+    if (!binding) return ta_error(reader, "tagged template site has no binding");
+    if (!ta_argument_locals(reader, body, 2)) return false;
+    uint32_t strings = body->argument_slots[0], raw = body->argument_slots[1];
+    ta_writer *writer = &body->writer;
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, binding->index);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, ta_tag_prefix(TA_VOID));
+    ta_write_byte(writer, TA_OP_I64_EQ);
+    ta_open_label(body, TA_OP_IF);
+    if (!ta_template_array(reader, body, site, false)) return false;
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, strings);
+    if (!ta_template_array(reader, body, site, true)) return false;
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, raw);
+    if (!ta_builtin_target(reader, body, "Object.freeze")) return false;
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, raw);
+    ta_builtin_call(body, 1);
+    if (!ta_builtin_target(reader, body, "Object.defineProperty")) return false;
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, strings);
+    if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = ta_text("raw")})) return false;
+    ta_box_value(body, TA_STRING);
+    if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = ta_text("value")})) return false;
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, raw);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_FROM_FIELD);
+    ta_box_value(body, TA_RECORD);
+    ta_builtin_call(body, 3);
+    if (!ta_builtin_target(reader, body, "Object.freeze")) return false;
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, strings);
+    ta_builtin_call(body, 1);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, strings);
+    ta_index_instruction(writer, TA_OP_GLOBAL_SET, binding->index);
+    ta_box_value(body, TA_VOID);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, strings);
+    ta_box_value(body, TA_VOID);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, raw);
+    ta_close_label(body);
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, binding->index);
+    return true;
+}
+
+/* Commits the argument just evaluated, then opens the next substitution or, at the template's
+ * end, makes the call. The reader is on the delimiter before the next part of the text. */
+static bool ta_tagged_part(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    if (!ta_object_argument(reader, body, expr)) return false;
+    ++expr->operators[expr->count - 1].commas;
+    expr->wants_operand = true;
+    reader->position = ta_template_delimiter(reader->source, reader->position + 1);
+    if (reader->position >= reader->source->count) return ta_error(reader, "unterminated template");
+    if (ta_peek(reader).kind == TA_SUBSTITUTION_BEGIN) {
+        ++reader->position;
+        return true;
+    }
+    return ta_close_expression(reader, body, expr);
+}
+
+static bool ta_tagged_call(const ta_operator *marker)
+{
+    return marker->kind == TA_METHOD_CALL && marker->branch_end != 0;
+}
+
+/* The template at the reader's position is the call whose marker is on top: the template object
+ * is its first argument, then each substitution in turn. */
+static bool ta_begin_tagged(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    uint32_t site = reader->position;
+    ta_operator *call = &expr->operators[expr->count - 1];
+    call->branch_end = site + 1; /* A tagged call keeps its template's token, one-based. */
+    if (!ta_template_object(reader, body, site)) return false;
+    expr->types[expr->depth++] = TA_DYNAMIC;
+    expr->wants_operand = false;
+    reader->position = site;
+    return ta_tagged_part(reader, body, expr);
+}
+
 uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 {
     ta_expression expression = {.wants_operand = true};
@@ -862,7 +1113,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_finish_optional(reader, body, &expression)) return 0;
             continue;
         }
-        if (new_target && !ta_is(token, ".") && !ta_is(token, "[")) {
+        if (new_target && !ta_is(token, ".") && !ta_is(token, "[") && token.kind != TA_TEMPLATE_BEGIN) {
             if (!ta_begin_construct(reader, body, &expression, ta_is(token, "("))) return 0;
             continue;
         }
@@ -899,8 +1150,8 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         bool has_group = ta_has_group(&expression);
         if (token.kind == TA_TEMPLATE_BEGIN) {
             if (!expression.wants_operand) {
-                ta_error(reader, "tagged template calls are not implemented");
-                return 0;
+                if (!ta_open_call(reader, body, &expression) || !ta_begin_tagged(reader, body, &expression)) return 0;
+                continue;
             }
             ++reader->position;
             if (!ta_template_part(reader, body, &expression, false)) return 0;
@@ -908,6 +1159,10 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         }
         if (token.kind == TA_SUBSTITUTION_END) {
             if (!ta_flush(reader, body, &expression) || !expression.count) return 0;
+            if (ta_tagged_call(&expression.operators[expression.count - 1])) {
+                if (!ta_tagged_part(reader, body, &expression)) return 0;
+                continue;
+            }
             ta_operator marker = expression.operators[--expression.count];
             if (marker.kind != TA_TEMPLATE_GROUP || expression.depth != marker.base + 1) {
                 ta_error(reader, "expected one template substitution");
@@ -992,22 +1247,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else if (expression.wants_operand) {
             if (!ta_operand(reader, body, &expression)) return 0;
         } else if (ta_take(reader, "(")) {
-            uint8_t callee = expression.types[--expression.depth];
-            ta_box_value(body, callee);
-            bool method = expression.reference_call == reader->position;
-            if (method) {
-                uint32_t saved = ta_scratch_slot(body, TA_DYNAMIC);
-                if (saved == UINT32_MAX) { ta_error(reader, "method call exceeds local limit"); return 0; }
-                ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, saved);
-                ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[0]);
-                ta_box_value(body, TA_VOID);
-                ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[0]);
-                ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, saved);
-                expression.reference_call = 0;
-            }
-            expression.operators[expression.count++] = (ta_operator){.kind = TA_METHOD_CALL, .base = expression.depth,
-                .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC, .bare_call = !method};
-            expression.wants_operand = true;
+            if (!ta_open_call(reader, body, &expression)) return 0;
         } else if (optional_name || ta_take(reader, ".")) {
             uint8_t receiver = expression.depth ? expression.types[expression.depth - 1] : 0;
             ta_operator *deletion = ta_delete_subject(reader, &expression, expression.count, reader->position + 1);
@@ -1056,6 +1296,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool builtin_object = ta_collection_type(receiver) || ta_weak_collection_type(receiver) || receiver == TA_WEAK_REF;
             ta_token follow = reader->position + 1 < reader->source->count ? reader->source->tokens[reader->position + 1] : (ta_token){0};
             bool next_call = !new_target && ta_is(follow, "(");
+            bool tagged = follow.kind == TA_TEMPLATE_BEGIN; /* new a.b`x` constructs what a.b`x` returns. */
             uint8_t opcode = 0;
             bool assignment = ta_assignment_opcode(follow, &opcode);
             if (assignment && expression.count && expression.operators[expression.count - 1].kind == TA_OPTIONAL_CHAIN) {
@@ -1095,7 +1336,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
-                bool call = next_call;
+                bool call = next_call || tagged;
                 const ta_token *member = NULL;
                 int32_t slot = -1;
                 if (expression.shape_field == reader->position - 1) {
@@ -1151,10 +1392,11 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 ta_box_value(body, TA_STRING);
                 if (call) {
                     ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
-                    ++reader->position;
+                    if (!tagged) ++reader->position;
                     expression.operators[expression.count++] = (ta_operator){.kind = TA_METHOD_CALL,
                         .base = --expression.depth, .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
                     expression.wants_operand = true;
+                    if (tagged && !ta_begin_tagged(reader, body, &expression)) return 0;
                 } else {
                     ++reader->position;
                     if (opcode && !ta_read_for_write(reader, body)) return 0;

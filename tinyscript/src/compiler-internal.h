@@ -385,6 +385,7 @@ void ta_set_binding(ta_body *body, const ta_binding *b);
 bool ta_update_local(ta_reader *reader, ta_body *body, const ta_binding *binding, uint8_t opcode,
                             ta_update_result result);
 uint8_t ta_compile_expression(ta_reader *reader, ta_body *body);
+bool ta_template_sites(ta_compilation *compilation, ta_program *program);
 
 /* lower-builtin.c */
 bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression);
