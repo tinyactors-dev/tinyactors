@@ -209,25 +209,71 @@ static int run_generator_case(const ta_tinyscript_module *module, regions memory
     return 1;
 }
 
-static int generator_cleanup(regions memory)
+static const ta_tinyscript_module *prepare_fixture(regions memory, const char *path)
 {
-    FILE *fixture = fopen("tests/generator-cleanup.js", "rb");
-    if (fixture == NULL) return 0;
+    FILE *fixture = fopen(path, "rb");
+    if (fixture == NULL) return NULL;
     uint8_t *source = memory.other_frames;
     size_t length = fread(source, 1, RUN_BYTES, fixture);
     bool complete = feof(fixture) && !ferror(fixture);
     fclose(fixture);
-    if (!complete) return 0;
-    ta_tinyscript_source input = {ta_text("cleanup.js"), {source, length}};
+    if (!complete) return NULL;
+    ta_tinyscript_source input = {ta_text(path), {source, length}};
     ta_tinyscript_compile_request request = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
-    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile cleanup cases")) return 0;
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, path)) return NULL;
     ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare cleanup cases")) return 0;
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, path)) return NULL;
+    return prepared.module;
+}
 
+static int collection(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/heap.ts");
+    if (!module) return 0;
+    ta_tinyscript_invoke_request request = {.name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invocation *inv;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection stats;
+    ta_buffer scratch = {memory.other_frames, RUN_BYTES, 0};
+    if (!check(ta_tinyscript_invoke(module, &request, &inv) == TA_TINYSCRIPT_OK, "invoke GC fixture")) return 0;
+    ta_tinyscript_status status;
+    do {
+        status = ta_tinyscript_run(inv, 1, &out);
+        if (!check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK, "collect between generator instructions")) return 0;
+    } while (status == TA_TINYSCRIPT_YIELD);
+    if (!check(status == TA_TINYSCRIPT_SUSPENDED && out.number == 11, "collect suspended generator")) return 0;
+    ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, out.request, 0};
+    if (!check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK, "resume collected generator")) return 0;
+    if (!check(ta_tinyscript_run(inv, 10000000, &out) == TA_TINYSCRIPT_EFFECT, "park under allocation pressure")) return 0;
+    ta_bytes original = out.message;
+    uint8_t bytes[128];
+    if (original.length > sizeof bytes) return 0;
+    ta_copy(bytes, original.data, original.length);
+    ta_buffer tiny = {scratch.data, 1, 0};
+    if (!check(ta_tinyscript_collect(inv, tiny, &stats) == TA_TINYSCRIPT_LIMIT &&
+               ta_tinyscript_collect(inv, request.workspace, &stats) == TA_TINYSCRIPT_INVALID &&
+               ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK, "retry collection with separate scratch")) return 0;
+    ta_wire_request pending;
+    if (!check(ta_wire_read_request(out.message, &pending), "decode parked clock")) return 0;
+    if (!check(stats.after_bytes < stats.before_bytes && stats.live_handles > 0 &&
+               ta_equal(original, (ta_bytes){bytes, original.length}) &&
+               check_request(out, "clock.now", (ta_wire_reply){.id=pending.id}), "release cycles and preserve borrowed CBOR")) return 0;
+    if (!check(reply(inv, (ta_wire_reply){pending.id, {TA_WIRE_NUMBER, 100, {0}}}) == TA_TINYSCRIPT_OK, "reply after collection")) return 0;
+    do {
+        status = ta_tinyscript_run(inv, 1, &out);
+        if (!check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK, "collect after reply")) return 0;
+    } while (status == TA_TINYSCRIPT_YIELD);
+    return check(status == TA_TINYSCRIPT_DONE && out.number == 145, "graph, iterators, symbol and closures survive compaction");
+}
+
+static int generator_cleanup(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/generator-cleanup.js");
+    if (!module) return 0;
     static const generator_step nested[] = {
         {0, 0, TA_TINYSCRIPT_SUSPENDED, 11}, {TA_TINYSCRIPT_RETURN, 40, TA_TINYSCRIPT_SUSPENDED, 22},
         {0, 0, TA_TINYSCRIPT_SUSPENDED, 33}, {0, 0, TA_TINYSCRIPT_DONE, 40},
@@ -287,7 +333,7 @@ static int generator_cleanup(regions memory)
         {"recover", recover, 4, false}, {"recover", escape_catch, 4, false}, {"ignore", ignore, 3, false},
     };
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; ++index)
-        if (!run_generator_case(prepared.module, memory, cases[index])) return 0;
+        if (!run_generator_case(module, memory, cases[index])) return 0;
     return 1;
 }
 
@@ -558,7 +604,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!collection(memory) || !indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

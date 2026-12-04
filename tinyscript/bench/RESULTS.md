@@ -12,20 +12,21 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 69,000,846 | 83,279,226 | 155,584,112 | 17.1% |
-| Numeric loop with a helper | 69,000,864 | 156,179,616 | 236,884,502 | 55.8% |
-| Branching reconnect policy | 215,301,124 | 328,454,104 | 576,553,938 | 34.5% |
-| Clamp a retry deadline with Math.min/max | 29,698,949 | 95,503,909 | 155,639,725 | 68.9% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,621,257 | 20,179,998 | 24,810,932 | 67.2% |
-| Append status lines and branch from a saved header | 2,048,098 | 2,601,207 | 3,445,453 | 21.3% |
-| Deduplicate message IDs within each batch | 33,031,759 | 35,740,046 | 93,969,284 | 7.6% |
-| Track the last offset for each of 64 partitions | 9,434,184 | 13,125,404 | 39,035,131 | 28.1% |
-| Maintain a rolling total in a 16-sample latency buffer | 6,982,077 | 8,699,925 | 15,294,250 | 19.7% |
-| Sum pending counts across live partition records | 5,832,518 | 8,454,660 | 11,364,454 | 31.0% |
-| Read inherited and overridden session retry delays | 6,096,556 | 7,929,309 | 13,001,214 | 23.1% |
-| Select a delivery policy for each event | 5,308,098 | 9,702,991 | 14,758,176 | 45.3% |
-| Advance a captured high-water mark per delivered offset | 6,615,519 | 10,630,073 | 15,740,653 | 37.8% |
-| Fold delivered byte counts across telemetry batches | 3,752,821 | 4,074,794 | 4,068,815 | 7.9% |
+| Numeric loop | 69,000,860 | 83,279,226 | 155,584,112 | 17.1% |
+| Numeric loop with a helper | 69,000,878 | 156,179,616 | 236,884,502 | 55.8% |
+| Branching reconnect policy | 215,301,138 | 328,454,104 | 576,553,938 | 34.5% |
+| Clamp a retry deadline with Math.min/max | 29,698,963 | 95,503,909 | 155,639,725 | 68.9% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,661,279 | 20,179,998 | 24,810,932 | 67.0% |
+| Append status lines and branch from a saved header | 1,834,589 | 2,601,207 | 3,445,453 | 29.5% |
+| Deduplicate message IDs within each batch | 33,199,130 | 35,740,046 | 93,969,284 | 7.1% |
+| Track the last offset for each of 64 partitions | 9,811,155 | 13,125,404 | 39,035,131 | 25.3% |
+| Maintain a rolling total in a 16-sample latency buffer | 7,238,241 | 8,699,925 | 15,294,250 | 16.8% |
+| Sum pending counts across live partition records | 6,071,301 | 8,454,660 | 11,364,454 | 28.2% |
+| Read inherited and overridden session retry delays | 6,226,545 | 7,929,309 | 13,001,214 | 21.5% |
+| Select a delivery policy for each event | 5,408,112 | 9,702,991 | 14,758,176 | 44.3% |
+| Advance a captured high-water mark per delivered offset | 6,625,533 | 10,630,073 | 15,740,653 | 37.7% |
+| Fold delivered byte counts across telemetry batches | 3,862,044 | 4,074,794 | 4,068,815 | 5.2% |
+| Keep the latest cyclic request receipt per partition | 76,509,579 | 31,491,346 | 44,157,837 | -143.0% |
 
 ## Reproduce
 
@@ -102,5 +103,10 @@ the traversal folds a contiguous span in its own WASM frame. A span covers
 up to 64 values. Holes, nonnumeric inputs and effects keep their ordinary
 callback behavior.
 
-These counts describe warm invocation on these workloads. Startup, general
-JavaScript objects, collection pauses and SCXML workloads remain unmeasured.
+The request workload processes 8,000 receipts and retains the latest one
+in each of 16 partitions. The receipt and request hold references to each
+other. The checksum is 31,876,120. This exercises cycle collection inside
+the normal 512 KiB invocation workspace.
+
+These counts describe warm invocation on these workloads. Startup, cold compilation,
+collection pause times and SCXML workloads remain unmeasured.
