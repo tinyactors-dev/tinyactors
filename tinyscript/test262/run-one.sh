@@ -1,0 +1,149 @@
+#!/bin/sh
+# Run test262 tests with Tinyscript in strict mode, one after another, and
+# print one result line per test:
+#   path <TAB> outcome <TAB> reason <TAB> features <TAB> detail
+# outcome is pass, fail or skip; reason is empty for a pass, else one of
+# compile-error, runtime-error, timeout, wrong-output (a failure) or the skip's
+# cause. Paths are relative to test262's test/ directory.
+#
+# run.sh calls it with the environment below; it is not meant to be run alone.
+#   TINYSCRIPT      the tinyscript binary
+#   TEST262         the test262 checkout
+#   TEST262_SCRATCH a directory where each call makes a directory of its own
+#   TEST262_TIMEOUT seconds per test (compile and run together)
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+harness=$TEST262/harness
+timeout=${TEST262_TIMEOUT:-10}
+mkdir -p "$TEST262_SCRATCH"
+work=$(mktemp -d "$TEST262_SCRATCH/worker.XXXXXX") || exit 1
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+# Keep a runaway test from taking the machine's memory (kilobytes).
+ulimit -v 4194304 2>/dev/null || true
+
+# Append a file to the program and record the line its segment starts on.
+append() {
+    printf '%s %s\n' "$((lines + 1))" "$2" >> "$work/segments"
+    cat "$1" >> "$program"
+    printf '\n' >> "$program"
+    lines=$(wc -l < "$program")
+}
+
+for test in "$@"; do
+    source=$TEST262/test/$test
+    eval "$(awk -f "$here/frontmatter.awk" "$source" < /dev/null)"
+    featurelist=$(printf '%s' "$features" | tr ' ' ',')
+    skip=
+    for flag in $flags; do
+        case $flag in
+            noStrict) skip=noStrict ;;
+            raw) skip=raw ;;
+            CanBlockIsTrue) skip=CanBlockIsTrue ;;
+        esac
+    done
+    if test -n "$skip"; then
+        printf '%s\tskip\t%s\t%s\t\n' "$test" "$skip" "$featurelist"
+        continue
+    fi
+    module=no; async=no
+    for flag in $flags; do
+        case $flag in
+            module) module=yes ;;
+            async) async=yes ;;
+        esac
+    done
+
+    # A fresh directory per test: a module test finds its fixtures beside it.
+    rm -rf "$work/case"
+    mkdir "$work/case"
+    name=$(basename "$test")
+    program=$work/case/$name
+    : > "$program"
+    : > "$work/segments"
+    lines=0
+    if test "$module" = yes; then
+        for fixture in "$(dirname "$source")"/*_FIXTURE.js; do
+            test -f "$fixture" && ln -s "$fixture" "$work/case/"
+        done
+    else
+        # INTERPRETING.md: a strict run starts the test with the directive.
+        printf '"use strict";\n' > "$program"
+        lines=1
+    fi
+    # INTERPRETING.md: the host defines print.
+    printf 'function print(message) { console.log(message); }\n' > "$work/print.js"
+    append "$work/print.js" host:print
+    append "$harness/assert.js" assert.js
+    append "$harness/sta.js" sta.js
+    test "$async" = yes && append "$harness/doneprintHandle.js" doneprintHandle.js
+    for include in $includes; do
+        append "$harness/$include" "$include"
+    done
+    append "$source" test
+
+    (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run "$name" \
+        > "$work/stdout" 2> "$work/stderr")
+    status=$?
+
+    # Classify. The CLI reports a compile error as "name:line:column: message".
+    kind=
+    if test "$status" -eq 124 || test "$status" -eq 137; then
+        kind=timeout
+    elif test "$status" -ne 0; then
+        if grep -q -E "^tinyscript: ([^ ]*:[0-9]+:[0-9]+: |could not compile|could not read source)" "$work/stderr"; then
+            kind=compile-error
+        elif grep -q 'instruction budget exhausted' "$work/stderr"; then
+            kind=timeout
+        else
+            kind=runtime-error
+        fi
+    fi
+    detail=$(awk -v status="$status" -v segments="$work/segments" -v program="$name" '
+        BEGIN {
+            while ((getline entry < segments) > 0) {
+                split(entry, part, " "); count++; start[count] = part[1]; label[count] = part[2]
+            }
+        }
+        NR == 1 {
+            text = $0
+            sub(/^tinyscript: /, "", text)
+            if (match(text, /^[^ ]*:[0-9]+:[0-9]+: /)) {
+                location = substr(text, 1, RLENGTH - 2)
+                message = substr(text, RLENGTH + 1)
+                n = split(location, piece, ":")
+                line = piece[n - 1] + 0
+                where = "prelude"
+                if (substr(location, 1, length(program) + 1) != program ":") count = 0
+                for (i = 1; i <= count; i++) if (start[i] <= line) { where = label[i]; offset = start[i] }
+                if (count == 0) { where = piece[1]; offset = 1 }
+                text = where ":" (line - offset + 1) ": " message
+            }
+            gsub(/\t/, " ", text)
+            print text
+            exit
+        }
+        END { if (NR == 0 && status > 128 && status != 137) print "signal " (status - 128) }
+    ' "$work/stderr")
+
+    outcome=pass; reason=
+    if test -n "$negative_phase"; then
+        case $negative_phase in
+            parse|early|resolution) expected=compile-error ;;
+            *) expected=runtime-error ;;
+        esac
+        if test "$kind" != "$expected"; then
+            outcome=fail
+            if test -n "$kind"; then reason=$kind
+            else reason=wrong-output; detail="expected a $negative_phase $negative_type"; fi
+        fi
+    elif test -n "$kind"; then
+        outcome=fail; reason=$kind
+    elif test "$async" = yes; then
+        if ! grep -q '^Test262:AsyncTestComplete' "$work/stdout"; then
+            outcome=fail; reason=wrong-output
+            detail=$(grep -m1 '^Test262:AsyncTestFailure' "$work/stdout" | tr '\t' ' ')
+            test -n "$detail" || detail="no Test262:AsyncTestComplete"
+        fi
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$test" "$outcome" "$reason" "$featurelist" "$detail"
+done
