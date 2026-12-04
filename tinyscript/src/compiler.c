@@ -24,6 +24,7 @@ typedef struct ta_call_site {
 
 typedef struct {
     ta_function functions[TA_MAX_FUNCTIONS];
+    uint8_t assumed_results[TA_MAX_FUNCTIONS];
     ta_import imports[TA_MAX_FUNCTIONS];
     ta_tokens *sources;
     uint32_t function_count;
@@ -72,6 +73,7 @@ typedef struct {
     uint32_t logical_slots[3]; /* One-based slots for Number, BigInt and string. */
     ta_binding bindings[TA_MAX_LOCALS];
     uint32_t binding_count;
+    bool saw_return;
     ta_program *program;
     ta_writer writer;
 } ta_body;
@@ -166,6 +168,7 @@ static uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *argument
     if (ta_take(reader, "number")) return TA_NUMBER;
     if (ta_take(reader, "bigint")) return TA_BIGINT;
     if (ta_take(reader, "boolean")) return TA_BOOLEAN;
+    if (ta_take(reader, "null")) return TA_NULL;
     if (ta_take(reader, "void")) return TA_VOID;
     if (ta_take(reader, "string")) {
         if (!ta_is(ta_peek(reader), "[")) return TA_STRING;
@@ -241,6 +244,7 @@ static bool ta_signature(ta_reader *reader, ta_function *function)
         function->parameter_count = 0;
     }
     function->result_type = ta_annotation(reader, 0, NULL);
+    function->infer_result = function->result_type == 0 && !function->generator;
     if (reader->compilation->status != TA_TINYSCRIPT_OK || !ta_expect(reader, "{")) return false;
     function->body = reader->position;
     uint32_t depth = 1;
@@ -429,14 +433,14 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
     return program->function_count != 0;
 }
 
-static uint32_t ta_callable(const ta_body *body, uint32_t source, ta_bytes name)
+static uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name)
 {
-    uint32_t index = ta_find_function(body->program, source, name);
+    uint32_t index = ta_find_function(program, source, name);
     if (index != UINT32_MAX) return index;
-    for (uint32_t item = 0; item < body->program->import_count; ++item) {
-        ta_import imported = body->program->imports[item];
+    for (uint32_t item = 0; item < program->import_count; ++item) {
+        ta_import imported = program->imports[item];
         if (imported.source == source && ta_equal(imported.name, name))
-            return ta_find_function(body->program, imported.target, imported.original);
+            return ta_find_function(program, imported.target, imported.original);
     }
     return UINT32_MAX;
 }
@@ -1016,7 +1020,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         return ta_match_argument(reader, body, expression);
     } else if ((ta_is(token, "Date") || ta_is(token, "Math")) &&
                ta_local(body, token.text) == NULL &&
-               ta_callable(body, reader->source_index, token.text) == UINT32_MAX) {
+               ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
     } else if (token.kind == TA_WORD && token.text.length != 0) {
         ta_binding *local = ta_local(body, token.text);
@@ -1025,7 +1029,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             expression->types[expression->depth++] = local->type;
             expression->wants_operand = false;
         } else {
-            uint32_t function = ta_callable(body, reader->source_index, token.text);
+            uint32_t function = ta_callable(body->program, reader->source_index, token.text);
             if (function == UINT32_MAX) {
                 uint8_t type = TA_NUMBER;
                 if (ta_is(token, "NaN")) ta_number_constant(&body->writer, ta_binary64_nan());
@@ -1261,6 +1265,12 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
                 return ta_error(reader, "argument type does not match the parameter");
         expression->depth = marker.base;
         expression->types[expression->depth++] = function->result_type;
+        if (function->infer_result && function->code.data == NULL) {
+            uint8_t *assumed = &body->program->assumed_results[marker.function];
+            if (*assumed != 0 && *assumed != function->result_type)
+                return ta_error(reader, "recursive returns require a consistent representation");
+            *assumed = function->result_type;
+        }
         ta_call_scalar(body, marker.function, marker.code_start);
     }
     expression->wants_operand = false;
@@ -1413,7 +1423,7 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     ta_bytes name;
     if (!ta_identifier(reader, &name)) return false;
     if (ta_local(body, name) != NULL ||
-        ta_callable(body, reader->source_index, name) != UINT32_MAX ||
+        ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
         ta_equal(name, ta_text("console")) ||
         (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
         return ta_error(reader, "shadowing is outside the initial profile");
@@ -1553,10 +1563,12 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         return ta_end_statement(reader);
     }
     if (ta_take(reader, "return")) {
-        uint8_t expected = body->function->result_type;
         bool empty = ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}");
         uint8_t type = empty ? TA_VOID : ta_compile_expression(reader, body);
-        if (type != expected || (!empty && type == TA_VOID)) return ta_error(reader, "return type mismatch");
+        if (type == 0) return false;
+        if (body->function->infer_result && !body->saw_return) body->function->result_type = type;
+        body->saw_return = true;
+        if (type != body->function->result_type) return ta_error(reader, "return type mismatch");
         if (body->cleanup == NULL) {
             ta_write_byte(&body->writer, TA_OP_RETURN);
         } else {
@@ -1878,27 +1890,55 @@ static bool ta_compile_body(ta_reader *reader, ta_body *body)
     return !body->writer.failed;
 }
 
+typedef struct { uint32_t index; uint32_t position; } ta_pending_body;
+
+/* Infer unannotated results before compiling callers. The work list keeps
+ * module traversal off the C stack. A call back into an active body retains
+ * its assumed representation and is checked when that body finishes. */
 static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
 {
-    for (uint32_t index = 0; index < program->function_count; ++index) {
-        ta_function *function = &program->functions[index];
-        ta_reader reader = {compilation, &program->sources[function->source], function->source, function->body};
-        ta_body body = {.function = function, .program = program, .writer = {&program->code, false}};
-        size_t start = program->code.length;
-        if (function->exported && function->source == compilation->request->entry_source) {
-            if (function->result_type == TA_STRING)
-                return ta_error(&reader, "string results require a text invocation boundary");
-            if (function->result_type == TA_BIGINT)
-                return ta_error(&reader, "BigInt results require the managed invocation boundary");
-            for (uint32_t parameter = 0; parameter < function->parameter_count; ++parameter) {
-                if (function->parameter_types[parameter] == TA_STRING)
-                    return ta_error(&reader, "string parameters require a text invocation boundary");
-                if (function->parameter_types[parameter] == TA_BIGINT)
-                    return ta_error(&reader, "BigInt parameters require the managed invocation boundary");
+    ta_pending_body pending[TA_MAX_FUNCTIONS];
+    bool active[TA_MAX_FUNCTIONS] = {false};
+    for (uint32_t root = 0; root < program->function_count; ++root) {
+        if (program->functions[root].code.data != NULL) continue;
+        pending[0] = (ta_pending_body){root, program->functions[root].body};
+        active[root] = true;
+        uint32_t depth = 1;
+        while (depth != 0) {
+            ta_pending_body *entry = &pending[depth - 1];
+            ta_function *function = &program->functions[entry->index];
+            const ta_tokens *source = &program->sources[function->source];
+            uint32_t dependency = UINT32_MAX;
+            while (entry->position + 1 < function->end) {
+                uint32_t at = entry->position++;
+                ta_token token = source->tokens[at];
+                if (token.kind != TA_WORD || !ta_is(source->tokens[at + 1], "(") ||
+                    (at > function->body && ta_is(source->tokens[at - 1], "."))) continue;
+                uint32_t target = ta_callable(program, function->source, token.text);
+                if (target != UINT32_MAX && program->functions[target].infer_result &&
+                    program->functions[target].code.data == NULL && !active[target]) {
+                    dependency = target;
+                    break;
+                }
             }
+            if (dependency != UINT32_MAX) {
+                active[dependency] = true;
+                pending[depth++] = (ta_pending_body){dependency, program->functions[dependency].body};
+                continue;
+            }
+            ta_reader reader = {compilation, source, function->source, function->body};
+            ta_body body = {.function = function, .program = program, .writer = {&program->code, false}};
+            size_t start = program->code.length;
+            if (function->generator && ta_wasm_type(function->result_type) != function->result_type)
+                return ta_error(&reader, "generator completion currently requires a scalar result");
+            if (!ta_compile_body(&reader, &body)) return false;
+            uint8_t assumed = program->assumed_results[entry->index];
+            if (assumed != 0 && assumed != function->result_type)
+                return ta_error(&reader, "recursive returns require a consistent representation");
+            function->code = (ta_bytes){program->code.data + start, program->code.length - start};
+            active[entry->index] = false;
+            --depth;
         }
-        if (!ta_compile_body(&reader, &body)) return false;
-        function->code = (ta_bytes){program->code.data + start, program->code.length - start};
     }
     return true;
 }

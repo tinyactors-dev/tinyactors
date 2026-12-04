@@ -287,6 +287,66 @@ static int generator_cleanup(regions memory)
     return 1;
 }
 
+static int typed_exports(regions memory)
+{
+    ta_tinyscript_source input = {ta_text("values.ts"), ta_text(
+        "export function append(s: string): string { Date.now(); return s + '!'; } "
+        "export function twice(n: bigint): bigint { return n + n; } "
+        "export function passthrough(n: null): null { return n; }")};
+    ta_tinyscript_compile_request request = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
+    ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile managed exports")) return 0;
+    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result image;
+    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "validate typed export ABI")) return 0;
+    ta_tinyscript_invoke_request call = {.name = ta_text("append"), .argument_count = 1,
+                                         .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invocation *state;
+    double raw_handle = 0;
+    call.arguments = &raw_handle;
+    if (!check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_UNSUPPORTED && state == NULL,
+               "raw handles cannot cross scalar entry point")) return 0;
+    call.arguments = NULL;
+    uint8_t units[] = {0, 0xd8, 0, 0};
+    ta_tinyscript_value argument = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, sizeof units}};
+    if (!check(ta_tinyscript_invoke_values(image.module, &call, &argument, &state) == TA_TINYSCRIPT_OK, "pass UTF-16LE")) return 0;
+    units[0] = 45;
+    ta_tinyscript_outcome outcome;
+    if (!check(ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_EFFECT, "suspend with string argument")) return 0;
+    ta_buffer storage = {0};
+    ta_tinyscript_value value;
+    if (!check(ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_INVALID, "cannot read parked result")) return 0;
+    if (!check(reply(state, (ta_wire_reply){1, {TA_WIRE_NUMBER, 12, {0}}}) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_DONE && outcome.has_result &&
+               outcome.number == 0, "return string after effect")) return 0;
+    if (!check(ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_LIMIT && storage.length == 6,
+               "size result buffer")) return 0;
+    uint8_t bytes[64];
+    const uint8_t wanted[] = {0, 0xd8, 0, 0, '!', 0};
+    storage = (ta_buffer){bytes, sizeof bytes, 0};
+    if (!check(ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_OK &&
+               value.kind == TA_TINYSCRIPT_STRING_VALUE && ta_equal(value.bytes, (ta_bytes){wanted, sizeof wanted}),
+               "copied argument and lone surrogate survive effect and caller mutation")) return 0;
+    call.name = ta_text("twice");
+    if (!check(ta_tinyscript_invoke_values(image.module, &call, &argument, &state) == TA_TINYSCRIPT_INVALID &&
+               state == NULL, "reject string for BigInt")) return 0;
+    const uint8_t magnitude[] = {1, 0, 0, 0, 0, 0, 0, 0, 0};
+    argument = (ta_tinyscript_value){.kind = TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE, .bytes = {magnitude, sizeof magnitude}};
+    const uint8_t doubled[] = {2, 0, 0, 0, 0, 0, 0, 0, 1};
+    if (!check(ta_tinyscript_invoke_values(image.module, &call, &argument, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 100, &outcome) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_OK &&
+               value.kind == TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE && ta_equal(value.bytes, (ta_bytes){doubled, sizeof doubled}),
+               "negative bignum round trip beyond 64 bits")) return 0;
+    call.name = ta_text("passthrough");
+    argument = (ta_tinyscript_value){.kind = TA_TINYSCRIPT_NULL_VALUE};
+    return check(ta_tinyscript_invoke_values(image.module, &call, &argument, &state) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_run(state, 100, &outcome) == TA_TINYSCRIPT_DONE &&
+                 ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_OK &&
+                 value.kind == TA_TINYSCRIPT_NULL_VALUE, "null round trip");
+}
+
 int main(void)
 {
     static const uint8_t filename[] = "clock.js";
@@ -362,7 +422,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

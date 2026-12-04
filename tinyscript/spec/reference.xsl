@@ -30,6 +30,8 @@
     <xsl:for-each select="host-protocol/rule"><xsl:value-of select="'- ' || . || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;</xsl:text>
     <xsl:for-each select="host-protocol/method"><xsl:value-of select="'- `' || @name || '` takes `' || @arguments || '` and returns `' || @result || '`. ' || . || '&#10;'"/></xsl:for-each>
+    <xsl:text>&#10;## Export ABI source tags&#10;&#10;</xsl:text>
+    <xsl:for-each select="export-abi/type"><xsl:value-of select="'- ' || @name || ' (' || @tag || '), ' || @wasm || '. ' || . || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## WASM intrinsics&#10;&#10;</xsl:text>
     <xsl:for-each select="wasm-intrinsics/intrinsic"><xsl:value-of select="'- `' || @name || '` (' || @id || '), ' || @type || (if (@method) then ' maps to `' || @method || '`.' else '.') || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## References&#10;&#10;</xsl:text>

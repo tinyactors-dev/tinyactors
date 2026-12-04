@@ -23,6 +23,10 @@ return
            exists($root/math-members/method[@implementation = ('fold','unary')][not(@opcode = $instructions/@name)]) or
            exists($root/math-members/constant[not(matches(@value, '^0x1[.][0-9a-f]+p[+-][0-9]+$'))]))
     then error((), 'Invalid Math member lowering')
+  else if (count($root/export-abi/type) != count(distinct-values($root/export-abi/type/@name)) or
+           count($root/export-abi/type) != count(distinct-values($root/export-abi/type/@tag ! xs:integer(.))) or
+           exists($root/export-abi/type[not(@wasm = ('i32','f64','void'))]))
+    then error((), 'Invalid source ABI type')
   else if (count($root/modules/module) != count(distinct-values($root/modules/module/@path))) then error((), 'Duplicate source path')
   else if (some $module in $root/modules/module satisfies
     (some $path in tokenize(string($module/@needs), ' ') satisfies

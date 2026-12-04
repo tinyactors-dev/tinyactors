@@ -40,6 +40,12 @@
           <xs:attribute name="version" type="xs:unsignedByte" use="required"/>
           <xs:attribute name="encoding" use="required" fixed="CBOR"/>
         </xs:complexType></xs:element>
+        <xs:element name="export-abi"><xs:complexType><xs:sequence>
+          <xs:element name="type" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+            <xs:attribute name="name" use="required"/><xs:attribute name="tag" type="xs:unsignedByte" use="required"/>
+            <xs:attribute name="wasm" use="required"/>
+          </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+        </xs:sequence></xs:complexType></xs:element>
         <xs:element name="wasm-signatures"><xs:complexType><xs:sequence>
           <xs:element name="signature" maxOccurs="unbounded"><xs:complexType>
             <xs:attribute name="name" use="required"/>

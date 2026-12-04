@@ -127,6 +127,17 @@ until compilation returns. The compiler asks once per reachable module.
 Each invocation has its own execution workspace and can share a prepared
 module. Fuel counts decoded WASM operations.
 
+For an export such as `append(s: string): string`, call
+`ta_tinyscript_invoke_values` with a `TA_TINYSCRIPT_STRING_VALUE` containing
+UTF-16LE bytes. Arguments are copied before the call returns. After
+`ta_tinyscript_run` reports `TA_TINYSCRIPT_DONE`, use
+`ta_tinyscript_read_result`. A zero-capacity buffer reports the required
+byte count for a string or BigInt. Repeat the read with that capacity to
+take ownership of a copy. BigInts use the unsigned magnitude conventions
+of CBOR tags 2 and 3. The scalar invocation API remains available for
+existing modules. Images with managed exports declare their source types
+in version 2 of the `tinyscript.abi` custom section.
+
 An invocation that returns `TA_TINYSCRIPT_EFFECT` exposes a CBOR message
 in `outcome.message`. A request is `[1, requestId, method, arguments]`.
 Respond using `ta_tinyscript_reply` with `[1, requestId, result]` on the same
