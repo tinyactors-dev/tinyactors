@@ -343,6 +343,32 @@ session's handles instead of returning NULL, which costs registers in the
 run loop's inlined paths, and a read of an image object goes through that
 call.
 
+## 2026-12-04: expressions made once per chart
+
+Step 5 of p1-sessions, its first half: the adapter compiles each of a
+chart's expressions into a function of the chart's module, `$tsE<id>`,
+and `read(id)` and `write(id, value)` dispatch to them through two
+switches (chunks of 64 ids, each a branch table). A session no longer
+runs `create()`, which made one closure per expression and kept the array
+of them in a slot. Same machine and method; 10,000 sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|
+| counter | 16,450 (16,450) | 16,450 (16,450) | 15,152 (15,152) | 7,624 (8,008) | 8,008 | 648 | 1,015 |
+| policy | 16,448 (16,481) | 16,457 (28,517) | 15,152 (15,154) | 8,376 (9,168) | 8,950 | 1,048 | 1,590 |
+| user | 16,887 (16,888) | 16,887 (29,587) | 16,176 (16,176) | 8,692 (9,404) | 9,948 | 835 | 1,202 |
+| job | 21,789 (39,325) | 21,789 (39,614) | 20,272 (35,633) | 13,504 (22,264) | 12,897 | 2,468 | 2,468 |
+
+In parentheses, the previous section's. The job chart's 143 closures
+were 10.9 KB of its heap, and without them its heap fits the block it
+is first given: 17.5 KB less resident. policy and user no longer move
+to a larger block at their first event, so the 12 KB regression of the
+previous step is gone. The three small charts keep their idle resident
+size: their heaps are still one 15 KB block, which `bind_global` and the
+`<data>` declared as globals fill (the global copy, 2,404 B, and 140 B a
+variable); step 4 (d-session-variables) takes those out. The
+interpreter is unchanged, so Callgrind's workloads are too.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
