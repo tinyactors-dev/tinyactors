@@ -34,7 +34,7 @@ typedef struct {
     ta_function source;
     uint32_t owner, after, capture_count;
     ta_capture *captures;
-    bool arrow, expression, declaration;
+    bool arrow, expression, declaration, implicit_derived;
 } ta_lexical;
 
 /* A private numeric environment can live in its owner's WASM frame. A seed
@@ -166,7 +166,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_HERITAGE, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -880,11 +880,11 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
     ta_token head = ta_peek(reader);
     fn->source.inferred_name = head.inferred_name;
     fn->arrow = head.form == TA_FORM_ARROW;
-    fn->source.callable_kind = head.form == TA_FORM_CLASS_CTOR ? TA_JS_CLASS : fn->arrow || head.form == TA_FORM_METHOD ? TA_JS_CALLABLE : TA_JS_CONSTRUCTOR;
+    fn->source.callable_kind = head.form == TA_FORM_DERIVED_CTOR ? TA_JS_DERIVED : head.form == TA_FORM_CLASS_CTOR ? TA_JS_CLASS : fn->arrow || head.form == TA_FORM_METHOD ? TA_JS_CALLABLE : TA_JS_CONSTRUCTOR;
     fn->declaration = head.form == TA_FORM_DECLARATION;
     if (ta_is(head, "async") && !ta_is(reader->source->tokens[reader->position + 1], "=>"))
         return ta_error(reader, "async callback requires asynchronous execution");
-    if (!fn->arrow && head.form != TA_FORM_METHOD && head.form != TA_FORM_CLASS_CTOR && !ta_expect(reader, "function")) return false;
+    if (!fn->arrow && head.form != TA_FORM_METHOD && head.form != TA_FORM_CLASS_CTOR && head.form != TA_FORM_DERIVED_CTOR && !ta_expect(reader, "function")) return false;
     if (!fn->arrow && ta_peek(reader).type_fact != TA_TS_PARAMETERS &&
         !ta_is(ta_peek(reader), "(") && !ta_identifier(reader, &fn->source.name)) return false;
     ta_skip_type_span(reader, TA_TS_PARAMETERS);
@@ -938,6 +938,7 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
     ta_token *tokens = r->source->tokens, *head = &tokens[start];
     uint32_t name = tokens[start + 1].identifier ? start + 2 : head->inferred_name;
     uint32_t body = ta_token_at_byte(r, head->class_body);
+    bool derived = ta_is(tokens[start + 1 + (tokens[start + 1].identifier ? 1u : 0u)], "extends");
     for (uint32_t i = body + 1; i + 1 < end;) {
         if (ta_is(tokens[i], ";")) { ++i; continue; }
         if (!tokens[i].class_element_end) return ta_error(r, "unsupported class element");
@@ -949,7 +950,7 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
         if (ctor && tokens[i + 1].form == TA_FORM_METHOD) {
             if (head->constructor_token) return ta_error(r, "duplicate class constructor");
             head->constructor_token = i + 1;
-            tokens[i + 1].form = TA_FORM_CLASS_CTOR;
+            tokens[i + 1].form = derived ? TA_FORM_DERIVED_CTOR : TA_FORM_CLASS_CTOR;
             tokens[i + 1].inferred_name = name;
         }
         i = after;
@@ -958,9 +959,9 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
         if (p->definitions + p->closure_count >= TA_MAX_FUNCTIONS) return ta_error(r, "too many nested functions");
         ta_lexical *fn = ta_allocate(p->scratch, sizeof *fn, _Alignof(ta_lexical));
         if (!fn) return ta_error(r, "default constructor exceeds workspace");
-        *fn = (ta_lexical){.owner = owner, .after = end, .source = {.source = r->source_index,
+        *fn = (ta_lexical){.owner = owner, .after = end, .implicit_derived = derived, .source = {.source = r->source_index,
             .body = end - 1, .end = end - 1, .result_type = TA_DYNAMIC,
-            .callable_kind = TA_JS_CLASS, .inferred_name = name}};
+            .callable_kind = derived ? TA_JS_DERIVED : TA_JS_CLASS, .inferred_name = name}};
         p->closures[p->closure_count++] = fn;
         head->default_constructor = (uint16_t)p->closure_count;
     }
@@ -2511,7 +2512,7 @@ static bool ta_is_new_target(const ta_token *tokens, uint32_t i, uint32_t end)
 
 /* Arrows share their enclosing function's new.target. Ordinary children have
  * their own binding. Skip their entire token spans, including nested arrows. */
-static bool ta_uses_new_target(const ta_program *program, const ta_function *source)
+static bool ta_uses_frame_binding(const ta_program *program, const ta_function *source, bool super_only)
 {
     const ta_token *tokens = program->sources[source->source].tokens;
     for (uint32_t i = source->body; i < source->end; ++i) {
@@ -2519,14 +2520,16 @@ static bool ta_uses_new_target(const ta_program *program, const ta_function *sou
             const ta_lexical *child = program->closures[tokens[i].closure - 1];
             if (!child->arrow) { i = child->after - 1; continue; }
         }
-        if (ta_is_new_target(tokens, i, source->end)) return true;
+        if (ta_is(tokens[i], "super") || (!super_only && ta_is_new_target(tokens, i, source->end))) return true;
     }
     return false;
 }
 
 static bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name)
 {
-    if (ta_equal(name, ta_text("new.target"))) return fn->arrow && ta_uses_new_target(program, &fn->source);
+    if (ta_equal(name, ta_text("new.target"))) return fn->arrow && ta_uses_frame_binding(program, &fn->source, false);
+    if (ta_equal(name, ta_text("super.callee"))) return fn->arrow && ta_uses_frame_binding(program, &fn->source, true);
+    if (fn->arrow && ta_equal(name, ta_text("this")) && ta_uses_frame_binding(program, &fn->source, true)) return true;
     if (!fn->arrow && ta_equal(name, ta_text("this"))) return false;
     if (!fn->declaration && fn->source.name.length && ta_equal(fn->source.name, name)) return false;
     for (uint32_t i = 0; i < fn->source.parameter_count; ++i)
@@ -2712,13 +2715,15 @@ static bool ta_class_start(ta_reader *r, ta_body *body, ta_expression *expr)
         if (!ta_store_cell_local(r, body, inner)) return false;
         ++r->position;
     }
-    if (!ta_expect(r, "{")) return false;
-    ta_reader constructor = *r;
+    bool derived = ta_take(r, "extends");
+    if (!derived && !ta_expect(r, "{")) return false;
     uint32_t id = head.default_constructor;
     if (!id) id = r->source->tokens[head.constructor_token].closure;
-    if (!id || !ta_emit_closure(&constructor, body, id)) return false;
-    expr->operators[expr->count++] = (ta_operator){.kind = TA_CLASS_LITERAL, .base = expr->depth,
-        .saved_slot = first, .function = head.constructor_token};
+    ta_reader constructor = *r;
+    if (!id || (!derived && !ta_emit_closure(&constructor, body, id))) return false;
+    expr->operators[expr->count++] = (ta_operator){.kind = derived ? TA_CLASS_HERITAGE : TA_CLASS_LITERAL,
+        .base = expr->depth, .saved_slot = first, .function = head.constructor_token,
+        .code_start = head.class_body, .commas = id};
     return true;
 }
 
@@ -2891,6 +2896,21 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
         expression->types[expression->depth++] = TA_VOID;
         expression->wants_operand = false;
+        return true;
+    }
+    if (ta_take(reader, "super")) {
+        const ta_binding *callee = ta_local(body, ta_text("super.callee"));
+        const ta_binding *target = ta_local(body, ta_text("new.target"));
+        const ta_binding *self = ta_local(body, ta_text("this"));
+        if (!ta_take(reader, "(") || !callee || !target || !self || !self->cell)
+            return ta_error(reader, "super() requires a derived constructor");
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, self->slot);
+        ta_get_binding(body, target);
+        ta_get_binding(body, callee);
+        ta_call_intrinsic(body, TA_INTRINSIC_SUPER_CONSTRUCTOR);
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_CONSTRUCT_CALL,
+            .base = expression->depth, .opcode = (uint8_t)body->program->arity,
+            .value_type = TA_DYNAMIC, .has_object = true};
         return true;
     }
     if (token.class_end) return ta_class_start(reader, body, expression);
@@ -3936,6 +3956,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         } else if (marker.kind == TA_METHOD_CALL || marker.kind == TA_CONSTRUCT_CALL) {
             ta_integer(&body->writer, actual);
             ta_call_definition(body, marker.kind == TA_CONSTRUCT_CALL ? UINT32_MAX : TA_MAX_FUNCTIONS);
+            if (marker.kind == TA_CONSTRUCT_CALL && marker.has_object) ta_call_intrinsic(body, TA_INTRINSIC_BIND_SUPER);
         } else ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[expression->depth++] = marker.value_type;
         --expression->count;
@@ -4438,6 +4459,24 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (!ta_reduce(reader, body, &expression)) return 0;
             ++reader->position;
             continue;
+        }
+        if (ta_is(token, "{") && !expression.wants_operand) {
+            uint32_t group = expression.count;
+            while (group && expression.operators[group - 1].precedence) --group;
+            if (group && expression.operators[group - 1].kind == TA_CLASS_HERITAGE &&
+                expression.operators[group - 1].code_start == token.offset) {
+                if (!ta_flush(reader, body, &expression)) return 0;
+                ta_operator *marker = &expression.operators[group - 1];
+                if (expression.depth != marker->base + 1) return 0;
+                ta_box_value(body, expression.types[--expression.depth]);
+                ta_reader ctor = *reader;
+                if (!ta_emit_closure(&ctor, body, marker->commas)) return 0;
+                ta_call_intrinsic(body, TA_INTRINSIC_CLASS_EXTENDS);
+                marker->kind = TA_CLASS_LITERAL;
+                expression.wants_operand = true;
+                ++reader->position;
+                continue;
+            }
         }
         bool has_group = ta_has_group(&expression);
         if (token.kind == TA_TEMPLATE_BEGIN) {
@@ -5355,6 +5394,10 @@ static bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type)
 {
     ta_cleanup *cleanup = body->cleanup;
     if (!cleanup) {
+        if (body->lexical && body->lexical->source.callable_kind == TA_JS_DERIVED) {
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, ta_local(body, ta_text("this"))->slot);
+            ta_call_intrinsic(body, TA_INTRINSIC_DERIVED_RESULT);
+        }
         ta_write_byte(&body->writer, TA_OP_RETURN);
         return true;
     }
@@ -6124,13 +6167,25 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
     ta_function *function = body->function;
     const ta_function *source = body->generic_source ? body->generic_source : function;
     ta_lexical *lexical = body->lexical;
-    if (source->callable_kind == TA_JS_CLASS) {
+    bool derived = source->callable_kind == TA_JS_DERIVED;
+    if (source->callable_kind >= TA_JS_CLASS) {
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->program->arity + 2);
         ta_box_value(body, TA_VOID);
         ta_write_byte(&body->writer, TA_OP_I64_EQ);
         ta_empty_block(&body->writer, TA_OP_IF);
         if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Class constructor requires new"))) return false;
         ta_write_byte(&body->writer, TA_OP_END);
+    }
+    if (lexical && lexical->implicit_derived) {
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->program->arity + 2);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->program->arity + 1);
+        ta_call_intrinsic(body, TA_INTRINSIC_SUPER_CONSTRUCTOR);
+        for (uint32_t i = 0; i < body->program->arity; ++i)
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, i + 1);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->program->arity + 3);
+        ta_call_definition(body, UINT32_MAX);
+        ta_close_label(body);
+        return !body->writer.failed;
     }
     if (lexical) {
         for (uint32_t i = 0; i < lexical->capture_count; ++i) {
@@ -6160,7 +6215,17 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
         body->bindings[body->binding_count++] = (ta_binding){.name = ta_text("this"), .type = body->generic_source ? TA_DYNAMIC : TA_VOID};
     }
-    if (!function->script && (!lexical || !lexical->arrow) && ta_uses_new_target(body->program, source)) {
+    if (derived) {
+        ta_binding *self = ta_local(body, ta_text("this"));
+        if (!self || body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "derived constructor frame exceeds workspace");
+        ta_write_byte(&body->writer, TA_OP_I64_CONST);
+        ta_write_signed64(&body->writer, ta_tag_prefix(0));
+        ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
+        if (!ta_store_cell_local(reader, body, self)) return false;
+        body->bindings[body->binding_count++] = (ta_binding){.name = ta_text("super.callee"),
+            .type = TA_DYNAMIC, .slot = body->program->arity + 1};
+    }
+    if (!function->script && (!lexical || !lexical->arrow) && (derived || ta_uses_frame_binding(body->program, source, false))) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
         body->bindings[body->binding_count++] = (ta_binding){.name = ta_text("new.target"),
             .type = body->generic_source ? TA_DYNAMIC : TA_VOID, .slot = body->program->arity + 2};
@@ -6177,7 +6242,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
     }
     for (uint32_t i = first; i < body->binding_count; ++i) {
         ta_binding *b = &body->bindings[i];
-        if (!ta_captured(body, b->name)) continue;
+        if (b->cell || !ta_captured(body, b->name)) continue;
         if (b->type != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, b->slot);
         ta_box_value(body, b->type);
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
@@ -6251,6 +6316,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
     if (depth != 1) return ta_error(reader, "unfinished block");
     if (function->result_type != TA_VOID) {
         if (scopes[0].returns) ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+        else if (derived) ta_get_binding(body, ta_local(body, ta_text("this")));
         else if (function->result_type == TA_DYNAMIC) ta_box_value(body, TA_VOID);
         else if (function->infer_result) {
             body->widen_result = true;
