@@ -454,6 +454,7 @@
     <member path="Reflect.isExtensible" static-length="1" status="implemented" evidence="tests/extensibility.js">Reads whether the object accepts a new own property.</member>
     <member path="Reflect.preventExtensions" static-length="1" status="implemented" evidence="tests/extensibility.js">Closes the object to new own properties and prototype changes while retaining writable fields and internal slots.</member>
     <member path="Object.is" status="implemented" static-length="2" evidence="tests/same-value.js">SameValue accepts any two values, treats NaN as equal to itself, distinguishes signed zero, and compares object and symbol identities without coercion.</member>
+    <member path="Object.assign" static-length="2" status="partial" evidence="tests/object-assign.js">Boxes the target, visits the sources in order, and assigns their enumerable own string and Symbol keys. Each read and write may call guest accessors and suspend. A failed write throws immediately, retaining earlier assignments.</member>
     <member path="Object.defineProperties" status="partial" static-length="2" evidence="tests/define-properties.js">Collects and converts every enumerable own descriptor before applying any. A failed definition leaves earlier successful definitions in place. String and Symbol keys share the same order used by reflective own-key enumeration.</member>
     <member path="Object.defineProperty" status="partial" static-length="3" evidence="tests/define-property.js">Defines or updates data properties of ordinary objects and represented function-property records. Enforces non-extensibility, non-configurability and immutable values. Array definitions respect sparse indices, immutable length and partial shrink at permanent indices. Guest accessors preserve the receiver, resume through ordinary WASM frames and support redefinition or conversion to data properties. Descriptor getters run once each in the standard field order, resuming after each read and stopping immediately on an invalid getter or setter. Native bulk consumers remain in progress.</member>
     <member path="Reflect.defineProperty" status="partial" static-length="3" evidence="tests/define-property.js">Returns false for a rejected definition and propagates descriptor conversion errors. Shares ordinary data-property definition with Object.defineProperty.</member>
@@ -1003,6 +1004,7 @@
     <entry id="181" name="PROTO_ARRAY_REDUCE"/>
     <entry id="182" name="PROTO_ARRAY_REDUCERIGHT"/>
     <entry id="183" name="STATIC_OBJECT_DEFINEPROPERTIES"/>
+    <entry id="184" name="STATIC_OBJECT_ASSIGN"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
@@ -1336,6 +1338,7 @@
     <intrinsic id="226" name="empty_reduce" type="void-to-i32" extension="object"/>
     <intrinsic id="227" name="array_define_element" type="three-values" extension="array"/>
     <intrinsic id="228" name="apply_staged_properties" type="handle-to-void" extension="object"/>
+    <intrinsic id="229" name="assign_source" type="table-consume" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
