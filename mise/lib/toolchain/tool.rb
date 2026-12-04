@@ -75,7 +75,8 @@ module Toolchain
       @path ||= begin
         raise Missing, "#{@program} is pinned for #{@os} only, not for this #{Host.current.os} host" unless here?
 
-        out, status = Open3.capture2e('mise', 'which', @program, chdir: ROOT.to_s)
+        # stdout alone: mise writes its warnings to stderr
+        out, _warnings, status = Open3.capture3('mise', 'which', @program, chdir: ROOT.to_s)
         raise Missing, "#{@program} is not installed: pin #{@package} in the root mise.toml and run `mise install`" unless status.success?
 
         out.strip
@@ -116,7 +117,7 @@ module Toolchain
 
     # The mise.toml that pins the tool, as mise reports it.
     def pinned_in
-      out, status = Open3.capture2e('mise', 'tool', '--config-source', @package, chdir: ROOT.to_s)
+      out, _warnings, status = Open3.capture3('mise', 'tool', '--config-source', @package, chdir: ROOT.to_s)
       status.success? ? out.strip : nil
     end
 
