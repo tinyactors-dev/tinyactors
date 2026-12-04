@@ -6,7 +6,7 @@
     <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for scalar binding and lowering. SXML checks the catalogue and emits the instruction register and reference.</section>
     <section title="Compiler facts">The planned compiler accepts embedder-neutral descriptions of inputs and storage: field names, value representations, mutability, and module visibility. SCXML can supply these for a datamodel, and standalone hosts can supply the same descriptions. TypeScript annotations feed specialization only where the compiler proves the representation or installs a boundary check. An unchecked assertion, an any type, or a declaration file alone supplies no runtime guarantee. The current compiler accepts narrow scalar annotations and does not expose a facts API.</section>
     <section title="Heap and identity">The scalar profile uses caller-owned arenas and has no JavaScript heap. The planned managed heap uses image-relative handles, immutable image objects, and a tracing collector for mutable objects. Root sets include host handles, active frames, and suspended frames. Weak collections require an ephemeron pass to a fixed point before sweeping. WeakRef and FinalizationRegistry require explicit job and collection scheduling so that a recording can reproduce their observations. No collector is implemented in this profile.</section>
-    <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. The planned object protocol must implement iterator lookup, iterator closing on early exit, and generator next, throw, and return completions through finally blocks. Suspension is represented separately from a host effect reply.</section>
+    <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. Within numeric generators, return, throw, break and continue pass through the enclosing finalizers. A pair of WASM locals preserves the pending completion for each protected region. A throw enters the nearest matching catch. Iterator objects, iterator closing and delegation remain planned. Suspension is represented separately from a host effect reply.</section>
     <section title="WASM image linking">An artifact imports each intrinsic on its first emitted use. Standard numeric operations compile without imports or linear memory. Residual direct function calls are linked after all import slots are known. The tinyscript.abi custom section contains two bytes. Version 1 selects the scalar export convention. Its flags byte is 1 for the input region at address 65536, otherwise 0. Standard WASM hosts may ignore this section. The C loader resolves imports by name and type and also accepts the earlier fixed import tables.</section>
     <section title="Effects">The core has no ambient filesystem, clock, output or random source. Effects use a capability message boundary. The runtime parks an invocation on a request and resumes it on a validated reply carrying the same invocation-local request number. Generators suspend through a separate execution mechanism.</section>
     <section title="Standard runtime">Use ECMA-262 algorithms and published implementations as references for arithmetic and object behavior. Keep the low-level WASM artifact format separate from the JavaScript realm and object model. A standard built-in may require scheduling, locale data, or entropy. The embedder supplies those policies or inputs through an explicit boundary.</section>
@@ -25,7 +25,7 @@
       <constraint>Module linking, live export cells, top-level await, strict eval and new Function have distinct environment and initialization rules. Hold compiled code by image version.</constraint>
       <witness>Cycle two imports through uninitialized exports, then compile a dynamic function while an earlier module version remains live.</witness>
     </case>
-    <case name="exception-and-cleanup-unwind" state="planned">
+    <case name="exception-and-cleanup-unwind" state="partial">
       <constraint>Carry pending normal, return, throw, break and continue completions through finally and resource disposal. Completion replacement is observable.</constraint>
       <witness>Return through a finally block that throws, while a using declaration disposes its resource.</witness>
     </case>
@@ -201,11 +201,11 @@
     <feature name="assignments" area="language" status="partial">Simple and compound numeric assignments, with const write refusal.</feature>
     <feature name="number operations" area="language" status="partial">Addition, subtraction, multiplication, division, unary minus and comparisons.</feature>
     <feature name="string values" area="language" status="partial">Literal strings and command-line argument joining for console output.</feature>
-    <feature name="generators" area="language" status="partial">Embeddable generator exports support numeric yield and resume, including early return or throw without cleanup. Delegated yield, generator objects and completion through finally are planned.</feature>
+    <feature name="generators" area="language" status="partial">Numeric generator exports implement next, return and throw across nested try/catch/finally. A finalizer can yield, request a host effect or replace a pending completion. Delegated yield and generator objects remain planned.</feature>
     <feature name="iteration" area="language" status="planned">Iterator protocol and iterator closing for loops, spread and destructuring.</feature>
     <feature name="objects" area="language" status="planned">Identity, descriptors, symbol keys, prototypes, getters and setters.</feature>
     <feature name="classes" area="language" status="planned">Class construction, inheritance and private fields after the object model.</feature>
-    <feature name="exceptions" area="language" status="planned">Throw, catch, finally and completion propagation.</feature>
+    <feature name="exceptions" area="language" status="partial">Numeric generators handle source and injected exceptions in their frame. Cross-function exceptions, arbitrary thrown values and disposal remain planned.</feature>
     <feature name="async" area="language" status="planned">Host-driven resumption without an ambient job scheduler.</feature>
     <feature name="dynamic import" area="language" status="planned">Resolve against the embedder module loader using explicit version and resource policy.</feature>
     <feature name="with" area="language" status="excluded">Lexical binding remains statically resolvable.</feature>
@@ -237,8 +237,8 @@
     <feature name="let" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="return" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="switch" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="throw" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="try...catch" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="throw" area="statements" status="partial">Numeric throws in generator bodies enter the enclosing handler. Uncaught throws reach the embedder.</feature>
+    <feature name="try...catch" area="statements" status="partial">Generators support nested try/catch, try/finally and try/catch/finally, including optional catch bindings.</feature>
     <feature name="using" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="var" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="while" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -317,7 +317,7 @@
     <feature name="this" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="typeof" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="void" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Generator objects and unwind semantics are planned.</feature>
+    <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Resuming with return or throw unwinds through pending handlers.</feature>
     <feature name="yield*" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Scalar annotations" area="TypeScript" status="implemented">Optional number, bigint and boolean annotations on named function parameters, return types, and initialized local bindings. A void return annotation marks a procedure. The compiler checks the supported representations and emits no annotation data in the WASM body.</feature>
     <feature name="Command-line argument annotation" area="TypeScript" status="implemented">The single string[] parameter on exported main uses the CLI input boundary. This syntax supports that parameter convention alone.</feature>
@@ -421,7 +421,7 @@
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
-    <function name="ta_tinyscript_resume">Continue a suspended numeric generator, or close it with a return or throw completion.</function>
+    <function name="ta_tinyscript_resume">Inject a next, return or throw completion at a suspended yield. Run again to observe further yields, effects or the terminal outcome.</function>
     <function name="ta_tinyscript_reply">Accept a CBOR response to the pending host request. Validate the version, request number, payload and end of message before resuming execution.</function>
     <function name="ta_tinyscript_disassemble">Render decoded standard instructions into a caller-owned byte buffer.</function>
   </api>
@@ -445,6 +445,8 @@
     <signature name="pair-to-i32" arguments="i32 i32" result="i32" extension="bigint"/>
     <signature name="i32-to-i32" arguments="i32" result="i32" extension="bigint"/>
     <signature name="i32-to-void" arguments="i32" result="void" extension="bigint"/>
+    <signature name="void-to-i32" arguments="" result="i32" extension="completion"/>
+    <signature name="number-kind-to-void" arguments="f64 i32" result="void" extension="completion"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -460,6 +462,9 @@
     <intrinsic id="10" name="bigint_negate" type="i32-to-i32" extension="bigint"/>
     <intrinsic id="11" name="bigint_compare" type="pair-to-i32" extension="bigint"/>
     <intrinsic id="12" name="bigint_log" method="console.write" type="i32-to-void" extension="bigint"/>
+    <intrinsic id="13" name="yield_guarded" type="number-to-number" extension="completion"/>
+    <intrinsic id="14" name="resume_kind" type="void-to-i32" extension="completion"/>
+    <intrinsic id="15" name="generator_complete" type="number-kind-to-void" extension="completion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

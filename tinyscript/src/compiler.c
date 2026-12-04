@@ -49,8 +49,26 @@ typedef struct {
     bool writable;
 } ta_binding;
 
+typedef struct ta_cleanup {
+    struct ta_cleanup *parent;
+    uint32_t label;
+    uint32_t value;
+    uint32_t kind;
+    bool breaks;
+    bool continues;
+} ta_cleanup;
+
+typedef struct ta_loop {
+    struct ta_loop *parent;
+    uint32_t stop;
+    uint32_t next;
+} ta_loop;
+
 typedef struct {
     ta_function *function;
+    ta_cleanup *cleanup;
+    ta_loop *loop;
+    uint32_t labels;
     ta_binding bindings[TA_MAX_LOCALS];
     uint32_t binding_count;
     ta_program *program;
@@ -564,9 +582,21 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             ta_write_signed(&body->writer, 0);
         }
         ta_write_byte(&body->writer, TA_OP_END);
-    } else if (operator.kind == TA_YIELD_EXPRESSION)
-        ta_call_intrinsic(body, TA_INTRINSIC_YIELD_NUMBER);
-    else ta_write_byte(&body->writer, operator.opcode);
+        --body->labels;
+    } else if (operator.kind == TA_YIELD_EXPRESSION) {
+        ta_cleanup *cleanup = body->cleanup;
+        if (cleanup == NULL) {
+            ta_call_intrinsic(body, TA_INTRINSIC_YIELD_NUMBER);
+        } else {
+            ta_call_intrinsic(body, TA_INTRINSIC_YIELD_GUARDED);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->value);
+            ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->kind);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
+            ta_index_instruction(&body->writer, TA_OP_BR_IF, body->labels - cleanup->label);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->value);
+        }
+    } else ta_write_byte(&body->writer, operator.opcode);
     return true;
 }
 
@@ -1043,6 +1073,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     ta_error(reader, "logical operators require booleans in this profile");
                     return 0;
                 }
+                ++body->labels;
                 ta_write_byte(&body->writer, TA_OP_IF);
                 ta_write_byte(&body->writer, TA_BOOLEAN);
                 if (operator.opcode != 0) {
@@ -1064,7 +1095,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 }
 
 typedef enum {
-    TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_FOR,
+    TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY,
 } ta_scope_kind;
 typedef struct {
     uint32_t binding_count;
@@ -1072,6 +1103,8 @@ typedef struct {
     uint32_t update_start;
     uint32_t update_end;
     ta_scope_kind kind;
+    ta_cleanup cleanup;
+    ta_loop loop;
     bool returns;
     bool first_returns;
 } ta_scope;
@@ -1192,18 +1225,48 @@ static bool ta_increment(ta_reader *reader, ta_body *body, ta_assignment_operati
     return ta_end_statement(reader);
 }
 
+/* The value and kind are on the operand stack, in that order. A handler
+ * owns its pair of locals across every yield or effect in its finalizer. */
+static void ta_transfer_completion(ta_body *body)
+{
+    ta_cleanup *target = body->cleanup;
+    if (target != NULL) {
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, target->kind);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, target->value);
+        ta_index_instruction(&body->writer, TA_OP_BR, body->labels - target->label);
+    } else {
+        ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_COMPLETE);
+        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+    }
+}
+
 static bool ta_simple_statement(ta_reader *reader, ta_body *body)
 {
     if (ta_take(reader, ";")) return true;
     if (ta_take(reader, "const")) return ta_declare(reader, body, false);
     if (ta_take(reader, "let")) return ta_declare(reader, body, true);
     if (ta_take(reader, "console")) return ta_log(reader, body);
+    if (ta_take(reader, "throw")) {
+        if (!body->function->generator || ta_line_break(reader) || ta_compile_expression(reader, body) != TA_NUMBER)
+            return ta_error(reader, "throw requires a numeric generator exception");
+        ta_integer(&body->writer, TA_TINYSCRIPT_THROW);
+        ta_transfer_completion(body);
+        return ta_end_statement(reader);
+    }
     if (ta_take(reader, "return")) {
         uint8_t expected = body->function->result_type;
         bool empty = ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}");
         uint8_t type = empty ? TA_VOID : ta_compile_expression(reader, body);
         if (type != expected || (!empty && type == TA_VOID)) return ta_error(reader, "return type mismatch");
-        ta_write_byte(&body->writer, TA_OP_RETURN);
+        if (body->cleanup == NULL) {
+            ta_write_byte(&body->writer, TA_OP_RETURN);
+        } else {
+            if (type == TA_VOID) ta_number_constant(&body->writer, 0);
+            else if (type == TA_BOOLEAN) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
+            else if (type != TA_NUMBER) return ta_error(reader, "managed generator completion is unsupported");
+            ta_integer(&body->writer, empty ? TA_RETURN_EMPTY : TA_TINYSCRIPT_RETURN);
+            ta_transfer_completion(body);
+        }
         return ta_end_statement(reader);
     }
     ta_binding *binding = ta_local(body, ta_peek(reader).text);
@@ -1236,6 +1299,42 @@ static void ta_empty_block(ta_writer *writer, uint8_t opcode)
     ta_write_byte(writer, TA_VOID);
 }
 
+static void ta_open_label(ta_body *body, uint8_t opcode)
+{
+    ta_empty_block(&body->writer, opcode);
+    ++body->labels;
+}
+
+static void ta_close_label(ta_body *body)
+{
+    ta_write_byte(&body->writer, TA_OP_END);
+    --body->labels;
+}
+
+static void ta_exit_loop(ta_body *body, bool stop)
+{
+    uint32_t label = stop ? body->loop->stop : body->loop->next;
+    ta_cleanup *cleanup = body->cleanup;
+    if (cleanup != NULL && cleanup->label > label) {
+        if (stop) cleanup->breaks = true;
+        else cleanup->continues = true;
+        ta_integer(&body->writer, stop ? TA_BREAK_LOOP : TA_CONTINUE_LOOP);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->kind);
+        label = cleanup->label;
+    }
+    ta_index_instruction(&body->writer, TA_OP_BR, body->labels - label);
+}
+
+static void ta_forward_loop_exit(ta_body *body, const ta_cleanup *cleanup, bool stop)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
+    ta_integer(&body->writer, stop ? TA_BREAK_LOOP : TA_CONTINUE_LOOP);
+    ta_write_byte(&body->writer, TA_OP_I32_EQ);
+    ta_open_label(body, TA_OP_IF);
+    ta_exit_loop(body, stop);
+    ta_close_label(body);
+}
+
 static bool ta_condition(ta_reader *reader, ta_body *body)
 {
     if (!ta_expect(reader, "(")) return false;
@@ -1254,8 +1353,8 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
             return ta_error(reader, "for initializer needs a semicolon");
     }
     scope->body_bindings = body->binding_count;
-    ta_empty_block(&body->writer, TA_OP_BLOCK);
-    ta_empty_block(&body->writer, TA_OP_LOOP);
+    ta_open_label(body, TA_OP_BLOCK);
+    ta_open_label(body, TA_OP_LOOP);
     if (!ta_take(reader, ";")) {
         if (ta_compile_expression(reader, body) != TA_BOOLEAN || !ta_expect(reader, ";"))
             return ta_error(reader, "for condition must be boolean and end with a semicolon");
@@ -1273,24 +1372,37 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
     if (depth != 0) return ta_error(reader, "unclosed for update");
     scope->update_end = reader->position - 1;
     if (!ta_expect(reader, "{")) return false;
-    ta_empty_block(&body->writer, TA_OP_BLOCK);
+    ta_open_label(body, TA_OP_BLOCK);
     return true;
 }
 
 static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     scope->binding_count = body->binding_count;
-    if (ta_take(reader, "{")) {
+    if (ta_take(reader, "try")) {
+        if (!body->function->generator || !ta_expect(reader, "{"))
+            return ta_error(reader, "try/finally currently requires a generator");
+        ta_function *function = body->function;
+        uint32_t slot = function->parameter_count + function->local_count;
+        if (slot > TA_MAX_LOCALS - 2) return ta_error(reader, "generator cleanup exceeds local limit");
+        function->local_types[function->local_count++] = TA_NUMBER;
+        function->local_types[function->local_count++] = TA_BOOLEAN;
+        scope->kind = TA_SCOPE_TRY;
+        ta_open_label(body, TA_OP_BLOCK);
+        scope->cleanup = (ta_cleanup){.parent = body->cleanup, .label = body->labels, .value = slot, .kind = slot + 1};
+        ta_integer(&body->writer, TA_TINYSCRIPT_NEXT);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, scope->cleanup.kind);
+    } else if (ta_take(reader, "{")) {
         scope->kind = TA_SCOPE_BLOCK;
-        ta_empty_block(&body->writer, TA_OP_BLOCK);
+        ta_open_label(body, TA_OP_BLOCK);
     } else if (ta_take(reader, "if")) {
         if (!ta_condition(reader, body)) return false;
         scope->kind = TA_SCOPE_IF;
-        ta_empty_block(&body->writer, TA_OP_IF);
+        ta_open_label(body, TA_OP_IF);
     } else if (ta_take(reader, "while")) {
         scope->kind = TA_SCOPE_WHILE;
-        ta_empty_block(&body->writer, TA_OP_BLOCK);
-        ta_empty_block(&body->writer, TA_OP_LOOP);
+        ta_open_label(body, TA_OP_BLOCK);
+        ta_open_label(body, TA_OP_LOOP);
         if (!ta_condition(reader, body)) return false;
         ta_write_byte(&body->writer, TA_OP_I32_EQZ);
         ta_index_instruction(&body->writer, TA_OP_BR_IF, 1);
@@ -1315,9 +1427,78 @@ static bool ta_for_update(ta_reader *reader, ta_body *body, const ta_scope *scop
         (update.position == scope->update_end || ta_error(&update, "unparsed for update"));
 }
 
+static bool ta_start_catch(ta_reader *reader, ta_body *body, ta_scope *scope)
+{
+    /* An abrupt completion inside the catch skips its remaining statements
+     * and enters its finally. It must never enter the same catch twice. */
+    ta_open_label(body, TA_OP_BLOCK);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->cleanup.kind);
+    ta_integer(&body->writer, TA_TINYSCRIPT_THROW);
+    ta_write_byte(&body->writer, TA_OP_I32_EQ);
+    ta_open_label(body, TA_OP_IF);
+    ta_integer(&body->writer, TA_TINYSCRIPT_NEXT);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, scope->cleanup.kind);
+    if (ta_take(reader, "(")) {
+        ta_bytes name;
+        if (!ta_identifier(reader, &name) || !ta_expect(reader, ")")) return false;
+        if (ta_equal(name, ta_text("console"))) return ta_error(reader, "catch binding shadows host capability");
+        ta_function *function = body->function;
+        uint32_t slot = function->parameter_count + function->local_count;
+        if (slot >= TA_MAX_LOCALS) return ta_error(reader, "catch binding exceeds local limit");
+        function->local_types[function->local_count++] = TA_NUMBER;
+        body->bindings[body->binding_count++] = (ta_binding){name, slot, TA_NUMBER, true};
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->cleanup.value);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
+    }
+    scope->kind = TA_SCOPE_CATCH;
+    scope->first_returns = scope->returns;
+    scope->returns = false;
+    return ta_expect(reader, "{");
+}
+
+static void ta_forward_completion(ta_body *body, const ta_cleanup *cleanup)
+{
+    if (cleanup->breaks) ta_forward_loop_exit(body, cleanup, true);
+    if (cleanup->continues) ta_forward_loop_exit(body, cleanup, false);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
+    ta_open_label(body, TA_OP_IF);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->value);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
+    ta_transfer_completion(body);
+    ta_close_label(body);
+}
+
 static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     body->binding_count = scope->binding_count;
+    if (scope->kind == TA_SCOPE_TRY || scope->kind == TA_SCOPE_CATCH) {
+        ta_close_label(body);
+        if (scope->kind == TA_SCOPE_TRY && ta_take(reader, "catch"))
+            return ta_start_catch(reader, body, scope);
+        if (scope->kind == TA_SCOPE_CATCH) {
+            ta_close_label(body);
+            scope->returns = scope->first_returns && scope->returns;
+        }
+        body->cleanup = scope->cleanup.parent;
+        if (scope->kind == TA_SCOPE_CATCH && !ta_is(ta_peek(reader), "finally")) {
+            ta_forward_completion(body, &scope->cleanup);
+            scope->kind = TA_SCOPE_FUNCTION;
+            return true;
+        }
+        if (!ta_expect(reader, "finally") || !ta_expect(reader, "{")) return false;
+        ta_open_label(body, TA_OP_BLOCK);
+        scope->kind = TA_SCOPE_FINALLY;
+        scope->first_returns = scope->returns;
+        scope->returns = false;
+        return true;
+    }
+    if (scope->kind == TA_SCOPE_FINALLY) {
+        ta_close_label(body);
+        ta_forward_completion(body, &scope->cleanup);
+        scope->returns = scope->returns || scope->first_returns;
+        scope->kind = TA_SCOPE_FUNCTION;
+        return true;
+    }
     if (scope->kind == TA_SCOPE_IF && ta_take(reader, "else")) {
         if (!ta_expect(reader, "{")) return false;
         ta_write_byte(&body->writer, TA_OP_ELSE);
@@ -1327,39 +1508,21 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         return true;
     }
     if (scope->kind == TA_SCOPE_FOR) {
-        ta_write_byte(&body->writer, TA_OP_END);
+        ta_close_label(body);
         body->binding_count = scope->body_bindings;
         if (!ta_for_update(reader, body, scope)) return false;
         body->binding_count = scope->binding_count;
     }
     if (scope->kind == TA_SCOPE_WHILE || scope->kind == TA_SCOPE_FOR) {
         ta_index_instruction(&body->writer, TA_OP_BR, 0);
-        ta_write_byte(&body->writer, TA_OP_END);
+        ta_close_label(body);
+        body->loop = scope->loop.parent;
     }
-    ta_write_byte(&body->writer, TA_OP_END);
+    ta_close_label(body);
     scope->returns = scope->returns && (scope->kind == TA_SCOPE_BLOCK ||
                                        (scope->kind == TA_SCOPE_ELSE && scope->first_returns));
     scope->kind = TA_SCOPE_FUNCTION;
     return true;
-}
-
-typedef struct { const ta_scope *items; uint32_t count; } ta_scopes;
-
-static bool ta_loop_branch(ta_reader *reader, ta_body *body, ta_scopes scopes)
-{
-    bool stop = ta_take(reader, "break");
-    if (!stop && !ta_expect(reader, "continue")) return false;
-    uint32_t distance = 0;
-    for (uint32_t count = scopes.count; count > 1; --count) {
-        ta_scope_kind kind = scopes.items[count - 1].kind;
-        if (kind == TA_SCOPE_WHILE || kind == TA_SCOPE_FOR) {
-            uint32_t extra = stop ? (kind == TA_SCOPE_FOR ? 2u : 1u) : 0u;
-            ta_index_instruction(&body->writer, TA_OP_BR, distance + extra);
-            return ta_end_statement(reader);
-        }
-        ++distance;
-    }
-    return ta_error(reader, "loop branch outside a loop");
 }
 
 static bool ta_compile_body(ta_reader *reader, ta_body *body)
@@ -1384,18 +1547,29 @@ static bool ta_compile_body(ta_reader *reader, ta_body *body)
             continue;
         }
         if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
-            if (!ta_loop_branch(reader, body, (ta_scopes){scopes, depth})) return false;
+            if (body->loop == NULL) return ta_error(reader, "loop branch outside a loop");
+            bool stop = ta_is(ta_peek(reader), "break");
+            ++reader->position;
+            ta_exit_loop(body, stop);
+            if (!ta_end_statement(reader)) return false;
             continue;
         }
         ta_scope scope = {.kind = TA_SCOPE_FUNCTION};
         if (!ta_block_start(reader, body, &scope)) return false;
         if (scope.kind == TA_SCOPE_FUNCTION) {
-            bool returns = ta_is(ta_peek(reader), "return");
+            bool returns = ta_is(ta_peek(reader), "return") || ta_is(ta_peek(reader), "throw");
             if (!ta_simple_statement(reader, body)) return false;
             scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
         } else {
             if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
-            scopes[depth++] = scope;
+            scopes[depth] = scope;
+            if (scope.kind == TA_SCOPE_TRY) body->cleanup = &scopes[depth].cleanup;
+            if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_FOR) {
+                uint32_t width = scope.kind == TA_SCOPE_FOR ? 3u : 2u;
+                scopes[depth].loop = (ta_loop){body->loop, body->labels - width + 1, body->labels};
+                body->loop = &scopes[depth].loop;
+            }
+            ++depth;
         }
     }
     if (depth != 1) return ta_error(reader, "unfinished block");
@@ -1403,7 +1577,7 @@ static bool ta_compile_body(ta_reader *reader, ta_body *body)
         if (!scopes[0].returns) return ta_error(reader, "scalar function must return a value on all normal paths");
         ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
     }
-    ta_write_byte(&body->writer, TA_OP_END);
+    ta_close_label(body);
     return !body->writer.failed;
 }
 
