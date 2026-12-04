@@ -144,6 +144,10 @@ test "$("$binary" run tests/array-iterator-dispatch.js)" = 0
 test "$("$binary" run tests/set-prefix.js)" = 0
 test "$("$binary" run tests/record-layouts.js)" = 0
 test "$("$binary" run tests/array-copy.js)" = 0
+test "$("$binary" run tests/array-join.js)" = 0
+test "$("$binary" run tests/array-reorder.js)" = 0
+test "$("$binary" run tests/array-splice.js)" = 0
+test "$("$binary" run tests/array-sort.js)" = 0
 # Compiled before native IDs were pinned. Deliberately retain this exact image.
 test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0

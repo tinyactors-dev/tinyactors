@@ -430,7 +430,8 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
 bool ta_array_like_index(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t index, uint64_t *out);
 bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
                                 ta_binary64 receiver, ta_native_arguments args);
-bool ta_array_search(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_native_arguments args);
+typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_array_call;
+bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call);
 bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
                             ta_native_arguments args);
 
