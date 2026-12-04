@@ -694,7 +694,7 @@
         <reruns>tinyactors-test, tinyactors-core, tinyactors-napi, tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="e2-w3c" status="todo" component="tinyactors-test" decisions="1" after="e1-driver" surfaces="s-w3c" commit="test(test)">
+      <packet id="e2-w3c" status="done" component="tinyactors-test" decisions="1" after="e1-driver" surfaces="s-w3c" commit="test(test)" landed="cc1abea1">
         <title>The W3C suite runs on QuickJS only</title>
         <now>Each binding runs the W3C suite on each of its datamodels; Python's native run skips the B.2 tests (<path>suites/w3c/skip-python.txt</path>).</now>
         <then>The W3C suite is run on <code>"quickjs"</code> only, in every implementation; a runtime datamodel runs the scenarios. <code>skip-python.txt</code> is gone.</then>
