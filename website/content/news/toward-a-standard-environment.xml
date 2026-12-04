@@ -16,12 +16,21 @@
     <heading>What Changes for You</heading>
     <passage>This means that both on nodejs and Python, your charts will run in QuickJS by default, with a memory cost of roughly 1.5KiB per live actor.</passage>
     <passage>The native datamodels are still available under the names <code>node</code>, and <code>python</code> respectively, with about 700B of memory overhead per actor instance.</passage>
+    <figure src="../images/news/toward-a-standard-environment/memory-per-actor.svg">
+      <description>Memory per live actor: about 1.5 KiB in QuickJS, the default, against about 700 B for the native node and python datamodels.</description>
+    </figure>
   </section>
   <section id="fewer-contortions">
     <heading>Fewer Contortions</heading>
     <passage>After much deliberation, this decision is motivated by a generally good trade-off:  charts run unchanged on all platforms by default, while still keeping the optimized path open for environments where it matters.</passage>
+    <figure src="../images/news/toward-a-standard-environment/one-chart-every-platform.svg">
+      <description>Copies of one chart, the plugin's updater, travel to the QuickJS beside each runtime's own engine: Node.js, Bun, Python and Obsidian on a desktop or a phone.</description>
+    </figure>
     <passage>If your backend is in Python and you only ever want to drive Python objects in process, you can still do and avoid introducing another language, while saving memory.</passage>
     <passage>You can freely trade portability for performance/uniformity where it matters.</passage>
+    <figure src="../images/news/toward-a-standard-environment/portable-or-native.svg">
+      <description>A chart picks ecmascript for the portable sandbox, or node or python for the host language itself, in process.</description>
+    </figure>
     <passage>For Node and Bun the story is similar: the two JavaScript worlds are now fully separated so the <code>node</code> datamodel doesn't need to bend over backwards to accommodate the scoping rules of the standard ecmascript datamodel.</passage>
     <passage>It also leans into the difficult specification work that was done to abstract over the data model in the first place, or in other words: this is using the SCXML standard as intended.</passage>
   </section>
@@ -30,6 +39,9 @@
     <passage>The corollary to the above is that the tinyactors runtime can now behave like a web browser: make assumptions and optimize for those, load code securely at runtime, and provide standard APIs.</passage>
     <passage>This part excites me the most, because it enables robust millisecond deploys, across devices and ecosystems.</passage>
     <passage>Just imagine your mobile app being able to reconfigure its behavior at runtime, with robust rollback, error handling, gradual rollouts in milliseconds per device.</passage>
+    <figure src="../images/news/toward-a-standard-environment/control-flow-is-data.svg">
+      <description>A new chart version reaches a fleet of phones while the app runs, a few at a time; one device has gone back to the version before.</description>
+    </figure>
     <passage>Agents allow us to develop software faster, but they are still hobbled by slow deployment and CI times.</passage>
     <passage>I want Tinyactors to change that!</passage>
   </section>
