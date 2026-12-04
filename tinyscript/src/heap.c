@@ -112,6 +112,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             break;
         case TA_OBJECT_ITERATOR: {
             const ta_iterator *it = object->value.iterator;
+            ta_mark_id(trace, it->properties);
             ta_mark_typed(trace, it->source, it->receiver);
             ta_mark_word(trace, it->current);
             break;
