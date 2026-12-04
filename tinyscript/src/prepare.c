@@ -31,9 +31,22 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     /* i32 lanes are already represented as exact signed doubles. */
     if (opcode == TA_OP_I64_REINTERPRET_F64 || opcode == TA_OP_F64_REINTERPRET_I64 ||
         opcode == TA_OP_F64_CONVERT_I32_S) return builder->operand_count > 0;
+    /* value_arithmetic's operator is a constant above its two values: SUB, MUL and DIV take
+     * a register operation of their own, which computes on two numbers and leaves the rest
+     * to the import. */
+    if (opcode == TA_REG_VALUE_ARITHMETIC) {
+        if (builder->operand_count < 3 || builder->operation_count == TA_REGION_OPERATIONS ||
+            builder->operands[builder->operand_count - 1].kind != TA_CONSTANT) return false;
+        double constant = builder->operands[builder->operand_count - 1].constant;
+        int symbol = constant >= 0 && constant <= 255 ? (int)constant : -1;
+        opcode = symbol == TA_OP_F64_SUB ? TA_REG_VALUE_SUBTRACT : symbol == TA_OP_F64_MUL ? TA_REG_VALUE_MULTIPLY :
+            symbol == TA_OP_F64_DIV ? TA_REG_VALUE_DIVIDE : 0;
+        if (!opcode) return false;
+        --builder->operand_count;
+    }
     bool integral = opcode >= TA_OP_F64_CEIL && opcode <= TA_OP_F64_NEAREST;
     bool unary = integral || opcode == TA_REG_INTRINSIC_BINDING || opcode == TA_REG_LOOKUP_RETURN || opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
-    bool binary = opcode == TA_REG_VALUE_ADD || opcode == TA_REG_CALL_UNARY || opcode == TA_OP_I32_MUL || opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
+    bool binary = opcode == TA_REG_VALUE_ADD || opcode == TA_REG_VALUE_SUBTRACT || opcode == TA_REG_VALUE_MULTIPLY || opcode == TA_REG_VALUE_DIVIDE || opcode == TA_REG_CALL_UNARY || opcode == TA_OP_I32_MUL || opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
         (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
         opcode == TA_REG_REMAINDER || opcode == TA_REG_CASE_INDEX || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ;
     bool write = opcode == TA_REG_ARRAY_WRITE;
@@ -46,6 +59,7 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     }
     if (opcode == TA_REG_ITER_STEP) builder->writes = builder->guarded = true;
     if (opcode == TA_REG_INTRINSIC_BINDING || opcode == TA_REG_CALL_UNARY || opcode == TA_REG_VALUE_ADD ||
+        opcode == TA_REG_VALUE_SUBTRACT || opcode == TA_REG_VALUE_MULTIPLY || opcode == TA_REG_VALUE_DIVIDE ||
         opcode == TA_REG_ARRAY_READ || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ) builder->guarded = true;
     ta_operand_reference right = builder->operands[--builder->operand_count];
     ta_operand_reference left = unary ? right : builder->operands[--builder->operand_count];
@@ -146,6 +160,8 @@ static bool ta_register_for(ta_register_constants *pool, ta_operand_reference op
 typedef struct {
     ta_register_op ops[TA_BLOCK_OPERATIONS];
     uint8_t alternatives[TA_BLOCK_OPERATIONS];
+    ta_block_resume resumes[TA_BLOCK_OPERATIONS];
+    uint32_t resume_count;
     bool selects;
     uint32_t count;
     uint32_t linear_end;
@@ -183,7 +199,9 @@ static bool ta_register_expression(ta_register_constants *pool, ta_block_builder
 static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
                              ta_register_constants *pool, ta_block_builder *block)
 {
-    uint32_t pc = start;
+    uint32_t pc = start, expressions = 0;
+    /* The instructions the block covers in order: up to its first jump, which it follows. */
+    uint32_t linear_end = UINT32_MAX;
     while (pc + 1 < fn->count && block->cost < TA_BLOCK_INSTRUCTIONS &&
            block->count + TA_REGION_OPERATIONS + 1 <= TA_BLOCK_OPERATIONS) {
         const ta_instruction *current = &fn->instructions[pc];
@@ -193,10 +211,12 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
             continue;
         }
         if (current->opcode == TA_OP_BR && !current->trims_stack && !current->carries_value) {
-            block->linear_end = pc + 1;
-            block->next = current->target;
+            /* A jump leaves the stack as it is: the block goes on at its target, so a loop's
+             * back edge and its condition run as one block. */
+            if (linear_end == UINT32_MAX) linear_end = pc + 1;
+            pc = current->target;
             ++block->cost;
-            return true;
+            continue;
         }
         ta_region_builder expression = {0};
         uint32_t end = pc;
@@ -215,27 +235,36 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
             }
         }
         if (end == fn->count || end == pc || expression.operand_count != 1) break;
-        /* Guarded expressions may return to the interpreter. At entry,
-         * no visible assignment or effect from this block has run. */
-        if (expression.guarded && pc != start) break;
         const ta_instruction *terminal = &fn->instructions[end];
-        bool jump_store = terminal->opcode == TA_OP_BR && terminal->carries_value &&
-            !terminal->trims_stack && fn->instructions[terminal->target].opcode == TA_OP_LOCAL_SET;
+        /* An arm of an if with a result ends at its else, or at the end the local.set after it
+         * takes the value from; WASM validation puts nothing else on the stack there. */
+        bool jump_store = (terminal->opcode == TA_OP_BR && terminal->carries_value &&
+            !terminal->trims_stack && fn->instructions[terminal->target].opcode == TA_OP_LOCAL_SET) ||
+            (terminal->opcode == TA_OP_ELSE && terminal->target < fn->count &&
+             fn->instructions[terminal->target].opcode == TA_OP_LOCAL_SET);
+        bool end_store = terminal->opcode == TA_OP_END && end + 1 < fn->count &&
+            fn->instructions[end + 1].opcode == TA_OP_LOCAL_SET;
         bool table = terminal->opcode == TA_OP_BR_TABLE && !terminal->carries_value && current->starts_empty;
         bool branch = table || terminal->opcode == TA_OP_IF || (terminal->opcode == TA_OP_BR_IF &&
             !terminal->trims_stack && !terminal->carries_value);
         bool discard = terminal->opcode == TA_OP_DROP;
-        if (!jump_store && !branch && !discard && terminal->opcode != TA_OP_LOCAL_SET) break;
+        if (!jump_store && !end_store && !branch && !discard && terminal->opcode != TA_OP_LOCAL_SET) break;
+        /* A guarded expression may return to the interpreter, at its own first instruction:
+         * the expressions before it have assigned their locals, and the WASM stack holds
+         * what it held at the block's entry. */
+        if (expression.guarded && expressions != 0)
+            block->resumes[block->resume_count++] = (ta_block_resume){.position = pc, .cost = block->cost, .first = block->count};
         uint8_t result;
         if (!ta_register_expression(pool, block, &expression, &result)) return false;
         block->cost += end - pc + 1 - skipped + called;
+        ++expressions;
         pc = end + 1;
         if (table) {
             block->condition = result;
             block->extended = true;
             block->taken = TA_TABLE_TARGET;
             block->next = end;
-            block->linear_end = pc;
+            block->linear_end = linear_end == UINT32_MAX ? pc : linear_end;
             return true;
         }
         if (branch) {
@@ -244,22 +273,23 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
             block->taken = terminal->target;
             break;
         }
-        if (discard) {
-            if (expression.guarded) break;
-            continue;
+        if (discard) continue;
+        uint8_t destination = (uint8_t)(jump_store ? fn->instructions[terminal->target].argument :
+                                        end_store ? fn->instructions[end + 1].argument : terminal->argument);
+        if (end_store) {
+            ++pc;
+            ++block->cost;
         }
-        uint8_t destination = (uint8_t)(jump_store ? fn->instructions[terminal->target].argument : terminal->argument);
         if (expression.operation_count != 0) block->ops[block->count - 1].destination = destination;
         else block->ops[block->count++] = (ta_register_op){.opcode = TA_OP_LOCAL_GET, .left = result, .right = result, .destination = destination};
         if (jump_store) {
-            block->linear_end = pc;
+            block->linear_end = linear_end == UINT32_MAX ? pc : linear_end;
             block->next = terminal->target + 1;
             ++block->cost;
             return true;
         }
-        if (expression.guarded) break;
     }
-    block->linear_end = pc;
+    block->linear_end = linear_end == UINT32_MAX ? pc : linear_end;
     block->next = pc;
     return block->cost != 0;
 }
@@ -313,8 +343,8 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
             fn->instructions[op->target].block_entry = true;
         if ((op->opcode == TA_OP_IF || op->opcode == TA_OP_BR_IF) && i + 1 < fn->count)
             fn->instructions[i + 1].block_entry = true;
-        if (op->opcode == TA_OP_BR && op->carries_value && !op->trims_stack &&
-            fn->instructions[op->target].opcode == TA_OP_LOCAL_SET)
+        if (((op->opcode == TA_OP_BR && op->carries_value && !op->trims_stack) || op->opcode == TA_OP_ELSE) &&
+            op->target < fn->count && fn->instructions[op->target].opcode == TA_OP_LOCAL_SET)
             fn->instructions[op->target + 1].block_entry = true;
     }
     uint32_t covered = 0;
@@ -326,8 +356,9 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
             pool.count = previous;
             continue;
         }
-        size_t bytes = block.count * sizeof block.ops[0];
-        ta_numeric_block *compiled = ta_allocate(arena, sizeof *compiled + bytes + (block.selects ? block.count : 0), _Alignof(ta_numeric_block));
+        size_t bytes = block.count * sizeof block.ops[0], resumes = block.resume_count * sizeof block.resumes[0];
+        ta_numeric_block *compiled = ta_allocate(arena, sizeof *compiled + bytes + _Alignof(ta_block_resume) + resumes +
+                                                 (block.selects ? block.count : 0), _Alignof(ta_numeric_block));
         if (compiled == NULL) { have_space = false; break; }
         compiled->next = block.next;
         compiled->taken = block.taken;
@@ -337,8 +368,11 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
         compiled->extended = block.extended;
         compiled->write_operand = block.write_operand;
         compiled->count = (uint8_t)block.count;
+        compiled->resume_count = (uint8_t)block.resume_count;
         ta_copy(compiled->operations, block.ops, bytes);
+        compiled->selects = block.selects;
         if (block.selects) ta_copy(compiled->operations + block.count, block.alternatives, block.count);
+        ta_copy((ta_block_resume *)(uintptr_t)ta_block_resumes(compiled), block.resumes, resumes);
         fn->blocks[i] = compiled;
         if (block.linear_end > covered) covered = block.linear_end;
     }

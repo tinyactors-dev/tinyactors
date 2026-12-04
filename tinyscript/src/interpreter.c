@@ -1366,7 +1366,11 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
     return true;
 }
 
-static bool ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *registers, const ta_numeric_block *block)
+static const uint32_t TA_BLOCK_RAN = UINT32_MAX;
+
+/* Runs an extended block's operations: TA_BLOCK_RAN when all ran, else the operation whose guard
+ * failed. */
+static uint32_t ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *registers, const ta_numeric_block *block)
 {
     for (uint32_t i = 0; i < block->count; ++i) {
         ta_register_op op = block->operations[i];
@@ -1375,24 +1379,30 @@ static bool ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *regis
         switch (op.opcode) {
             case TA_REG_INTRINSIC_BINDING: {
                 uint32_t id = (uint32_t)(int32_t)left;
-                if (state->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT] || state->hot.well_known[TA_WELL_KNOWN_SCRIPT_ENVIRONMENT] || id >= TA_NATIVE_COUNT || !ta_initial_binding[id]) return false;
+                if (state->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT] || state->hot.well_known[TA_WELL_KNOWN_SCRIPT_ENVIRONMENT] || id >= TA_NATIVE_COUNT || !ta_initial_binding[id]) return i;
                 registers[op.destination] = ta_pack_value(TA_NATIVE, id);
                 continue;
             }
             case TA_REG_CALL_UNARY:
-                if (!ta_identity_conversion(registers[op.left], registers[op.right])) return false;
+                if (!ta_identity_conversion(registers[op.left], registers[op.right])) return i;
                 registers[op.destination] = registers[op.right];
                 continue;
             case TA_REG_VALUE_ADD:
                 if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER || ta_tag_kind(registers[op.right].bits) != TA_NUMBER)
-                    return false;
+                    return i;
                 registers[op.destination] = ta_pack_value(TA_NUMBER, left + right);
+                continue;
+            case TA_REG_VALUE_SUBTRACT: case TA_REG_VALUE_MULTIPLY: case TA_REG_VALUE_DIVIDE:
+                if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER || ta_tag_kind(registers[op.right].bits) != TA_NUMBER)
+                    return i;
+                registers[op.destination] = ta_pack_value(TA_NUMBER, op.opcode == TA_REG_VALUE_SUBTRACT ? left - right :
+                    op.opcode == TA_REG_VALUE_MULTIPLY ? left * right : left / right);
                 continue;
             case TA_REG_ARRAY_WRITE: {
                 const ta_array *existing = ta_array_at(state, left);
                 ta_array *array = existing ? ta_writable_array(state, existing, left) : NULL;
                 if (!array || !array->elements.dense || !(right >= 0 && right < array->elements.size) ||
-                    (uint32_t)right != right) return false;
+                    (uint32_t)right != right) return i;
                 array->elements.values[(uint32_t)right] = registers[block->write_operand].bits;
                 registers[op.destination] = registers[block->write_operand];
                 continue;
@@ -1402,29 +1412,29 @@ static bool ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *regis
                 continue;
             case TA_REG_ITER_STEP: {
                 const ta_object *obj = ta_iterator_object(state, left);
-                if (!obj || obj->value.iterator->mode == TA_ITER_ENTRIES || obj->value.iterator->source == TA_STRING) return false;
+                if (!obj || obj->value.iterator->mode == TA_ITER_ENTRIES || obj->value.iterator->source == TA_STRING) return i;
                 ta_iterator *it = obj->value.iterator;
-                if (!ta_iterator_advance(state, it)) return false;
+                if (!ta_iterator_advance(state, it)) return i;
                 registers[op.destination].bits = it->done ? ta_tag_prefix(0) : it->current;
                 continue;
             }
             case TA_REG_FIELD_READ: case TA_REG_VALUE_FIELD_READ: {
                 uint32_t ref;
                 if (op.opcode == TA_REG_VALUE_FIELD_READ) {
-                    if (ta_tag_kind(registers[op.left].bits) != TA_RECORD) return false;
+                    if (ta_tag_kind(registers[op.left].bits) != TA_RECORD) return i;
                     ref = (uint32_t)registers[op.left].bits;
                 } else ref = (uint32_t)(int32_t)left;
                 ta_field_read read = {.object = ref, .name = (int32_t)right};
-                if (!ta_read_field(state, &read) || ta_tag_kind(read.value) == TA_ACCESSOR) return false;
+                if (!ta_read_field(state, &read) || ta_tag_kind(read.value) == TA_ACCESSOR) return i;
                 registers[op.destination].bits = read.value;
                 continue;
             }
             case TA_REG_MAP_GET: case TA_REG_MAP_HAS: {
                 const ta_ordered_table *map = ta_table_at(state, left, TA_MAP);
-                if (!map) return false;
+                if (!map) return i;
                 ta_binary64 tagged = registers[op.right];
                 ta_key key = {.type = ta_tag_kind(tagged.bits), .value = ta_unpack_scalar(tagged)};
-                if (!ta_make_key(state, &key)) return false;
+                if (!ta_make_key(state, &key)) return i;
                 uint64_t value = ta_tag_prefix(TA_VOID);
                 bool present = ta_map_get(map, &key, &value);
                 if (op.opcode == TA_REG_MAP_HAS) registers[op.destination].number = present;
@@ -1438,22 +1448,22 @@ static bool ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *regis
             }
             case TA_REG_ARRAY_NUMBER: case TA_REG_ARRAY_READ: {
                 const ta_array *array = ta_array_at(state, left);
-                if (!array) return false;
+                if (!array) return i;
                 ta_binary64 value = {.bits = ta_array_element(state, array, right)};
-                if (ta_tag_kind(value.bits) == TA_ACCESSOR) return false;
-                if (op.opcode == TA_REG_ARRAY_NUMBER && ta_tag_kind(value.bits) != TA_NUMBER) return false;
+                if (ta_tag_kind(value.bits) == TA_ACCESSOR) return i;
+                if (op.opcode == TA_REG_ARRAY_NUMBER && ta_tag_kind(value.bits) != TA_NUMBER) return i;
                 registers[op.destination] = value;
                 continue;
             }
             case TA_REG_TO_NUMBER:
-                if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER) return false;
+                if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER) return i;
                 registers[op.destination] = registers[op.left];
                 continue;
             case TA_REG_TO_INT32: registers[op.destination].number = ta_integer_value(ta_number_word(left)); continue;
             case TA_OP_I32_CLZ: registers[op.destination].number = ta_integer_count(op.opcode, ta_integer_bits(left)); continue;
             case TA_OP_I32_MUL: registers[op.destination].number = ta_integer_value(ta_integer_bits(left) * ta_integer_bits(right)); continue;
             case TA_REG_LOOKUP_RETURN: {
-                if (state->frame_count == TA_FRAME_DEPTH) return false;
+                if (state->frame_count == TA_FRAME_DEPTH) return i;
                 const ta_prepared_function *fn = &state->module->functions[(uint32_t)right];
                 const ta_instruction *table = &fn->instructions[fn->return_table];
                 double key = fn->type->arguments[0] == TA_NUMBER ?
@@ -1483,19 +1493,31 @@ static bool ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *regis
             default: registers[op.destination].number = ta_arithmetic(op.opcode, left, right); continue;
         }
     }
-    return true;
+    return TA_BLOCK_RAN;
 }
 
-static uint64_t ta_run_blocks(ta_tinyscript_executor *state, ta_frame *frame, uint64_t budget)
+/* Where a block whose guard failed at `failed` goes on as instructions: its first instruction
+ * (cost 0) when that is the first expression's, else the failed expression's. */
+static __attribute__((noinline, cold)) ta_block_resume ta_block_failed(const ta_numeric_block *block, uint32_t failed)
+{
+    const ta_block_resume *resume = ta_block_resumes(block);
+    uint32_t r = block->resume_count;
+    while (r > 0 && resume[r - 1].first > failed) --r;
+    return r > 0 ? resume[r - 1] : (ta_block_resume){.position = TA_NO_TARGET};
+}
+
+static __attribute__((noinline)) uint64_t ta_run_blocks(ta_tinyscript_executor *state, ta_frame *frame, uint64_t budget)
 {
     const ta_numeric_block *const *blocks = frame->function->blocks;
     ta_binary64 *registers = frame->locals;
     uint32_t pc = frame->position;
     uint64_t remaining = budget;
     const ta_numeric_block *block;
+    uint32_t failed = TA_BLOCK_RAN;
     while ((block = blocks[pc]) != NULL && block->cost <= remaining) {
         if (block->extended) {
-            if (!ta_value_registers(state, registers, block)) break;
+            failed = ta_value_registers(state, registers, block);
+            if (__builtin_expect(failed != TA_BLOCK_RAN, 0)) break;
             if (block->taken == TA_TABLE_TARGET) {
                 const ta_instruction *table = &frame->function->instructions[block->next];
                 uint32_t index = ta_integer_bits(registers[block->condition].number);
@@ -1509,6 +1531,8 @@ static uint64_t ta_run_blocks(ta_tinyscript_executor *state, ta_frame *frame, ui
                 double left = registers[op.left].number;
                 double right = registers[op.right].number;
                 double value;
+                /* A plain block holds local.get, i32.eqz and f64 operations only (ta_register_expression). */
+                if (op.opcode < TA_OP_LOCAL_GET || op.opcode > TA_OP_F64_MAX) __builtin_unreachable();
                 switch (op.opcode) {
                     case TA_OP_LOCAL_GET: registers[op.destination] = registers[op.left]; continue;
                     case TA_OP_I32_EQZ: value = left == 0; break;
@@ -1525,6 +1549,14 @@ static uint64_t ta_run_blocks(ta_tinyscript_executor *state, ta_frame *frame, ui
         pc = block->next;
         if (block->taken != TA_NO_TARGET && (registers[block->condition].number == 0) == block->branch_on_zero)
             pc = block->taken;
+    }
+    if (__builtin_expect(failed != TA_BLOCK_RAN, 0)) {
+        /* The guarded expression that failed runs as instructions, after the ones before it. */
+        ta_block_resume resume = ta_block_failed(block, failed);
+        if (resume.position != TA_NO_TARGET) {
+            pc = resume.position;
+            remaining -= resume.cost;
+        }
     }
     frame->position = pc;
     return budget - remaining;

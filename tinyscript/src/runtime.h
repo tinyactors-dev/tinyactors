@@ -46,7 +46,8 @@ typedef struct {
 } ta_instruction;
 
 enum {
-    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN, TA_REG_INTRINSIC_BINDING, TA_REG_CALL_UNARY, TA_REG_VALUE_ADD
+    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN, TA_REG_INTRINSIC_BINDING, TA_REG_CALL_UNARY, TA_REG_VALUE_ADD,
+    TA_REG_VALUE_ARITHMETIC, TA_REG_VALUE_SUBTRACT, TA_REG_VALUE_MULTIPLY, TA_REG_VALUE_DIVIDE
 };
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
 typedef struct { ta_operand_reference left; ta_operand_reference right; uint8_t opcode; ta_operand_reference third; } ta_numeric_operation;
@@ -54,6 +55,13 @@ typedef struct { uint8_t opcode, left, right, destination; } ta_register_op;
 
 enum { TA_BLOCK_OPERATIONS = 48, TA_BLOCK_INSTRUCTIONS = 128 };
 
+/* Where a guarded expression after a block's first resumes when its guard fails: the
+ * instruction it starts at, the block's cost before it, and its first operation. The
+ * expressions before it have assigned their locals, as the instructions would have. */
+typedef struct { uint32_t position; uint32_t cost; uint32_t first; } ta_block_resume;
+
+/* The operations, then a SELECT's alternatives (one byte an operation) when it selects, then the
+ * resume records. */
 typedef struct {
     uint32_t next;
     uint32_t taken;
@@ -63,8 +71,16 @@ typedef struct {
     bool branch_on_zero;
     bool extended;
     uint8_t write_operand;
+    uint8_t resume_count;
+    bool selects;
     ta_register_op operations[];
 } ta_numeric_block;
+
+static inline const ta_block_resume *ta_block_resumes(const ta_numeric_block *block)
+{
+    uintptr_t at = (uintptr_t)(block->operations + block->count) + (block->selects ? block->count : 0u), align = _Alignof(ta_block_resume) - 1u;
+    return (const ta_block_resume *)((at + align) & ~align);
+}
 
 /* Protected ranges and branch destinations are resolved at image preparation. */
 typedef struct { uint32_t opening, tag, target, base; } ta_handler;
