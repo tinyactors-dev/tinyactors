@@ -94,9 +94,8 @@ bool ta_extensibility(ta_tinyscript_executor *state, ta_binary64 argument, uint3
             break;
         case TA_NATIVE: {
             if (!id || id >= TA_NATIVE_COUNT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            bool *flag = ta_native_nonextensible(state, id);
-            if (prevent) *flag = true;
-            closed = *flag;
+            if (prevent && !ta_close_native(state, id)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            closed = !ta_native_extensible(state, id);
             break;
         }
         default: {

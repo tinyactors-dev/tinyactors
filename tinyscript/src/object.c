@@ -680,9 +680,29 @@ ta_ordered_table *ta_symbol_registry(ta_tinyscript_executor *state)
     return state->symbols;
 }
 
-bool *ta_native_nonextensible(ta_tinyscript_executor *state, uint32_t native)
+/* A native function's [[Extensible]] (d-native-flags-sessions): a session holds a set of the ids it
+ * made non-extensible, made at the first, so a session that never closes one pays a handle. */
+bool ta_native_extensible(const ta_tinyscript_executor *state, uint32_t native)
 {
-    return &state->native_nonextensible[native];
+    if (!state->nonextensible_natives) return true;
+    const ta_object *set = ta_handle_slot(state, state->nonextensible_natives);
+    ta_key key = ta_index_key(native);
+    uint64_t value;
+    return !ta_map_get(set->value.table, &key, &value);
+}
+
+bool ta_close_native(ta_tinyscript_executor *state, uint32_t native)
+{
+    ta_arena *arena = &state->hot.managed;
+    if (!state->nonextensible_natives) {
+        ta_ordered_table *set = ta_allocate(arena, sizeof *set, _Alignof(ta_ordered_table));
+        if (!set) return false;
+        *set = (ta_ordered_table){.mapped = true};
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set})) return false;
+        state->nonextensible_natives = (uint32_t)ta_pop(state);
+    }
+    ta_map_pair pair = {.key = ta_index_key(native), .value = ta_pack_value(TA_BOOLEAN, 1).bits};
+    return ta_map_put(ta_handle_slot(state, state->nonextensible_natives)->value.table, &pair, arena);
 }
 
 /* The layout of { value, done }, made once and kept until a collection forgets it. */

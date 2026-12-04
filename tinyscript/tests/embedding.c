@@ -539,6 +539,38 @@ static int session_variables(regions memory)
     return check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID, "session variable names are identifiers");
 }
 
+/* A native function's [[Extensible]] is the session's: closing one in a realm leaves it open in
+ * another realm of the same module, and a collection keeps it closed. */
+static int native_extensible(regions memory)
+{
+    ta_tinyscript_source sources[] = {
+        {ta_text("entry.ts"), ta_text("export function close(){Object.preventExtensions(Math.max);return Object.isExtensible(Math.max)?1:0;} "
+            "export function open(){return (Object.isExtensible(Math.max)?1:0)+(Object.isExtensible(Math.min)?2:0);}")},
+    };
+    ta_tinyscript_compile_request request = {
+        .sources = sources, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+    };
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{memory.image, 0}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *first, *second;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection stats;
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile the extensibility fixture")) return 0;
+    prepare.image.length = compiled.image.length;
+    return check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module,
+            .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}}, &first) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module,
+            .workspace = (ta_buffer){memory.other_frames, RUN_BYTES, 0}}, &second) == TA_TINYSCRIPT_OK &&
+        run_export(first, "open", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 3 &&
+        run_export(first, "close", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        ta_tinyscript_collect(first, (ta_buffer){memory.compilation, RUN_BYTES, 0}, &stats) == TA_TINYSCRIPT_OK &&
+        run_export(first, "open", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 2 &&
+        run_export(second, "open", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 3,
+        "a native function made non-extensible stays so in its session only, across a collection");
+}
+
 /* Evaluate scripts independently so declaration checks run against the actual
  * realm. A failed declaration must leave earlier names in that script absent. */
 static int script_lexicals(regions memory)
@@ -1819,7 +1851,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
