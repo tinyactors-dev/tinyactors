@@ -374,9 +374,9 @@ event reads against the same captured bindings. The runner requires the
 chart to log its passing outcome and finish. A failed guard can take the
 chart to its failure state. Guest exceptions produce error.execution events. A host glue failure still fails the fixture independently of the chart outcome.
 
-The regression target covers 170 official fixtures and three additional charts for nested foreach loops,
+The regression target covers 178 official fixtures and three additional charts for nested foreach loops,
 Unicode system variables and capturing a delayed event before mutation. The full index runs with `make -C tinyscript scxml-survey`.
-It currently passes 153 of 158 mandatory fixtures and 17 of 33 optional
+It currently passes 154 of 158 mandatory fixtures and 24 of 33 optional
 fixtures. The survey exits unsuccessfully while any entry fails.
 
 The adapter queries active states from Core for `In(id)`, exposes session
@@ -385,8 +385,10 @@ deadline when idle. Executable script blocks share the chart’s data
 bindings. Nested foreach loops share object identities and preserve the original
 item sequence. Send, invoke and donedata capture content, namelists and
 parameters as CBOR. Each receiving realm decodes its own guest values. Invoke
-parameters override the matching child data initializers. Global script
-declarations, XML DOM content and external I/O remain integration gaps.
+parameters override the matching child data initializers. Runtime invoke URLs resolve against the linked companion documents.
+The BasicHTTP test transport encodes a POST, parses its wire bytes on loopback,
+and delivers the resulting event. Global script
+declarations, XML DOM content and network transport remain integration gaps.
 
 
 The embedding API exchanges data trees through `ta_tinyscript_write_cbor_slot`
