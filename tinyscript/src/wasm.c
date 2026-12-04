@@ -3837,6 +3837,7 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
     }
     return ta_push_slot(state, result);
 }
+static bool ta_invoke_math_exact(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64);
 
 static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 method,
                              ta_native_arguments args)
@@ -3849,6 +3850,9 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     if (!id || id >= TA_NATIVE_COUNT)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     switch (id) {
+        case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_CLZ32:
+        case TA_NATIVE_STATIC_MATH_ROUND: case TA_NATIVE_STATIC_MATH_SIGN: case TA_NATIVE_STATIC_MATH_F16ROUND:
+            return ta_invoke_math_exact(state, id, arg, second);
         case TA_NATIVE_GLOBAL_ESCAPE: return ta_invoke_escape(state, TA_LEGACY_ESCAPE, arg);
         case TA_NATIVE_GLOBAL_UNESCAPE: return ta_invoke_escape(state, TA_LEGACY_UNESCAPE, arg);
         case TA_NATIVE_GLOBAL_ENCODEURI: return ta_invoke_escape(state, TA_URI_ENCODE, arg);
@@ -5065,12 +5069,12 @@ static uint32_t ta_text_unit(ta_bytes text, size_t index)
     return text.data[index * 2] | ((uint32_t)text.data[index * 2 + 1] << 8);
 }
 
-static bool ta_text_number(ta_tinyscript_invocation *state, ta_binary64 value, double *out)
+static bool ta_require_number(ta_tinyscript_invocation *state, ta_binary64 value, double *out)
 {
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_NUMBER) { *out = value.number; return true; }
     if (kind == TA_SYMBOL || kind == TA_BIGINT)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "String index or length requires a Number");
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol or BigInt to a Number");
     if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
     *out = ta_pop(state);
     return true;
@@ -5109,7 +5113,7 @@ static bool ta_string_position_method(ta_tinyscript_invocation *state, uint32_t 
     ta_string_view view;
     if (!ta_string_view_at(state, ref, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     double position;
-    if (!ta_text_number(state, start, &position)) return false;
+    if (!ta_require_number(state, start, &position)) return false;
     size_t length = view.units.length / 2;
     size_t first = ta_text_position(position, length, at || method == TA_INTRINSIC_STRING_SLICE);
     if (single) {
@@ -5122,7 +5126,7 @@ static bool ta_string_position_method(ta_tinyscript_invocation *state, uint32_t 
     }
     size_t last = length;
     if (ta_tag_kind(end.bits) != TA_VOID) {
-        if (!ta_text_number(state, end, &position)) return false;
+        if (!ta_require_number(state, end, &position)) return false;
         last = ta_text_position(position, length, method == TA_INTRINSIC_STRING_SLICE);
     }
     if (method == TA_INTRINSIC_STRING_SUBSTRING && first > last)
@@ -5158,7 +5162,7 @@ static bool ta_string_search(ta_tinyscript_invocation *state, uint32_t method)
     if (!ta_string_view_at(state, ta_pop(state), &search)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     size_t length = haystack.units.length / 2, width = search.units.length / 2;
     double number;
-    if (!ta_text_number(state, offset, &number)) return false;
+    if (!ta_require_number(state, offset, &number)) return false;
     bool reverse = method == TA_INTRINSIC_STRING_LAST_INDEX_OF;
     size_t pos = (reverse && number != number) ||
         (method == TA_INTRINSIC_STRING_ENDS_WITH && ta_tag_kind(offset.bits) == TA_VOID) ?
@@ -5253,7 +5257,7 @@ static bool ta_string_repeat(ta_tinyscript_invocation *state)
     double ref = ta_pop(state), count;
     ta_string_view text;
     if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!ta_text_number(state, argument, &count)) return false;
+    if (!ta_require_number(state, argument, &count)) return false;
     if (count <= -1 || count == ta_binary64_infinity())
         return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid string repeat count");
     if (!(count >= 1) || !text.units.length) return ta_push(state, INT32_MIN);
@@ -5269,7 +5273,7 @@ static bool ta_string_pad(ta_tinyscript_invocation *state, bool before)
     double ref = ta_pop(state), target;
     ta_string_view text;
     if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!ta_text_number(state, width, &target)) return false;
+    if (!ta_require_number(state, width, &target)) return false;
     if (!(target >= (double)(text.units.length / 2) + 1)) return ta_push(state, ref);
 
     static const uint8_t space[] = {' ', 0};
@@ -5335,7 +5339,7 @@ static bool ta_invoke_text_method(ta_tinyscript_invocation *state, uint32_t id, 
     if (inputs >= 2) {
         if (ta_signatures[signature].arguments[1] == TA_NUMBER) {
             double index;
-            if (!ta_text_number(state, first, &index) || !ta_push(state, index)) return false;
+            if (!ta_require_number(state, first, &index) || !ta_push(state, index)) return false;
         } else if (!ta_push_slot(state, first)) return false;
     }
     if (inputs >= 3 && !ta_push_slot(state, second)) return false;
@@ -5961,6 +5965,31 @@ static uint32_t ta_integer_count(uint8_t opcode, uint32_t bits)
         }
     }
     return count;
+}
+
+static bool ta_invoke_math_exact(ta_tinyscript_invocation *state, uint32_t method, ta_binary64 first, ta_binary64 second)
+{
+    double x;
+    if (!ta_require_number(state, first, &x)) return false;
+    switch (method) {
+        case TA_NATIVE_STATIC_MATH_IMUL: {
+            double y;
+            if (!ta_require_number(state, second, &y)) return false;
+            x = ta_integer_value(ta_number_word(x) * ta_number_word(y));
+            break;
+        }
+        case TA_NATIVE_STATIC_MATH_CLZ32: x = ta_integer_count(TA_OP_I32_CLZ, ta_number_word(x)); break;
+        case TA_NATIVE_STATIC_MATH_SIGN: x = x > 0 ? 1 : x < 0 ? -1 : x; break;
+        case TA_NATIVE_STATIC_MATH_F16ROUND: x = ta_round_f16(x); break;
+        case TA_NATIVE_STATIC_MATH_ROUND: {
+            double integral = ta_round_integral(TA_OP_F64_TRUNC, x);
+            double fraction = x - integral;
+            x = fraction >= 0.5 ? integral + 1 : fraction < -0.5 ? integral - 1 : integral;
+            break;
+        }
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, x));
 }
 
 static uint64_t ta_extend_sign(uint64_t value, unsigned width)
