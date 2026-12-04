@@ -37,9 +37,16 @@ these are the rules an agent follows.
   its brief names and touches nothing else.
 - **Build into your own directory:** `mise run test --build build/<name>`
   (or `make BUILD=build/<name> ...`). Never build into another agent's.
-- **Commit only your paths:** `git commit -m "..." -- <paths>`, never
-  `git add -A`; retry on an index lock. Commit after the tests of your
-  slice pass. The coordinator pushes.
+- **Commit only your hunks, from a private index.** Files are shared, so
+  neither `git commit -- <paths>` (it takes the working copy, with other
+  agents' edits) nor the shared index (it holds their staged hunks) is
+  safe. Make a private index from HEAD (`GIT_INDEX_FILE=<tmp> git
+  read-tree HEAD`), stage your hunks into it (`git apply --cached`, or
+  `git add` for a file only you edited), check that `git diff --cached
+  --name-only` lists only your paths, build that tree on a clean export
+  (`git archive HEAD` with the staged files over it), and commit with the
+  same `GIT_INDEX_FILE`. Never `git add -A`. Commit after the tests of
+  your slice pass. The coordinator pushes.
 - **The coordinator owns** `spec/tinyscript.xml`, `spec/tinyscript.xsd`,
   `spec/validate.xq`, `README.md`, `Makefile` and `mise/`. An agent that
   needs a change there reports it, exactly (old → new).
