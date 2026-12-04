@@ -99,9 +99,8 @@ Without `'unsafe-eval'`, under a `sandbox` policy without
 `allow-same-origin`, or with Trusted Types enforced
 (`require-trusted-types-for 'script'`, which guards string evaluation even
 with `'unsafe-eval'`), `new Host(...)` throws `TinyactorsError` with
-`TA_ERROR_UNSUPPORTED`, its message naming the directive, and
-`compileCharts` skips its check of the charts' JavaScript syntax (it
-parses with the same constructor). The quickjs sandbox is the datamodel
+`TA_ERROR_UNSUPPORTED`, its message naming the directive, when it
+registers `node`. The quickjs sandbox is the datamodel
 for such a page ([The quickjs sandbox](#the-quickjs-sandbox)).
 
 ## Bytes are Uint8Arrays

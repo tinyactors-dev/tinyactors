@@ -58,8 +58,8 @@ test('the module in a Chromium page and a module Worker, through both entries', 
 // in a hidden iframe made at the host's first chart and removed at
 // close(), or by the FinalizationRegistry for a host nobody closed; a
 // Worker's in its own global. Under a policy that refuses string
-// evaluation, a host on the native datamodel is refused at its creation,
-// naming the directive, and compileCharts skips its syntax check.
+// evaluation, a host on the node datamodel is refused at its creation,
+// naming the directive.
 const NATIVE_LOGS = ['count=1:1', 'count=2:1', 'realm=iframe', 't=12:6:function', 't=14:7:function'];
 
 test('the native datamodel in a page (an iframe per host) and a Worker (its own global)', async () => {
@@ -120,7 +120,6 @@ import(${JSON.stringify(napi('wasm/test/native.mjs'))}).then((m) => m.underPolic
       assert.equal(out.error, undefined, `${name}: ${out.error}`);
       assert.equal(out.host[0], 'TA_ERROR_UNSUPPORTED', `${name}: ${out.host}`);
       if (!named.test(out.host[1])) throw new Error(`${name}: the message does not name it: ${out.host[1]}`);
-      assert.equal(out.syntaxChecked, false, `${name}: compileCharts skips its syntax check`);
       assert.deepEqual(out.quickjs, ['[2,4,6]'], `${name}: a quickjs host`);
       await page.close();
     }

@@ -192,9 +192,10 @@ Each of these was decided without the maintainer, as delegated:
   throwing. `answer()` and `fail()` return `false` for a sender that
   ended. `compileCharts` checks every expression with the engine.
 - **The binding batch's deviations** [l-coord-binding-batch]: the realm
-  copy is made when a value is read, and a script's syntax error is a
-  warning unless `warningsAsErrors` is set (W3C requires
-  `error.execution` at run time).
+  copy is made when a value is read. (A script's syntax error was a
+  compile warning; since ADR 0022 the compile call reports only core's
+  diagnostics, and the error is `error.execution` at run time, as W3C
+  requires.)
 - **`encode` writes an `Address` as tag 32** [l-coord-encode-address],
   as Python does. Inside a chart an address is its text.
 - **Python takes UNDEFINED as absent** in a message's text fields

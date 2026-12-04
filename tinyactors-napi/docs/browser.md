@@ -454,9 +454,8 @@ is refused at creation with `TA_ERROR_UNSUPPORTED` when the realm's
 CSP `sandbox` without `allow-same-origin`, or when Trusted Types are
 enforced (`require-trusted-types-for 'script'`, which guards string
 evaluation even with `'unsafe-eval'`), the message naming the directive.
-`compileCharts`'s syntax check of `"ecmascript"` charts
-(`l-p4-examples-iot-syntax-unchecked`) parses with the same constructor,
-nothing run, and is skipped under such a policy, which the README says.
+`compileCharts` parses no ECMAScript (ADR 0022, packet c9), so it runs
+the same under any policy.
 quickjs (p5-quickjs) is the datamodel for such a page, in a second module
 that a page without it does not download (bindings.md section 11).
 

@@ -48,16 +48,12 @@ API"). Node's names and shapes (decided 2026-10-16, docs/plan.xml):
   copied once on first read (a first read after `close()`, which calls
   `ta_compile_free`, throws `TA_ERROR_STALE`; not a view: a detached
   external buffer is still read after the free, `boundary.md` section 7);
-  a compile call that also parses every expression and script of an
-  `"ecmascript"` chart with the engine (`new vm.Script` in the native
-  datamodel's shapes, nothing run; 2026-10-18,
-  l-p4-examples-iot-syntax-unchecked), each syntax error, and each
-  top-level declaration of a script ("The native "ecmascript"
-  datamodel"), a warning diagnostic at its element's line, an error with
-  `{warningsAsErrors}`
-  (core's `TA_COMPILE_WERROR`), since SCXML makes such an expression an
-  `error.execution` at its evaluation (W3C 156, 277, 309, 312, 344, 487,
-  488, 528 have them); `addImage(image)` returning the segment
+  the compile call reports what core's compiler reports, nothing more
+  (ADR 0022, packet c9), the same in every binding: an expression or a
+  script that does not parse compiles and is its evaluation's
+  `error.execution`, as SCXML says (W3C 156, 277, 309, 312, 344, 487,
+  488, 528 have them), and `{warningsAsErrors}` is core's
+  `TA_COMPILE_WERROR` over core's own warnings; `addImage(image)` returning the segment
   (`ta_host_add_image` copies the bytes); `chart(name)` over
   `ta_host_chart`; `spawn(ref, ...)` over `ta_host_spawn`, taking that
   reference.
@@ -661,14 +657,6 @@ d-dom, d-separate):
     function they are the script's own.
   - A function a script of executable content declares is that run's,
     local to the strict function the script runs in.
-  - The compile call reports each top-level `let`, `const` or `class`,
-    and each top-level `var` (a variable of the session), as a warning at
-    the script's line, an error with `{warningsAsErrors}`, asked of the
-    application's kit (`advice`): it is not refused at compile time, since
-    the compile call cannot know which
-    datamodel will run the image, and quickjs runs a declaring script as
-    global code (refusing it there would refuse quickjs's charts too);
-    SCXML makes a bad script an `error.execution` at its evaluation.
 - **A scope is shaped once per chart:** a per-chart constructor whose
   properties are, from the start, the `<data>` ids, the names a
   `<foreach>`'s item and index and a script's top-level `var`s bind, the
@@ -798,6 +786,12 @@ file.
   be seen: neither runtime runs JavaScript when a reference is deleted (a
   `FinalizationRegistry` callback is a task of its own), so the test shows
   that what the drops hold goes at the flush.
+- **The compile call reports what core's compiler reports**, nothing
+  more: a syntax error in an expression or a script compiles and is its
+  evaluation's `error.execution`. Test: `test/compile.test.mjs:
+  'compileCharts reports what core's compiler reports: a syntax error in
+  an expression or a script compiles, and is its evaluation's
+  error.execution'`.
 - **Handles are `ta_table` handles** with a generation: a stale one is
   refused, never a pointer. Tests: `test/rules.test.mjs: 'rows are
   handles: a slot reused under a new generation gives each session and
@@ -818,8 +812,7 @@ file.
   its chart's helpers, made once and on its prototype only, seeing no
   session variable by name; a top-level `var` is a variable of the
   session, kept between runs and hibernated; a top-level `let`, `const` or
-  `class` is the script's `error.execution`, and the compile call reports
-  each at the script's line. Tests: `test/datamodel.test.mjs: 'a
+  `class` is the script's `error.execution`. Tests: `test/datamodel.test.mjs: 'a
   chart-level script's functions are the chart's helpers (W3C 452), its
   top-level var the session's'`, `'a script's top-level var is a variable
   of the session, kept between its runs (W3C 303)'`, `'the node
@@ -827,9 +820,7 @@ file.
   error.execution, naming <data>'`, `'the node datamodel: helpers see no
   session variable, and are their chart's alone'` and `'the node
   datamodel: a function a script of executable content declares is that
-  run's'`; `test/compile.test.mjs: 'compileCharts reports a script's
-  top-level declarations at the script's line: let, const and class
-  refused, var a variable, both naming <data>'`;
+  run's'`;
   `test/hibernation.test.mjs: 'a chart with helpers: its var comes back
   with the blob, its helpers with the chart'` and `'a script's let: native
   refuses the script and hibernates the actor, quickjs keeps the

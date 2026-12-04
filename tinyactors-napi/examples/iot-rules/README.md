@@ -46,7 +46,7 @@ customers upload, which the platform runs for them without trusting it.
 | Upload | What it does | What its customer sees | What everyone else sees |
 |---|---|---|---|
 | [`broken.scxml`](uploads/broken.scxml) | XML that is not well formed | `broken.scxml:8:38: error: XML: expected quoted attribute value` at upload | nothing |
-| [`typo.scxml`](uploads/typo.scxml) | JavaScript that does not parse | `typo.scxml:8:5: error: cond: SyntaxError: ...` and one for its script, at upload (`compileCharts` with `warningsAsErrors`) | nothing |
+| [`typo.scxml`](uploads/typo.scxml) | JavaScript that does not parse | `error.execution` for its condition and its script at each reading, then suspended | nothing |
 | [`peeker.scxml`](uploads/peeker.scxml) | `<data src="file:///etc/passwd">` | `peeker.scxml:5:14: error: src="file:///etc/passwd" requires a resolver` | nothing |
 | [`spin.scxml`](uploads/spin.scxml) | a loop that never ends | `error.execution` for each reading, then the rule suspended after 3 | each reading held up about 50 ms |
 | [`hoard.scxml`](uploads/hoard.scxml) | fills a variable until memory runs out | `error.execution`, then suspended | nothing: the memory was its own engine's |
@@ -57,7 +57,8 @@ customers upload, which the platform runs for them without trusting it.
 | [`busy.scxml`](uploads/busy.scxml) | sends itself an event, forever | the rule suspended for its fuel | its host interleaves with theirs until the audit |
 
 A template rule whose condition or message does not parse is refused at
-upload the same way (`when:1:1: error: SyntaxError: ...`), and one that
+upload (`when:1:1: error: SyntaxError: ...`): the platform checks the
+fields it fills in with `new Function`, before it compiles. One that
 tries to close the template's attribute (`true" target="..."`) is just
 text in it, which does not parse either.
 
@@ -207,8 +208,9 @@ Recorded in `docs/log.xml` with `example="iot-rules"`:
   milliseconds" for `maxOps: 10_000` is 260 ms to 2.5 s. Fixed in the
   guide, which gives these measurements and recommends values.
 - `l-p4-examples-iot-syntax-unchecked`: `compileCharts` did not parse a
-  chart's JavaScript. Fixed: it reports a syntax error as a warning, an
-  error with `{ warningsAsErrors: true }`, which the platform passes.
+  chart's JavaScript. It did for a while; since ADR 0022 it reports only
+  the compiler's diagnostics, the same in every binding, and the sandbox
+  reports an expression that does not parse as `error.execution`.
 - `l-p4-examples-iot-error-reason`: nothing said why an evaluation failed.
   Fixed: `error.execution` carries `{ reason, message }`.
 - `l-p4-examples-iot-invoke-crash`: a sandboxed chart's `<invoke>` of an

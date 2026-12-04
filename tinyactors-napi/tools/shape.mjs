@@ -120,8 +120,8 @@ const CHARTS = [
     </state>
     <state id="s2"/>`) },
   { name: 'plain.scxml', text: scxml('plain', '<state id="s"/>') },
-  // a syntax error in an expression is a warning: a compile result with a diagnostic
-  { name: 'warn.scxml', text: scxml('warn', '<state id="s"><transition event="e" cond="1 +" target="s"/></state>') },
+  // an attribute SCXML does not define is a warning: a compile result with a diagnostic
+  { name: 'warn.scxml', text: scxml('warn', '<state id="s" colour="red"/>') },
 ];
 
 const shapes = { exports: {}, objects: {}, refusals: {} };

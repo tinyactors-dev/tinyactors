@@ -108,14 +108,8 @@ level decides what it means:
   read before the script runs and written back after, so it keeps its
   value between runs and is hibernated with the actor.
 - **`let`, `const` and `class` are refused:** the script is
-  `error.execution` each time it runs, and `compileCharts` warns of it at
-  the script's line. Inside a block or a function they are fine.
-
-`compileCharts` warns of every top-level `var`, `let`, `const` and
-`class` (an error with `{warningsAsErrors: true}`), its message naming
-the `<data id>` to declare instead: a `<data>` is what other tools of
-SCXML read, and the warning is the same whichever datamodel a host runs
-the chart on.
+  `error.execution` each time it runs, its message naming the `<data id>`
+  to declare instead. Inside a block or a function they are fine.
 
 ```js
 import { compileCharts, Host } from '@tinyactors/node';

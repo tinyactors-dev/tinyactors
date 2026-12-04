@@ -66,9 +66,9 @@ export async function droppedHost(gc) {
   return [before, during, frames()];
 }
 
-// What a page under a policy gets: the native datamodel's refusal at the
-// host's creation, a compile call that skips its syntax check, and a
-// quickjs host that runs, its chart's text evaluated by quickjs.
+// What a page under a policy gets: the node datamodel's refusal at the
+// host's creation, and a quickjs host that runs, its chart's text
+// evaluated by quickjs.
 export async function underPolicy() {
   const out = {};
   try {
@@ -77,9 +77,6 @@ export async function underPolicy() {
   } catch (error) {
     out.host = [error.status, error.message];
   }
-  const compiled = compileCharts([{ name: 'typo', text: SHARED.replace('count + 1', 'count + )') }]);
-  out.syntaxChecked = compiled.diagnostics.some((d) => /SyntaxError/.test(d.message));
-  compiled.close();
   // quickjs evaluates no chart text with the page's engine: it runs here
   const lines = [];
   try {

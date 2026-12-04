@@ -212,11 +212,10 @@ export interface Compiled extends Disposable {
 /** Compiles SCXML documents into one image. Each chart is known by its
  * `<scxml name>`. A `src` is answered by a source of that name or by
  * `resolver`. The first source is the boot chart, which `host.boot`
- * spawns. Throws `CompileError` with every diagnostic. Every expression
- * and script of an `"ecmascript"` chart is parsed by the engine, running
- * nothing: a syntax error is a warning in `diagnostics` (`cond:
- * SyntaxError: ...`, at its element's line and column, a script's own
- * line), and an error with `warningsAsErrors`.
+ * spawns. Throws `CompileError` with every diagnostic. The diagnostics
+ * are the compiler's, the same in every binding: an expression or a
+ * script that does not parse compiles, and is its evaluation's
+ * `error.execution`, as SCXML says.
  *
  * @example
  * const compiled = compileCharts([{ name: 'order.scxml', text }]);
@@ -230,10 +229,8 @@ export interface CompileOptions {
   /** Answers each `src` the sources do not hold (`compileDir`'s default
    * reads them from its directory). */
   readonly resolver?: Resolver;
-  /** Every warning is an error, and the compile throws `CompileError`:
-   * the compiler's own warnings and the syntax errors of the charts'
-   * ECMAScript, which are warnings otherwise, since SCXML makes such an
-   * expression an `error.execution` when it is evaluated. */
+  /** Every warning of the compiler is an error, and the compile throws
+   * `CompileError`. */
   readonly warningsAsErrors?: boolean;
 }
 

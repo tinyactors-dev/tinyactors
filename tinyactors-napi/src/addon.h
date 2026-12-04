@@ -90,7 +90,6 @@ typedef struct ta_napi_instance {
     napi_ref compiled;
     napi_ref snapshot; /* the class Snapshot (snapshot.c), made only by readSnapshot */
     napi_ref compile_error;
-    napi_ref checker; /* compile.c's syntax check of a chart's ECMAScript: vm.Script, made on first use */
     napi_ref resolve_error;
     napi_ref address;
     napi_ref send, entry, migrated;

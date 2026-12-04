@@ -8,9 +8,9 @@
 // variables and the chart's helpers), the system variables of a session,
 // _event, and XML documents; and what a chart's scripts declare, asked of
 // the engine (the binding parses no JavaScript). It runs in the
-// application's realm too, once, for the copies the application reads and
-// the compile call's advice. The build embeds it in the addon
-// (mise/napi.rb); it is not shipped as a file.
+// application's realm too, once, for the copies the application reads.
+// The build embeds it in the addon (mise/napi.rb); it is not shipped as a
+// file.
 (function tinyactorsRealm(In, Address) {
   'use strict';
   const LINK = Symbol('tinyactors.session');
@@ -274,18 +274,6 @@
       '"ecmascript" datamodel refuses (the script is error.execution): ' + advised(found[2][0]);
   }
 
-  // What the compile call warns of in a script: a refusal, or its first
-  // top-level var, which the native datamodel makes a variable of the
-  // session; null for neither.
-  function advice(source) {
-    const found = declarations(source);
-    const refused = refusal(found);
-    if (refused !== undefined) return refused;
-    if (found === null || !found[1].length) return null;
-    return 'a <script> declares var ' + found[1][0] + ' at its top level, which the native "ecmascript" datamodel ' +
-      'makes a variable of the session: ' + advised(found[1][0]);
-  }
-
   // A script as the datamodel runs it, a function of the session's scope:
   // [functions, vars, refusal, head, tail], the head and tail around its
   // source; null when it does not parse (its evaluation's SyntaxError). Its
@@ -432,7 +420,6 @@
     refusal: (error) => refusals.get(error),
     shape,
     script,
-    advice,
     system,
     event,
     record,

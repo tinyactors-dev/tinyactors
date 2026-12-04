@@ -144,8 +144,10 @@ export class Platform {
     if (owner.rules.has(id)) return this.#refuse(owner, id, [`a rule named ${id} exists`]);
     let compiled;
     try {
-      // no resolver: a `src` is a compile error; warningsAsErrors: a syntax
-      // error in the chart's JavaScript, which compileCharts parses, too
+      // no resolver: a `src` is a compile error; warningsAsErrors: the
+      // compiler's warnings too. The chart's JavaScript is the sandbox's:
+      // an expression that does not parse is its evaluation's
+      // error.execution, reported to the customer as any other.
       compiled = compileCharts([{ name: file, text }], { warningsAsErrors: true });
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;

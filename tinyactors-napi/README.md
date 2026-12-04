@@ -137,9 +137,7 @@ What happened, step by step:
 2. **`compileCharts`** checks the chart and compiles it. A mistake in the
    XML, an unknown state id or a malformed attribute throws a
    `CompileError` here, before anything runs. JavaScript that does not
-   parse is a warning in `compiled.diagnostics` (SCXML makes it an
-   `error.execution` when it runs), and an error with
-   `compileCharts(sources, { warningsAsErrors: true })`.
+   parse compiles: SCXML makes it an `error.execution` when it runs.
 3. **`new Host(charts, options)`** makes a host and adds the compiled
    images to it, so the compile result can be closed at once. `system`
    names this system; `ioProcessors` are the I/O processors its charts
