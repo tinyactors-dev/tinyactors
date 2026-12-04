@@ -35,8 +35,16 @@ typedef ta_tinyscript_status (*ta_tinyscript_resolve_source)(void *context,
 
 /* Compile a script source as a named () -> void entry point. Evaluating the
  * export instantiates its declarations in the receiving realm. The export
- * name is private to the embedder and introduces no guest binding. */
-typedef struct { uint32_t source; ta_tinyscript_bytes export_name; } ta_tinyscript_script;
+ * name is private to the embedder and introduces no guest binding. A
+ * non-empty declare_name exports a second () -> void entry that only
+ * instantiates the script's declarations (its functions made, its lexicals
+ * uninitialized, its vars declared) and runs none of its statements: what a
+ * realm needs again before ta_tinyscript_write_globals gives back its values. */
+typedef struct {
+    uint32_t source;
+    ta_tinyscript_bytes export_name;
+    ta_tinyscript_bytes declare_name; /* Empty: none. */
+} ta_tinyscript_script;
 
 /* A compile-time prediction of own named field positions. An empty function
  * name denotes a realm binding, otherwise binding names a parameter of the
@@ -250,6 +258,32 @@ ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *real
                                                  const ta_tinyscript_cbor_read *request,
                                                  ta_tinyscript_buffer *output);
 ta_tinyscript_status ta_tinyscript_save_result(ta_tinyscript_invocation *realm, uint32_t slot);
+/* Between calls, a session's global state as values: a CBOR map {"g": {name: value} the global
+ * object's own enumerable data properties, "l": {name: [kind] or [kind, value]} the script
+ * environment's lexical bindings, kind "let" or "const", the value absent while uninitialized},
+ * each value written as ta_tinyscript_read_cbor_slot writes one. Built-ins and host-owned globals
+ * are not state, nor a global a script's function declaration made while it holds a function: the
+ * script's declare entry makes it again (if the guest gave the name another function, the declared
+ * one comes back). Any other value outside the value table answers UNSUPPORTED, with the binding's
+ * UTF-8 name in refused when it fits (its length the name's either way). A short output or scratch
+ * answers LIMIT: retry with more space. */
+typedef struct {
+    ta_tinyscript_buffer scratch;
+    ta_tinyscript_buffer *refused; /* NULL: the name is not wanted. */
+} ta_tinyscript_globals_read;
+ta_tinyscript_status ta_tinyscript_read_globals(ta_tinyscript_invocation *realm,
+                                               const ta_tinyscript_globals_read *request,
+                                               ta_tinyscript_buffer *output);
+/* That map back, between calls, into a realm whose scripts' declare entries ran: each "g" pair a
+ * data property of the global object (refused over a built-in or a host-owned global), each "l"
+ * pair's value into the uninitialized lexical binding of that name and kind, which must exist.
+ * INVALID refuses a message that does not fit; the realm may then hold some of its bindings. */
+typedef struct {
+    ta_tinyscript_bytes message;
+    ta_tinyscript_buffer scratch;
+} ta_tinyscript_globals_write;
+ta_tinyscript_status ta_tinyscript_write_globals(ta_tinyscript_invocation *realm,
+                                                const ta_tinyscript_globals_write *request);
 typedef struct {
     ta_tinyscript_bytes name;
     const uint32_t *slots;

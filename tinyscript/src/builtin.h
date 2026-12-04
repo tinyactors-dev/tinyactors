@@ -696,7 +696,15 @@ bool ta_intrinsic_global(ta_tinyscript_executor *state);
 bool ta_global_own(const ta_tinyscript_executor *state, const ta_key *key, uint64_t *value);
 /* Every intrinsic at once, for the image heap (ta_build_image). */
 bool ta_build_intrinsics(ta_tinyscript_executor *state);
-uint64_t ta_var_marker(void);
+/* The script environment's markers: a name declared with var, or by a function declaration (whose
+ * value the global object holds and which declaration instantiation makes again on a wake); any
+ * other entry is a lexical binding, ta_tag_prefix(0) while uninitialized. */
+static inline uint64_t ta_var_marker(void) { return ta_tag_prefix(0) | 1; }
+static inline uint64_t ta_function_marker(void) { return ta_tag_prefix(0) | 2; }
+static inline bool ta_environment_lexical(uint64_t entry)
+{
+    return entry != ta_var_marker() && entry != ta_function_marker();
+}
 bool ta_script_environment(ta_tinyscript_executor *state);
 bool ta_read_intrinsic_binding(ta_tinyscript_executor *state);
 bool ta_constructor_original(ta_tinyscript_executor *state);

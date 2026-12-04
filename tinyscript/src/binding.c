@@ -216,14 +216,20 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
         if (program->wanted[unit.source]) return ta_error(&at, "source is both a module and a script");
         for (uint32_t j = 0; j < program->function_count; ++j) {
             const ta_function *fn = &program->functions[j];
-            if (fn->exported && (fn->script || fn->source == request->entry_source) && ta_equal(fn->name, unit.export_name))
+            if (fn->exported && (fn->script || fn->source == request->entry_source) &&
+                (ta_equal(fn->name, unit.export_name) || (unit.declare_name.length && ta_equal(fn->name, unit.declare_name))))
                 return ta_error(&at, "duplicate script export");
         }
-        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&at, "script entries exceed compilation workspace");
+        if (!ta_reserve_functions(program, program->function_count + 2)) return ta_error(&at, "script entries exceed compilation workspace");
         program->wanted[unit.source] = true;
         if (!ta_scan(scanner, (ta_scan_request){compilation, program->sources[unit.source], unit.source})) return false;
         program->functions[program->function_count++] = (ta_function){.source = unit.source, .exported = true,
             .script = true, .name = unit.export_name, .end = at.source->count, .result_type = TA_VOID};
+        /* Its declarations alone, for a realm that gets its values back (ta_tinyscript_write_globals). */
+        if (unit.declare_name.length)
+            program->functions[program->function_count++] = (ta_function){.source = unit.source, .exported = true,
+                .script = true, .declarations_only = true, .name = unit.declare_name, .end = at.source->count,
+                .result_type = TA_VOID};
     }
     if (!ta_link_promise(compilation, program, scanner)) return false;
     if (!ta_template_sites(compilation, program)) return false;
