@@ -250,7 +250,6 @@ extern const uint8_t ta_host_source[];
 
 /* compiler.c */
 bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id);
-bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *binding);
 bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);
 
@@ -407,5 +406,14 @@ bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr);
 const ta_lexical *ta_nonarrow_scope(const ta_body *body);
 bool ta_class_method(ta_reader *r, ta_body *body, ta_operator *marker);
 bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr);
+
+/* lower-declaration.c */
+bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *binding);
+bool ta_prepare_script(ta_reader *r, ta_body *body);
+bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_base);
+bool ta_var_statement(ta_reader *reader, ta_body *body);
+bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scope);
+bool ta_scope_cells(ta_reader *reader, ta_body *body);
+bool ta_declare(ta_reader *reader, ta_body *body, bool writable);
 
 #endif
