@@ -1622,6 +1622,12 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
         ++reader->position;
         if (ta_is(builtin, "Number") && ta_is(ta_peek(reader), ".")) return ta_number_member(reader, body, expression);
         if (ta_is(builtin, "BigInt") && ta_take(reader, ".")) {
+            if (ta_take(reader, "prototype")) {
+                ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_PROTOTYPE);
+                expression->types[expression->depth++] = TA_RECORD;
+                expression->wants_operand = false;
+                return true;
+            }
             uint8_t method = TA_INTRINSIC_BIGINT_AS_INT_N;
             if (ta_take(reader, "asUintN")) method = TA_INTRINSIC_BIGINT_AS_UINT_N;
             else if (!ta_expect(reader, "asIntN")) return false;
@@ -3745,7 +3751,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool builtin_field = (receiver == TA_STRING && !ta_is(ta_peek(reader), "length")) ||
                                  (builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size")));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_NUMBER || array_field || (builtin_field && !next_call) ||
+            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_NUMBER || receiver == TA_BIGINT || array_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITER_RESULT || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {

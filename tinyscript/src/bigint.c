@@ -451,31 +451,44 @@ ta_bigint *ta_bigint_negate(ta_arena *arena, const ta_bigint *value)
     return result;
 }
 
-bool ta_bigint_decimal(ta_bigint *value, ta_buffer *output)
+/* Divide by as many radix digits as fit a machine word. Only the local
+ * quotient changes; write the immutable value directly to the target
+ * ASCII or UTF-16LE buffer, including when appending to a string join. */
+bool ta_bigint_format(const ta_bigint *value, unsigned radix, ta_buffer *output, bool utf16)
 {
-    output->length = 0;
+    uint32_t words[TA_BIGINT_LIMBS];
+    if (!value || value->count > TA_BIGINT_LIMBS || radix < 2 || radix > 36) return false;
+    unsigned count = value->count, width = 1;
+    uint32_t divisor = radix;
+    while (divisor <= UINT32_MAX / radix) { divisor *= radix; ++width; }
+    ta_copy(words, value->limbs, (size_t)count * sizeof *words);
     ta_writer writer = {output, false};
-    bool negative = value->negative;
+    size_t start = output->length, stride = utf16 ? 2 : 1;
     do {
         uint64_t remainder = 0;
-        for (uint32_t index = value->count; index != 0;) {
-            --index;
-            uint64_t wide = (remainder << 32) | value->limbs[index];
-            value->limbs[index] = (uint32_t)(wide / 10);
-            remainder = wide % 10;
+        for (unsigned i = count; i; ) {
+            --i;
+            uint64_t wide = (remainder << 32) | words[i];
+            words[i] = (uint32_t)(wide / divisor);
+            remainder = wide % divisor;
         }
-        ta_bigint_trim(value);
-        ta_write_byte(&writer, (uint8_t)('0' + remainder));
-    } while (value->count != 0 && !writer.failed);
-    if (negative) ta_write_byte(&writer, '-');
-    if (writer.failed) {
-        output->length = 0;
-        return false;
+        while (count && !words[count - 1]) --count;
+        for (unsigned i = 0; i < width; ++i) {
+            ta_write_byte(&writer, ta_radix_digit((unsigned)(remainder % radix)));
+            if (utf16) ta_write_byte(&writer, 0);
+            remainder /= radix;
+            if (!count && !remainder) break;
+        }
+    } while (count && !writer.failed);
+    if (value->negative) {
+        ta_write_byte(&writer, '-');
+        if (utf16) ta_write_byte(&writer, 0);
     }
-    for (size_t left = 0, right = output->length - 1; left < right; ++left, --right) {
-        uint8_t saved = output->data[left];
-        output->data[left] = output->data[right];
-        output->data[right] = saved;
+    if (writer.failed) { output->length = start; return false; }
+    for (size_t i = start, j = output->length - stride; i < j; i += stride, j -= stride) {
+        uint8_t swap = output->data[i];
+        output->data[i] = output->data[j];
+        output->data[j] = swap;
     }
     return true;
 }

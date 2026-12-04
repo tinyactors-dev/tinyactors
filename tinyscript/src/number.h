@@ -14,7 +14,12 @@ double ta_parse_integer(ta_bytes text, uint32_t radix);
 /* ECMAScript decimal Number::toString, at most 25 ASCII bytes. */
 size_t ta_number_ascii(double value, uint8_t out[32]);
 typedef enum { TA_NUMBER_FIXED, TA_NUMBER_PRECISION, TA_NUMBER_EXPONENTIAL } ta_number_format;
-enum { TA_FORMAT_BYTES = 128 };
+enum { TA_FORMAT_BYTES = 128, TA_RADIX_BYTES = 1077 }; /* sign + 0. + 1074 binary fraction places */
+static inline uint8_t ta_radix_digit(unsigned digit)
+{
+    return (uint8_t)(digit < 10 ? '0' + digit : 'a' + digit - 10);
+}
+size_t ta_number_radix(double value, unsigned radix, uint8_t out[TA_RADIX_BYTES]);
 /* precision is in the method's validated range. -1 selects the omitted
  * precision/exponential argument. Fixed always receives 0 through 100. */
 size_t ta_format_number(double value, ta_number_format format, int precision, uint8_t out[TA_FORMAT_BYTES]);
