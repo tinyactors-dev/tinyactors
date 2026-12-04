@@ -146,6 +146,7 @@ test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0
 test "$("$binary" run tests/function-invocation.js)" = 0
 test "$("$binary" run tests/array-visitor-identities.js)" = 0
+test "$("$binary" run tests/array-species.js)" = 0
 test "$("$binary" run tests/function-source.js)" = 10
 "$binary" compile -g --out "$scratch/build/" tests/function-source.js
 test "$("$binary" run "$scratch/build/function-source.wasm")" = 0

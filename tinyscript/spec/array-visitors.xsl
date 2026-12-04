@@ -38,13 +38,14 @@
     <!-- A first-class method may be obtained through an arbitrary property
          key. One linked guest loop handles all such calls, including borrowed
          operations on array-like objects. Its callback can suspend or throw. -->
+    <xsl:value-of select="'static const char ta_species_result[] = {' || string-join(string-to-codepoints(array-visitors/species) ! string(.), ',') || ',0};&#10;'"/>
     <xsl:variable name="methods" select="array-visitors/method"/>
     <xsl:variable name="source" select="string-join((
       'function visit(list:any,callback:any,option:any,provided:boolean,mode:number):any {',
       'const n = +list.length; const length = n &gt; 0 ? (n &gt;= 9007199254740991 ? 9007199254740991 : n - n % 1) : 0;',
-      'requireCallable(callback); let out:any;',
-      'if (mode === ' || index-of($methods/@name/string(),'map') || ') { out = []; out.length=length; }',
-      'if (mode === ' || index-of($methods/@name/string(),'filter') || ') out = [];',
+      'requireCallable(callback); let out:any; let selected=0;',
+      'if (mode === ' || index-of($methods/@name/string(),'map') || ') out=speciesResult(list, length);',
+      'if (mode === ' || index-of($methods/@name/string(),'filter') || ') out=speciesResult(list, 0);',
       'const reverse = ' || string-join($methods[@reverse='true'] ! ('mode === ' || (count(preceding-sibling::method)+1)), ' || ') || ';',
       'const holes = ' || string-join($methods[@holes='visit'] ! ('mode === ' || (count(preceding-sibling::method)+1)), ' || ') || ';',
       'let index=reverse ? length-1 : 0;',

@@ -89,7 +89,7 @@ typedef struct {
     ta_import imports[TA_MAX_FUNCTIONS];
     ta_tokens *sources;
     uint32_t function_count;
-    uint32_t definitions, closure_count, array_visitor;
+    uint32_t definitions, closure_count, array_visitor, species_result;
     bool dynamic_visitors;
     ta_lexical *closures[TA_MAX_FUNCTIONS];
     ta_private_worker *workers[TA_MAX_FUNCTIONS];
@@ -3282,6 +3282,27 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .kind = invoke ? TA_METHOD_CALL : TA_OBJECT_CALL, .base = expression->depth,
             .opcode = invoke ? (uint8_t)(2 + body->program->arity) : 1,
             .function = TA_INTRINSIC_DISPATCH_SLOT, .value_type = invoke ? TA_DYNAMIC : TA_BOOLEAN};
+        return true;
+    }
+    if (body->library && ta_is(token, "speciesKey")) {
+        ++reader->position;
+        ta_integer(&body->writer, (uint32_t)TA_WELL_KNOWN_SPECIES);
+        expression->types[expression->depth++] = TA_SYMBOL;
+        expression->wants_operand = false;
+        return true;
+    }
+    if (body->library && ta_is(token, "speciesResult")) {
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_FUNCTION_CALL, .base = expression->depth,
+            .function = body->program->species_result, .code_start = body->writer.output->length};
+        return true;
+    }
+    if (body->library && ta_is(token, "defaultSpecies")) {
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
+            .opcode = 1, .function = TA_INTRINSIC_ARRAY_DEFAULT_SPECIES, .value_type = TA_BOOLEAN};
         return true;
     }
     if (body->library && ta_is(token, "defineResult")) {
@@ -7862,7 +7883,7 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
         }
     } while (extended);
     ta_body body = {.program = program, .writer = {&program->code, false}};
-    bool constructs = false;
+    bool constructs = program->dynamic_visitors; /* The visitor can construct a custom species. */
     for (ta_call_site *site = program->calls; site; site = site->previous)
         if (site->function == UINT32_MAX) constructs = true;
     if (program->table_count) {
@@ -7953,6 +7974,10 @@ static bool ta_compile_visitor(ta_compilation *compilation, ta_program *p,
 static bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
                               ta_tinyscript_compiler *scanner, uint32_t source)
 {
+    if (p->dispatch && p->dynamic_visitors) {
+        p->species_result = p->function_count;
+        if (!ta_compile_visitor(compilation, p, scanner, source, ta_species_result, TA_DYNAMIC, 0)) return false;
+    }
     struct { uint32_t key, index; } entries[TA_MAX_FUNCTIONS];
     uint32_t count = 0;
     for (ta_call_site *call = p->calls; call; call = call->previous) {

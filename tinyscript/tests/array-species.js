@@ -1,0 +1,51 @@
+class Series extends Array {}
+class Result {
+    constructor(n) {
+        this.requested = n;
+        this.length = 99;
+    }
+}
+
+export function main() {
+    const key = Symbol.species;
+    const desc = Object.getOwnPropertyDescriptor(Array, key);
+    if (!desc.configurable || desc.enumerable || desc.set !== undefined || desc.get.name !== "get [Symbol.species]") return 1;
+    if (desc.get.call(7) !== 7 || Array[key] !== Array || Series[key] !== Series) return 2;
+    const series = new Series(3);
+    series[1] = 4;
+    const derived = series.map(v=>v*2);
+    if (!(derived instanceof Series) || derived.length !== 3 || 0 in derived || derived[1] !== 8) return 3;
+    let seen = "";
+    const ctor = { get [key]() { seen += "s"; return Result; } };
+    Object.defineProperty(series, "constructor", {get(){ seen += "c"; return ctor; },configurable:true});
+    const result = Array.prototype.map.call(series, v => { seen += "m"; return v+1; });
+    if (seen !== "csm" || !(result instanceof Result) || result.requested !== 3 || result[1] !== 5 || 0 in result) return 4;
+    seen = "";
+    const selected = series.filter(v=>{ seen += "f"; return true; });
+    if (seen !== "csf" || !(selected instanceof Result) || selected.requested !== 0 || selected[0] !== 4 || 99 in selected) return 5;
+    const source = [1];
+    let calls = 0;
+    source.constructor = {[key]:null};
+    if (!Array.isArray(source.map(v=>v))) return 6;
+    source.constructor = {[key]:17};
+    try { source.map(v=>{++calls; return v;}); return 7; } catch (e) { if (!(e instanceof TypeError) || calls) return 8; }
+    source.constructor = null;
+    try { source.filter(v=>{++calls; return true;}); return 9; } catch(e) { if (!(e instanceof TypeError) || calls) return 10; }
+    const borrowed = {0:7, length:1, get constructor(){throw 42;}};
+    if (Array.prototype.map.call(borrowed,v=>v)[0] !== 7) return 11;
+    const frozen = Object.freeze({});
+    source.constructor = {[key]: function(){ return frozen; }};
+    try { source.map(v=>v); return 12; } catch(e) { if (!(e instanceof TypeError)) return 13; }
+    const dst = {};
+    let setters = 0;
+    Object.defineProperty(dst, "0", {set(v){++setters;}, configurable:true});
+    source.constructor = {[key]: function(){ return dst; }};
+    if (source.map(v=>v+8) !== dst || dst[0] !== 9 || setters) return 14;
+    const index = Object.getOwnPropertyDescriptor(dst, "0");
+    if (!index.configurable || !index.enumerable || !index.writable || index.value !== 9) return 15;
+    Object.defineProperty(Array, key, {get(){++calls; return Result;}, configurable:true});
+    const custom = [2].filter(v=>v>0);
+    Object.defineProperty(Array, key, desc);
+    if (!(custom instanceof Result) || custom[0] !== 2 || calls !== 1) return 16;
+    return 0;
+}
