@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="orders">
+  <description>Pages through open orders and appends their total to a ledger.</description>
+  <program root="orders" entry="main.ts" export="main"/>
+  <clock start="1764806400000"/>
+  <request method="orders.list">
+    <map>
+      <entry key="status"><string>open</string></entry>
+      <entry key="cursor"><null/></entry>
+      <entry key="limit"><bigint>2</bigint></entry>
+    </map>
+    <return>
+      <map>
+        <entry key="rows">
+          <array>
+            <map><entry key="id"><string>ord_1001</string></entry><entry key="total"><number>19.5</number></entry><entry key="currency"><string>EUR</string></entry></map>
+            <map><entry key="id"><string>ord_1002</string></entry><entry key="total"><number>5</number></entry><entry key="currency"><string>EUR</string></entry></map>
+          </array>
+        </entry>
+        <entry key="next"><string>c2</string></entry>
+      </map>
+    </return>
+  </request>
+  <advance ms="40"/>
+  <request method="orders.list">
+    <map>
+      <entry key="status"><string>open</string></entry>
+      <entry key="cursor"><string>c2</string></entry>
+      <entry key="limit"><bigint>2</bigint></entry>
+    </map>
+    <return>
+      <map>
+        <entry key="rows">
+          <array>
+            <map><entry key="id"><string>ord_1003</string></entry><entry key="total"><number>120.25</number></entry><entry key="currency"><string>EUR</string></entry></map>
+          </array>
+        </entry>
+        <entry key="next"><null/></entry>
+      </map>
+    </return>
+  </request>
+  <advance ms="25"/>
+  <request method="ledger.append">
+    <string>open-orders</string>
+    <map>
+      <entry key="count"><number>3</number></entry>
+      <entry key="total"><number>144.75</number></entry>
+    </map>
+    <boolean>true</boolean>
+    <return><map><entry key="entry"><number>7</number></entry></map></return>
+  </request>
+  <stdout>ord_1001 19.50 EUR
+ord_1002 5.00 EUR
+ord_1003 120.25 EUR
+ledger entry 7 after 65 ms
+</stdout>
+  <result><number>144.75</number></result>
+  <exit>0</exit>
+</transcript>

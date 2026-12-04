@@ -1,0 +1,279 @@
+(: Compile a transcript (spec/transcript.xsd) to CBOR replay data.
+
+   sxml xquery --allow-file-access --param=transcript=T.xml --param=output=T.cbor \
+     tests/transcripts/compile.xq
+
+   Run from the tinyscript directory: the schema and the default import map
+   are found relative to it. The transcript is validated first; then its
+   program's module graph is read, every module named flat (m0-main.ts,
+   m1-vitest.js, ...) with its import specifiers rewritten to those names,
+   so both engines load the same graph from the replay data alone. Each
+   module carries its text for Tinyscript and, for QuickJS-ng, the same text
+   with TypeScript's types erased (blanked, so lines and columns stay).
+
+   The replay data is one CBOR map:
+     name     text
+     sources  [[name, path, text, javascript], ...], the entry first
+     export   text, or null to evaluate the entry alone
+     clock    number, the replay clock's start in milliseconds
+     seed     unsigned, the seed of Math.random's generator
+     steps    [[0, method, [arguments], 0 | 1, value] (a request and its
+              reply, 1 when it throws), [1, milliseconds] (an advance), ...]
+     stdout   text
+     result   value, only when the transcript names one
+     exit     0 | 1 :)
+
+import schema default element namespace "urn:tinyscript:transcript" at "spec/transcript.xsd";
+
+declare namespace bin = "http://expath.org/ns/binary";
+declare namespace file = "http://expath.org/ns/file";
+declare namespace tree-sitter = "urn:sxml:tree-sitter";
+
+declare variable $transcript external;
+declare variable $output external;
+
+declare variable $document := validate strict { doc($transcript) };
+declare variable $base := base-uri($document);
+declare variable $program := $document/transcript/program;
+declare variable $library := resolve-uri('tests/lib/', static-base-uri());
+declare variable $host-library := resolve-uri('host.js', $library);
+
+(: The import map: the transcript's entries first, then the defaults. :)
+declare variable $imports as map(*) := map:merge((
+  $program/import ! map:entry(string(@specifier), resolve-uri(@to, $base)),
+  map:entry('vitest', resolve-uri('vitest.js', $library)),
+  map:entry('tinyscript:test', resolve-uri('vitest.js', $library)),
+  map:entry('node:path', resolve-uri('node-path.js', $library)),
+  map:entry('tinyscript:host', $host-library)
+), map {'duplicates': 'use-first'});
+
+declare variable $root := resolve-uri(replace($program/@root, '([^/])$', '$1/'), $base);
+declare variable $entry := resolve-uri($program/@entry, $root);
+declare variable $runner := 'urn:tinyscript:runner';
+
+(: --- Modules --- :)
+
+declare function local:language($path as xs:string) as xs:string {
+  if (matches($path, '\.[mc]?ts$')) then 'typescript' else 'javascript'
+};
+
+declare function local:text($path as xs:string) as xs:string {
+  if ($path = $runner) then
+    'import "' || $entry || '";&#10;import {finish} from "vitest";&#10;' ||
+    'export function main() { return finish(); }&#10;'
+  else unparsed-text($path)
+};
+
+declare function local:tree($path as xs:string) as element() {
+  tree-sitter:parse(local:text($path), local:language($path), {'highlights': false()})/*
+};
+
+declare function local:sources($tree as element()) as element()* {
+  $tree//(*:import_statement | *:export_statement)/*:string[@field = 'source']
+};
+
+declare function local:specifier($source as element()) as xs:string {
+  string-join($source/*:string_fragment)
+};
+
+(: The file a relative specifier names: as written, a .ts beside a .js,
+   or with an extension or an index added. :)
+declare function local:file($uri as xs:string) as xs:string? {
+  (
+    $uri,
+    if (ends-with($uri, '.js')) then replace($uri, '\.js$', '.ts') else (),
+    $uri || '.ts', $uri || '.js', $uri || '/index.ts', $uri || '/index.js'
+  )[unparsed-text-available(.)][1]
+};
+
+declare function local:resolve($specifier as xs:string, $from as xs:string) as xs:string? {
+  if ($from = $runner and $specifier = $entry) then $entry
+  else if ($specifier = 'tinyscript:host' and $from = $host-library) then ()
+  else if (map:contains($imports, $specifier)) then
+    let $file := local:file($imports($specifier))
+    return if (exists($file)) then $file
+           else error(xs:QName('local:import'), 'import map: no file for ' || $specifier ||
+                      ' at ' || $imports($specifier))
+  else if (starts-with($specifier, './') or starts-with($specifier, '../')) then
+    let $file := local:file(resolve-uri($specifier, $from))
+    return if (exists($file)) then $file
+           else error(xs:QName('local:import'), $from || ': cannot resolve ' || $specifier)
+  else error(xs:QName('local:import'), $from || ': ' || $specifier ||
+             ' is not in the import map; add <import specifier="' || $specifier || '" to="..."/>')
+};
+
+declare function local:dependencies($path as xs:string) as xs:string* {
+  local:sources(local:tree($path)) ! local:resolve(local:specifier(.), $path)
+};
+
+declare function local:collect($queue as xs:string*, $seen as xs:string*) as xs:string* {
+  if (empty($queue)) then $seen
+  else
+    let $path := head($queue)
+    return if ($path = $seen) then local:collect(tail($queue), $seen)
+           else local:collect((tail($queue), local:dependencies($path)), ($seen, $path))
+};
+
+declare variable $modules := local:collect(
+  if ($program/@runner = 'vitest') then $runner else $entry, ());
+
+declare function local:name($path as xs:string) as xs:string {
+  let $index := index-of($modules, $path)[1] - 1
+  return 'm' || $index || '-' ||
+    (if ($path = $runner) then 'runner.js' else replace($path, '^.*/', ''))
+};
+
+(: --- Emission: the text with specifiers rewritten, types erased in JS mode --- :)
+
+declare function local:blank($text as xs:string) as xs:string {
+  replace($text, '[^\n]', ' ')
+};
+
+declare variable $erased := ('type_annotation', 'type_predicate_annotation', 'type_parameters',
+  'type_arguments', 'interface_declaration', 'type_alias_declaration', 'ambient_declaration',
+  'implements_clause', 'accessibility_modifier', 'abstract_method_signature', 'override_modifier',
+  'asserts_annotation', 'omitting_type_annotation', 'opting_type_annotation', 'index_signature');
+
+declare variable $modifiers := ('public_field_definition', 'optional_parameter', 'method_definition',
+  'abstract_class_declaration', 'property_signature', 'method_signature');
+
+declare function local:emit($node as node(), $from as xs:string, $erase as xs:boolean) as xs:string {
+  typeswitch ($node)
+    case text() return
+      if ($erase and local-name($node/..) = $modifiers)
+      then local:modifiers(string($node))
+      else string($node)
+    case element() return
+      let $name := local-name($node)
+      return
+        if ($name = 'string' and $node/@field = 'source' and
+            $node/parent::*[local-name() = ('import_statement', 'export_statement')]) then
+          let $target := local:resolve(local:specifier($node), $from)
+          return if (empty($target)) then string($node)
+                 else '"./' || local:name($target) || '"'
+        else if (not($erase)) then local:children($node, $from, $erase)
+        else if ($name = $erased) then local:blank(string($node))
+        else if ($name = 'import_statement' and matches($node, '^import\s+type\s')) then
+          local:blank(string($node))
+        else if ($name = 'export_statement' and (matches($node, '^export\s+type\s') or
+                 $node/*[local-name() = ('type_alias_declaration', 'interface_declaration')])) then
+          local:blank(string($node))
+        else if ($name = 'named_imports' and $node/*:import_specifier[matches(., '^type\s')]) then
+          '{' || string-join($node/*:import_specifier[not(matches(., '^type\s'))] !
+                             local:children(., $from, $erase), ', ') || '}' ||
+          string-join(tokenize(string($node), '\n')[position() > 1] ! '&#10;')
+        else if ($name = ('as_expression', 'satisfies_expression')) then
+          local:emit($node/*[1], $from, $erase) ||
+          local:blank(string-join($node/*[1]/following-sibling::node() ! string(.)))
+        else local:children($node, $from, $erase)
+    default return string($node)
+};
+
+declare function local:modifiers($text as xs:string) as xs:string {
+  string-join(analyze-string($text, '\b(readonly|declare|abstract|override)\b|[?!]')/* !
+    (if (local-name() = 'match') then local:blank(.) else string(.)))
+};
+
+declare function local:children($node as element(), $from as xs:string, $erase as xs:boolean)
+    as xs:string {
+  string-join($node/node() ! local:emit(., $from, $erase))
+};
+
+(: --- CBOR --- :)
+
+declare function local:head($major as xs:integer, $value as xs:integer) as xs:base64Binary {
+  let $type := $major * 32
+  return
+    if ($value lt 24) then bin:from-octets($type + $value)
+    else if ($value lt 256) then bin:from-octets(($type + 24, $value))
+    else if ($value lt 65536) then
+      bin:join((bin:from-octets($type + 25), bin:pack-integer($value, 2, 'most-significant-first')))
+    else if ($value lt 4294967296) then
+      bin:join((bin:from-octets($type + 26), bin:pack-integer($value, 4, 'most-significant-first')))
+    else bin:join((bin:from-octets($type + 27), local:octets($value, 8)))
+};
+
+(: An unsigned integer as big-endian octets, at least $width of them. :)
+declare function local:octets($value as xs:integer, $width as xs:integer) as xs:base64Binary {
+  bin:from-octets(local:digits($value, $width))
+};
+
+declare function local:digits($value as xs:integer, $width as xs:integer) as xs:integer* {
+  if ($value eq 0 and $width le 0) then ()
+  else (local:digits($value idiv 256, $width - 1), $value mod 256)
+};
+
+declare function local:text-item($text as xs:string) as xs:base64Binary {
+  let $bytes := bin:encode-string($text, 'utf-8')
+  return bin:join((local:head(3, bin:length($bytes)), $bytes))
+};
+
+declare function local:number($value as xs:double) as xs:base64Binary {
+  if ($value = floor($value) and abs($value) lt 9007199254740992 and
+      not($value eq 0 and string($value) = '-0')) then
+    if ($value ge 0) then local:head(0, xs:integer($value))
+    else local:head(1, -1 - xs:integer($value))
+  else bin:join((bin:from-octets(251), bin:pack-double($value, 'most-significant-first')))
+};
+
+declare function local:array($items as xs:base64Binary*) as xs:base64Binary {
+  bin:join((local:head(4, count($items)), $items))
+};
+
+declare function local:map($pairs as xs:base64Binary*) as xs:base64Binary {
+  bin:join((local:head(5, count($pairs) idiv 2), $pairs))
+};
+
+declare function local:value($element as element()) as xs:base64Binary {
+  let $name := local-name($element)
+  return switch ($name)
+    case 'map' return local:map($element/entry ! (local:text-item(@key), local:value(*)))
+    case 'array' return local:array($element/* ! local:value(.))
+    case 'string' return local:text-item(string($element))
+    case 'number' return local:number(xs:double($element))
+    case 'bigint' return
+      let $value := xs:integer($element)
+      let $magnitude := if ($value ge 0) then $value else -1 - $value
+      let $bytes := local:octets($magnitude, 1)
+      return bin:join((bin:from-octets(if ($value ge 0) then 194 else 195),
+                       local:head(2, bin:length($bytes)), $bytes))
+    case 'boolean' return bin:from-octets(if (xs:boolean($element)) then 245 else 244)
+    case 'null' return bin:from-octets(246)
+    case 'undefined' return bin:from-octets(247)
+    case 'bytes' return
+      let $bytes := xs:base64Binary(xs:hexBinary(normalize-space($element)))
+      return bin:join((local:head(2, bin:length($bytes)), $bytes))
+    default return error(xs:QName('local:value'), 'not a value: ' || $name)
+};
+
+declare function local:step($step as element()) as xs:base64Binary {
+  if (local-name($step) = 'advance') then local:array((local:head(0, 1), local:number(xs:double($step/@ms))))
+  else
+    let $reply := $step/(return | throw)
+    return local:array((local:head(0, 0), local:text-item($step/@method),
+      local:array($step/*[not(self::return | self::throw)] ! local:value(.)),
+      local:head(0, if ($reply/self::throw) then 1 else 0), local:value($reply/*)))
+};
+
+let $transcript-element := $document/transcript
+let $sources := $modules ! (
+  let $tree := local:tree(.)
+  return local:array((local:text-item(local:name(.)),
+    local:text-item(if (starts-with(., static-base-uri())) then substring-after(., static-base-uri()) else .),
+    local:text-item(local:emit($tree, ., false())),
+    local:text-item(local:emit($tree, ., local:language(.) = 'typescript')))))
+let $export := if ($program/@runner = 'vitest') then 'main' else string($program/@export)
+let $clock := $transcript-element/clock
+let $data := local:map((
+  local:text-item('name'),
+  local:text-item(($transcript-element/@name, replace($base, '^.*/|\.xml$', ''))[1]),
+  local:text-item('sources'), local:array($sources),
+  local:text-item('export'), if ($export) then local:text-item($export) else bin:from-octets(246),
+  local:text-item('clock'), local:number(($clock/@start, 0)[1]),
+  local:text-item('seed'), local:head(0, xs:integer(($clock/@seed, 1)[1])),
+  local:text-item('steps'), local:array($transcript-element/(request | advance) ! local:step(.)),
+  local:text-item('stdout'), local:text-item(string($transcript-element/stdout)),
+  if ($transcript-element/result) then (local:text-item('result'), local:value($transcript-element/result/*))
+  else (),
+  local:text-item('exit'), local:head(0, xs:integer(($transcript-element/exit, 0)[1]))))
+return file:write-binary($output, $data)

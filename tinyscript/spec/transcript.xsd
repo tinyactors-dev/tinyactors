@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Transcripts: a program's I/O, answered from XML (decision d-transcripts).
+
+  A transcript names a program and says what it does with the world:
+
+    <program>   the entry file, the module root it lives under, the export
+                to call after the module is evaluated, and an import map
+                (<import specifier="vitest" to="../lib/vitest.js"/>).
+                runner="vitest" evaluates the entry as a test file under
+                tinyscript:test and calls its summary at the end.
+    <request>   one tinyscript:host request, in the order the program makes
+                them: the method, its arguments (one value element each) and
+                the canned reply, <return> with a value or <throw> with the
+                error (a map with name and message, usually).
+    <advance>   moves the replay clock (Date.now) forward, in milliseconds,
+                after the request before it was answered.
+    <stdout>    everything console.log printed, exactly.
+    <result>    the value the export returned, when there is one.
+    <exit>      0 when the program ended normally, 1 on an uncaught exception.
+
+  Values are elements: <map> of <entry key="...">, <array>, <string>,
+  <number> (xs:double: INF, -INF, NaN), <bigint> (xs:integer), <boolean>,
+  <null/>, <undefined/> and <bytes> (hexadecimal). Requests are matched in
+  order; a request that differs from the next expected one fails the run
+  with both shown.
+
+  tests/transcripts/compile.xq validates a transcript against this schema
+  and compiles it, with its sources, to CBOR replay data; tests/replay.c
+  replays it on Tinyscript, tests/replay-quickjs.c on QuickJS-ng.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:tinyscript:transcript"
+           targetNamespace="urn:tinyscript:transcript"
+           elementFormDefault="qualified">
+
+  <xs:element name="transcript">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="description" type="xs:string" minOccurs="0"/>
+        <xs:element ref="program"/>
+        <xs:element ref="clock" minOccurs="0"/>
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element ref="request"/>
+          <xs:element ref="advance"/>
+        </xs:choice>
+        <xs:element name="stdout" type="xs:string" minOccurs="0"/>
+        <xs:element name="result" type="single-value" minOccurs="0"/>
+        <xs:element name="exit" minOccurs="0">
+          <xs:simpleType>
+            <xs:restriction base="xs:integer">
+              <xs:enumeration value="0"/>
+              <xs:enumeration value="1"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="name" type="xs:string"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="program">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="import" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="specifier" type="xs:string" use="required"/>
+            <xs:attribute name="to" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="entry" type="xs:string" use="required"/>
+      <xs:attribute name="root" type="xs:string" default="."/>
+      <xs:attribute name="export" type="xs:string"/>
+      <xs:attribute name="runner">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="vitest"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="clock">
+    <xs:complexType>
+      <xs:attribute name="start" type="xs:double" default="0"/>
+      <xs:attribute name="seed" type="xs:unsignedLong" default="1"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="advance">
+    <xs:complexType>
+      <xs:attribute name="ms" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:double">
+            <xs:minInclusive value="0"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="request">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:group ref="value" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:choice>
+          <xs:element name="return" type="single-value"/>
+          <xs:element name="throw" type="single-value"/>
+        </xs:choice>
+      </xs:sequence>
+      <xs:attribute name="method" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="single-value">
+    <xs:group ref="value"/>
+  </xs:complexType>
+
+  <xs:group name="value">
+    <xs:choice>
+      <xs:element name="map">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="entry" minOccurs="0" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:group ref="value"/>
+                <xs:attribute name="key" type="xs:string" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="array">
+        <xs:complexType>
+          <xs:group ref="value" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="string" type="xs:string"/>
+      <xs:element name="number" type="xs:double"/>
+      <xs:element name="bigint" type="xs:integer"/>
+      <xs:element name="boolean" type="xs:boolean"/>
+      <xs:element name="null" type="empty"/>
+      <xs:element name="undefined" type="empty"/>
+      <xs:element name="bytes" type="xs:hexBinary"/>
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="empty"/>
+</xs:schema>
