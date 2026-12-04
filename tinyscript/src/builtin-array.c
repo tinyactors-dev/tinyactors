@@ -1221,7 +1221,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
     call->option = second;
     switch (call->id) {
         case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING: return true; /* Invoke(this, "toString"): this unboxed. */
-        case TA_NATIVE_STATIC_OBJECT_GROUPBY:
+        case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY:
             call->list = first;
             call->callback = second;
             call->option = undefined;

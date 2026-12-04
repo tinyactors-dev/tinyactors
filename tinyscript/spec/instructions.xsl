@@ -144,7 +144,7 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const uint8_t ta_iterator_next_ids[] = {
+    <xsl:text>static const uint16_t ta_iterator_next_ids[] = {
 </xsl:text>
     <xsl:for-each select="native-methods/iterator">
       <xsl:value-of select="'    [TA_' || upper-case(@source) || '] = TA_NATIVE_' || upper-case(@source) || '_ITERATOR_NEXT,&#xA;'"/>
@@ -156,10 +156,10 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
     <xsl:for-each select="$global-functions"><xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = true,&#xA;'"/></xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const uint8_t ta_initial_globals[] = { 0</xsl:text>
+    <xsl:text>static const uint16_t ta_initial_globals[] = { 0</xsl:text>
     <xsl:for-each select="$global-functions"><xsl:value-of select="', TA_NATIVE_GLOBAL_' || upper-case(@name)"/></xsl:for-each>
     <xsl:text> };
-_Static_assert(TA_NATIVE_COUNT &lt;= 256, "native function name references");
+_Static_assert(TA_NATIVE_COUNT &lt;= 65536, "native function name references");
 </xsl:text>
     <xsl:variable name="constructors" select="$global-functions[@prototype-kind]"/>
     <xsl:text>enum ta_constructor_slot { TA_CTOR_NONE, </xsl:text>
@@ -171,21 +171,21 @@ static const uint8_t ta_constructor_slots[TA_NATIVE_COUNT] = {
       <xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = TA_CTOR_' || upper-case(@name) || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
-static const struct { uint8_t id, kind, error; bool constructible; } ta_constructors[TA_CTOR_COUNT] = {
+static const struct { uint16_t id; uint8_t kind, error; bool constructible; } ta_constructors[TA_CTOR_COUNT] = {
 </xsl:text>
     <xsl:for-each select="$constructors">
       <xsl:value-of select="'    [TA_CTOR_' || upper-case(@name) || '] = {TA_NATIVE_GLOBAL_' || upper-case(@name) || ', TA_' || upper-case(@prototype-kind) || ', ' || (@error-kind, 0)[1] || ', ' || @constructible || '},&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const uint8_t ta_error_constructors[TA_ERROR_COUNT] = {
+    <xsl:text>static const uint16_t ta_error_constructors[TA_ERROR_COUNT] = {
 </xsl:text>
     <xsl:for-each select="$constructors[@error-kind]">
       <xsl:value-of select="'    [TA_ERROR_' || upper-case(@name) || '] = TA_NATIVE_GLOBAL_' || upper-case(@name) || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const struct { const char *path, *owner, *member; uint8_t id; bool direct_lowering; } ta_static_functions[] = {
+    <xsl:text>static const struct { const char *path, *owner, *member; uint16_t id; bool direct_lowering; } ta_static_functions[] = {
     { "", "", "", 0, false },
 </xsl:text>
     <xsl:for-each select="$static-functions">

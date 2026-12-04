@@ -314,6 +314,16 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
         if (array->prototype.bits) return array->prototype;
         return ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]);
     }
+    if (ta_collection_type(kind) || ta_weak_collection_type(kind) || kind == TA_WEAK_REF) {
+        /* A collection's parent is its constructor's prototype, built with the image heap. */
+        for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot) {
+            if (ta_constructors[slot].kind != kind || !state->hot.well_known[TA_WELL_KNOWN_CONSTRUCTOR + slot]) continue;
+            ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+            uint64_t prototype;
+            if (ta_record_own(ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_CONSTRUCTOR + slot]), &key, &prototype))
+                return (ta_binary64){.bits = prototype};
+        }
+    }
     return ta_pack_value(TA_RECORD, state->hot.root ? state->hot.root->identity : 0);
 }
 

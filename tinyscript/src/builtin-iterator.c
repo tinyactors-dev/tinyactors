@@ -55,7 +55,7 @@ bool ta_iterator_pair(ta_tinyscript_executor *state, uint64_t key, uint64_t valu
 unsigned ta_iterator_next_id(const ta_iterator *it)
 {
     if (it->array_like) return TA_NATIVE_ARRAY_ITERATOR_NEXT;
-    return it->source < sizeof ta_iterator_next_ids ? ta_iterator_next_ids[it->source] : 0;
+    return it->source < sizeof ta_iterator_next_ids / sizeof ta_iterator_next_ids[0] ? ta_iterator_next_ids[it->source] : 0;
 }
 
 bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
