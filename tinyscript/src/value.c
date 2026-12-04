@@ -352,11 +352,30 @@ bool ta_finish_string(ta_tinyscript_executor *state, ta_buffer *storage, size_t 
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}});
 }
 
+/* A Number's text, at most 25 units, made at its size: written into the free arena's room for an
+ * unknown length, it would take a block of the overflow path's opening size in a packed heap. */
+static bool ta_number_string(ta_tinyscript_executor *state, double number)
+{
+    uint8_t digits[32];
+    size_t length = ta_number_ascii(number, digits);
+    if (length == 1) return ta_push(state, (double)INT32_MIN + 1 + digits[0]);
+    ta_arena *arena = &state->hot.managed;
+    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *units = storage ? ta_allocate(arena, 2 * length, 1) : NULL;
+    if (!units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (size_t i = 0; i < length; ++i) {
+        units[2 * i] = digits[i];
+        units[2 * i + 1] = 0;
+    }
+    *storage = (ta_buffer){units, 2 * length, 2 * length};
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, 2 * length}});
+}
+
 /* Write UTF-16 once into the free arena. Array traversal frames grow
  * towards the output from the opposite end and disappear on return. */
-bool ta_value_string(ta_tinyscript_executor *state, ta_binary64 value)
+static __attribute__((noinline)) bool ta_value_text(ta_tinyscript_executor *state, ta_binary64 value)
 {
-    if (ta_tag_kind(value.bits) == TA_STRING) return ta_push(state, ta_unpack_scalar(value));
+    if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_number_string(state, ta_unpack_scalar(value));
     ta_arena *arena = &state->hot.managed;
     size_t before = arena->used;
     ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
@@ -438,6 +457,12 @@ grow:
     if (!ta_heap_room_grow(arena, storage)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     room = storage->capacity;
     goto again;
+}
+
+bool ta_value_string(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) == TA_STRING) return ta_push(state, ta_unpack_scalar(value));
+    return ta_value_text(state, value);
 }
 
 /* Invalid tagged handles are VM faults even when coercion would reject a

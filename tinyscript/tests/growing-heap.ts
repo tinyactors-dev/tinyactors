@@ -101,3 +101,13 @@ export function settle(ledger: { [key: string]: unknown }): number {
     ledger.name = "settled " + "x".repeat(64);
     return 1;
 }
+
+// Posts the ledger's next entry, its note "entry " and its amount: a number's text made in a packed
+// heap, sized to its result rather than a block of the overflow path's opening size.
+export function postNoted(ledger: { [key: string]: unknown }): number {
+    const amount = (ledger.posted as number) + 1;
+    ledger.posted = amount;
+    const entries = ledger.entries as { [key: string]: unknown }[];
+    entries.push({ amount, ledger, note: "entry " + amount });
+    return entries.length;
+}

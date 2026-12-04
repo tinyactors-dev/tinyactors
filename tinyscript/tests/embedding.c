@@ -833,7 +833,7 @@ static int retained_session_records(regions memory, const char *build, const cha
 
 
 /* A host allocator over malloc that counts its blocks and bytes, as tinyactors-core's would. */
-typedef struct { size_t blocks, bytes, most, allocations; } heap_count;
+typedef struct { size_t blocks, bytes, most, allocations, taken; } heap_count;
 
 static void *counted_allocate(void *context, size_t size, size_t align)
 {
@@ -845,6 +845,7 @@ static void *counted_allocate(void *context, size_t size, size_t align)
         ++count->blocks;
         count->bytes += size;
         if (count->bytes > count->most) count->most = count->bytes;
+        count->taken += size;
     }
     return block;
 }
@@ -1239,6 +1240,50 @@ static int pinned_and_young(regions memory)
     ok = ok && bytes[10] < bytes[9] && blocks[15] == blocks[10] + 1;
     for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
     return check(ok && count.blocks == 0, "a packed session's young payloads move at its parks, its pinned ones stay");
+}
+
+/* The bytes a ledger's session takes from the allocator over 16 events, its heap packed at each park:
+ * name posts each entry. */
+static size_t ledger_taken(regions memory, const char *name)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
+        {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i)
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+                .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
+    const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3};
+    const ta_tinyscript_value zero = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 0};
+    ta_tinyscript_outcome out;
+    int ok = ta_tinyscript_write_slot(realms[0], 0, &zero) == TA_TINYSCRIPT_OK &&
+        run_to_end(realms[0], "openLedger", 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(realms[0], 1) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realms[1], 0, &id) == TA_TINYSCRIPT_OK &&
+        run_to_end(realms[1], "makeOrder", 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(realms[1], 1) == TA_TINYSCRIPT_OK;
+    size_t before = count.taken;
+    for (int event = 0; event < 16 && ok; ++event) {
+        ok = run_to_end(realms[0], name, 1, &out) == TA_TINYSCRIPT_DONE && out.number == event + 1 &&
+            run_to_end(realms[1], "orderTotal", 1, &out) == TA_TINYSCRIPT_DONE;
+    }
+    size_t taken = count.taken - before;
+    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    return ok && count.blocks == 0 ? taken : 0;
+}
+
+/* A number's text in a packed session's heap: "entry " + amount takes blocks the size of what it
+ * makes, never one of the overflow path's opening 4 KiB for a few units. It took 4 KiB twice an
+ * event, the number's text and the concatenation's room: 297,312 bytes over the 16 events against
+ * 85,145 for an entry noted by a literal; sized, 195,228 (its second handle an entry moves the main
+ * block, d-pinned-main). */
+static int number_text_in_packed_heap(regions memory)
+{
+    size_t plain = ledger_taken(memory, "post"), noted = ledger_taken(memory, "postNoted");
+    return check(plain && noted && noted < plain * 3, "a number's text in a packed heap takes blocks of its size");
 }
 
 /* A collection roots only the well-known slots a session keeps: the image fills the others with its
@@ -2498,7 +2543,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
