@@ -561,6 +561,37 @@
     </ol>
   </xsl:template>
 
+  <!-- The newest post, in short: its picture (the share image with the
+       author's portrait in its corner, or the portrait alone), its
+       headline linking to it, and a link to read it. The picture is
+       decoration (the headline says what the post is), so it is no link
+       and has no alt; "Read more" names the post for a screen reader. -->
+  <xsl:template match="s:latest-post">
+    <xsl:variable name="post" select="f:posts()[1]"/>
+    <xsl:if test="empty($post)">
+      <xsl:message terminate="yes">site: {f:where(.)}: a &lt;latest-post&gt;, and the site has no post</xsl:message>
+    </xsl:if>
+    <xsl:variable name="author" select="$post/s:hero/s:author"/>
+    <article class="latest">
+      <div class="latest__picture{if ($post/s:share) then '' else ' latest__picture--portrait'}" aria-hidden="true">
+        <xsl:choose>
+          <xsl:when test="$post/s:share">
+            <img class="latest__cover" src="{f:image-path($post/s:share/@src)}" alt="" loading="lazy"/>
+            <img class="latest__avatar" src="{f:image-path($author/@src)}" alt="" width="48" height="48" loading="lazy"/>
+          </xsl:when>
+          <xsl:otherwise>
+            <img class="latest__cover" src="{f:image-path($author/@src)}" alt="" loading="lazy"/>
+          </xsl:otherwise>
+        </xsl:choose>
+      </div>
+      <div class="latest__words">
+        <h3 class="latest__title"><a href="{$post/@path}"><xsl:apply-templates select="$post/s:hero/s:headline/node()"/></a></h3>
+        <p class="latest__meta"><time datetime="{$post/s:hero/s:published}">{f:date($post/s:hero/s:published)}</time> · {normalize-space($author)}</p>
+        <a class="latest__more" href="{$post/@path}">{normalize-space(s:more)}<span class="visually-hidden">: {normalize-space($post/s:hero/s:headline)}</span></a>
+      </div>
+    </article>
+  </xsl:template>
+
   <!-- A post's picture, with what it shows as its alt, and its caption
        under it. -->
   <xsl:template match="s:image">

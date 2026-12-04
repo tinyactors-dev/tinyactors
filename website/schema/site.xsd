@@ -751,6 +751,21 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="latest-post">
+    <xs:annotation><xs:documentation>
+      The site's newest post, in short: its picture, its headline linking to
+      it, and `more`, the words of a link to it ("Read more"). The picture
+      is the post's share image (its `share`), with its author's portrait
+      round in its corner, or, for a post without one, the author's
+      portrait alone. The build refuses it on a site with no post.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="more" type="plain"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="section">
     <xs:annotation><xs:documentation>
       A part of a page: a heading, then its blocks. `kind` is the section's
@@ -809,6 +824,7 @@
       <xs:element ref="playground"/>
       <xs:element ref="changelog"/>
       <xs:element ref="news"/>
+      <xs:element ref="latest-post"/>
       <xs:element ref="image"/>
       <xs:element ref="features"/>
       <xs:element ref="commands"/>

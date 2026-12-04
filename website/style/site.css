@@ -837,6 +837,20 @@ html:has(> #tinyactors-copywriter) .app { --app-inset-start: 68px; --app-inset-b
 .news__kind { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--radius-1); font: 500 11px/1 var(--font-mono); letter-spacing: .02em; text-transform: uppercase; color: var(--fg-2); background: var(--surface-2); }
 .news__item--post .news__kind { color: var(--accent-fg); background: var(--accent-subtle); }
 .news__summary { margin: var(--space-3) 0 0; font: var(--type-body); color: var(--fg-2); }
+
+/* The newest post, in short: a square picture beside its headline. The
+   share image fills the square, the author's portrait round in its
+   bottom right corner; without a share image, the portrait fills it. */
+.latest { display: flex; align-items: center; gap: var(--space-5); max-width: 44rem; }
+.latest__picture { position: relative; flex: none; width: 112px; aspect-ratio: 1; }
+.latest__cover { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: var(--radius-2); border: 1px solid var(--border-1); }
+.latest__avatar { position: absolute; right: 6px; bottom: 6px; width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--bg-app); object-fit: cover; }
+.latest__words { min-width: 0; }
+.latest__title { font: var(--type-h3); margin: 0; }
+.latest__title a { color: var(--fg-1); text-decoration: none; }
+.latest__title a:hover { text-decoration: underline; }
+.latest__meta { margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--fg-3); }
+.latest__more { display: inline-block; margin-top: var(--space-3); font: var(--type-body); }
 .news__summary code { font-size: .9em; }
 
 /* A post's picture: as wide as the prose, its caption under it. */

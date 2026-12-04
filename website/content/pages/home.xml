@@ -24,6 +24,11 @@
     </actions>
   </hero>
 
+  <section id="news">
+    <heading>News</heading>
+    <latest-post><more>Read more</more></latest-post>
+  </section>
+
   <section id="use-cases">
     <heading>What to build with tinyactors</heading>
     <features>
