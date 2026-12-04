@@ -2507,6 +2507,16 @@ static bool ta_global_update_target(ta_reader *reader, ta_body *body, ta_token n
 
 static bool ta_global_read(ta_reader *reader, ta_body *body, ta_token name, bool required)
 {
+    if (required) {
+        for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i) {
+            unsigned id = ta_initial_globals[i];
+            if (ta_is(name, ta_native_methods[id].name)) {
+                ta_integer(&body->writer, id);
+                ta_call_intrinsic(body, TA_INTRINSIC_READ_INTRINSIC_BINDING);
+                return true;
+            }
+        }
+    }
     uint32_t offset;
     if (!ta_intern_string(reader, body, name, &offset, NULL)) return false;
     if (body->program->script_entries || ta_is(name, "Number") || ta_is(name, "BigInt") ||

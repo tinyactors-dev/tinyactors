@@ -102,6 +102,9 @@
       <xsl:value-of select="'    [TA_' || upper-case(@source) || '] = TA_NATIVE_' || upper-case(@source) || '_ITERATOR_NEXT,&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const bool ta_initial_binding[TA_NATIVE_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="$global-functions"><xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = true,&#10;'"/></xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const uint8_t ta_initial_globals[] = { 0</xsl:text>
     <xsl:for-each select="$global-functions"><xsl:value-of select="', TA_NATIVE_GLOBAL_' || upper-case(@name)"/></xsl:for-each>
     <xsl:text> };&#10;_Static_assert(TA_NATIVE_COUNT &lt;= 256, "native function name references");&#10;</xsl:text>

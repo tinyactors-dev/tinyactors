@@ -22,5 +22,12 @@ export function main() {
     parseInt = () => 99;
     if (globalThis.parseInt("10") !== 99 || Number.parseInt("10") !== 10 || parse("10") !== 10) return 24;
     parseInt = parse;
+    const original = Number;
+    function replace() { globalThis.Number = () => 70; return 6; }
+    if (Number(replace()) !== 6 || Number(1) !== 70) return 25;
+    delete globalThis.Number;
+    try { const missing = Number; return 26; } catch (e) { if (e.name !== "ReferenceError") return 27; }
+    Object.defineProperty(globalThis, "Number", {get() { return original; }, configurable: true});
+    if (Number("8") !== 8) return 28;
     return 0;
 }
