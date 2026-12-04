@@ -262,8 +262,6 @@ uint8_t ta_byte(ta_input *input);
 uint32_t ta_unsigned(ta_input *input);
 ta_bytes ta_slice(ta_input *input, size_t count);
 ta_bytes ta_read_name(ta_input *input);
-bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
-bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out);
 bool ta_string_iter_element(ta_tinyscript_invocation *state);
 bool ta_iterator_make(ta_tinyscript_invocation *state);
@@ -276,11 +274,6 @@ bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kind, double scalar);
 bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 uint32_t ta_regex_word(const uint8_t *p);
-bool ta_number_predicate(ta_binary64 value, uint32_t predicate);
-bool ta_ascii_value(ta_tinyscript_invocation *state, ta_bytes ascii);
-bool ta_bigint_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg);
-bool ta_number_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg);
-bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 arg, ta_binary64 second);
 bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument);
 bool ta_borrowed_tag(ta_tinyscript_invocation *state, ta_binary64 receiver);
 bool ta_prototype_test(ta_tinyscript_invocation *state, ta_binary64 parent, ta_binary64 candidate);
@@ -302,10 +295,10 @@ bool ta_finish_descriptor(ta_tinyscript_invocation *state);
 bool ta_regexp_prototype(ta_tinyscript_invocation *state);
 bool ta_regexp_object(ta_tinyscript_invocation *state);
 bool ta_global_object(ta_tinyscript_invocation *state);
+uint64_t ta_var_marker(void);
 bool ta_script_environment(ta_tinyscript_invocation *state);
 bool ta_read_intrinsic_binding(ta_tinyscript_invocation *state);
 bool ta_constructor_original(ta_tinyscript_invocation *state);
-bool ta_math_original(ta_tinyscript_invocation *state);
 bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind);
 bool ta_error_cause(ta_tinyscript_invocation *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred);
@@ -321,8 +314,6 @@ bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic
 bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_invoke_collection_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
                                         ta_binary64 first, ta_binary64 second);
-bool ta_invoke_math_opcode(ta_tinyscript_invocation *state, uint8_t opcode, ta_native_arguments args);
-bool ta_invoke_math_exact(ta_tinyscript_invocation *state, uint32_t method, ta_binary64 first, ta_binary64 second);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function);
@@ -448,10 +439,11 @@ bool ta_record_primitive(ta_tinyscript_invocation *state, const ta_record *recor
 bool ta_write_object_tag(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_writer *writer);
 bool ta_finish_string(ta_tinyscript_invocation *state, ta_buffer *storage, size_t before);
 bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value);
+bool ta_numeric_type_error(ta_tinyscript_invocation *state, ta_binary64 value, const char *reason);
 bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_same_value(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right);
+bool ta_binary_primitive(ta_tinyscript_invocation *state, ta_binary64 *value, ta_primitive_hint hint);
 bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value);
-bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result);
 bool ta_value_negate(ta_tinyscript_invocation *state);
 bool ta_value_update(ta_tinyscript_invocation *state);
 bool ta_loose_equal(ta_tinyscript_invocation *state);
@@ -508,6 +500,23 @@ bool ta_apply_text_method(ta_tinyscript_invocation *invocation, uint32_t intrins
 bool ta_invoke_text_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
                                   ta_binary64 first, ta_binary64 second);
 bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
+
+/* builtin-number.c */
+bool ta_number_predicate(ta_binary64 value, uint32_t predicate);
+bool ta_ascii_value(ta_tinyscript_invocation *state, ta_bytes ascii);
+bool ta_radix_argument(ta_tinyscript_invocation *state, ta_binary64 arg, unsigned *out);
+bool ta_number_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg);
+bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 arg, ta_binary64 second);
+bool ta_get_math_object(ta_tinyscript_invocation *state);
+bool ta_math_original(ta_tinyscript_invocation *state);
+bool ta_invoke_math_opcode(ta_tinyscript_invocation *state, uint8_t opcode, ta_native_arguments args);
+bool ta_invoke_math_exact(ta_tinyscript_invocation *state, uint32_t method, ta_binary64 first, ta_binary64 second);
+
+/* builtin-bigint.c */
+bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
+bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_bigint_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg);
+bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result);
 
 /* Small helpers the run loop and the built-ins inline. */
 

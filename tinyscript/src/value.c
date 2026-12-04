@@ -402,7 +402,7 @@ bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value)
 
 /* Invalid tagged handles are VM faults even when coercion would reject a
  * valid JavaScript value of the same kind. */
-static bool ta_numeric_type_error(ta_tinyscript_invocation *state, ta_binary64 value, const char *reason)
+bool ta_numeric_type_error(ta_tinyscript_invocation *state, ta_binary64 value, const char *reason)
 {
     uint8_t kind = ta_tag_kind(value.bits);
     double scalar = ta_unpack_scalar(value);
@@ -465,7 +465,7 @@ bool ta_same_value(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary6
     return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
 }
 
-static bool ta_binary_primitive(ta_tinyscript_invocation *state, ta_binary64 *value, ta_primitive_hint hint)
+bool ta_binary_primitive(ta_tinyscript_invocation *state, ta_binary64 *value, ta_primitive_hint hint)
 {
     if (!ta_object_type(ta_tag_kind(value->bits))) return true;
     if (ta_tag_kind(value->bits) == TA_RECORD) {
@@ -489,26 +489,6 @@ bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value)
     if (!ta_push_slot(state, *value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
     *value = ta_pack_value(TA_NUMBER, ta_pop(state));
     return true;
-}
-
-bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result)
-{
-    ta_binary64 value = state->values[--state->value_count];
-    ta_binary64 index = state->values[--state->value_count];
-    if (!ta_to_numeric(state, &index)) return false;
-    if (ta_tag_kind(index.bits) != TA_NUMBER)
-        return ta_numeric_type_error(state, index, "BigInt width must convert to Number");
-    if (index.number <= -1 || index.number > 9007199254740991.0)
-        return ta_language_error(state, TA_ERROR_RANGEERROR, "BigInt width is outside the index range");
-    uint64_t bits = index.number > 0 ? (uint64_t)index.number : 0;
-    if (!ta_binary_primitive(state, &value, TA_HINT_NUMBER)) return false;
-    if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert Number to BigInt");
-    if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_BIGINT)) return false;
-    double handle = ta_pop(state);
-    const ta_bigint *integer = ta_bigint_at(state, handle);
-    if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    const ta_bigint *result = ta_bigint_narrow(&state->managed, integer, bits, signed_result);
-    return result == integer ? ta_push(state, handle) : ta_managed_store(state, result);
 }
 
 bool ta_value_negate(ta_tinyscript_invocation *state)
