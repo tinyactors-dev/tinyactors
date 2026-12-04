@@ -170,6 +170,7 @@ struct ta_tinyscript_invocation {
     ta_record *root;
     uint32_t global_object;
     uint32_t array_prototype;
+    uint32_t script_environment;
     uint32_t error_prototypes[TA_ERROR_COUNT];
     uint32_t pending_intrinsic;
     uint32_t resume_kind;
@@ -3999,6 +4000,46 @@ ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_invocation *realm, 
     return status;
 }
 
+/* A private record holds lexical values and remembers names declared with
+ * var. Object properties with the same spelling retain independent values. */
+static uint64_t ta_var_marker(void) { return ta_tag_prefix(0) | 1; }
+
+static bool ta_script_environment(ta_tinyscript_invocation *state)
+{
+    uint32_t mode = (uint32_t)ta_pop(state);
+    ta_binary64 name = ta_pack_value(TA_STRING, ta_pop(state));
+    ta_map_pair entry = {0};
+    if (!ta_property_key(state, name, &entry.key) || !ta_global_object(state)) return false;
+    ta_record *global = ta_record_at(state, ta_pop(state));
+    ta_record *env = ta_record_at(state, state->script_environment);
+    bool declared = env && ta_record_own(env, &entry.key, &entry.value);
+    bool lexical = declared && entry.value != ta_var_marker();
+    if (mode <= TA_ENV_PRESENT) {
+        bool found = lexical || ta_record_lookup(global, &entry.key, &entry.value);
+        if (mode == TA_ENV_PRESENT) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, found));
+        if (!found && mode == TA_ENV_READ) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Identifier is not defined");
+        if (lexical && entry.value == ta_tag_prefix(0)) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Lexical binding is uninitialized");
+        if (!lexical && entry.value == ta_tag_prefix(0)) entry.value = ta_record_parent(global).bits;
+        return ta_push_slot(state, (ta_binary64){.bits = found ? entry.value : ta_tag_prefix(TA_VOID)});
+    }
+    if (mode > TA_ENV_CREATE_CONST) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (mode <= TA_ENV_CHECK_CONST) {
+        bool new_lexical = mode >= TA_ENV_CHECK_LET;
+        if (lexical || (new_lexical && (declared || ta_immutable_global(global, state, &entry.key))))
+            return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Conflicting global declaration");
+        if (mode == TA_ENV_CHECK_FUNCTION && ta_immutable_global(global, state, &entry.key))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare function on protected global");
+    } else if (!declared) {
+        entry.value = mode >= TA_ENV_CREATE_LET ? ta_tag_prefix(0) : ta_var_marker();
+        entry.key.immutable_binding = mode == TA_ENV_CREATE_CONST;
+        if (!env) {
+            if (!ta_new_record(state, NULL, &entry)) return false;
+            state->script_environment = (uint32_t)ta_pop(state);
+        } else if (!ta_record_put(env, &entry, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
 static bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_binary64 name = ta_pack_value(TA_STRING, ta_pop(state));
@@ -4014,6 +4055,23 @@ static bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsi
         return true;
     }
     ta_binary64 value = state->values[--state->value_count];
+    if (state->script_environment) {
+        ta_record *env = ta_record_at(state, state->script_environment);
+        ta_map_pair field = {0};
+        if (!ta_property_key(state, name, &field.key)) return false;
+        if (ta_record_own(env, &field.key, &field.value) && field.value != ta_var_marker()) {
+            if (intrinsic == TA_INTRINSIC_INITIALIZE_LEXICAL) {
+                if (field.value != ta_tag_prefix(0)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            } else {
+                if (field.value == ta_tag_prefix(0)) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Lexical binding is uninitialized");
+                if (ta_own_key(env, &field.key)->immutable_binding)
+                    return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to const");
+            }
+            field.value = value.bits;
+            return ta_record_put(env, &field, &state->managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+    }
+    if (intrinsic == TA_INTRINSIC_INITIALIZE_LEXICAL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_push_slot(state, ta_pack_value(TA_RECORD, handle)) || !ta_push_slot(state, name) ||
         !ta_push_slot(state, value) || !ta_property_access(state, TA_INTRINSIC_PROPERTY_WRITE)) return false;
     --state->value_count;
@@ -6448,7 +6506,9 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
                     ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
-                if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE || intrinsic == TA_INTRINSIC_GLOBAL_PUT)
+                if (intrinsic == TA_INTRINSIC_SCRIPT_ENVIRONMENT) return ta_script_environment(invocation);
+                if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE || intrinsic == TA_INTRINSIC_GLOBAL_PUT ||
+                    intrinsic == TA_INTRINSIC_INITIALIZE_LEXICAL)
                     return ta_global_binding(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_BUILTIN_FUNCTION) {
                     ta_string_view path;
@@ -6698,6 +6758,7 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
     if (state->array_prototype) ta_heap_root(&trace, ta_pack_value(TA_ARRAY, state->array_prototype));
     if (state->global_object) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->global_object));
+    if (state->script_environment) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->script_environment));
     for (unsigned i = 1; i < TA_ERROR_COUNT; ++i)
         if (state->error_prototypes[i]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->error_prototypes[i]));
     if (state->module->explicit_abi && state->module->mutable_globals) {

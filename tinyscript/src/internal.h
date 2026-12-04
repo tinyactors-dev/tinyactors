@@ -56,6 +56,12 @@ enum {
     TA_NAME_BIGINT, TA_NAME_STRING, TA_NAME_FUNCTION, TA_NAME_SYMBOL, TA_NAME_COUNT
 };
 
+/* Encoded operands of the script environment import. Each script checks all
+ * of its declarations before installing its first binding. */
+enum { TA_ENV_READ, TA_ENV_OPTIONAL, TA_ENV_PRESENT, TA_ENV_CHECK_VAR, TA_ENV_CHECK_FUNCTION,
+       TA_ENV_CHECK_LET, TA_ENV_CHECK_CONST, TA_ENV_CREATE_VAR, TA_ENV_CREATE_FUNCTION,
+       TA_ENV_CREATE_LET, TA_ENV_CREATE_CONST };
+
 enum { TA_ITER_DEFAULT, TA_ITER_KEYS, TA_ITER_VALUES, TA_ITER_ENTRIES, TA_ITER_OPTIONAL };
 
 unsigned ta_type_name(uint8_t kind);
