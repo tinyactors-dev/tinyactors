@@ -88,6 +88,24 @@ function uploadLabel({ name, index, count, bytes }) {
   return `uploading ${name} (${index}/${count}${size ? `, ${size}` : ""})`;
 }
 
+// Bytes as a person reads them beside a total: "120 of 387 KB", "1.2 of 3.4 MB".
+function partText(sent, total) {
+  if (total >= 1024 * 1024) return `${(sent / (1024 * 1024)).toFixed(1)} of ${(total / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.round(sent / 1024)} of ${Math.max(1, Math.round(total / 1024))} KB`;
+}
+
+/**
+ * The progress bar of an image on its way: { value, max, text }, text
+ * "1000041456.jpg (1/2) 120 of 387 KB"; null when its size is not known.
+ * `sent` is what the server holds of it (0 before the first piece).
+ */
+function uploadProgress({ name, index, count, sent, total, bytes }) {
+  const max = Number(total ?? bytes);
+  if (!Number.isFinite(max) || max <= 0) return null;
+  const value = Math.min(Math.max(Number(sent) || 0, 0), max);
+  return { value, max, text: `${name} (${index}/${count}) ${partText(value, max)}` };
+}
+
 // What the plugin does before the actor runs (publishNote's phases), in
 // the order it does them.
 const PHASES = {
@@ -97,6 +115,14 @@ const PHASES = {
   starting: "starting the publisher (the first time on this device takes a moment)",
   remembering: "writing down the publication, so it survives a restart"
 };
+
+/** The progress bar of the publication's image on its way, or null (charts/publication.scxml's `uploading` and `sending`). */
+function localProgress(local) {
+  const data = (local && local.data) || {};
+  if (!local || (local.event !== "sending" && local.event !== "uploading") || data.step !== "images" || !data.name || !Number.isInteger(data.index) || !data.count)
+    return null;
+  return uploadProgress({ name: data.name, index: data.index + 1, count: data.count, sent: data.sent, total: data.total, bytes: data.bytes });
+}
 
 /**
  * The actor's last progress notification (charts/publication.scxml's
@@ -108,7 +134,7 @@ function localLabel(local) {
   if (local.phase) return PHASES[local.phase] || PHASES.preparing;
   const data = local.data || {};
   const attempt = data.attempt > 1 ? ` (attempt ${data.attempt})` : "";
-  if (local.event === "sending") {
+  if (local.event === "sending" || local.event === "uploading") {
     if (data.step === "images" && data.name && Number.isInteger(data.index) && data.count)
       return `${uploadLabel({ name: data.name, index: data.index + 1, count: data.count, bytes: data.bytes })}${attempt}`;
     if (data.step === "images") return `uploading ${data.what}${attempt}`;
@@ -149,7 +175,8 @@ const settledByPublish = (row) => UNUPLOADED.test(row.message);
  *             (the note's own, prepare()'s, naming the note's lines) or
  *             { error }; null when it went through or none was made
  *   uploading the image a save as you type is sending: { name, index (from
- *             1), count, bytes }, or null
+ *             1), count, bytes, and once the server answered, sent and
+ *             total }, or null
  *   settling  whether images are on their way (a publication, a save as you
  *             type) or the post was not read again since: the server's
  *             "… is not uploaded" problems are then left out
@@ -175,7 +202,7 @@ function panelModel({ file, isNews, folder, signedIn, slug, site, server, local,
     model.server = { state, label, updated: post.updated || null };
   }
 
-  model.local = local ? { label: localLabel(local), retrying: local.event === "waiting" } : null;
+  model.local = local ? { label: localLabel(local), retrying: local.event === "waiting", progress: localProgress(local) } : null;
 
   // The last problems: the note's own, as you type; this note's last
   // publish from here; then what the server says of its draft and of its
@@ -196,6 +223,7 @@ function panelModel({ file, isNews, folder, signedIn, slug, site, server, local,
   model.problems = unique(rows);
   model.saveError = (draft && draft.error) || null;
   model.saving = uploading ? uploadLabel(uploading) : null;
+  model.savingProgress = uploading ? uploadProgress(uploading) : null;
   model.outcome = last ? { outcome: last.outcome, message: last.message || null, at: last.at || null } : null;
 
   const onSite = !!post && (post.publishedRevision !== null && post.publishedRevision !== undefined);
@@ -220,4 +248,4 @@ function failureNotice(count, message) {
   return `Not published: ${count} problem${count === 1 ? "" : "s"}, see the news panel.`;
 }
 
-module.exports = { panelModel, problemRows, noteLine, localLabel, uploadLabel, sizeText, failureNotice, SERVER, PHASES };
+module.exports = { panelModel, problemRows, noteLine, localLabel, localProgress, uploadLabel, uploadProgress, sizeText, failureNotice, SERVER, PHASES };

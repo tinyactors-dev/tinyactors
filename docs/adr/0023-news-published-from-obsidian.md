@@ -153,8 +153,8 @@ Following [docs/roles.md](../roles.md):
    until they reach the declared size, then checked and saved as a whole
    `PUT`; a piece that does not start where the held bytes end, or
    differs from them, is 409 with `received`; a piece sent again after
-   its answer was lost changes nothing; `GET <uploadURL>` answers
-   `received`. The server holds the bytes by the image (the post, name,
+   its answer was lost changes nothing; opening the slot again answers
+   `received` too, which is how a client resumes. The server holds the bytes by the image (the post, name,
    type, size, hash and signer, so a new slot resumes them), in memory,
    until the last slot that sent them expires. The plugin sends 64 KiB
    pieces; each answered piece restarts its minute.)

@@ -976,10 +976,17 @@ class NewsPanelView extends obsidian.ItemView {
       const missing = imagesToSend(prepared.images, this.server && this.server.post);
       for (const [i, image] of missing.entries()) {
         if (this.saveBlocked(file)) return;
-        this.uploading = { name: image.name, index: i + 1, count: missing.length, bytes: image.size };
+        const uploading = (this.uploading = { name: image.name, index: i + 1, count: missing.length, bytes: image.size });
         this.draw();
         try {
-          await api.image(prepared.slug, image, await plugin.readImage(image));
+          await api.image(prepared.slug, image, await plugin.readImage(image), {
+            // each piece the server took moves the bar
+            onProgress: (sent, total) => {
+              if (this.uploading !== uploading) return;
+              Object.assign(uploading, { sent, total });
+              this.draw();
+            }
+          });
         } catch (error) {
           throw new NewsError(`could not upload ${image.name}: ${error.message}`);
         }
@@ -1095,11 +1102,24 @@ class NewsPanelView extends obsidian.ItemView {
       line.createSpan({ cls, text });
     };
     row("Server:", model.server.label, `tinyactors-news-panel__server is-${model.server.state || "unknown"}${model.server.error ? " is-error" : ""}`);
-    if (model.local) row("Here:", model.local.label, model.local.retrying ? "tinyactors-news-panel__retrying" : "");
-    else if (model.outcome && model.outcome.outcome === "cancelled") row("Here:", "stopped; the post on the site is as it was", "");
+    // An image on its way: a bar under its step, moved by each piece the server took.
+    const bar = (progress) => {
+      if (!progress) return;
+      const box = states.createDiv({ cls: "tinyactors-news-panel__upload" });
+      box.createEl("progress", { cls: "tinyactors-news-panel__bar",
+        attr: { max: String(progress.max), value: String(progress.value), "aria-label": progress.text,
+                "aria-valuemin": "0", "aria-valuemax": String(progress.max), "aria-valuenow": String(progress.value) } });
+      box.createDiv({ cls: "tinyactors-news-muted tinyactors-news-panel__upload-text", text: progress.text });
+    };
+    if (model.local) {
+      row("Here:", model.local.label, model.local.retrying ? "tinyactors-news-panel__retrying" : "");
+      bar(model.local.progress);
+    } else if (model.outcome && model.outcome.outcome === "cancelled") row("Here:", "stopped; the post on the site is as it was", "");
 
-    if (model.saving) row("Draft:", model.saving, "");
-    else if (model.saveError) row("Draft:", `not saved: ${model.saveError}`, "tinyactors-news-panel__server is-error");
+    if (model.saving) {
+      row("Draft:", model.saving, "");
+      bar(model.savingProgress);
+    } else if (model.saveError) row("Draft:", `not saved: ${model.saveError}`, "tinyactors-news-panel__server is-error");
 
     if (model.link) {
       const link = states.createDiv({ cls: "tinyactors-news-panel__state" });

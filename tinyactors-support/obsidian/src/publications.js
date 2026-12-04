@@ -13,7 +13,7 @@
 // network and a SimulatedClock.
 
 const { tinyactors, deferred, find, compile } = require("./actors.js");
-const { IMAGE_MAX } = require("./core.js");
+const { uploadImage } = require("./core.js");
 const { init, Host } = tinyactors;
 
 const CHART = "publication";
@@ -29,9 +29,7 @@ const nameOf = (slug) => `${CHART}.${slug}`;
  *               flight are written down, so a publish survives a restart
  *   onProgress  (key, event, data) for the user
  *   clock       a SimulatedClock, in tests
- *   timeouts    { request, giveUp, watchFirst, watchMost } in ms, and uploadRate
- *               in bytes a second (an image's request may take as long as
- *               its bytes take at that rate, over `request`), over the chart's
+ *   timeouts    { request, giveUp, watchFirst, watchMost } in ms, over the chart's
  */
 async function startPublications({ wasm, chart, api, outbox, onProgress = () => {}, clock, timeouts = {}, hostOptions = {} }) {
   await init(wasm);
@@ -43,11 +41,12 @@ async function startPublications({ wasm, chart, api, outbox, onProgress = () => 
     system: "news",
     ...(clock ? { clock } : {}),
     ioProcessors: {
-      http: deferred(() => host, async ({ event, data, session }) => {
+      http: deferred(() => host, async (request) => {
+        const { session } = request;
         const job = jobs.get(String(session));
         if (!job) throw new Error("no such publication");
-        const response = await perform(job, event, data || {});
-        return ["response", { status: response.status, body: response.body }];
+        const response = await perform(job, request);
+        return response && ["response", { status: response.status, body: response.body }];
       }),
       // Never answered, and never failed: a progress send the handler
       // threw on would come back to the actor as error.communication.
@@ -66,15 +65,29 @@ async function startPublications({ wasm, chart, api, outbox, onProgress = () => 
   });
   compiled.close();
 
-  // One request, as the chart asked for it.
-  async function perform(job, event, { index, revision }) {
+  // One request, as the chart asked for it. An image is many: its pieces
+  // (core's uploadImage), each answered piece told to the actor as
+  // `image.progress` {sent, total} under the request's sendid, which
+  // restarts its timeout. A newer attempt at an image (after a timeout)
+  // takes over: the older one sends nothing more and answers nothing.
+  async function perform(job, { event, data, sendid, actor }) {
+    const { index, revision } = data || {};
     const client = api();
     const path = client.news(job.slug);
     if (event === "put.image") {
       const image = job.prepared.images[index];
-      return client.send("PUT", `${path}/images/${encodeURIComponent(image.name)}`, {
-        body: await job.readBinary(image),
-        contentType: image.contentType
+      job.attempt = sendid;
+      const current = () => job.attempt === sendid;
+      return uploadImage(client, job.slug, image, await job.readBinary(image), {
+        current,
+        onProgress: (sent, total) => {
+          if (!current()) return;
+          try {
+            actor.send("image.progress", { sent, total }, { sendid });
+          } catch (_) {
+            // The actor ended in the meantime.
+          }
+        }
       });
     }
     if (event === "put.draft")
@@ -113,10 +126,8 @@ async function startPublications({ wasm, chart, api, outbox, onProgress = () => 
         // Written down before anything is sent: a publication the app
         // forgets is one it cannot finish after a restart.
         await outbox.remember({ key, path, slug, since: Date.now() });
-        // An image whose size is not known is given the time of the largest the site takes.
-        const sizes = prepared.images.map((image) => (Number.isFinite(image.size) && image.size >= 0 ? image.size : IMAGE_MAX));
-        const params = { slug, images: prepared.images.map((image) => image.name), sizes };
-        for (const [option, param] of [["request", "requestTimeout"], ["giveUp", "giveUpAfter"], ["watchFirst", "watchFirst"], ["watchMost", "watchMost"], ["uploadRate", "uploadRate"]])
+        const params = { slug, images: prepared.images.map((image) => image.name) };
+        for (const [option, param] of [["request", "requestTimeout"], ["giveUp", "giveUpAfter"], ["watchFirst", "watchFirst"], ["watchMost", "watchMost"]])
           if (timeouts[option]) params[param] = timeouts[option];
         const actor = host.spawn(CHART, { name, params });
         jobs.set(String(actor.id), { key, slug, prepared, readBinary });

@@ -86,11 +86,13 @@ open in the editor and shows, for a news note:
   sign-in, reading the note, starting the publisher (slow the first time
   on a phone: it loads the WebAssembly module and compiles the chart),
   writing the publication down, uploading each image ("uploading
-  1000041456.jpg (1/2, 3.4 MB)"), saving the draft, asking to publish,
-  trying again after a failure, watching the build. An image's label
-  changes when it starts, not as its bytes go: Obsidian's HTTP request
-  reports no bytes sent. While the server builds, the panel reads the
-  post's state every 8 seconds until it settles;
+  1000041456.jpg (1/2, 3.4 MB)", with a progress bar under it,
+  "1000041456.jpg (1/2) 120 of 387 KB"), saving the draft, asking to
+  publish, trying again after a failure, watching the build. An image goes
+  in 64 KiB pieces, each its own request, and the bar moves as the server
+  takes each: Obsidian's HTTP request reports no bytes sent within one.
+  While the server builds, the panel reads the post's state every 8
+  seconds until it settles;
 - the last problems, each a row: tapping "line N: …" opens the note with
   the cursor on that line. The server counts lines in the Markdown it was
   sent; the panel turns them into the note's lines;
@@ -100,7 +102,8 @@ open in the editor and shows, for a news note:
   is saved to the server as you type (saved, never published) 1.5 s after
   the last change: first the images the server does not hold with that
   name and size (its body's, the share image and the mood image), one at
-  a time, each shown as it goes, then the Markdown; the answer's problems
+  a time, each shown with its progress bar as it goes, in pieces as a
+  publication sends them, then the Markdown; the answer's problems
   and preview are shown. One save runs at a time, and a change during it
   saves once more after it; none while the note is being published or the
   server builds it. While a publication of the note is on its way, the
@@ -140,8 +143,11 @@ model from the server's post and the publication actor's progress, and
 Then a **publication actor** (`charts/publication.scxml`) takes it over. It
 is named `publication.<slug>`:
 
-1. `PUT /api/news/<slug>/images/<name>` for each image (the same bytes
-   again change nothing);
+1. each image in pieces: `POST /api/news/<slug>/images/<name>` `{type,
+   size, sha256}` opens its signed slot and answers the bytes the server
+   holds of it already, then `PUT <slot>&offset=N` sends 64 KiB from
+   there, piece after piece, until the server has them all (the same
+   bytes again change nothing);
 2. `PUT /api/news/<slug>` with the Markdown. The server answers the draft's
    revision and its problems. A draft with problems is not published;
 3. `POST /api/news/<slug>/publish {revision}`. The server answers 202 and
@@ -150,8 +156,12 @@ is named `publication.<slug>`:
    30 s) until the post's state is `published` at that revision, or
    `failed` with the build's problems.
 
-A request that gets no answer, times out, or gets 408, 425, 429 or 5xx is
-sent again after 2 s, 4 s, 8 s and so on, at most five minutes apart. It is
+A request may take a minute; an image a minute from its last piece the
+server took, so a slow uplink that keeps moving is never cut off. A request
+that gets no answer, times out, or gets 408, 425, 429 or 5xx is sent again
+after 2 s, 4 s, 8 s and so on, at most five minutes apart; an image's next
+attempt resumes from the bytes the server holds, and the backoff starts
+again from 2 s after any piece that went through. It is
 sent at once when the device comes back online. The actor gives up after a
 day. Any other 4xx is a refusal and ends the publication with the server's
 reason. If Obsidian closes during a publication, the note is published

@@ -255,3 +255,33 @@ test("a reload of the plugin during a sign-in: the tokens the old instance got s
   await fresh.found();               // found again (its own sign-in, say): nothing changes
   fresh.close();
 });
+
+test("an image goes to the server in 64 KiB pieces, each reported; one whose answer is lost resumes from the server's length", async () => {
+  const { PIECE_BYTES } = require("../src/core.js");
+  // bob, a maintainer, signed in as the stack's own client does (its tokens are for the stack's address)
+  const { BASE } = await import(new URL("test/stack.mjs", support));
+  s.gateway.base = BASE;
+  const token = await s.signIn("code-bob").then((tokens) => tokens.access_token).finally(() => (s.gateway.base = base));
+  const bytes = new Uint8Array(200 * 1024).map((_, i) => (i * 31) & 255);
+  bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+  const image = { name: "carts-in-pieces.jpg", contentType: "image/jpeg" };
+  const sent = [];
+  const log = [];
+  // the network: the third request (the second piece) reaches the server, its answer does not
+  let n = 0;
+  const lossy = async (options) => {
+    const answer = await request(options);
+    log.push(`${options.method} ${new URL(options.url).searchParams.get("offset") ?? ""}`);
+    if (++n === 3) throw new Error("ECONNRESET");
+    return answer;
+  };
+  const api = client({ server: base, request: lossy, token: () => token });
+  await assert.rejects(api.image("pieces", image, bytes.buffer, { onProgress: (done, total) => sent.push([done, total]) }), /could not reach/);
+  assert.deepEqual(log, ["POST ", "PUT 0", `PUT ${PIECE_BYTES}`]);
+  // the next attempt: the slot says what the server holds, and the rest goes from there
+  const saved = await api.image("pieces", image, bytes.buffer, { onProgress: (done, total) => sent.push([done, total]) });
+  assert.equal(saved.answer, "image.saved");
+  assert.ok(saved.images.some((held) => held.name === image.name && held.size === bytes.length));
+  assert.deepEqual(log.slice(3), ["POST ", `PUT ${2 * PIECE_BYTES}`, `PUT ${3 * PIECE_BYTES}`], "no byte sent twice");
+  assert.deepEqual(sent, [[0, bytes.length], [PIECE_BYTES, bytes.length], [2 * PIECE_BYTES, bytes.length], [3 * PIECE_BYTES, bytes.length], [bytes.length, bytes.length]]);
+});

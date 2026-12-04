@@ -33,6 +33,9 @@
 .tinyactors-news-panel__server.is-failed,
 .tinyactors-news-panel__server.is-error { color: var(--text-error); }
 .tinyactors-news-panel__link { overflow-wrap: anywhere; }
+.tinyactors-news-panel__upload { display: grid; gap: var(--size-2-1); }
+.tinyactors-news-panel__bar { width: 100%; height: var(--size-4-2); accent-color: var(--interactive-accent); }
+.tinyactors-news-panel__upload-text { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tinyactors-news-panel__actions { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
 .tinyactors-news-panel__heading { margin: 0; color: var(--text-muted); font-size: var(--font-ui-small); }
 .tinyactors-news-panel__heading-row { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); }

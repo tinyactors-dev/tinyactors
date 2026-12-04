@@ -10,7 +10,13 @@
   images' bytes and the network are the plugin's, behind two I/O processors
   (src/publications.js):
 
-    http       put.image {index}   PUT /api/news/:slug/images/:name
+    http       put.image {index}   the image's bytes in pieces: POST
+                                   /api/news/:slug/images/:name for its slot
+                                   (and the bytes the server holds), then
+                                   a PUT per piece from there; each piece
+                                   the server took comes back as
+                                   `image.progress` {sent, total} under the
+                                   request's sendid
                put.draft           PUT /api/news/:slug (the Markdown)
                post.publish {revision}   POST /api/news/:slug/publish
                get.state           GET /api/news/:slug
@@ -22,7 +28,9 @@
 
   The steps, each a request that is safe to send again:
 
-    images     one PUT per image, idempotent by hash
+    images     one image at a time, in pieces, idempotent by hash; an
+               attempt after a timeout or a failure resumes from the
+               bytes the server holds
     draft      the Markdown; the server answers its revision and its
                problems. A draft with problems is not published.
     publish    publish that revision: 202, and the server builds and
@@ -30,8 +38,12 @@
     watching   the post's state, read now and then until the website build
                says `published` (that revision) or `failed` (its problems)
 
+  Each request may take a minute (requestTimeout); for an image, a minute
+  from its last piece that went through, so a slow uplink that keeps
+  moving is never cut off and one that stalls is noticed in a minute.
   Between attempts the actor waits: 2 s, 4 s, 8 s, ... up to five minutes,
-  cut short by `online`. A day after it started it gives up. Only an
+  cut short by `online` or by a piece of the last attempt going through
+  after all. Only attempts without progress count. A day after it started it gives up. Only an
   answer to the request in flight counts: an answer to an earlier attempt,
   arriving late, is recognised by its sendid and dropped, unless it says
   that attempt worked, which is as good.
@@ -46,12 +58,8 @@
     <!-- given at spawn -->
     <data id="slug" expr="''"/>
     <data id="images" expr="[]"/>
-    <!-- each image's size in bytes, by index; an image's request may take
-         as long as its bytes take at uploadRate (bytes a second), over
-         requestTimeout -->
-    <data id="sizes" expr="[]"/>
+    <!-- how long a request may take; an image's, from its last piece -->
     <data id="requestTimeout" expr="60 * 1000"/>
-    <data id="uploadRate" expr="2048"/>
     <data id="giveUpAfter" expr="24 * 60 * 60 * 1000"/>
     <data id="watchFirst" expr="5 * 1000"/>
     <data id="watchMost" expr="30 * 1000"/>
@@ -84,15 +92,6 @@
     // takes minutes, so soon at first, then every half minute.
     function watchDelay(watches) {
       return Math.min(watchFirst * Math.pow(1.5, watches), watchMost);
-    }
-    // How long the request in flight may take before it is sent again: a
-    // minute, and for an image the time its bytes take at uploadRate too
-    // (2 KB/s, a phone's uplink on a plane's Wi-Fi: 387 KB about four
-    // minutes, 5 MB about 43). A shorter wait abandons every attempt at a
-    // large image on a slow uplink, and the next competes with the last.
-    function timeoutFor(step) {
-      var bytes = step === 'images' ? Number(sizes[index]) || 0 : 0;
-      return requestTimeout + Math.ceil(bytes * 1000 / uploadRate);
     }
     // Which request the current step sends, for the http processor.
     function requestFor(step) {
@@ -154,15 +153,15 @@
       <transition target="sending"/>
     </state>
 
-    <!-- One request in flight, with a timeout (timeoutFor: longer for a
-         large image). -->
+    <!-- One request in flight, with a timeout: a minute, restarted by
+         each piece of an image that went through. -->
     <state id="sending">
       <onentry>
         <send type="http" eventexpr="requestFor(step)" idlocation="request">
           <param name="index" expr="index"/>
           <param name="revision" expr="revision"/>
         </send>
-        <send event="request.timeout" id="request-timeout" delayexpr="timeoutFor(step) + 'ms'"/>
+        <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
         <send type="progress" event="sending">
           <param name="step" expr="step"/>
           <param name="index" expr="index"/>
@@ -209,8 +208,23 @@
         <assign location="attempts" expr="0"/>
       </transition>
 
+      <!-- A piece of the image went through: the upload moves, so its
+           minute starts again and its attempts count from none. -->
+      <transition event="image.progress" cond="_event.sendid === request">
+        <cancel sendid="request-timeout"/>
+        <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+        <assign location="attempts" expr="0"/>
+        <send type="progress" event="uploading">
+          <param name="step" expr="step"/>
+          <param name="index" expr="index"/>
+          <param name="what" expr="describe(step)"/>
+          <param name="sent" expr="_event.data.sent"/>
+          <param name="total" expr="_event.data.total"/>
+        </send>
+      </transition>
+
       <!-- An image went through: the next, or the draft. -->
-      <transition event="response" cond="step === 'images' &amp;&amp; succeeded(_event.data.status)" target="sending">
+      <transition event="response" cond="step === 'images' &amp;&amp; _event.sendid === request &amp;&amp; succeeded(_event.data.status)" target="sending">
         <assign location="index" expr="index + 1"/>
         <assign location="step" expr="index &lt; images.length ? 'images' : 'draft'"/>
         <assign location="attempts" expr="0"/>
@@ -249,8 +263,17 @@
       <transition event="retry" target="sending"/>
       <transition event="online" target="sending"/>
       <!-- The request that timed out was answered after all, and it worked:
-           no point waiting out the backoff. -->
+           no point waiting out the backoff; an image that did is done. -->
+      <transition event="response" cond="step === 'images' &amp;&amp; _event.sendid === request &amp;&amp; succeeded(_event.data.status)" target="sending">
+        <assign location="index" expr="index + 1"/>
+        <assign location="step" expr="index &lt; images.length ? 'images' : 'draft'"/>
+        <assign location="attempts" expr="0"/>
+      </transition>
       <transition event="response" cond="_event.sendid === request &amp;&amp; succeeded(_event.data.status)" target="sending"/>
+      <!-- A piece of the image that timed out went through after all: the
+           link moves again, so try now, from the bytes the server holds.
+           (Its last piece is followed by its answer, above.) -->
+      <transition event="image.progress" cond="_event.sendid === request &amp;&amp; _event.data.sent &lt; _event.data.total" target="sending"/>
     </state>
 
     <!-- The website builds: read the post's state again after a while. -->

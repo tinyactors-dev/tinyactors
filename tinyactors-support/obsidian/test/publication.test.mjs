@@ -15,16 +15,36 @@ const chart = readFileSync(new URL("../charts/publication.scxml", import.meta.ur
 // The news API as the server keeps it, with a network in front that the
 // test breaks on purpose: `script` is a list of what happens to each
 // request in turn ("ok", "drop" (no answer ever), "lose" (the server acted,
-// the answer is lost), a status number, or "late" (answered after
-// `lateBy` ms)).
+// the answer is lost), a status number, "late" (answered when the test
+// releases it), or {after: ms} (answered that long after it was sent, on
+// the test's clock: releaseDue)). An image is a slot (POST, answering the
+// bytes the server holds) and its pieces (PUT ...&offset=N), as the server
+// takes them (lib/gateway.mjs).
 function standIn({ script = [], builds = 2, buildFails = false } = {}) {
-  const server = { images: new Map(), draft: null, revision: null, state: "draft", published: null, polls: 0, log: [] };
+  const server = { images: new Map(), pieces: new Map(), sizes: {}, draft: null, revision: null, state: "draft", published: null, polls: 0, log: [] };
   const pending = [];
+  const slow = []; // [due, answer]
+  let clock = null;
   const answer = (method, path, options) => {
-    server.log.push(`${method} ${path}`);
-    if (method === "PUT" && path.includes("/images/")) {
-      server.images.set(decodeURIComponent(path.split("/").pop()), options.body);
-      return { status: 200, body: { name: path.split("/").pop() } };
+    const [where, search] = path.split("?");
+    const query = new URLSearchParams(search || "");
+    const name = decodeURIComponent(where.split("/").pop());
+    server.log.push(`${method} ${where}${query.has("offset") ? `@${query.get("offset")}` : ""}`);
+    if (method === "POST" && where.includes("/images/")) {
+      server.sizes[name] = JSON.parse(options.body).size;
+      return { status: 200, body: { answer: "upload.opened", uploadURL: `https://support.test${where}?signature=s`, received: server.pieces.get(name)?.length ?? 0 } };
+    }
+    if (method === "PUT" && where.includes("/images/")) {
+      const held = server.pieces.get(name) ?? new Uint8Array(0);
+      const offset = Number(query.get("offset"));
+      const piece = new Uint8Array(options.body);
+      if (offset > held.length) return { status: 409, body: { received: held.length } };
+      const end = offset + piece.length;
+      const bytes = end > held.length ? new Uint8Array([...held.subarray(0, offset), ...piece]) : held;
+      server.pieces.set(name, bytes);
+      if (end < server.sizes[name]) return { status: 200, body: { answer: "upload.received", received: bytes.length } };
+      server.images.set(name, bytes);
+      return { status: 200, body: { answer: "image.saved", name } };
     }
     if (method === "PUT") {
       server.draft = options.body;
@@ -61,14 +81,22 @@ function standIn({ script = [], builds = 2, buildFails = false } = {}) {
       if (typeof fate === "number") return { status: fate, body: { message: `HTTP ${fate} from a proxy` } };
       if (fate === "late") return new Promise((resolve) => pending.push(() => resolve(answer(method, path, options))));
       if (fate === "late-502") return new Promise((resolve) => pending.push(() => resolve({ status: 502, body: { message: "HTTP 502 from a proxy" } })));
+      if (fate.after) return new Promise((resolve) => slow.push([clock.now + fate.after, () => resolve(answer(method, path, options))]));
       return answer(method, path, options);
     }
   });
-  return { server, api, releaseLate: () => pending.splice(0).forEach((f) => f()) };
+  return {
+    server, api,
+    releaseLate: () => pending.splice(0).forEach((f) => f()),
+    // the test's clock, for the answers that take a while: releaseDue answers those due
+    set clock(c) { clock = c; },
+    releaseDue: () => { for (const entry of slow.filter(([due]) => due <= clock.now)) { slow.splice(slow.indexOf(entry), 1); entry[1](); } }
+  };
 }
 
 async function start(network, timeouts = {}, { onProgress } = {}) {
   const clock = new tinyactors.SimulatedClock();
+  network.clock = clock;
   const outbox = new Map();
   const progress = [];
   const publications = await startPublications({
@@ -86,17 +114,24 @@ const prepared = (markdown = "---\ntitle: x\n---\n\nHello\n", sizes = [3565158, 
   markdown,
   images: [{ name: "a.png", contentType: "image/png", size: sizes[0] }, { name: "b.webp", contentType: "image/webp", size: sizes[1] }]
 });
-// Images small enough that their requests time out as any other does.
+// Images of one piece each.
 const small = () => prepared(undefined, [1024, 1024]);
-const readBinary = async (image) => new TextEncoder().encode(`bytes of ${image.name}`);
+// An image's bytes: a few, whatever its size says (the size is the label's),
+// or with `sized`, as many as it says. The test drives its clock as fast as
+// the host and the promises run, faster than a hash of megabytes.
+const bytesOf = (image, size) => new Uint8Array(size).map((_, i) => (i * 7 + image.name.length) & 255);
+const readBinary = async (image) => bytesOf(image, 16);
+const sized = async (image) => bytesOf(image, image.size);
 
-// Moves the clock a second at a time, letting the host and the promises run, until `done` settles.
+// Moves the clock a second at a time, letting the host, the promises and
+// the hashing of the images' bytes (off the main thread: a timer, not an
+// immediate, waits for it) run, until `done` settles.
 async function run(clock, host, promise, { limit = 3 * 24 * 3600 } = {}) {
   let settled = false, value, error;
   promise.then((v) => { settled = true; value = v; }, (e) => { settled = true; error = e; });
   for (let i = 0; i < limit && !settled; i++) {
     await host.idle();
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     if (settled) break;
     clock.increment(1000);
   }
@@ -105,6 +140,21 @@ async function run(clock, host, promise, { limit = 3 * 24 * 3600 } = {}) {
   return value;
 }
 
+// Lets the host, the promises and the hashing of the images' bytes (off
+// the main thread) run, with the clock where it is.
+async function settle(host) {
+  for (let k = 0; k < 10; k++) { await host.idle(); await new Promise((r) => setTimeout(r, 1)); }
+}
+
+// Moves the clock a second at a time, answering what is due on the way.
+async function tick(net, clock, host, seconds) {
+  for (let i = 0; i < seconds; i++) {
+    await new Promise((r) => setTimeout(r, 1)); // the hash of the image's bytes, off the main thread
+    clock.increment(1000);
+    net.releaseDue();
+    for (let k = 0; k < 4; k++) { await host.idle(); await new Promise((r) => setImmediate(r)); }
+  }
+}
 test("images, then the draft, then the publish, then the build: published", async () => {
   const net = standIn();
   const { clock, outbox, progress, publications } = await start(net);
@@ -115,7 +165,9 @@ test("images, then the draft, then the publish, then the build: published", asyn
   assert.equal(done.outcome, "published");
   assert.equal(done.revision, net.server.revision);
   assert.deepEqual([...net.server.images.keys()], ["a.png", "b.webp"]);
-  assert.deepEqual(net.server.log.slice(0, 4), ["PUT /api/news/x/images/a.png", "PUT /api/news/x/images/b.webp", "PUT /api/news/x", "POST /api/news/x/publish"]);
+  assert.deepEqual(net.server.log.slice(0, 6), ["POST /api/news/x/images/a.png", "PUT /api/news/x/images/a.png@0",
+    "POST /api/news/x/images/b.webp", "PUT /api/news/x/images/b.webp@0", "PUT /api/news/x", "POST /api/news/x/publish"],
+    "each image's slot, then its bytes");
   assert.ok(progress.some(([event]) => event === "building"), "the build is reported while it runs");
   assert.equal(outbox.size, 0, "forgotten once it ended");
   publications.close();
@@ -132,14 +184,22 @@ test("no answer, a lost answer, a 502 and a dropped connection: waited out, sent
 });
 
 test("an answer that comes after its timeout and says yes moves on at once", async () => {
-  const net = standIn({ script: ["late"] });
-  const { clock, publications } = await start(net, { request: 5000 });
+  // a.png's slot answers; its one piece times out, and its answer comes during the backoff.
+  const net = standIn({ script: ["ok", "late"] });
+  const { clock, progress, publications } = await start(net, { request: 5000 });
   const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: small(), readBinary });
-  for (let i = 0; i < 8; i++) { await publications.host.idle(); clock.increment(1000); }
+  await settle(publications.host);
+  await tick(net, clock, publications.host, 6);
+  assert.equal(progress.filter(([event]) => event === "waiting").length, 1, "the piece timed out");
   net.releaseLate();
+  await settle(publications.host);
+  assert.ok(progress.some(([event, data]) => event === "sending" && data.step === "images" && data.index === 1),
+    "on to the next image without waiting out the backoff");
+  assert.equal(clock.now, 6000);
   const done = await run(clock, publications.host, outcome);
   assert.equal(done.outcome, "published");
   assert.equal(net.server.images.size, 2);
+  assert.equal(net.server.log.filter((line) => line === "POST /api/news/x/images/a.png").length, 1, "a.png was not sent again");
   publications.close();
 });
 
@@ -160,7 +220,7 @@ test("a draft the server finds problems in is not published, and says them by li
     publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared("---\ntitle: x\n---\n\nBAD\n"), readBinary }));
   assert.equal(done.outcome, "failed");
   assert.deepEqual(done.problems, ["line 7: a heading of more than 8 words"]);
-  assert.ok(!net.server.log.some((line) => line.startsWith("POST")), "never published");
+  assert.ok(!net.server.log.includes("POST /api/news/x/publish"), "never published");
   publications.close();
 });
 
@@ -200,8 +260,7 @@ test("a server that never answers: given up after a day; online cuts a wait shor
   await second.publications.host.idle();
   const before = net2.server.log.length;
   second.publications.online();
-  await second.publications.host.idle();
-  await new Promise((r) => setImmediate(r));
+  await settle(second.publications.host);
   assert.ok(net2.server.log.length > before, "online sent the request again without waiting");
   second.publications.cancel("y");
   assert.equal((await run(second.clock, second.publications.host, outcome)).outcome, "cancelled");
@@ -251,58 +310,70 @@ test("a late failure for an earlier attempt is dropped: only the request in flig
   publications.close();
 });
 
-test("an image's request may take as long as its bytes take at 2 KB/s, over the minute; other requests a minute", async () => {
-  // 387 KB on a plane's uplink: 60 s + 396,288 B / 2,048 B/s = 253.5 s.
-  const net = standIn({ script: ["late", "drop", "ok", "drop"] });
+const uploading = (progress, index) => progress.filter(([event, data]) => event === "uploading" && data.index === index).map(([, data]) => data);
+
+test("each piece that goes through restarts the minute: 387 KB at 50 s a piece is never cut off", async () => {
+  const net = standIn({ script: ["ok", ...Array(7).fill({ after: 50_000 })] });
   const { clock, progress, publications } = await start(net);
-  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(undefined, [387 * 1024, 1024]), readBinary });
-  const sending = () => progress.filter(([event]) => event === "sending");
-  const waiting = () => progress.filter(([event]) => event === "waiting");
-  const tick = async (seconds) => {
-    for (let i = 0; i < seconds; i++) { await publications.host.idle(); await new Promise((r) => setImmediate(r)); clock.increment(1000); }
-    await publications.host.idle();
-    await new Promise((r) => setImmediate(r));
-  };
-  await tick(253);
-  assert.equal(waiting().length, 0, "still uploading after 253 s: not abandoned at a minute");
-  await tick(1);
-  assert.equal(waiting().length, 1, "given up at 253.5 s, and sent again after the backoff");
-  await tick(3);
-  assert.equal(sending().length, 2, "the second attempt is in flight");
-  assert.equal(sending()[1][1].index, 0);
-
-  // The first attempt's answer comes after all, and it worked: on to the next image.
-  net.releaseLate();
-  await tick(0);
-  assert.equal(sending().length, 3);
-  assert.equal(sending()[2][1].index, 1, "a late success of an earlier attempt moves on");
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(undefined, [387 * 1024, 1024]), readBinary: sized });
+  await settle(publications.host);
+  await tick(net, clock, publications.host, 7 * 50 + 5);
+  assert.equal(progress.filter(([event]) => event === "waiting").length, 0, "six minutes for one image, and no timeout");
   assert.ok(net.server.images.has("a.png"));
-
-  // b.webp (1 KB) went through; the draft's request gets a minute, no more.
-  await tick(0);
-  const draft = sending().findIndex(([, data]) => data.step === "draft");
-  assert.ok(draft > 0, "the draft is in flight");
-  await tick(59);
-  assert.equal(waiting().length, 1, "the draft's request waits its minute");
-  await tick(1);
-  assert.equal(waiting().length, 2, "and no more");
-  publications.cancel("x");
-  assert.equal((await run(clock, publications.host, outcome)).outcome, "cancelled");
+  assert.deepEqual(uploading(progress, 0).map((data) => data.sent), [0, 1, 2, 3, 4, 5, 6].map((k) => k * 65536).concat([387 * 1024]),
+    "the slot's answer and each piece's reported, with the bytes the server holds");
+  assert.ok(uploading(progress, 0).every((data) => data.total === 387 * 1024 && data.name === "a.png" && data.count === 2));
+  assert.equal((await run(clock, publications.host, outcome)).outcome, "published");
   publications.close();
 });
 
-test("an image of a size nobody knows is given the time of the largest the site takes", async () => {
-  const net = standIn({ script: ["drop"] });
-  const { clock, progress, publications } = await start(net, { request: 1000 });
-  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(undefined, [null, 1024]), readBinary });
-  // 1 s + 5 MB / 2 KB/s = 2561 s.
-  for (let i = 0; i < 2560; i++) { await publications.host.idle(); clock.increment(1000); }
-  await publications.host.idle();
-  assert.equal(progress.filter(([event]) => event === "waiting").length, 0, "not given up before 2561 s");
-  clock.increment(1000);
-  await publications.host.idle();
+test("a stall times out a minute after the last piece; the next attempt resumes from the bytes the server holds", async () => {
+  // The slot, two pieces, then a third the server takes but whose answer is lost.
+  const net = standIn({ script: ["ok", "ok", "ok", "lose"] });
+  const { clock, progress, publications } = await start(net);
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(undefined, [387 * 1024, 1024]), readBinary: sized });
+  await settle(publications.host);
+  await tick(net, clock, publications.host, 59);
+  const waiting = () => progress.filter(([event]) => event === "waiting");
+  assert.equal(waiting().length, 0, "still waiting for the piece at 59 s");
+  await tick(net, clock, publications.host, 1);
+  assert.equal(waiting().length, 1, "given up a minute after the last piece went through");
+  assert.equal(waiting()[0][1].seconds, 2, "the first attempt without progress");
+  await tick(net, clock, publications.host, 2);
+  await settle(publications.host);
+  const images = net.server.log.filter((line) => line.includes("/images/a.png"));
+  assert.deepEqual(images.slice(0, 6), ["POST /api/news/x/images/a.png", "PUT /api/news/x/images/a.png@0", "PUT /api/news/x/images/a.png@65536",
+    "PUT /api/news/x/images/a.png@131072", "POST /api/news/x/images/a.png", "PUT /api/news/x/images/a.png@196608"],
+    "the slot again, which says what the server holds, and on from there: no byte sent twice");
+  assert.equal((await run(clock, publications.host, outcome)).outcome, "published");
+  assert.deepEqual(net.server.images.get("a.png"), await sized({ name: "a.png", size: 387 * 1024 }), "the image whole, from its pieces");
+  publications.close();
+});
+
+test("attempts count only failures without progress: a piece that goes through starts the backoff again", async () => {
+  // The slot, a piece, a 502; three times.
+  const net = standIn({ script: ["ok", "ok", 502, "ok", "ok", 502, "ok", "ok", 502] });
+  const { clock, progress, publications } = await start(net);
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(undefined, [387 * 1024, 1024]), readBinary: sized });
+  await settle(publications.host);
+  await tick(net, clock, publications.host, 20);
+  assert.deepEqual(progress.filter(([event]) => event === "waiting").map(([, data]) => data.seconds), [2, 2, 2]);
+  assert.equal((await run(clock, publications.host, outcome)).outcome, "published");
+  publications.close();
+});
+
+test("a piece of a timed-out attempt that goes through after all cuts the backoff short", async () => {
+  // The slot, then a piece answered after 60.5 s: past its minute, during the backoff.
+  const net = standIn({ script: ["ok", { after: 60_500 }] });
+  const { clock, progress, publications } = await start(net);
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(undefined, [387 * 1024, 1024]), readBinary: sized });
+  await settle(publications.host);
+  await tick(net, clock, publications.host, 60);
   assert.equal(progress.filter(([event]) => event === "waiting").length, 1);
-  publications.cancel("x");
-  assert.equal((await run(clock, publications.host, outcome)).outcome, "cancelled");
+  await tick(net, clock, publications.host, 1);
+  assert.equal(clock.now, 61_000);
+  assert.equal(progress.filter(([event, data]) => event === "sending" && data.index === 0).length, 2,
+    "sent again as soon as the link moved, before the 2 s backoff ended");
+  assert.equal((await run(clock, publications.host, outcome)).outcome, "published");
   publications.close();
 });

@@ -397,11 +397,103 @@ function client({ server, request, token, refresh = async () => false }) {
     get: (slug) => call("GET", news(slug)),
     preview: (slug) => call("GET", `${news(slug)}/preview`),
     save: (slug, markdown) => call("PUT", news(slug), { body: markdown, contentType: "text/markdown; charset=utf-8" }),
-    // One image of prepare()'s ({name, contentType}) and its bytes; the
+    // One image of prepare()'s ({name, contentType}) and its bytes, in
+    // pieces (uploadImage), with onProgress(sent, total) after each; the
     // server keeps it by its hash, so sending it again changes nothing.
-    image: (slug, image, bytes) => call("PUT", `${news(slug)}/images/${encodeURIComponent(image.name)}`, { body: bytes, contentType: image.contentType }),
+    image: async (slug, image, bytes, { onProgress } = {}) => {
+      let answer;
+      try {
+        answer = await uploadImage({ send, news }, slug, image, bytes, { onProgress });
+      } catch (error) {
+        throw new NewsError(`could not reach ${base}: ${unreachable(error)}`);
+      }
+      if (answer.status === 401) throw Object.assign(new NewsError("not signed in: run \"Sign in\" first"), { status: 401 });
+      if (answer.status >= 300) {
+        const json = answer.body;
+        const why = (json && (json.reason || json.message || json.error)) || `HTTP ${answer.status}`;
+        throw Object.assign(new NewsError(why), { status: answer.status, body: json });
+      }
+      return answer.body;
+    },
     unpublish: (slug) => call("DELETE", news(slug))
   };
+}
+
+// An image goes in pieces of this many bytes, each its own request: a
+// link that loses a long request (a phone on a plane's Wi-Fi) still gets
+// each piece through, a lost one costs only itself, and each answer says
+// the upload is moving.
+const PIECE_BYTES = 64 * 1024;
+
+const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * One image's bytes to the news API, in pieces, over `send` (the client's:
+ * (method, path, options) -> {status, body}). It opens the image's signed
+ * slot (POST .../images/:name {type, size, sha256}), which answers how many
+ * of its bytes the server holds already, and sends the rest from there,
+ * PIECE_BYTES at a time (PUT <slot>&offset=N). A 409 says where the
+ * server's bytes end: it goes on from there. A slot that expired on the way
+ * (403: 15 minutes, which a slow image can outlast) is opened again when
+ * pieces went through since it was opened. Resolves with the server's last answer:
+ * the image saved (2xx), or the one that stopped it; rejects when nothing
+ * answered.
+ *
+ *   onProgress(sent, total)  after the slot and after every piece the
+ *                            server took
+ *   current()                false once a newer attempt at this image took
+ *                            over: this one sends nothing more and
+ *                            resolves with null
+ */
+async function uploadImage({ send, news }, slug, image, bytes, { onProgress = () => {}, current = () => true } = {}) {
+  const data = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const total = data.byteLength;
+  const sha256 = hex(await crypto.subtle.digest("SHA-256", data));
+  const open = async () => {
+    const answer = await send("POST", `${news(slug)}/images/${encodeURIComponent(image.name)}`, {
+      body: JSON.stringify({ type: image.contentType, size: total, sha256 }),
+      contentType: "application/json"
+    });
+    if (answer.status < 200 || answer.status >= 300 || !answer.body || !answer.body.uploadURL) return { answer };
+    const url = new URL(answer.body.uploadURL);
+    return { path: url.pathname + url.search, received: answer.body.received };
+  };
+  const within = (n) => (Number.isInteger(n) && n >= 0 && n <= total ? n : null);
+  let slot = await open();
+  if (!current()) return null;
+  if (slot.answer) return slot.answer;
+  let offset = within(slot.received) ?? 0;
+  let moved = false; // a piece went through since the slot was opened
+  let refused = 0; // 409s in a row
+  for (;;) {
+    if (!current()) return null;
+    onProgress(offset, total);
+    const end = Math.min(offset + PIECE_BYTES, total);
+    const answer = await send("PUT", `${slot.path}&offset=${offset}`, { body: data.slice(offset, end).buffer, contentType: image.contentType });
+    if (!current()) return null;
+    const received = within(answer.body && answer.body.received);
+    if (answer.status >= 200 && answer.status < 300 && answer.body && answer.body.answer === "upload.received" && received !== null && received > offset) {
+      [offset, moved, refused] = [received, true, 0];
+      continue;
+    }
+    // where the server's bytes end, if not where this piece began; a
+    // server that keeps saying so without taking any is given up on
+    const stuck = answer.status === 409 || (answer.body && answer.body.answer === "upload.received");
+    if (stuck && received !== null && ++refused <= 3) {
+      offset = received;
+      continue;
+    }
+    if (stuck && answer.status < 300) return { status: 0, body: { reason: "the server took none of the image's bytes" } };
+    if (answer.status === 403 && moved) {
+      slot = await open();
+      if (!current()) return null;
+      if (slot.answer) return slot.answer;
+      [offset, moved] = [within(slot.received) ?? 0, false];
+      continue;
+    }
+    if (answer.status >= 200 && answer.status < 300) onProgress(total, total);
+    return answer;
+  }
 }
 
 /** The Markdown of a post the API answered with: a string, or a field of an object. */
@@ -421,6 +513,6 @@ function imagesOf(post, { site, slug }) {
 }
 
 module.exports = {
-  SLUG, IMAGE_TYPES, IMAGE_MAX, NewsError, StaleCache,
-  slugify, slugOf, imageName, prepare, planImport, newPostNote, fileName, client, markdownOf, imagesOf, parseJSON, unreachable
+  SLUG, IMAGE_TYPES, PIECE_BYTES, NewsError, StaleCache,
+  slugify, slugOf, imageName, prepare, planImport, newPostNote, fileName, client, uploadImage, markdownOf, imagesOf, parseJSON, unreachable
 };

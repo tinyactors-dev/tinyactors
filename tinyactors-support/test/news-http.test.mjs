@@ -97,9 +97,10 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
     assert.equal(slot.value.answer, 'upload.opened');
     const link = (offset) => { const url = new URL(slot.value.uploadURL); if (offset !== undefined) url.searchParams.set('offset', String(offset)); return url.pathname + url.search; };
     const piece = (offset, body) => api('PUT', link(offset), { body });
-    const asked = async () => (await api('GET', link())).value;
+    // how much the server holds: opening the slot again says
+    const asked = async (declared) => { slot = await open(declared); return slot.value; };
 
-    assert.deepEqual(await asked(), { answer: 'upload.received', received: 0, size: bytes.length });
+    assert.equal(slot.value.received, 0);
     let r = await piece(0, bytes.subarray(0, 100));
     assert.deepEqual([r.status, r.value.answer, r.value.received], [200, 'upload.received', 100]);
     // its answer was lost: the same piece again changes nothing
@@ -113,8 +114,7 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
     // more than declared
     assert.equal((await piece(100, Buffer.alloc(bytes.length))).status, 413);
     assert.equal((await piece(bytes.length + 1, Buffer.alloc(0))).status, 400);
-    // a new slot for the same image resumes, after asking the length
-    slot = await open();
+    // a new slot for the same image resumes from the length it answers
     assert.equal((await asked()).received, 100);
     r = await piece(50, bytes.subarray(50, 200));
     assert.deepEqual([r.status, r.value.received], [200, 200], 'overlapping the bytes held: the rest taken');
@@ -124,6 +124,7 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
     assert.equal(r.value.answer, 'image.saved');
     assert.ok(r.value.images.some((image) => image.name === name && image.sha256 === digest));
     // the last piece again (its answer lost), or the length asked and an empty piece at the end: saved, as before
+    assert.equal((await piece(0, bytes.subarray(0, 100))).value.answer, 'upload.received', 'a piece within the bytes held answers their length');
     const again = await piece(200, bytes.subarray(200));
     assert.deepEqual([again.status, again.value.answer, again.value.revision], [200, 'image.saved', r.value.revision]);
     assert.equal((await asked()).received, bytes.length);
@@ -133,17 +134,18 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
     assert.equal((await api('PUT', link(), { body: bytes.subarray(1) })).status, 422, 'a whole PUT of other bytes');
     // pieces of other bytes than declared: refused at the end, and dropped
     const other = Buffer.from(bytes); other[bytes.length - 1] ^= 1;
-    slot = await open({ type: 'image/jpeg', size: bytes.length, sha256: createHash('sha256').update(Buffer.from('nope')).digest('hex') });
+    const nope = { type: 'image/jpeg', size: bytes.length, sha256: createHash('sha256').update(Buffer.from('nope')).digest('hex') };
+    slot = await open(nope);
     assert.equal((await piece(0, other.subarray(0, 100))).status, 200);
     r = await piece(100, other.subarray(100));
     assert.deepEqual([r.status, r.value.received], [422, 0]);
     assert.match(r.value.reason, /sha256/);
-    assert.equal((await asked()).received, 0, 'started again from 0');
+    assert.equal((await asked(nope)).received, 0, 'started again from 0');
     // a slow upload that stops: its bytes go when its last slot expires
     assert.equal((await piece(0, other.subarray(0, 100))).status, 200);
     assert.ok(s.gateway.imagesInPieces >= 1);
     await s.advance(15 * 60 * 1000 + 1000);
-    assert.equal((await api('GET', link())).status, 403, 'the link expired');
+    assert.equal((await piece(100, other.subarray(100, 200))).status, 403, 'the link expired');
     assert.equal(s.gateway.imagesInPieces, 0, 'the partial bytes are dropped');
   });
 

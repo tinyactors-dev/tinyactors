@@ -13,13 +13,14 @@ const tinyactors = require("@tinyactors/wasm/init");
  * Holding the send open instead would keep the host busy for as long as the
  * work takes, which is what the charts' own timeouts are for.
  *
- * `work` gets a copy of what it needs: event, data, sendid, session.
+ * `work` gets a copy of what it needs: event, data, sendid, session, and
+ * the sending actor, to tell it of progress before the answer.
  */
 function deferred(host, work) {
   return {
     receive(send) {
-      const copy = { event: send.event, data: send.data, sendid: send.sendid, session: send.session };
       const actor = send.sender;
+      const copy = { event: send.event, data: send.data, sendid: send.sendid, session: send.session, actor };
       Promise.resolve()
         .then(() => work(copy))
         .then(

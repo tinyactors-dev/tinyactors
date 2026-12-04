@@ -184,6 +184,7 @@ const OUTPUT = {
   upload_news_image: output({ slug: text('the post'), name: text('the image, as the Markdown names it'), method: text('PUT'),
     maxBytes: number('the size you declared'), expiresIn: number('seconds the link works'),
     uploadURL: text('where to PUT the bytes: a signed link for this image, no token needed'), how: text('the curl command'),
+    received: number('the bytes of this image the server holds from an upload in pieces that stopped: send from there'),
     ...newsRefusal }, ['upload.opened', 'refused', 'failed']),
   publish_news: output({ ...postFields, ...newsRefusal }, ['publishing', 'already.published', 'refused', 'failed']),
   unpublish_news: output({ ...postFields, ...newsRefusal }, ['unpublishing', 'refused', 'failed']),
@@ -266,7 +267,7 @@ export const TOOLS = {
   upload_news_image: { access: 'maintainer',
     description: 'Open a slot for one of a post\'s images (png, jpeg or webp, at most 5 MB), then PUT its bytes to the signed uploadURL ' +
       '(no token needed). The same bytes again change nothing. On a slow link, PUT pieces to uploadURL&offset=N (the bytes from N): ' +
-      'each answers upload.received with the bytes held; GET uploadURL asks that length; the piece that completes the image saves it',
+      'each answers upload.received with the bytes held, as opening the slot again does (received); the piece that completes the image saves it',
     input: object({ slug: text('the post'), name: text('the image, as the Markdown names it (lowercase words joined by "-", .png, .jpg or .webp)'),
       type: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp'] }, size: number('its size in bytes'),
       sha256: text('its SHA-256, hexadecimal') }, ['slug', 'name', 'type', 'size', 'sha256']) },

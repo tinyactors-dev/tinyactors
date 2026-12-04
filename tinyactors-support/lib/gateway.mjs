@@ -375,7 +375,9 @@ export class Gateway {
   }
 
   // upload_news_image (and POST /api/news/:slug/images/:name): a signed
-  // slot for one image's bytes, as attach_file's.
+  // slot for one image's bytes, as attach_file's, and how many of them the
+  // server holds from an upload in pieces that stopped (`received`): a
+  // client resumes by opening a slot again.
   async newsImageSlot({ slug, name, type, size, sha256 }, caller) {
     const file = { name: imageName(String(name ?? '')), type: String(type ?? ''), size: Number(size), sha256: String(sha256 ?? '').toLowerCase() };
     const refusal = imageRefusal(file);
@@ -387,8 +389,11 @@ export class Gateway {
     const query = new URLSearchParams({ type: file.type, size: String(file.size), sha256: file.sha256, by: String(caller.githubID),
                                         login: caller.login, expires: String(expires), signature: this.blobs.signature(key, expires) });
     const uploadURL = `${this.base}/api/news/${slug}/images/${file.name}?${query}`;
+    // the bytes of this image an earlier upload in pieces left: send from there
+    this.#dropExpired();
+    const received = this.#pieces.get(this.#imageIdentity(slug, file, caller))?.received ?? 0;
     return { status: 200, result: { answer: 'upload.opened', slug, name: file.name, method: 'PUT', maxBytes: file.size,
-                                    expiresIn: IMAGE_SLOT_SECONDS, uploadURL, how: `curl -T <file> '${uploadURL}'` } };
+                                    expiresIn: IMAGE_SLOT_SECONDS, uploadURL, received, how: `curl -T <file> '${uploadURL}'` } };
   }
   // The image a slot takes, whoever opened it for whatever expiry: the
   // bytes a slow upload has sent so far are held under it, so a new slot
@@ -419,15 +424,6 @@ export class Gateway {
   // How many images are on their way in pieces (for the tests).
   get imagesInPieces() { this.#dropExpired(); return this.#pieces.size; }
 
-  // GET /api/news/:slug/images/:name by a slot's signed link: how many of
-  // the image's bytes the server holds, to resume after a lost answer.
-  newsImageReceived({ slug, name, query = {} }) {
-    this.#dropExpired();
-    const slot = this.#signedSlot(slug, name, query);
-    if (!slot) return Gateway.#badLink;
-    return { status: 200, result: { answer: 'upload.received', received: this.#pieces.get(slot.identity)?.received ?? 0, size: slot.file.size } };
-  }
-
   // PUT /api/news/:slug/images/:name: the bytes, by a slot's signed link
   // (`query`) or with the caller's token (the type from the request's
   // content type). The bytes are counted, hashed and their kind read from
@@ -438,7 +434,7 @@ export class Gateway {
   // on), for an uplink that loses a long request: a piece starts where the
   // bytes held so far end, or earlier with the same bytes there (a piece
   // sent again after its answer was lost); anything else is 409 with the
-  // length held. A piece that does not reach the declared size answers the
+  // length held, which opening a slot again answers too. A piece that does not reach the declared size answers the
   // length (upload.received); the one that does is checked and saved as a
   // whole PUT is. With no offset the body is the whole image.
   async newsImage({ slug, name, query = {}, contentType, chunks, caller }) {

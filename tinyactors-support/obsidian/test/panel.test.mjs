@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { cacheFor, parse, dump, vault } from "./harness.mjs";
 
 const require = createRequire(import.meta.url);
-const { panelModel, problemRows, noteLine, localLabel, uploadLabel, failureNotice } = require("../src/panel.js");
+const { panelModel, problemRows, noteLine, localLabel, localProgress, uploadLabel, uploadProgress, failureNotice } = require("../src/panel.js");
 const { prepare } = require("../src/core.js");
 
 const file = { path: "News/Core 0.6.0.md", name: "Core 0.6.0" };
@@ -434,4 +434,62 @@ test("while a publication is on its way the server's 'not uploaded' is not shown
   const model = panelModel({ ...base, server: post({ problems: [{ line: 2, message: "the image a.png is not uploaded" }] }), uploading: { name: "a.png", index: 1, count: 1, bytes: 10 } });
   assert.deepEqual(model.problems, [], "a save as you type uploading settles it too");
   assert.equal(model.saving, "uploading a.png (1/1, 1 KB)");
+});
+
+test("an image's progress bar: the bytes the server holds of it, of its size, by name and place", () => {
+  assert.deepEqual(uploadProgress({ name: "1000041456.jpg", index: 1, count: 2, sent: 122880, total: 396288 }),
+    { value: 122880, max: 396288, text: "1000041456.jpg (1/2) 120 of 387 KB" });
+  assert.equal(uploadProgress({ name: "a.jpg", index: 2, count: 2, sent: 1.2 * 1048576, total: 3.4 * 1048576 }).text, "a.jpg (2/2) 1.2 of 3.4 MB");
+  assert.deepEqual(uploadProgress({ name: "a.jpg", index: 1, count: 1, bytes: 2048 }), { value: 0, max: 2048, text: "a.jpg (1/1) 0 of 2 KB" }, "before the first answer: none of the file's size");
+  assert.equal(uploadProgress({ name: "a.jpg", index: 1, count: 1, bytes: null }), null, "no size, no bar");
+  const data = { step: "images", index: 0, name: "1000041456.jpg", count: 2, bytes: 396288, what: "1000041456.jpg (1/2)" };
+  assert.deepEqual(localProgress({ event: "uploading", data: { ...data, sent: 65536, total: 396288 } }), { value: 65536, max: 396288, text: "1000041456.jpg (1/2) 64 of 387 KB" });
+  assert.equal(localLabel({ event: "uploading", data: { ...data, sent: 65536, total: 396288 } }), "uploading 1000041456.jpg (1/2, 387 KB)", "the step's label stays");
+  assert.equal(localProgress({ event: "sending", data: { ...data, attempt: 1 } }).value, 0);
+  assert.equal(localProgress({ event: "sending", data: { step: "draft", what: "the draft", attempt: 1 } }), null);
+  assert.equal(localProgress({ event: "waiting", data: { ...data, seconds: 2, why: "x" } }), null);
+  assert.equal(localProgress({ phase: "reading" }), null);
+});
+
+test("the panel draws a progress bar under the step while an image uploads, moved by each piece", async () => {
+  const { loadPlugin } = await import("./harness.mjs");
+  const { NewsPanelView } = loadPlugin();
+  const note = { path: "News/x.md", basename: "x", extension: "md" };
+  const bars = [];
+  let view;
+  const plugin = {
+    isNews: () => true, folder: () => "News", signedIn: () => true, slugFor: () => "x",
+    settings: { site: "https://tinyactors.dev" }, inFlight: new Map(), last: new Map(),
+    prepareFresh: async () => ({ slug: "x", markdown: "md", lines: null, images: [{ name: "1000041456.jpg", contentType: "image/jpeg", size: 396288 }] }),
+    readImage: async () => "bytes",
+    api: async () => ({
+      image: async (slug, image, bytes, { onProgress }) => {
+        for (const sent of [0, 65536, 131072, 396288]) {
+          onProgress(sent, 396288);
+          const bar = walk(view.contentEl).find((e) => e.tag === "progress");
+          bars.push([bar.attr.value, bar.attr.max, textOf(view.contentEl).match(/1000041456\.jpg \(1\/1\) [\d.]+ of 387 KB/)?.[0]]);
+        }
+        return { answer: "image.saved" };
+      },
+      save: async () => ({ state: "draft", problems: [], images: [{ name: "1000041456.jpg", size: 396288 }] })
+    })
+  };
+  view = new NewsPanelView({}, plugin);
+  Object.assign(view, { contentEl: element(), registerInterval: () => {} });
+  view.file = note;
+  await view.saveDraft();
+  assert.deepEqual(bars, [["0", "396288", "1000041456.jpg (1/1) 0 of 387 KB"], ["65536", "396288", "1000041456.jpg (1/1) 64 of 387 KB"],
+    ["131072", "396288", "1000041456.jpg (1/1) 128 of 387 KB"], ["396288", "396288", "1000041456.jpg (1/1) 387 of 387 KB"]]);
+  assert.ok(!walk(view.contentEl).some((e) => e.tag === "progress"), "gone once the image is up");
+
+  // a publication's image: the bar under its "Here:" step, named for screen readers
+  plugin.inFlight.set(note.path, { event: "uploading", data: { step: "images", index: 0, name: "1000041456.jpg", count: 2, bytes: 396288, sent: 122880, total: 396288, what: "1000041456.jpg (1/2)" } });
+  view.draw();
+  const all = walk(view.contentEl);
+  const bar = all.find((e) => e.tag === "progress");
+  assert.deepEqual([bar.attr.value, bar.attr.max, bar.attr["aria-label"], bar.attr["aria-valuenow"]],
+    ["122880", "396288", "1000041456.jpg (1/2) 120 of 387 KB", "122880"]);
+  const here = all.findIndex((e) => e.text === "uploading 1000041456.jpg (1/2, 387 KB)");
+  assert.ok(here >= 0 && here < all.indexOf(bar), "under the step's label");
+  assert.match(textOf(view.contentEl), /1000041456\.jpg \(1\/2\) 120 of 387 KB/);
 });
