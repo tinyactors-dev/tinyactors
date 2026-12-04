@@ -491,6 +491,7 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
 bool ta_lowered_builtin(const ta_reader *reader);
 bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *expr);
 bool ta_builtin_member(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_builtin_member_known(uint8_t receiver, ta_token member);
 int ta_collection_arity(uint32_t method);
 bool ta_collection_argument(ta_reader *reader, ta_body *body, ta_expression *expression);
 bool ta_number_argument(ta_reader *reader, ta_body *body, ta_expression *expression);

@@ -302,6 +302,20 @@ static bool ta_collection_prototype(ta_tinyscript_executor *state, unsigned kind
     unsigned iterator = kind == TA_MAP ? TA_NATIVE_PROTO_MAP_ENTRIES : kind == TA_SET ? TA_NATIVE_PROTO_SET_VALUES : 0;
     if (iterator && !ta_hidden_field(state, record, ta_protocol_key(TA_WELL_KNOWN_ITERATOR), ta_pack_value(TA_NATIVE, iterator)))
         return false;
+    if (iterator) {
+        /* Set.prototype.keys is Set.prototype.values; size is an accessor whose getter checks the brand. */
+        ta_key key;
+        if (kind == TA_SET && (!ta_ascii_value(state, ta_text("keys")) || !ta_property_key(state, ta_pop_slot(state), &key) ||
+                               !ta_hidden_field(state, record, key, ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_SET_VALUES))))
+            return false;
+        ta_accessor_descriptor size = {ta_pack_value(TA_NATIVE, kind == TA_MAP ? TA_NATIVE_GET_MAP_SIZE : TA_NATIVE_GET_SET_SIZE),
+                                       ta_pack_value(TA_VOID, 0)};
+        if (!ta_ascii_value(state, ta_text("size")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+        key.read_only = true;
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = size}) ||
+            !ta_hidden_field(state, record, key, ta_pack_value(TA_ACCESSOR, ta_pop(state))))
+            return false;
+    }
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     return ta_hidden_field(state, record, tag, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native)) &&
@@ -362,9 +376,10 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         }
         bool promise = native == TA_NATIVE_GLOBAL_PROMISE;
         if (promise && !ta_promise_statics(state, record)) return false;
-        if (kind == TA_ARRAY || kind == TA_REGEXP || promise) {
+        if (kind == TA_ARRAY || kind == TA_REGEXP || kind == TA_MAP || kind == TA_SET || promise) {
             ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES :
-                                             kind == TA_REGEXP ? TA_NATIVE_GET_REGEXP_SPECIES : TA_NATIVE_GET_PROMISE_SPECIES),
+                                             kind == TA_REGEXP ? TA_NATIVE_GET_REGEXP_SPECIES : kind == TA_MAP ? TA_NATIVE_GET_MAP_SPECIES :
+                                             kind == TA_SET ? TA_NATIVE_GET_SET_SPECIES : TA_NATIVE_GET_PROMISE_SPECIES),
                                              ta_pack_value(TA_VOID, 0)};
             key = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
             key.read_only = true;

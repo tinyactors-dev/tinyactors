@@ -234,6 +234,14 @@ bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *expr)
     return true;
 }
 
+/* Whether a collection member lowers to its intrinsic; any other member is read and called as a property. */
+bool ta_builtin_member_known(uint8_t receiver, ta_token member)
+{
+    for (size_t i = 0; i < sizeof ta_builtin_members / sizeof ta_builtin_members[0]; ++i)
+        if (ta_builtin_members[i].owner == receiver && ta_is(member, ta_builtin_members[i].name)) return true;
+    return false;
+}
+
 bool ta_builtin_member(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     uint8_t receiver = expression->types[expression->depth - 1];

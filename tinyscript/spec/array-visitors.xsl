@@ -31,10 +31,10 @@
            when it names one of them. Its sixth parameter marks the wider signature for the native dispatch. -->
     <!-- The String methods (contiguous modes) share RequireObjectCoercible(this). -->
     <xsl:variable name="strings" select="array-visitors/method[@direct = 'false'][not(@lowered = 'true')][starts-with(@path, 'String.')] ! (count(preceding-sibling::method) + 1)"/>
-    <xsl:variable name="receiver" select="if (exists($strings)) then 'if (mode &gt;= ' || min($strings) || ' &amp;&amp; mode &lt;= ' || max($strings) || ' &amp;&amp; (list === null || list === undefined)) throw new TypeError(&quot;String.prototype method called on null or undefined&quot;);' else ()"/>
+    <xsl:variable name="receiver" select="if (exists($strings)) then 'if (mode >= ' || min($strings) || ' &amp;&amp; mode &lt;= ' || max($strings) || ' &amp;&amp; (list === null || list === undefined)) throw new TypeError(&quot;String.prototype method called on null or undefined&quot;);' else ()"/>
     <!-- A String method's body is a function of its own, which the visitor calls: each is parsed apart, after
          the visitor, so no parse holds all of them at once. -->
-    <xsl:variable name="separate" select="array-visitors/method[@direct = 'false'][not(@lowered = 'true')][starts-with(@path, 'String.')]"/>
+    <xsl:variable name="separate" select="array-visitors/method[@direct = 'false'][not(@lowered = 'true')][starts-with(@path, 'String.') or (matches(@path, '^(Map|Set)\.') and starts-with(@native, 'PROTO_'))]"/>
     <xsl:variable name="wide" select="string-join(('function visit(list:any,callback:any,option:any,provided:boolean,mode:number,wide:boolean):any {', $receiver, array-visitors/method[@direct = 'false'][not(@lowered = 'true')] ! ('if (mode === ' || (count(preceding-sibling::method)+1) || ') ' || (if (. intersect $separate) then 'return ' || @name || '(list, callback, option);' else '{&#xA;' || string(body) || '&#xA;}')), $visit), '&#xA;')"/>
     <xsl:value-of select="'static const char ta_wide_visitors[] = {' || string-join(string-to-codepoints($wide) ! string(.), ',') || ',0};&#xA;'"/>
     <xsl:text>static const struct { const char *name, *source, *numeric; uint8_t result; } ta_array_visitors[] = {
