@@ -617,6 +617,7 @@
     <function name="ta_tinyscript_decode_utf8">Decode literal UTF-8 into caller-owned UTF-16LE bytes. Reject malformed, overlong and surrogate encodings.</function>
     <function name="ta_tinyscript_encode_utf8">Encode UTF-16LE into caller-owned UTF-8, replacing isolated surrogate code units with U+FFFD.</function>
     <function name="ta_tinyscript_compiler_init">Initialize retained compiler memory. Load each generated grammar on first use and share it across compilations.</function>
+    <function name="ta_tinyscript_check_syntax">Check a whole program or a single expression with the generated JS or TS grammar, selected by source extension. Return a byte offset for syntax failure. Binding and executable support are checked by the compiler.</function>
     <function name="ta_tinyscript_compile_with">Compile with a reusable compiler and separate operation scratch.</function>
     <function name="ta_tinyscript_compile">Compile source modules into caller-owned WebAssembly bytes. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns.</function>
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>

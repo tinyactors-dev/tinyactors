@@ -107,6 +107,25 @@ static int fuel(regions memory)
     ta_tinyscript_compiler *compiler;
     if (!check(ta_tinyscript_compiler_init((ta_tinyscript_buffer){memory.compiler, COMPILE_BYTES, 0},
                                         &compiler) == TA_TINYSCRIPT_OK, "initialize reusable compiler")) return 0;
+    const char *fragments[] = {"123", "({x:1}).x", "x => x", "1, 2", "/ok/.test('ok') // trailing",
+                               "", "return", "1; 2", "a) + (b", "a); (b", "1 +"};
+    for (unsigned i = 0; i < sizeof fragments / sizeof fragments[0]; ++i) {
+        ta_tinyscript_source fragment = {ta_text("fragment.js"), ta_text(fragments[i])};
+        ta_tinyscript_diagnostic diagnostic;
+        if (!check(ta_tinyscript_check_syntax(compiler, &fragment, TA_TINYSCRIPT_EXPRESSION_SYNTAX, &diagnostic) ==
+                   (i < 5 ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID) && diagnostic.offset <= fragment.text.length,
+                   fragments[i])) return 0;
+    }
+    const ta_tinyscript_source assertion = {ta_text("fragment.ts"), ta_text("value as number")};
+    const ta_tinyscript_source empty = {ta_text("fragment.js"), {0}};
+    const ta_tinyscript_source control = {ta_text("fragment.js"), ta_text("if (true) { let x = 1; }")};
+    ta_tinyscript_source js_assertion = {empty.name, assertion.text};
+    ta_tinyscript_diagnostic syntax;
+    if (!check(ta_tinyscript_check_syntax(compiler, &assertion, TA_TINYSCRIPT_EXPRESSION_SYNTAX, &syntax) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_check_syntax(compiler, &js_assertion, TA_TINYSCRIPT_EXPRESSION_SYNTAX, &syntax) == TA_TINYSCRIPT_INVALID &&
+               ta_tinyscript_check_syntax(compiler, &empty, TA_TINYSCRIPT_PROGRAM_SYNTAX, &syntax) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_check_syntax(compiler, &control, TA_TINYSCRIPT_PROGRAM_SYNTAX, &syntax) == TA_TINYSCRIPT_OK,
+               "JS and TS syntax goals")) return 0;
     if (!check(ta_tinyscript_compile_with(compiler, &request, &compiled) == TA_TINYSCRIPT_OK,
                "compile with retained grammar")) return 0;
     ta_tinyscript_compile_result repeated = {.image = {memory.other_frames, IMAGE_BYTES, 0}};

@@ -113,7 +113,7 @@ static int protected_location(ta_string_view s) {
            same(name, "_event") || same(name, "In");
 }
 
-static int write_module(FILE *source, const chart_code *code) {
+static int write_module(FILE *source, const chart_code *code, ta_tinyscript_compiler *compiler) {
     fputs("export function "
           "create($tsSession:string,$tsName:string,$tsIO:unknown,$tsActive:unknown){const "
           "_sessionid=$tsSession;const _name=$tsName;const _ioprocessors=$tsIO;"
@@ -164,6 +164,22 @@ static int write_module(FILE *source, const chart_code *code) {
             return 0;
         int nbytes = (int)expr.source.length;
         const char *s = expr.source.pointer;
+        /* SCXML reports a syntax error when it evaluates that expression.
+         * Valid syntax with missing compiler support must still fail attach. */
+        if (expr.kind == TA_EXPRESSION_SCRIPT || expr.kind == TA_EXPRESSION_CONDITION ||
+            expr.kind == TA_EXPRESSION_STRING || expr.kind == TA_EXPRESSION_VALUE ||
+            expr.kind == TA_EXPRESSION_LOCATION) {
+            ta_tinyscript_source input = {text("fragment.js"), {(const uint8_t *)s, expr.source.length}};
+            ta_tinyscript_diagnostic diagnostic;
+            ta_tinyscript_status result = ta_tinyscript_check_syntax(compiler, &input,
+                expr.kind == TA_EXPRESSION_SCRIPT ? TA_TINYSCRIPT_PROGRAM_SYNTAX : TA_TINYSCRIPT_EXPRESSION_SYNTAX,
+                &diagnostic);
+            if (result == TA_TINYSCRIPT_INVALID) {
+                fprintf(source, "()=>{throw new SyntaxError('Invalid SCXML expression at byte %u');},\n", diagnostic.offset);
+                continue;
+            }
+            if (result != TA_TINYSCRIPT_OK) return 0;
+        }
         switch (expr.kind) {
         case TA_EXPRESSION_CONDITION:
             fprintf(source, "()=>!!(%.*s\n),\n", nbytes, s);
@@ -240,9 +256,11 @@ static ta_status attach(void *context, const ta_datamodel_chart *chart, void **a
     chart_code *code = calloc(1, sizeof *code);
     FILE *f = tmpfile();
     ta_tinyscript_buffer scratch = region(COMPILE_SPACE);
+    ta_tinyscript_buffer parser = region(COMPILE_SPACE);
+    ta_tinyscript_compiler *compiler;
     char *source = NULL;
     ta_status status = TA_ERROR_NO_MEMORY;
-    if (!code || !f || !scratch.data) goto done;
+    if (!code || !f || !scratch.data || ta_tinyscript_compiler_init(parser, &compiler) != TA_TINYSCRIPT_OK) goto done;
     code->chart = chart->chart;
     code->image = chart->image;
     code->states = ta_image_state_count(code->image, code->chart);
@@ -251,12 +269,12 @@ static ta_status attach(void *context, const ta_datamodel_chart *chart, void **a
     code->prepared = region(IMAGE_SPACE);
     if (!code->wasm.data || !code->prepared.data) goto done;
     status = TA_ERROR_UNSUPPORTED;
-    if (!write_module(f, code) || !(source = read_stream(f))) goto done;
+    if (!write_module(f, code, compiler) || !(source = read_stream(f))) goto done;
     ta_tinyscript_source unit = {text("chart.ts"), text(source)};
     ta_tinyscript_compile_request request = {
         .sources = &unit, .source_count = 1, .workspace = scratch};
     ta_tinyscript_compile_result compiled = {.image = code->wasm};
-    if (ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK) {
+    if (ta_tinyscript_compile_with(compiler, &request, &compiled) != TA_TINYSCRIPT_OK) {
         fprintf(stderr, "chart.ts byte %u: %s\n", compiled.diagnostic.offset,
                 compiled.diagnostic.message ? compiled.diagnostic.message : "compilation failed");
         goto done;
@@ -273,6 +291,7 @@ done:
     detach(context, code);
     free(source);
     if (f) fclose(f);
+    free(parser.data);
     free(scratch.data);
     return status;
 }

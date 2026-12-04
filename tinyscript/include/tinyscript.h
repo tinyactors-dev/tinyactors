@@ -105,6 +105,13 @@ typedef struct ta_tinyscript_compiler ta_tinyscript_compiler;
  * and serialize calls to a compiler. Already emitted images are independent. */
 ta_tinyscript_status ta_tinyscript_compiler_init(ta_tinyscript_buffer workspace,
                                                 ta_tinyscript_compiler **compiler);
+typedef enum { TA_TINYSCRIPT_PROGRAM_SYNTAX, TA_TINYSCRIPT_EXPRESSION_SYNTAX } ta_tinyscript_syntax_goal;
+
+/* Check a whole program or one expression against the generated grammar.
+ * Uses the source extension to choose JS or TS. Reports an original byte
+ * offset. Binding rules and executable-profile checks belong to compilation. */
+ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler, const ta_tinyscript_source *source,
+                                                ta_tinyscript_syntax_goal goal, ta_tinyscript_diagnostic *diagnostic);
 ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler,
                                                 const ta_tinyscript_compile_request *request,
                                                 ta_tinyscript_compile_result *result);
