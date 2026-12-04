@@ -143,6 +143,21 @@ Following [docs/roles.md](../roles.md):
    Revisions are the hash of the Markdown and its images, so a publish
    names what the writer saw, and publishing what is live answers
    "already published".
+   (Amended 2026-12-04: a phone on a plane's Starlink never finished a
+   387 KB image in one `PUT`, so an image's signed slot also takes its
+   bytes in pieces. The maintainer: "For the upload I'd like a progress
+   bar and successful data packets to reset the timeout timer".
+   `POST /api/news/:slug/images/:name` `{type, size, sha256}` opens the
+   slot over HTTP, as `upload_news_image` does; `PUT <uploadURL>&offset=N`
+   sends the bytes from N, answered `upload.received` `{received, size}`
+   until they reach the declared size, then checked and saved as a whole
+   `PUT`; a piece that does not start where the held bytes end, or
+   differs from them, is 409 with `received`; a piece sent again after
+   its answer was lost changes nothing; `GET <uploadURL>` answers
+   `received`. The server holds the bytes by the image (the post, name,
+   type, size, hash and signer, so a new slot resumes them), in memory,
+   until the last slot that sent them expires. The plugin sends 64 KiB
+   pieces; each answered piece restarts its minute.)
 7. **The Obsidian plugin lives in `tinyactors-support/obsidian/`,** copied
    from dariohamidi.com's and adjusted: built by the support server's
    deploy, served at `https://mcp.tinyactors.dev/obsidian/` with

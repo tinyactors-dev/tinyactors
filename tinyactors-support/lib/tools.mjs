@@ -265,7 +265,8 @@ export const TOOLS = {
     input: object({ slug: text('the post: lowercase words joined by "-"'), markdown: text('the whole note, front matter first') }, ['slug', 'markdown']) },
   upload_news_image: { access: 'maintainer',
     description: 'Open a slot for one of a post\'s images (png, jpeg or webp, at most 5 MB), then PUT its bytes to the signed uploadURL ' +
-      '(no token needed). The same bytes again change nothing',
+      '(no token needed). The same bytes again change nothing. On a slow link, PUT pieces to uploadURL&offset=N (the bytes from N): ' +
+      'each answers upload.received with the bytes held; GET uploadURL asks that length; the piece that completes the image saves it',
     input: object({ slug: text('the post'), name: text('the image, as the Markdown names it (lowercase words joined by "-", .png, .jpg or .webp)'),
       type: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp'] }, size: number('its size in bytes'),
       sha256: text('its SHA-256, hexadecimal') }, ['slug', 'name', 'type', 'size', 'sha256']) },

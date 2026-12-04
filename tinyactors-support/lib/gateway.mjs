@@ -29,6 +29,19 @@ const id = () => randomBytes(6).toString('hex');
 const ISSUE = /^tinyactors:([a-z0-9._-]+):([0-9]+)$/;
 const NEWS_REPO = 'tinyactors-dev/tinyactors';
 const IMAGE_SLOT_SECONDS = 900;
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+// A request's body, whole, or null past `limit` bytes.
+async function readAtMost(chunks, limit) {
+  const parts = [];
+  let size = 0;
+  for await (const chunk of chunks) {
+    size += chunk.length;
+    if (size > limit) return null;
+    parts.push(chunk);
+  }
+  return Buffer.concat(parts);
+}
 
 // An image's type by its first bytes: png, jpeg or webp, or null.
 export function sniffImage(bytes) {
@@ -361,7 +374,8 @@ export class Gateway {
     return { status: 200, result: { answer: 'preview', slug, revision: post.revision, ...post.preview } };
   }
 
-  // upload_news_image: a signed slot for one image's bytes, as attach_file's.
+  // upload_news_image (and POST /api/news/:slug/images/:name): a signed
+  // slot for one image's bytes, as attach_file's.
   async newsImageSlot({ slug, name, type, size, sha256 }, caller) {
     const file = { name: imageName(String(name ?? '')), type: String(type ?? ''), size: Number(size), sha256: String(sha256 ?? '').toLowerCase() };
     const refusal = imageRefusal(file);
@@ -376,8 +390,42 @@ export class Gateway {
     return { status: 200, result: { answer: 'upload.opened', slug, name: file.name, method: 'PUT', maxBytes: file.size,
                                     expiresIn: IMAGE_SLOT_SECONDS, uploadURL, how: `curl -T <file> '${uploadURL}'` } };
   }
-  #slotKey(slug, file, caller, expires) {
-    return `news-image:${slug}/${file.name}:${file.type}:${file.size}:${file.sha256}:${caller.githubID}:${caller.login}:${expires}`;
+  // The image a slot takes, whoever opened it for whatever expiry: the
+  // bytes a slow upload has sent so far are held under it, so a new slot
+  // for the same image resumes them.
+  #imageIdentity(slug, file, caller) {
+    return `news-image:${slug}/${file.name}:${file.type}:${file.size}:${file.sha256}:${caller.githubID}:${caller.login}`;
+  }
+  #slotKey(slug, file, caller, expires) { return `${this.#imageIdentity(slug, file, caller)}:${expires}`; }
+
+  // The slot a signed link names, or null (another link, or expired).
+  #signedSlot(slug, name, query) {
+    const file = { name: String(name), type: String(query.type ?? ''), size: Number(query.size), sha256: String(query.sha256 ?? '') };
+    const signer = { githubID: Number(query.by), login: String(query.login ?? '') };
+    if (!this.blobs.verify(this.#slotKey(slug, file, signer, query.expires), query.expires, query.signature)) return null;
+    return { file, signer, identity: this.#imageIdentity(slug, file, signer), expires: Number(query.expires) };
+  }
+  static #badLink = { status: 403, result: { answer: 'refused', reason: 'not a valid upload link, or it expired: upload_news_image gives a new one' } };
+
+  // The bytes of images on their way in pieces, by identity: { expires,
+  // bytes (the declared size), received }. Each is dropped at the expiry of
+  // the last slot that sent to it; a restart drops them all, and the
+  // client, asking the length, starts again from 0.
+  #pieces = new Map();
+  #dropExpired() {
+    const now = this.blobs.now() / 1000;
+    for (const [identity, held] of this.#pieces) if (!(held.expires > now)) this.#pieces.delete(identity);
+  }
+  // How many images are on their way in pieces (for the tests).
+  get imagesInPieces() { this.#dropExpired(); return this.#pieces.size; }
+
+  // GET /api/news/:slug/images/:name by a slot's signed link: how many of
+  // the image's bytes the server holds, to resume after a lost answer.
+  newsImageReceived({ slug, name, query = {} }) {
+    this.#dropExpired();
+    const slot = this.#signedSlot(slug, name, query);
+    if (!slot) return Gateway.#badLink;
+    return { status: 200, result: { answer: 'upload.received', received: this.#pieces.get(slot.identity)?.received ?? 0, size: slot.file.size } };
   }
 
   // PUT /api/news/:slug/images/:name: the bytes, by a slot's signed link
@@ -385,35 +433,64 @@ export class Gateway {
   // content type). The bytes are counted, hashed and their kind read from
   // their first bytes before the post hears of them; the same bytes again
   // change nothing.
+  //
+  // By a signed link they may come in pieces (`offset=N`, the bytes from N
+  // on), for an uplink that loses a long request: a piece starts where the
+  // bytes held so far end, or earlier with the same bytes there (a piece
+  // sent again after its answer was lost); anything else is 409 with the
+  // length held. A piece that does not reach the declared size answers the
+  // length (upload.received); the one that does is checked and saved as a
+  // whole PUT is. With no offset the body is the whole image.
   async newsImage({ slug, name, query = {}, contentType, chunks, caller }) {
-    let expect = null;
-    if (query.signature) {
-      const file = { name: String(name), type: String(query.type ?? ''), size: Number(query.size), sha256: String(query.sha256 ?? '') };
-      const signer = { githubID: Number(query.by), login: String(query.login ?? '') };
-      const key = this.#slotKey(slug, file, signer, query.expires);
-      if (!this.blobs.verify(key, query.expires, query.signature))
-        return { status: 403, result: { answer: 'refused', reason: 'not a valid upload link, or it expired: upload_news_image gives a new one' } };
-      expect = file;
-      // the slot was opened for a maintainer, which the newsroom checks again
-      caller = { ...signer, maintainerOf: [String(this.#newsRepoID())] };
-    } else {
-      if (!caller) return { status: 401, result: { answer: 'refused', reason: 'sign in, or use upload_news_image\'s signed link' } };
-      const allowed = await this.#newsroom('news.check', { slug }, caller);
-      if (allowed.result.answer !== 'allowed') return allowed;
+    if (query.signature) return this.#newsImagePiece({ slug, name, query, chunks });
+    if (query.offset !== undefined) return { status: 400, result: { answer: 'refused', reason: 'pieces (offset) need upload_news_image\'s signed link' } };
+    if (!caller) return { status: 401, result: { answer: 'refused', reason: 'sign in, or use upload_news_image\'s signed link' } };
+    const allowed = await this.#newsroom('news.check', { slug }, caller);
+    if (allowed.result.answer !== 'allowed') return allowed;
+    const bytes = await readAtMost(chunks, MAX_IMAGE_BYTES);
+    if (!bytes) return { status: 413, result: { answer: 'refused', reason: `an image is at most ${MAX_IMAGE_BYTES} bytes (5 MB)` } };
+    const type = String(contentType ?? '').split(';')[0].trim();
+    return this.#saveImage(slug, { name: imageName(String(name)), type, size: bytes.length, sha256: sha256(bytes) }, bytes, caller);
+  }
+
+  async #newsImagePiece({ slug, name, query, chunks }) {
+    this.#dropExpired();
+    const slot = this.#signedSlot(slug, name, query);
+    if (!slot) return Gateway.#badLink;
+    const { file, identity } = slot;
+    const whole = query.offset === undefined;
+    const offset = whole ? 0 : Number(query.offset);
+    if (!whole && !(/^[0-9]+$/.test(String(query.offset)) && offset <= file.size))
+      return { status: 400, result: { answer: 'refused', reason: `offset ${query.offset} is not a byte of the image: 0 to ${file.size}` } };
+    const piece = await readAtMost(chunks, file.size - offset);
+    if (!piece) return { status: 413, result: { answer: 'refused', reason: 'more bytes than declared' } };
+    if (whole && piece.length !== file.size) return { status: 422, result: { answer: 'refused', reason: 'the bytes are not the ones the slot was opened for (size or sha256)' } };
+    let held = this.#pieces.get(identity);
+    const received = held?.received ?? 0;
+    const end = offset + piece.length;
+    // the part of the piece the server holds already must be the same bytes
+    const overlap = Math.min(end, received) - offset;
+    if (offset > received || (overlap > 0 && !held.bytes.subarray(offset, offset + overlap).equals(piece.subarray(0, overlap))))
+      return { status: 409, result: { answer: 'refused', reason: `the bytes held end at ${received}: send from there`, received, size: file.size } };
+    if (!held) this.#pieces.set(identity, held = { expires: slot.expires, bytes: Buffer.alloc(file.size), received: 0 });
+    held.expires = Math.max(held.expires, slot.expires);
+    if (end > held.received) { piece.copy(held.bytes, held.received, overlap); held.received = end; }
+    if (end < file.size) return { status: 200, result: { answer: 'upload.received', received: held.received, size: file.size } };
+    // the whole image, now or again (a last piece whose answer was lost)
+    if (sha256(held.bytes) !== file.sha256) {
+      this.#pieces.delete(identity);
+      return { status: 422, result: { answer: 'refused', reason: 'the bytes are not the ones the slot was opened for (sha256): send them again from 0', received: 0, size: file.size } };
     }
-    const declared = expect?.type ?? String(contentType ?? '').split(';')[0].trim();
-    const digest = createHash('sha256'), parts = [];
-    let size = 0;
-    const limit = expect ? expect.size : MAX_IMAGE_BYTES;
-    for await (const chunk of chunks) {
-      size += chunk.length;
-      if (size > limit) return { status: 413, result: { answer: 'refused', reason: expect ? 'more bytes than declared' : `an image is at most ${MAX_IMAGE_BYTES} bytes (5 MB)` } };
-      digest.update(chunk); parts.push(chunk);
-    }
-    const bytes = Buffer.concat(parts);
-    const file = { name: imageName(String(name)), type: declared, size, sha256: digest.digest('hex') };
-    if (expect && (file.size !== expect.size || file.sha256 !== expect.sha256))
-      return { status: 422, result: { answer: 'refused', reason: 'the bytes are not the ones the slot was opened for (size or sha256)' } };
+    // the slot was opened for a maintainer, which the newsroom checks again
+    const caller = { ...slot.signer, maintainerOf: [String(this.#newsRepoID())] };
+    const saved = await this.#saveImage(slug, { ...file, name: imageName(file.name) }, held.bytes, caller);
+    if (saved.status === 422) this.#pieces.delete(identity);
+    return saved;
+  }
+
+  // An image's bytes, whole and counted: refused unless they are the image
+  // they say, then stored by hash and given to the post.
+  async #saveImage(slug, file, bytes, caller) {
     const refusal = imageRefusal(file) ?? (sniffImage(bytes) !== file.type ? `the bytes are not ${file.type || 'an image'}: ${sniffImage(bytes) ?? 'not png, jpeg or webp'}` : null);
     if (refusal) return { status: 422, result: { answer: 'refused', reason: refusal } };
     const key = `news/${slug}/${file.sha256}`;

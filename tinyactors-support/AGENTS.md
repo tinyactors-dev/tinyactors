@@ -305,10 +305,13 @@ server turns it into the site's XML and publishes it.
   `test/site.test.mjs` runs it against a bare repository.
 - **The API** is the tools' and HTTP's: `list_news`, `get_news`,
   `preview_news` for anyone (a draft only for a maintainer);
-  `save_news`, `upload_news_image` (a signed slot, then a `PUT`),
+  `save_news`, `upload_news_image` (a signed slot, then a `PUT`, whole
+  or in pieces: `&offset=N`, answered with the bytes held, which a `GET`
+  of the link asks; held in memory by the image until the last slot
+  expires),
   `publish_news` (202: the press answers later), `unpublish_news` for
   maintainers; `/api/news[/:slug[/images/:name|/publish|/preview]]`
-  likewise.
+  likewise (`POST .../images/:name` opens the slot).
 - **The Obsidian plugin** (`obsidian/`) signs in as the client
   `/obsidian/client.json`, which the server knows without fetching it;
   `/obsidian/callback` sends the code to `obsidian://tinyactors-news`;

@@ -440,9 +440,19 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
       try { revision = (await fields(request)).revision; } catch { return send(response, 400, { error: 'not JSON' }); }
       return answer(await gateway.publishNews(slug, String(revision ?? ''), caller));
     }
-    if (method !== 'PUT') return send(response, 405, { error: 'PUT only' }, { allow: 'PUT' });
+    const image = decodeURIComponent(m[3]);
+    // an image's slot (as upload_news_image), how much of it a signed link
+    // has sent, and its bytes, whole or in pieces
+    if (method === 'POST') {
+      if (!caller) return signIn();
+      let declared;
+      try { declared = await fields(request); } catch { return send(response, 400, { error: 'not JSON' }); }
+      return answer(await gateway.newsImageSlot({ ...declared, slug, name: image }, caller));
+    }
+    if (method === 'GET' && query.signature) return answer(gateway.newsImageReceived({ slug, name: image, query }));
+    if (method !== 'PUT') return send(response, 405, { error: 'POST, PUT, or GET with a signed link' }, { allow: 'GET, POST, PUT' });
     if (!caller && !query.signature) return signIn();
-    const done = await gateway.newsImage({ slug, name: decodeURIComponent(m[3]), query, contentType: request.headers['content-type'], chunks: request, caller });
+    const done = await gateway.newsImage({ slug, name: image, query, contentType: request.headers['content-type'], chunks: request, caller });
     if (!request.readableEnded) request.resume();
     return answer(done);
   }
