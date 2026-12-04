@@ -7,6 +7,8 @@ function largest(left, right) {
   return Math.max(left, right);
 }
 
+function sum(a, b) { return a + b; }
+
 export function main() {
   const maths = globalThis.Math;
   if (typeof maths !== "object" || Object.keys(maths).length !== 0 ||
@@ -27,6 +29,8 @@ export function main() {
   if (Math.abs(12) !== "changed" || Math !== globalThis.Math || typeof Math.sqrt !== "undefined") return 10;
   Math.max = () => ({ value: "guest result" });
   if (largest(2, 4).value !== "guest result") return 11;
+  Math.min = () => { throw 123; };
+  if ([2,3,5].reduce(sum, 0) !== 10) return 14;
   Math = 42;
   if (typeof Math !== "number" || Math !== 42) return 11;
   Math = maths;
