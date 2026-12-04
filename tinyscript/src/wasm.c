@@ -159,7 +159,8 @@ struct ta_tinyscript_invocation {
     ta_object *objects;
     uint32_t object_count, free_head, kept_head;
     bool importing_data;
-    bool started, initializing;
+    bool started;
+    uint32_t initializing; /* Frame depth of the active or failed module start. */
     ta_ordered_table *symbols;
     ta_record *root;
     uint32_t error_prototypes[TA_ERROR_COUNT];
@@ -328,6 +329,7 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
         module->functions[index].type = type;
         module->functions[index].name = name;
     }
+    module->function_count = module->import_count;
     return true;
 }
 
@@ -1252,7 +1254,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         }
         if (section.failed || section.position != section.bytes.length) return false;
     }
-    return code && module->function_count > module->import_count && !input->failed && ta_finish_abi(module);
+    return (code || module->function_count == module->import_count) && !input->failed && ta_finish_abi(module);
 }
 
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
@@ -1299,11 +1301,13 @@ static bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepar
  * run only after the start function has returned successfully. */
 static bool ta_enter_export(ta_tinyscript_invocation *state, const ta_prepared_function *fn)
 {
-    if (!ta_start_frame(state, fn)) return false;
+    if (fn && !ta_start_frame(state, fn)) return false;
     if (state->module->start_function && !state->started) {
-        state->started = state->initializing = true;
+        state->started = true;
+        state->initializing = state->frame_count + 1;
         return ta_start_frame(state, &state->module->functions[state->module->start_function - 1]);
     }
+    if (!fn) state->status = TA_TINYSCRIPT_DONE;
     return true;
 }
 
@@ -1312,7 +1316,7 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_invocation *state, uin
 
 typedef struct {
     const ta_tinyscript_value *values;
-    bool typed;
+    bool typed, program;
 } ta_invocation_arguments;
 
 static const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, ta_bytes name)
@@ -1429,14 +1433,15 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
     if (invocation == NULL) return TA_TINYSCRIPT_INVALID;
     *invocation = NULL;
     if (module == NULL || request == NULL ||
-        request->workspace.data == NULL || request->name.length == 0 || request->name.data == NULL ||
+        request->workspace.data == NULL || (!request->name.length && !arguments.program) ||
+        (request->name.length && !request->name.data) ||
         (arguments.typed && request->arguments != NULL) ||
         (request->argument_count != 0 && request->arguments == NULL && arguments.values == NULL) ||
         (request->input.length != 0 && request->input.data == NULL) ||
         request->input.length > TA_PAGE_BYTES - 4 ||
         (request->cli_argument_count != 0 && request->cli_arguments == NULL)) return TA_TINYSCRIPT_INVALID;
     const ta_prepared_function *function = ta_find_export(module, request->name);
-    if (function == NULL || function->type->count != request->argument_count) return TA_TINYSCRIPT_INVALID;
+    if ((!function && !arguments.program) || (function && function->type->count != request->argument_count)) return TA_TINYSCRIPT_INVALID;
     if (!arguments.typed && function->source_signature != NULL) return TA_TINYSCRIPT_UNSUPPORTED;
     if (!arguments.typed) {
         if (function->type->result == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
@@ -1451,7 +1456,7 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
     ta_tinyscript_status init = ta_open_state(module, request->workspace, 0, request->input, &state);
     if (init != TA_TINYSCRIPT_OK) return init;
     state->status = TA_TINYSCRIPT_YIELD;
-    state->result_type = function->source_signature ? function->source_signature[0] : function->type->result;
+    if (function) state->result_type = function->source_signature ? function->source_signature[0] : function->type->result;
     state->cli_arguments = (ta_wire_join){request->cli_arguments, request->cli_argument_count};
     for (uint32_t index = 0; index < request->argument_count; ++index) {
         if (arguments.typed) {
@@ -1475,6 +1480,17 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
     return TA_TINYSCRIPT_OK;
 }
 
+ta_tinyscript_status ta_tinyscript_start_program(const ta_tinyscript_module *module,
+                                                const ta_tinyscript_invoke_request *request,
+                                                ta_tinyscript_invocation **invocation)
+{
+    if (request && request->argument_count) {
+        if (invocation) *invocation = NULL;
+        return TA_TINYSCRIPT_INVALID;
+    }
+    return ta_invoke(module, request, (ta_invocation_arguments){.typed = true, .program = true}, invocation);
+}
+
 ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
                                          const ta_tinyscript_invoke_request *request,
                                          ta_tinyscript_invocation **invocation)
@@ -1487,7 +1503,7 @@ ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *mod
                                                 const ta_tinyscript_value *arguments,
                                                 ta_tinyscript_invocation **invocation)
 {
-    return ta_invoke(module, request, (ta_invocation_arguments){arguments, true}, invocation);
+    return ta_invoke(module, request, (ta_invocation_arguments){.values = arguments, .typed = true}, invocation);
 }
 
 static double ta_pop(ta_tinyscript_invocation *invocation)
@@ -5098,7 +5114,7 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
     bool has_result = frame->function->type->result != TA_VOID;
     ta_binary64 value = has_result ? invocation->values[--invocation->value_count] : (ta_binary64){0};
     invocation->value_count = frame->value_base;
-    if (invocation->frame_count == 1) invocation->initializing = false;
+    if (invocation->frame_count + 1 == invocation->initializing) invocation->initializing = 0;
     if (invocation->frame_count == 0) {
         invocation->result_bits = value.bits;
         invocation->effect = (ta_tinyscript_outcome){.has_result = has_result,

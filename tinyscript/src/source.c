@@ -53,7 +53,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     struct { uint32_t begin, end, hole_begin, hole_end; } templates[TA_MAX_LOCALS];
     unsigned template_depth = 0;
     bool function_var = false;
-    uint32_t declarator_end = 0;
+    uint32_t declarator_end = 0, statement_end = 0;
     uint8_t try_clauses = 0;
     uint32_t depth = 0, function_end = 0;
     uint8_t form = TA_FORM_NONE;
@@ -92,6 +92,8 @@ static bool ta_scan_one(ta_scan_operation operation)
             templates[template_depth - 1].hole_begin = tinyparse_tree_cursor_start_byte(cursor);
             templates[template_depth - 1].hole_end = tinyparse_tree_cursor_end_byte(cursor);
         }
+        if (ta_equal(name, ta_text("expression_statement")) || ta_equal(name, ta_text("throw_statement")))
+            statement_end = tinyparse_tree_cursor_end_byte(cursor);
         bool declarator = ta_equal(name, ta_text("variable_declarator"));
         if (declarator) declarator_end = tinyparse_tree_cursor_end_byte(cursor);
         if (declarator || (ta_equal(name, ta_text("binding_target")) && output->count &&
@@ -132,8 +134,8 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
-                .declarator_end = declarator_end, .function_end = function_end, .form = form, .function_var = function_var, .try_clauses = try_clauses};
-            declarator_end = 0;
+                .statement_end = statement_end, .declarator_end = declarator_end, .function_end = function_end, .form = form, .function_var = function_var, .try_clauses = try_clauses};
+            statement_end = declarator_end = 0;
             try_clauses = 0;
             function_var = false;
             if (template_depth) {

@@ -79,6 +79,14 @@ test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
 test "$("$binary" run tests/module-cycle)" = 0
+"$binary" compile --out "$scratch/build/" tests/module-effects
+test "$("$binary" run "$scratch/build/index.wasm")" = "$(printf 'queue ready\nreconnect\n2')"
+printf 'const a = 1;\n' > "$scratch/quiet.js"
+test -z "$("$binary" run "$scratch/quiet.js")"
+printf 'throw new RangeError("startup");\nexport function main(){ console.log(17); }' > "$scratch/rejected.js"
+if "$binary" run "$scratch/rejected.js" > "$scratch/out" 2> "$scratch/error"; then exit 1; fi
+test ! -s "$scratch/out"
+grep -q "uncaught exception" "$scratch/error"
 "$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
 test "$("$binary" run tests/collection-dispatch.js)" = 0
