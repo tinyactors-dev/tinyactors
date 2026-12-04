@@ -12,17 +12,17 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 65,100,839 | 83,279,226 | 155,584,112 | 21.8% |
-| Numeric loop with a helper | 65,100,857 | 156,179,616 | 236,884,502 | 58.3% |
-| Branching reconnect policy | 206,451,117 | 328,454,104 | 576,553,938 | 37.1% |
-| Clamp a retry deadline with Math.min/max | 28,398,942 | 95,503,891 | 155,639,725 | 70.3% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,431,231 | 20,180,006 | 24,810,932 | 68.1% |
-| Append status lines and branch from a saved header | 2,015,305 | 2,601,207 | 3,445,453 | 22.5% |
-| Deduplicate message IDs within each batch | 32,567,947 | 35,740,047 | 93,969,293 | 8.9% |
-| Track the last offset for each of 64 partitions | 9,168,772 | 13,125,404 | 39,035,131 | 30.1% |
-| Maintain a rolling total in a 16-sample latency buffer | 6,885,953 | 8,699,925 | 15,294,250 | 20.9% |
-| Sum pending counts across live partition records | 5,889,919 | 8,454,669 | 11,364,454 | 30.3% |
-| Read inherited and overridden session retry delays | 7,306,550 | 7,929,299 | 13,001,214 | 7.9% |
+| Numeric loop | 65,100,843 | 83,279,226 | 155,584,112 | 21.8% |
+| Numeric loop with a helper | 65,100,861 | 156,179,616 | 236,884,502 | 58.3% |
+| Branching reconnect policy | 206,451,121 | 328,454,104 | 576,553,938 | 37.1% |
+| Clamp a retry deadline with Math.min/max | 28,398,946 | 95,503,891 | 155,639,725 | 70.3% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,461,238 | 20,180,006 | 24,810,932 | 68.0% |
+| Append status lines and branch from a saved header | 2,031,700 | 2,601,207 | 3,445,453 | 21.9% |
+| Deduplicate message IDs within each batch | 32,593,949 | 35,740,038 | 93,969,284 | 8.8% |
+| Track the last offset for each of 64 partitions | 9,137,574 | 13,125,404 | 39,035,131 | 30.4% |
+| Maintain a rolling total in a 16-sample latency buffer | 6,789,987 | 8,699,925 | 15,294,250 | 22.0% |
+| Sum pending counts across live partition records | 5,770,585 | 8,454,660 | 11,364,454 | 31.7% |
+| Read inherited and overridden session retry delays | 7,286,543 | 7,929,299 | 13,001,214 | 8.1% |
 
 ## Reproduce
 

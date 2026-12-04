@@ -92,6 +92,12 @@ preserves all decimal digits of a BigInt. Arrays use comma-separated conversion,
 including holes, nested arrays, and cyclic references. Dynamic `+` selects
 string concatenation or numeric addition after evaluating both operands.
 
+Object literals support named, computed and shorthand data properties. Their
+default prototype supplies `toString`, `valueOf`, `hasOwnProperty` and
+`isPrototypeOf`. Calling an inherited method retains the original receiver.
+A literal such as `{ __proto__: defaults, [id]: value }` sets its prototype
+and defines an own property under the computed key.
+
 Create dictionary objects with `Object.create(null)`, or pass another ordinary
 object to inherit its properties. Dot and bracket access, `in`, `Object.hasOwn`,
 `Object.getPrototypeOf`, and `Object.setPrototypeOf` operate on the same live

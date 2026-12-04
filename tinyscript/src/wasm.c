@@ -123,6 +123,8 @@ typedef struct { uint64_t value; bool done; } ta_iteration_result;
 
 /* A cached data property can only change on a write or prototype change.
  * Keep both hits and misses per invocation; clear them on either mutation. */
+static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
+enum { TA_PROTO_NAME_REFERENCE = TA_NATIVE_NAME_REFERENCE + 256 };
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 8 };
 
@@ -168,6 +170,7 @@ struct ta_tinyscript_invocation {
     uint32_t object_count;
     uint32_t object_capacity;
     ta_ordered_table *symbols;
+    ta_record *root;
     ta_field_read fields[TA_FIELD_CACHE_SIZE];
     uint32_t pending_intrinsic;
     uint32_t resume_kind;
@@ -1037,6 +1040,7 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
     state->managed = arena;
     state->objects = NULL;
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i) state->fields[i].object = 0;
+    state->root = NULL;
     state->symbols = NULL;
     state->object_count = 0;
     state->object_capacity = 0;
@@ -1302,6 +1306,15 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         *view = (ta_string_view){.units = ta_type_name_units((unsigned)(reference - TA_NAME_REFERENCE))};
         return true;
     }
+    if (reference == TA_PROTO_NAME_REFERENCE) {
+        *view = (ta_string_view){.units = {ta_proto_name, sizeof ta_proto_name}};
+        return true;
+    }
+    if (reference > TA_NATIVE_NAME_REFERENCE && reference < TA_NATIVE_NAME_REFERENCE + TA_NATIVE_COUNT) {
+        unsigned id = (unsigned)(reference - TA_NATIVE_NAME_REFERENCE);
+        *view = (ta_string_view){.units = {ta_native_methods[id].units, ta_native_methods[id].length}};
+        return true;
+    }
     if (reference > TA_SYMBOL_NAME_REFERENCE && reference < TA_SYMBOL_NAME_REFERENCE + TA_SYMBOL_COUNT) {
         unsigned id = (unsigned)(reference - TA_SYMBOL_NAME_REFERENCE);
         *view = (ta_string_view){.units = {ta_well_known_symbols[id].units, ta_well_known_symbols[id].length}};
@@ -1545,6 +1558,10 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
         }
         case TA_ITERATOR: case TA_ITER_RESULT:
             if (!ta_iterator_object(state, value, type)) return false;
+            key->bits = (uint32_t)value;
+            return true;
+        case TA_NATIVE:
+            if (value <= 0 || value >= TA_NATIVE_COUNT) return false;
             key->bits = (uint32_t)value;
             return true;
         case TA_RECORD:
@@ -1851,6 +1868,11 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             if (!ta_iterator_object(state, a, type) || (comparing && !ta_iterator_object(state, b, type))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
             break;
+        case TA_NATIVE:
+            if (!(a >= 1 && a < TA_NATIVE_COUNT) || (comparing && !(b >= 1 && b < TA_NATIVE_COUNT)))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = !comparing || a == b;
+            break;
         case TA_RECORD:
             if (!ta_record_at(state, a) || (comparing && !ta_record_at(state, b))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
@@ -1885,6 +1907,54 @@ static void ta_write_ascii_units(ta_writer *out, ta_bytes text)
     }
 }
 
+/* A native toString returns three contiguous text fragments. Retain the
+ * receiver until the enclosing conversion writes the UTF-16 result once. */
+enum { TA_OBJECT_TAG_TEXT = 13 };
+typedef enum { TA_HINT_STRING, TA_HINT_NUMBER, TA_HINT_DEFAULT } ta_primitive_hint;
+
+static ta_key ta_protocol_key(int id)
+{
+    return (ta_key){.type = TA_SYMBOL, .bits = (uint32_t)id, .value = id};
+}
+
+static ta_key ta_native_key(unsigned id)
+{
+    return (ta_key){.type = TA_STRING, .value = TA_NATIVE_NAME_REFERENCE + (int32_t)id,
+        .tail = {ta_native_methods[id].units, ta_native_methods[id].length}};
+}
+
+static bool ta_record_primitive(const ta_record *record, ta_primitive_hint hint, ta_binary64 *result)
+{
+    if (!record) return false;
+    ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
+    uint64_t method = ta_tag_prefix(TA_VOID);
+    ta_record_lookup(record, &special, &method);
+    bool exotic = method != ta_tag_prefix(TA_VOID) && method != ta_tag_prefix(TA_NULL);
+    for (unsigned attempt = 0; attempt < (exotic ? 1u : 2u); ++attempt) {
+        if (!exotic) {
+            unsigned id = ((hint == TA_HINT_STRING) != (attempt != 0)) ? TA_NATIVE_TOSTRING : TA_NATIVE_VALUEOF;
+            ta_key name = ta_native_key(id);
+            if (!ta_record_lookup(record, &name, &method) || ta_tag_kind(method) != TA_NATIVE) continue;
+        }
+        if (ta_tag_kind(method) != TA_NATIVE) return false;
+        switch ((uint32_t)method) {
+            case TA_NATIVE_VALUEOF: break; /* The receiver is still an object. */
+            case TA_NATIVE_TOSTRING: *result = ta_pack_value(TA_OBJECT_TAG_TEXT, record->identity); return true;
+            case TA_NATIVE_ISPROTOTYPEOF: *result = ta_pack_value(TA_BOOLEAN, 0); return true;
+            case TA_NATIVE_HASOWNPROPERTY: {
+                static const uint8_t def[] = "d\0e\0f\0a\0u\0l\0t";
+                ta_bytes units = exotic && hint == TA_HINT_DEFAULT ? (ta_bytes){def, sizeof def} :
+                    ta_type_name_units(!exotic ? TA_NAME_UNDEFINED : hint == TA_HINT_STRING ? TA_NAME_STRING : TA_NAME_NUMBER);
+                ta_key key = {.type = TA_STRING, .tail = units};
+                *result = ta_pack_value(TA_BOOLEAN, ta_set_has(&record->properties, &key));
+                return true;
+            }
+            default: return false;
+        }
+    }
+    return false;
+}
+
 static bool ta_write_bigint_text(ta_writer *writer, const ta_bigint *integer)
 {
     if (!integer) return false;
@@ -1901,6 +1971,10 @@ static bool ta_write_bigint_text(ta_writer *writer, const ta_bigint *integer)
 static bool ta_write_value_text(ta_tinyscript_invocation *state, ta_binary64 value, ta_writer *writer)
 {
     uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_RECORD) {
+        if (!ta_record_primitive(ta_record_at(state, ta_unpack_scalar(value)), TA_HINT_STRING, &value)) return false;
+        kind = ta_tag_kind(value.bits);
+    }
     double scalar = ta_unpack_scalar(value);
     const char *text;
     switch (kind) {
@@ -1916,6 +1990,26 @@ static bool ta_write_value_text(ta_tinyscript_invocation *state, ta_binary64 val
             ta_write(writer, view.units);
             return true;
         }
+        case TA_OBJECT_TAG_TEXT: {
+            const ta_record *record = ta_record_at(state, scalar);
+            if (!record) return false;
+            ta_key key = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+            uint64_t tag;
+            ta_write_ascii_units(writer, ta_text("[object "));
+            if (ta_record_lookup(record, &key, &tag) && ta_tag_kind(tag) == TA_STRING) {
+                ta_string_view view;
+                if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = tag}), &view)) return false;
+                ta_write(writer, view.units);
+            } else ta_write_ascii_units(writer, ta_text("Object"));
+            ta_write_ascii_units(writer, ta_text("]"));
+            return true;
+        }
+        case TA_NATIVE:
+            if (!(scalar >= 1 && scalar < TA_NATIVE_COUNT)) return false;
+            ta_write_ascii_units(writer, ta_text("function "));
+            ta_write_ascii_units(writer, ta_text(ta_native_methods[(unsigned)scalar].name));
+            ta_write_ascii_units(writer, ta_text("() { [native code] }"));
+            return true;
         case TA_BIGINT: return ta_write_bigint_text(writer, ta_bigint_at(state, scalar));
         case TA_NULL: text = "null"; break;
         case TA_VOID: text = "undefined"; break;
@@ -2046,6 +2140,11 @@ static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic
     ta_binary64 value = state->values[--state->value_count];
     uint8_t kind = ta_tag_kind(value.bits);
     double scalar = ta_unpack_scalar(value);
+    if (kind == TA_RECORD) {
+        if (!ta_record_primitive(ta_record_at(state, scalar), TA_HINT_NUMBER, &value)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        kind = ta_tag_kind(value.bits);
+        scalar = ta_unpack_scalar(value);
+    }
     if (kind == TA_ARRAY) {
         if (!ta_value_string(state, value)) return false;
         scalar = ta_pop(state);
@@ -2059,7 +2158,7 @@ static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic
     }
     switch (kind) {
         case TA_NULL: case TA_NUMBER: case TA_BOOLEAN: return ta_push(state, scalar);
-        case TA_VOID: case TA_SET: case TA_MAP: case TA_ITERATOR: case TA_ITER_RESULT: return ta_push(state, ta_binary64_nan());
+        case TA_VOID: case TA_NATIVE: case TA_OBJECT_TAG_TEXT: case TA_SET: case TA_MAP: case TA_ITERATOR: case TA_ITER_RESULT: return ta_push(state, ta_binary64_nan());
         case TA_BIGINT:
             if (intrinsic == TA_INTRINSIC_VALUE_NUMERIC_PLUS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (!ta_push(state, scalar)) return false;
@@ -2119,6 +2218,22 @@ static void ta_invalidate_fields(ta_tinyscript_invocation *state)
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i) state->fields[i].object = 0;
 }
 
+static ta_binary64 ta_record_parent(const ta_record *record)
+{
+    return record->prototype ? ta_pack_value(TA_RECORD, record->prototype->identity) : ta_pack_value(TA_NULL, 0);
+}
+
+static bool ta_change_parent(ta_tinyscript_invocation *state, ta_record *record, ta_record *proto)
+{
+    if (record->prototype == proto) return true;
+    if (record == state->root) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (ta_record *p = proto; p; p = p->prototype)
+        if (p == record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    record->prototype = proto;
+    ta_invalidate_fields(state);
+    return true;
+}
+
 static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
 {
     ta_field_read *cached = &state->fields[(read->object ^ (uint32_t)read->name) % TA_FIELD_CACHE_SIZE];
@@ -2132,6 +2247,7 @@ static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
     if (!ta_property_key(state, ta_pack_value(TA_STRING, read->name), &key)) return false;
     read->value = ta_tag_prefix(TA_VOID);
     ta_record_lookup(record, &key, &read->value);
+    if (read->value == ta_tag_prefix(0)) read->value = ta_record_parent(record).bits;
     *cached = *read;
     return true;
 }
@@ -2153,11 +2269,22 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     if (record) {
         if (own) return ta_push(state, ta_set_has(&record->properties, &pair.key));
         if (write) {
+            uint64_t inherited;
+            if (pair.key.type == TA_STRING && ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) &&
+                ta_record_lookup(record, &pair.key, &inherited) && inherited == ta_tag_prefix(0)) {
+                uint8_t kind = ta_tag_kind(value.bits);
+                ta_record *parent = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(value)) : NULL;
+                if (kind == TA_NULL || parent) {
+                    if (!ta_change_parent(state, record, parent)) return false;
+                } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                return ta_push_slot(state, value);
+            }
             if (!ta_map_put(&record->properties, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             ta_invalidate_fields(state);
         } else {
             bool found = ta_record_lookup(record, &pair.key, &value.bits);
             if (has) return ta_push(state, found);
+            if (value.bits == ta_tag_prefix(0)) value = ta_record_parent(record);
         }
         return ta_push_slot(state, value);
     }
@@ -2179,13 +2306,90 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     return ta_push_slot(state, value);
 }
 
+static bool ta_call_native(ta_tinyscript_invocation *state)
+{
+    ta_binary64 arg = state->values[--state->value_count];
+    ta_binary64 method = state->values[--state->value_count];
+    ta_binary64 receiver = state->values[--state->value_count];
+    const ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
+    if (!record || ta_tag_kind(method.bits) != TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    switch ((uint32_t)method.bits) {
+        case TA_NATIVE_VALUEOF: return ta_push_slot(state, receiver);
+        case TA_NATIVE_TOSTRING:
+            if (!ta_value_string(state, ta_pack_value(TA_OBJECT_TAG_TEXT, record->identity))) return false;
+            return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+        case TA_NATIVE_HASOWNPROPERTY: {
+            ta_key key;
+            if (!ta_property_key(state, arg, &key)) return false;
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_set_has(&record->properties, &key)));
+        }
+        case TA_NATIVE_ISPROTOTYPEOF: {
+            const ta_record *child = ta_tag_kind(arg.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(arg)) : NULL;
+            while (child && child->prototype != record) child = child->prototype;
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, child != NULL));
+        }
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
+static bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto)
+{
+    ta_record *obj = ta_allocate(&state->managed, sizeof *obj, _Alignof(ta_record));
+    if (!obj) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *obj = (ta_record){.prototype = proto, .properties = {.mapped = true}, .identity = state->object_count + 1};
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD, .value.record = obj});
+}
+
+static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    if (intrinsic == TA_INTRINSIC_OBJECT_ROOT || intrinsic == TA_INTRINSIC_OBJECT_LITERAL) {
+        if (!state->root) {
+            if (!ta_new_record(state, NULL)) return false;
+            state->root = ta_record_at(state, ta_pop(state));
+            ta_map_pair accessor = {.key = {.type = TA_STRING, .value = TA_PROTO_NAME_REFERENCE, .tail = {ta_proto_name, sizeof ta_proto_name}},
+                .value = ta_tag_prefix(0)};
+            if (!ta_map_put(&state->root->properties, &accessor, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id) {
+                ta_map_pair method = {.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id).bits};
+                if (!ta_map_put(&state->root->properties, &method, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            }
+        }
+        return intrinsic == TA_INTRINSIC_OBJECT_ROOT ? ta_push(state, state->root->identity) : ta_new_record(state, state->root);
+    }
+    ta_binary64 value = state->values[--state->value_count];
+    if (intrinsic == TA_INTRINSIC_PROPERTY_NAME) {
+        if (ta_object_type(ta_tag_kind(value.bits))) {
+            if (!ta_value_string(state, value)) return false;
+            value = ta_pack_value(TA_STRING, ta_pop(state));
+        }
+        return ta_push_slot(state, value);
+    }
+    ta_binary64 name = state->values[--state->value_count];
+    double ref = ta_pop(state);
+    ta_record *record = ta_record_at(state, ref);
+    if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (intrinsic == TA_INTRINSIC_OBJECT_LITERAL_PROTO) {
+        uint8_t kind = ta_tag_kind(value.bits);
+        ta_record *proto = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(value)) : NULL;
+        if (kind == TA_NULL || proto) {
+            if (!ta_change_parent(state, record, proto)) return false;
+        } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    } else {
+        ta_map_pair pair = {.value = value.bits};
+        if (!ta_property_key(state, name, &pair.key)) return false;
+        if (!ta_map_put(&record->properties, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    ta_invalidate_fields(state);
+    return ta_push(state, ref);
+}
+
 static bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_binary64 arg = state->values[--state->value_count];
     if (intrinsic == TA_INTRINSIC_OBJECT_PROTOTYPE) {
         const ta_record *object = ta_tag_kind(arg.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(arg)) : NULL;
         if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        return ta_push_slot(state, object->prototype ? ta_pack_value(TA_RECORD, object->prototype->identity) : ta_pack_value(TA_NULL, 0));
+        return ta_push_slot(state, ta_record_parent(object));
     }
     ta_binary64 first = state->values[--state->value_count];
     bool create = intrinsic == TA_INTRINSIC_OBJECT_CREATE;
@@ -2194,18 +2398,11 @@ static bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrin
     if (!proto && parent.bits != ta_tag_prefix(TA_NULL)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (create) {
         if (arg.bits != ta_tag_prefix(TA_VOID)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        ta_record *obj = ta_allocate(&state->managed, sizeof *obj, _Alignof(ta_record));
-        if (!obj) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        *obj = (ta_record){.prototype = proto, .properties = {.mapped = true}, .identity = state->object_count + 1};
-        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD, .value.record = obj});
+        return ta_new_record(state, proto);
     }
     ta_record *record = ta_tag_kind(first.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(first)) : NULL;
     if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    for (ta_record *p = proto; p; p = p->prototype)
-        if (p == record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    record->prototype = proto;
-    ta_invalidate_fields(state);
-    return ta_push_slot(state, first);
+    return ta_change_parent(state, record, proto) && ta_push_slot(state, first);
 }
 
 static bool ta_value_predicate(ta_tinyscript_invocation *state)
@@ -2419,6 +2616,11 @@ static bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t i
 static bool ta_add_primitive(ta_tinyscript_invocation *state, ta_binary64 *value)
 {
     if (!ta_object_type(ta_tag_kind(value->bits))) return true;
+    if (ta_tag_kind(value->bits) == TA_RECORD) {
+        const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
+        if (!ta_record_primitive(record, TA_HINT_DEFAULT, value)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (ta_tag_kind(value->bits) != TA_OBJECT_TAG_TEXT) return true;
+    }
     if (!ta_value_string(state, *value)) return false;
     *value = ta_pack_value(TA_STRING, ta_pop(state));
     return true;
@@ -2938,6 +3140,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return table ? ta_table_consume(invocation, table, element) : ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
                 if (intrinsic >= TA_INTRINSIC_SYMBOL_NEW && intrinsic <= TA_INTRINSIC_SYMBOL_DESCRIPTION) return ta_symbol_operation(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_CALL_NATIVE) return ta_call_native(invocation);
+                if (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_OBJECT_READ_FIELD) {
                     int32_t name = (int32_t)ta_pop(invocation);

@@ -83,7 +83,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -644,7 +644,7 @@ static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
 {
     switch (input) {
         case TA_DYNAMIC: ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH); return true;
-        case TA_RECORD: case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
+        case TA_NATIVE: case TA_RECORD: case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
         case TA_STRING:
             ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
             return true;
@@ -930,10 +930,10 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             ta_box_value(body, right);
             ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ADD);
             uint8_t result = TA_DYNAMIC;
-            if (left == TA_STRING || right == TA_STRING || ta_object_type(left) || ta_object_type(right)) {
+            if (left == TA_STRING || right == TA_STRING || (ta_object_type(left) && left != TA_RECORD) || (ta_object_type(right) && right != TA_RECORD)) {
                 ta_write_byte(&body->writer, TA_OP_I32_WRAP_I64);
                 result = TA_STRING;
-            } else if (left != TA_DYNAMIC && right != TA_DYNAMIC) {
+            } else if (left != TA_DYNAMIC && right != TA_DYNAMIC && left != TA_RECORD && right != TA_RECORD) {
                 ta_write_byte(&body->writer, TA_OP_F64_REINTERPRET_I64);
                 result = TA_NUMBER;
             }
@@ -1075,6 +1075,12 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
     ta_token builtin = ta_peek(reader);
     if (ta_take(reader, "Object")) {
         if (!ta_expect(reader, ".")) return false;
+        if (ta_take(reader, "prototype")) {
+            ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_ROOT);
+            expression->types[expression->depth++] = TA_RECORD;
+            expression->wants_operand = false;
+            return true;
+        }
         uint8_t method, arity = 2, result = TA_DYNAMIC;
         if (ta_take(reader, "create")) { method = TA_INTRINSIC_OBJECT_CREATE; result = TA_RECORD; }
         else if (ta_take(reader, "getPrototypeOf")) { method = TA_INTRINSIC_OBJECT_PROTOTYPE; arity = 1; }
@@ -1827,7 +1833,7 @@ static void ta_call_argument(ta_body *body, ta_expression *expr, const ta_operat
 static bool ta_object_argument(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
     ta_operator *call = &expr->operators[expr->count - 1];
-    if (expr->depth != call->base + 1) return ta_error(reader, "expected Object method argument");
+    if (expr->depth != call->base + 1) return ta_error(reader, "expected method argument");
     uint8_t type = expr->types[--expr->depth];
     if (call->commas < call->opcode) ta_box_value(body, type);
     else if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
@@ -1953,7 +1959,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
     }
-    if (marker.kind == TA_OBJECT_CALL) {
+    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL) {
         if (!expression->wants_operand && !ta_object_argument(reader, body, expression)) return false;
         unsigned argc = marker.commas + (expression->wants_operand ? 0u : 1u);
         while (argc++ < marker.opcode) ta_box_value(body, TA_VOID);
@@ -2045,6 +2051,17 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     return true;
 }
 
+/* Preserve the evaluated receiver as 'this' across method lookup and the
+ * argument expressions. Nested calls may reuse the scratch slot safely. */
+static bool ta_duplicate_receiver(ta_reader *reader, ta_body *body)
+{
+    uint32_t slot = ta_scratch_slot(body, TA_DYNAMIC);
+    if (slot == UINT32_MAX) return ta_error(reader, "method call exceeds local limit");
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, slot);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    return true;
+}
+
 /* The receiver stays below this element on the WASM stack. Each comma
  * commits one element, including an elision. A closing bracket commits
  * only a present element, so a trailing comma adds no hole. */
@@ -2056,10 +2073,26 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
         if (!close || expr->wants_operand || expr->depth != marker.base + 1)
             return ta_error(reader, "expected property key");
         uint8_t key = expr->types[expr->depth - 1];
-        bool indexed = marker.value_type == TA_ARRAY && key == TA_NUMBER;
+        bool call = reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
+        bool indexed = !call && marker.value_type == TA_ARRAY && key == TA_NUMBER;
         if (!indexed) {
+            size_t previous = body->writer.output->length;
             if (!ta_box_prior_arm(body, marker.code_start, marker.value_type)) return ta_error(reader, "property access exceeds workspace");
+            if (call) {
+                size_t end = body->writer.output->length;
+                size_t insert = marker.code_start + (end - previous);
+                if (!ta_duplicate_receiver(reader, body) || !ta_insert_conversion(body, insert, end)) return false;
+            }
             ta_box_value(body, key);
+        }
+        if (call) {
+            ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+            expr->depth = marker.base;
+            expr->operators[expr->count - 1] = (ta_operator){.kind = TA_METHOD_CALL, .base = marker.base,
+                .function = TA_INTRINSIC_CALL_NATIVE, .opcode = 1, .value_type = TA_DYNAMIC};
+            expr->wants_operand = true;
+            reader->position += 2;
+            return true;
         }
         if (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")) {
             expr->operators[expr->count - 1] = (ta_operator){.kind = TA_ARRAY_WRITE, .base = marker.base,
@@ -2082,6 +2115,76 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
     if (close) --expr->count;
     expr->wants_operand = !close;
     ++reader->position;
+    return true;
+}
+
+enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_PROTO };
+
+/* The object and key stay on the WASM stack while the value is evaluated.
+ * Reusing an expression marker for each member bounds workspace by nesting. */
+static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    ta_operator *marker = &expr->operators[expr->count - 1];
+    if (ta_take(reader, "}")) {
+        expr->types[expr->depth++] = TA_RECORD;
+        --expr->count;
+        expr->wants_operand = false;
+        return true;
+    }
+    if (ta_take(reader, "[")) { marker->opcode = TA_COMPUTED_NAME; return true; }
+    ta_token name = ta_peek(reader);
+    bool proto = false;
+    if (name.kind == TA_WORD || name.kind == TA_LITERAL_STRING) {
+        size_t start = body->program->data.length + 4;
+        if (!ta_emit_string(reader, body, name)) return false;
+        static const uint8_t proto_units[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
+        ta_buffer *data = &body->program->data;
+        proto = ta_equal((ta_bytes){data->data + start, data->length - start}, (ta_bytes){proto_units, sizeof proto_units});
+        ta_box_value(body, TA_STRING);
+    } else if (ta_bigint_token(name)) {
+        if (!ta_emit_bigint(reader, body, name.text)) return false;
+        ta_box_value(body, TA_BIGINT);
+    } else if (name.kind == TA_LITERAL_NUMBER) {
+        double n;
+        if (!ta_parse_number(name.text, TA_NUMBER_SOURCE, &n)) return ta_error(reader, "invalid numeric property name");
+        ta_number_constant(&body->writer, n);
+        ta_box_value(body, TA_NUMBER);
+    } else return ta_error(reader, "expected object property name");
+    ++reader->position;
+    if (!ta_take(reader, ":")) {
+        if (name.kind != TA_WORD || (!ta_is(ta_peek(reader), ",") && !ta_is(ta_peek(reader), "}")))
+            return ta_error(reader, "expected colon or shorthand object property");
+        --reader->position; /* Evaluate the shorthand binding as the member value. */
+        proto = false;
+    }
+    if (proto && marker->saved_slot) return ta_error(reader, "duplicate object literal prototype");
+    if (proto) marker->saved_slot = 1;
+    marker->opcode = proto ? TA_LITERAL_PROTO : TA_LITERAL_VALUE;
+    return true;
+}
+
+static bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    ta_operator *marker = &expr->operators[expr->count - 1];
+    if (expr->wants_operand || expr->depth != marker->base + 1) return ta_error(reader, "missing object key or value");
+    uint8_t type = expr->types[--expr->depth];
+    ta_box_value(body, type);
+    if (marker->opcode == TA_COMPUTED_NAME) {
+        if (!ta_expect(reader, "]") || !ta_expect(reader, ":")) return false;
+        if (ta_object_type(type) || type == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_NAME);
+        marker->opcode = TA_LITERAL_VALUE;
+    } else {
+        ta_call_intrinsic(body, marker->opcode == TA_LITERAL_PROTO ? TA_INTRINSIC_OBJECT_LITERAL_PROTO : TA_INTRINSIC_OBJECT_DEFINE);
+        if (ta_take(reader, "}")) {
+            expr->types[expr->depth++] = TA_RECORD;
+            --expr->count;
+            expr->wants_operand = false;
+            return true;
+        }
+        if (!ta_expect(reader, ",")) return false;
+        marker->opcode = TA_LITERAL_NAME;
+    }
+    expr->wants_operand = true;
     return true;
 }
 
@@ -2135,6 +2238,16 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         }
         ta_token token = ta_peek(reader);
         bool has_group = ta_has_group(&expression);
+        if (expression.count && expression.operators[expression.count - 1].kind == TA_OBJECT_LITERAL &&
+            expression.operators[expression.count - 1].opcode == TA_LITERAL_NAME) {
+            if (!ta_literal_name(reader, body, &expression)) return 0;
+            continue;
+        }
+        if (expression.wants_operand && ta_take(reader, "{")) {
+            ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
+            expression.operators[expression.count++] = (ta_operator){.kind = TA_OBJECT_LITERAL, .base = expression.depth};
+            continue;
+        }
         if (ta_take(reader, "[")) {
             ta_operator marker = {.kind = TA_ARRAY_LITERAL};
             if (expression.wants_operand) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
@@ -2149,9 +2262,13 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             expression.wants_operand = true;
             continue;
         }
-        if ((ta_is(token, "]") || ta_is(token, ",")) && has_group) {
+        if ((ta_is(token, "]") || ta_is(token, ",") || ta_is(token, "}")) && has_group) {
             if (!ta_flush(reader, body, &expression) || expression.count == 0) return 0;
             uint8_t kind = expression.operators[expression.count - 1].kind;
+            if (kind == TA_OBJECT_LITERAL) {
+                if (!ta_literal_delimiter(reader, body, &expression)) return 0;
+                continue;
+            }
             if (kind == TA_ARRAY_LITERAL || kind == TA_ARRAY_INDEX) {
                 if (!ta_array_delimiter(reader, body, &expression)) return 0;
                 continue;
@@ -2168,16 +2285,24 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
-                if (receiver == TA_RECORD && !ta_is(ta_peek(reader), "=")) {
+                bool call = ta_is(ta_peek(reader), "(");
+                if (receiver == TA_RECORD && !call && !ta_is(ta_peek(reader), "=")) {
                     if (!ta_emit_string(reader, body, field)) return 0;
                     ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_READ_FIELD);
                     expression.types[expression.depth - 1] = TA_DYNAMIC;
                     continue;
                 }
                 ta_box_value(body, receiver);
+                if (call && !ta_duplicate_receiver(reader, body)) return 0;
                 if (!ta_emit_string(reader, body, field)) return 0;
                 ta_box_value(body, TA_STRING);
-                if (ta_take(reader, "=")) {
+                if (call) {
+                    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+                    ++reader->position;
+                    expression.operators[expression.count++] = (ta_operator){.kind = TA_METHOD_CALL,
+                        .base = --expression.depth, .function = TA_INTRINSIC_CALL_NATIVE, .opcode = 1, .value_type = TA_DYNAMIC};
+                    expression.wants_operand = true;
+                } else if (ta_take(reader, "=")) {
                     expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE,
                         .function = TA_INTRINSIC_PROPERTY_WRITE, .base = --expression.depth};
                     expression.wants_operand = true;
@@ -2271,7 +2396,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
-            if (marker->kind == TA_OBJECT_CALL) {
+            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL) {
                 if (!ta_object_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_RECEIVER_CALL) {
                 if (!ta_ignored_argument(reader, body, &expression)) return 0;

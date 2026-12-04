@@ -157,7 +157,7 @@
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
     <feature name="Number" area="built-in" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Boxed Number objects, parseInt, parseFloat and prototype methods remain open.</feature>
-    <feature name="Object" area="built-in" status="partial">Object.create with null or an ordinary-object prototype, getPrototypeOf, setPrototypeOf and hasOwn execute for data properties. Setting a cyclic prototype traps. Descriptor objects, intrinsic prototypes and exotic receivers remain in scope.</feature>
+    <feature name="Object" area="built-in" status="partial">Object.create with null or an ordinary-object prototype, getPrototypeOf, setPrototypeOf and hasOwn execute for data properties. Setting a cyclic prototype traps. Object literals share an invocation-local Object.prototype with native toString, valueOf, hasOwnProperty, isPrototypeOf and the legacy prototype accessor. Descriptor objects, additional intrinsic prototypes and exotic receivers remain in scope.</feature>
     <feature name="Promise" area="built-in" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
     <feature name="Proxy" area="built-in" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
     <feature name="RangeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -284,7 +284,7 @@
     <feature name="Multiplication_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Nullish_coalescing" area="operators" status="partial">Scalar and BigInt expressions preserve their left value, including false, signed zero and NaN. Null and undefined evaluate the fallback. Known present operands remove fallback code and its imports from the image. For a tagged operand, a runtime null or undefined selects the fallback.</feature>
     <feature name="Nullish_coalescing_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Object_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Object_initializer" area="operators" status="partial">Data property definitions support named, quoted, numeric, computed and shorthand keys, duplicate data keys, nested objects and trailing commas. A prototype setter in a literal is distinguished from a computed data property. Methods, accessor definitions and spreads remain in scope.</feature>
     <feature name="Operator_precedence" area="operators" status="partial">Supported unary, binary, logical, conditional and yield expressions preserve their ECMAScript precedence and associativity.</feature>
     <feature name="Optional_chaining" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Property_accessors" area="operators" status="partial">Dot and computed access read and write ordinary record data. Computed keys preserve symbol identity and normalize string and number spellings. Arrays retain their indexed and length behavior.</feature>
@@ -352,6 +352,10 @@
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
     <member path="RegExp.test" status="partial" evidence="examples/order-id/index.ts">An anchored literal can test the first CLI argument through a compiled automaton.</member>
+    <member path="Object.toString" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
+    <member path="Object.valueOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
+    <member path="Object.hasOwnProperty" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
+    <member path="Object.isPrototypeOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null or ordinary-object prototype. The descriptors argument currently accepts only undefined.</member>
     <member path="Object.setPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Replaces an ordinary-object prototype and checks for cycles.</member>
     <member path="Object.getPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the ordinary object or null at the head of the prototype chain.</member>
@@ -556,9 +560,15 @@
     <atom name="number" kinds="number"/>
     <atom name="bigint" kinds="bigint"/>
     <atom name="string" kinds="string"/>
-    <atom name="function"/>
+    <atom name="function" kinds="native"/>
     <atom name="symbol" kinds="symbol"/>
   </type-names>
+  <object-prototype>
+    <method id="1" name="toString"/>
+    <method id="2" name="valueOf"/>
+    <method id="3" name="hasOwnProperty"/>
+    <method id="4" name="isPrototypeOf"/>
+  </object-prototype>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
     <symbol id="2" name="hasInstance"/>
@@ -619,6 +629,7 @@
     <signature name="tagged-to-tagged" arguments="i64" result="i64" extension="symbol"/>
     <signature name="three-values" arguments="i64 i64 i64" result="i64" extension="property"/>
     <signature name="record-field" arguments="i32 i32" result="i64" extension="object"/>
+    <signature name="record-init" arguments="i32 i64 i64" result="i32" extension="object"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -715,6 +726,12 @@
     <intrinsic id="91" name="object_set_prototype" type="value-pair" extension="object"/>
     <intrinsic id="92" name="object_has_own" type="values-to-test" extension="object"/>
     <intrinsic id="93" name="object_read_field" type="record-field" extension="object"/>
+    <intrinsic id="94" name="object_literal" type="void-to-i32" extension="object"/>
+    <intrinsic id="95" name="object_root" type="void-to-i32" extension="object"/>
+    <intrinsic id="96" name="object_define" type="record-init" extension="object"/>
+    <intrinsic id="97" name="object_literal_proto" type="record-init" extension="object"/>
+    <intrinsic id="98" name="property_name" type="tagged-to-tagged" extension="object"/>
+    <intrinsic id="99" name="call_native" type="three-values" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

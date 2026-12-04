@@ -77,14 +77,17 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects; do
+for src in property-keys ordinary-objects object-literals object-methods; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
 echo 'export function main() { const a=Object.create(null); const b=Object.create(a); Object.setPrototypeOf(a,b); }' > "$scratch/prototype-cycle.js"
 if "$binary" run "$scratch/prototype-cycle.js" > "$scratch/prototype-error" 2>&1; then exit 1; fi
 grep -q trap "$scratch/prototype-error"
-for js in 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' 'Number(Symbol())' 'BigInt(Symbol())' '+Symbol()' 'Symbol() + ""' '"" + Symbol()' 'String([Symbol()])' '1n + 0'; do
+echo 'export function main(){ return { __proto__:null, "__pr\u006fto__": null }; }' > "$scratch/duplicate-proto.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-proto.js" > "$scratch/duplicate-result" 2>&1; then exit 1; fi
+grep -q -e 'duplicate object literal prototype' -e 'syntax' "$scratch/duplicate-result"
+for js in 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' 'Number(Symbol())' 'BigInt(Symbol())' '+Symbol()' 'Symbol() + ""' '"" + Symbol()' 'String([Symbol()])' '1n + 0'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
