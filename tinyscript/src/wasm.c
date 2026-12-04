@@ -2410,6 +2410,8 @@ static ta_binary64 ta_parent_ref(const ta_tinyscript_invocation *state, ta_binar
     if (ta_callable(object)) {
         const ta_record *record = ta_cached_function_record(state, object);
         if (record) return record->prototype;
+        if (kind == TA_NATIVE && ref < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[ref]].error > TA_ERROR_ERROR)
+            return ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ERROR);
         if (object.bits != ta_function_proto_ref().bits) return ta_function_proto_ref();
     }
     if (kind == TA_RECORD) return ref ? ta_record_at(state, ref)->prototype : ta_pack_value(TA_NULL, 0);
@@ -3911,7 +3913,7 @@ static unsigned ta_member_function(const ta_tinyscript_invocation *state, uint8_
     ta_key constructor = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
     if (ta_same_property(key, &constructor))
         for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot)
-            if (ta_constructors[slot].kind == kind) return ta_constructors[slot].id;
+            if (!ta_constructors[slot].error && ta_constructors[slot].kind == kind) return ta_constructors[slot].id;
     for (unsigned id = TA_NATIVE_ERROR_TOSTRING + 1; id < TA_NATIVE_COUNT; ++id) {
         if (ta_native_methods[id].owner == kind &&
             ta_equal(name.units, (ta_bytes){ta_native_methods[id].units, ta_native_methods[id].length})) return id;
@@ -5483,6 +5485,10 @@ static bool ta_descriptors(ta_tinyscript_invocation *, unsigned, ta_property_que
 
 
 static bool ta_make_bound(ta_tinyscript_invocation *, ta_binary64, ta_native_arguments);
+static bool ta_ensure_error_prototype(ta_tinyscript_invocation *, unsigned);
+static bool ta_error_operation(ta_tinyscript_invocation *, uint32_t);
+static bool ta_invoke_error(ta_tinyscript_invocation *, unsigned, ta_native_arguments, ta_binary64);
+
 static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 method,
                              ta_native_arguments args)
 {
@@ -5493,6 +5499,11 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     if (ta_tag_kind(method.bits) != TA_NATIVE) return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not callable");
     if (!id || id >= TA_NATIVE_COUNT)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    unsigned error = ta_constructors[ta_constructor_slots[id]].error;
+    if (error) return ta_invoke_error(state, error, args, ta_pack_value(TA_VOID, 0));
+    if (id == TA_NATIVE_STATIC_ERROR_ISERROR)
+        return ta_push_slot(state, arg) && ta_error_operation(state, TA_INTRINSIC_ERROR_IS_ERROR) &&
+            ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
     if (ta_static_intrinsics[id]) return ta_static_operation(state, ta_static_intrinsics[id], args);
     if (id == TA_NATIVE_PROTO_FUNCTION_TOSTRING) {
         if (!ta_callable(receiver)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Function.toString requires a callable");
@@ -5974,6 +5985,56 @@ static bool ta_guest_function_properties(ta_tinyscript_invocation *state, ta_bin
     return true;
 }
 
+static bool ta_init_constructor(ta_tinyscript_invocation *state, unsigned slot)
+{
+    if (!state->constructor_properties[slot]) {
+        unsigned native = ta_constructors[slot].id;
+        unsigned error = ta_constructors[slot].error;
+        unsigned kind = ta_constructors[slot].kind;
+        ta_binary64 prototype;
+        if (error) {
+            if (!ta_ensure_error_prototype(state, error)) return false;
+            prototype = ta_pack_value(TA_RECORD, state->error_prototypes[error]);
+        } else if (kind == TA_FUNCTION) prototype = ta_function_proto_ref();
+        else if (kind == TA_ARRAY) {
+            if (!ta_array_prototype(state)) return false;
+            prototype = ta_pack_value(TA_ARRAY, ta_pop(state));
+        } else if (kind == TA_RECORD) {
+            if (!ta_ensure_root(state)) return false;
+            prototype = ta_record_ref(state->root);
+        } else {
+            if (!ta_get_primitive_prototype(state, (uint8_t)kind)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        }
+        if (!ta_new_record(state, state->root, NULL)) return false;
+        ta_record *record = ta_record_at(state, ta_pop(state));
+        record->prototype = error > TA_ERROR_ERROR ? ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ERROR) : ta_function_proto_ref();
+        ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+        key.read_only = true;
+        key.permanent = true;
+        if (!ta_function_header(state, record, ta_pack_value(TA_NUMBER, ta_native_methods[native].arity),
+                                ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native)) ||
+            !ta_hidden_field(state, record, key, prototype)) return false;
+        for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
+            if (!ta_equal(ta_text(ta_static_functions[i].owner), ta_text(ta_native_methods[native].name))) continue;
+            uint32_t id = ta_static_functions[i].id;
+            if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+        }
+        if (kind == TA_NUMBER) {
+            for (size_t i = 0; i < sizeof ta_number_constants / sizeof ta_number_constants[0]; ++i) {
+                if (!ta_ascii_value(state, ta_text(ta_number_constants[i].name))) return false;
+                ta_binary64 name = state->values[--state->value_count];
+                if (!ta_property_key(state, name, &key)) return false;
+                key.read_only = true;
+                key.permanent = true;
+                if (!ta_hidden_field(state, record, key, (ta_binary64){.bits = ta_number_constants[i].bits})) return false;
+            }
+        }
+        state->constructor_properties[slot] = record->identity;
+    }
+    return true;
+}
+
 static bool ta_function_properties(ta_tinyscript_invocation *state, ta_binary64 *receiver)
 {
     if (!ta_callable(*receiver)) return true;
@@ -6000,46 +6061,8 @@ static bool ta_function_properties(ta_tinyscript_invocation *state, ta_binary64 
         return ta_record_put(registry, &(ta_map_pair){.key = ta_index_key(-(double)native), .value = receiver->bits}, &state->managed) ||
             ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
-    if (!state->constructor_properties[slot]) {
-        unsigned kind = ta_constructors[slot].kind;
-        ta_binary64 prototype;
-        if (kind == TA_FUNCTION) prototype = ta_function_proto_ref();
-        else if (kind == TA_ARRAY) {
-            if (!ta_array_prototype(state)) return false;
-            prototype = ta_pack_value(TA_ARRAY, ta_pop(state));
-        } else if (kind == TA_RECORD) {
-            if (!ta_ensure_root(state)) return false;
-            prototype = ta_record_ref(state->root);
-        } else {
-            if (!ta_get_primitive_prototype(state, (uint8_t)kind)) return false;
-            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
-        }
-        if (!ta_new_record(state, state->root, NULL)) return false;
-        ta_record *record = ta_record_at(state, ta_pop(state));
-        record->prototype = ta_function_proto_ref();
-        ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
-        key.read_only = true;
-        key.permanent = true;
-        if (!ta_function_header(state, record, ta_pack_value(TA_NUMBER, ta_native_methods[native].arity),
-                                ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native)) ||
-            !ta_hidden_field(state, record, key, prototype)) return false;
-        for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
-            if (!ta_equal(ta_text(ta_static_functions[i].owner), ta_text(ta_native_methods[native].name))) continue;
-            uint32_t id = ta_static_functions[i].id;
-            if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
-        }
-        if (kind == TA_NUMBER) {
-            for (size_t i = 0; i < sizeof ta_number_constants / sizeof ta_number_constants[0]; ++i) {
-                if (!ta_ascii_value(state, ta_text(ta_number_constants[i].name))) return false;
-                ta_binary64 name = state->values[--state->value_count];
-                if (!ta_property_key(state, name, &key)) return false;
-                key.read_only = true;
-                key.permanent = true;
-                if (!ta_hidden_field(state, record, key, (ta_binary64){.bits = ta_number_constants[i].bits})) return false;
-            }
-        }
-        state->constructor_properties[slot] = record->identity;
-    }
+    if (ta_constructors[slot].error > TA_ERROR_ERROR && !ta_init_constructor(state, TA_CTOR_ERROR)) return false;
+    if (!ta_init_constructor(state, slot)) return false;
     *receiver = ta_pack_value(TA_RECORD, state->constructor_properties[slot]);
     return true;
 }
@@ -6142,6 +6165,12 @@ static bool ta_invoke_native_constructor(ta_tinyscript_invocation *state, ta_bin
         if (!alternate) return ta_box_object(state, first, TA_BOX_TO_OBJECT);
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
     }
+    unsigned error = ta_constructors[ta_constructor_slots[id]].error;
+    if (error) {
+        if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;
+        return ta_invoke_error(state, error, args, prototype);
+    }
+    if (id != TA_NATIVE_GLOBAL_NUMBER && id != TA_NATIVE_GLOBAL_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (!args.count) first = id == TA_NATIVE_GLOBAL_NUMBER ? ta_pack_value(TA_NUMBER, 0) : ta_pack_value(TA_STRING, INT32_MIN);
     if (!ta_box_object(state, first, id == TA_NATIVE_GLOBAL_NUMBER ? TA_BOX_NEW_NUMBER : TA_BOX_NEW_STRING)) return false;
     if (alternate) {
@@ -6645,6 +6674,7 @@ static bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned 
             ta_record *proto = ta_record_at(state, ta_pop(state));
             if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_NAME), ta_pack_value(TA_STRING, TA_ERROR_NAME_REFERENCE + (int32_t)index)) ||
                 !ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_MESSAGE), ta_pack_value(TA_STRING, INT32_MIN))) return false;
+            if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, ta_error_constructors[index]))) return false;
             if (index == TA_ERROR_ERROR && !ta_hidden_field(state, proto, ta_native_key(TA_NATIVE_TOSTRING),
                     ta_pack_value(TA_NATIVE, TA_NATIVE_ERROR_TOSTRING))) return false;
             state->error_prototypes[index] = proto->identity;
@@ -6666,6 +6696,39 @@ static double ta_number_case_index(double value, double lower)
     return (int32_t)((uint32_t)(int32_t)value - ta_integer_bits(lower));
 }
 
+static bool ta_make_error(ta_tinyscript_invocation *state, ta_binary64 prototype,
+                          ta_binary64 message, ta_binary64 options)
+{
+    if (!ta_new_record(state, NULL, NULL)) return false;
+    ta_object *object = state->objects - (uint32_t)state->values[state->value_count - 1].number;
+    object->value.ordinary.error = true;
+    ta_record *error = object->value.ordinary.record;
+    error->prototype = prototype;
+    if (ta_tag_kind(message.bits) != TA_VOID) {
+        if (ta_tag_kind(message.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+        if (!ta_value_string(state, message)) return false;
+        if (!ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_MESSAGE), ta_pack_value(TA_STRING, ta_pop(state)))) return false;
+    }
+    if (ta_object_type(ta_tag_kind(options.bits))) {
+        if (!ta_function_properties(state, &options)) return false;
+        ta_key key = ta_fixed_key(TA_FIELD_CAUSE);
+        ta_binary64 cause;
+        if (ta_chain_lookup(state, options, &key, &cause.bits, NULL) && !ta_hidden_field(state, error, key, cause)) return false;
+    }
+    return true;
+}
+
+static bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype)
+{
+    if (!ta_object_type(ta_tag_kind(prototype.bits))) {
+        if (!ta_ensure_error_prototype(state, kind)) return false;
+        prototype = ta_pack_value(TA_RECORD, state->error_prototypes[kind]);
+    }
+    ta_binary64 absent = ta_pack_value(TA_VOID, 0);
+    return ta_make_error(state, prototype, args.count ? args.values[0] : absent, args.count > 1 ? args.values[1] : absent) &&
+        ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
 static bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_binary64 options = {0}, message = {0};
@@ -6684,23 +6747,7 @@ static bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrins
     if (!ta_ensure_error_prototype(state, kind)) return false;
     uint32_t prototype = state->error_prototypes[kind];
     if (intrinsic == TA_INTRINSIC_ERROR_PROTOTYPE) return ta_push(state, prototype);
-    if (!ta_new_record(state, ta_record_at(state, prototype), NULL)) return false;
-    ta_object *object = state->objects - (uint32_t)state->values[state->value_count - 1].number;
-    object->value.ordinary.error = true;
-    ta_record *error = object->value.ordinary.record;
-    if (ta_tag_kind(message.bits) != TA_VOID) {
-        if (ta_tag_kind(message.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
-        if (!ta_value_string(state, message)) return false;
-        if (!ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_MESSAGE), ta_pack_value(TA_STRING, ta_pop(state)))) return false;
-    }
-    if (ta_tag_kind(options.bits) == TA_RECORD) {
-        const ta_record *source = ta_record_at(state, ta_unpack_scalar(options));
-        if (!source) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        ta_key key = ta_fixed_key(TA_FIELD_CAUSE);
-        ta_binary64 cause;
-        if (ta_record_lookup(state, source, &key, &cause.bits) && !ta_hidden_field(state, error, key, cause)) return false;
-    }
-    return true;
+    return ta_make_error(state, ta_pack_value(TA_RECORD, prototype), message, options);
 }
 
 /* SetFunctionName consumes the evaluated property key once. In particular

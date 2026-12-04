@@ -2420,15 +2420,6 @@ static bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal)
     return true;
 }
 
-static uint8_t ta_error_class(ta_token token)
-{
-    if (token.kind != TA_WORD || token.text.length < 5 ||
-        !ta_equal((ta_bytes){token.text.data + token.text.length - 5, 5}, ta_text("Error"))) return 0;
-    for (unsigned i = 1; i < TA_ERROR_COUNT; ++i)
-        if (ta_is(token, ta_error_names[i].name)) return (uint8_t)i;
-    return 0;
-}
-
 /* Globals that are still pending in the profile have a distinct diagnostic.
  * An arbitrary unbound identifier is valid source and can throw at runtime. */
 static int ta_global_type(ta_token name)
@@ -3104,38 +3095,6 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     if (direct_new && reader->position + 2 < reader->source->count) {
         ta_token next = reader->source->tokens[reader->position + 2];
         direct_new = !ta_is(next, ".") && !ta_is(next, "[");
-    }
-    uint8_t error_kind = (!ta_is(token, "new") || direct_new) ? ta_error_class(constructor) : 0;
-    if (error_kind && !ta_local(body, constructor.text) &&
-        ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX) {
-        bool construct = ta_take(reader, "new");
-        ++reader->position;
-        uint8_t method = TA_INTRINSIC_ERROR_NEW, result = TA_RECORD, arity = 2;
-        if (!construct && ta_take(reader, ".")) {
-            if (ta_take(reader, "prototype")) {
-                ta_integer(&body->writer, error_kind);
-                ta_call_intrinsic(body, TA_INTRINSIC_ERROR_PROTOTYPE);
-                expression->types[expression->depth++] = TA_RECORD;
-                expression->wants_operand = false;
-                return true;
-            }
-            if (!ta_expect(reader, "isError")) return false;
-            method = TA_INTRINSIC_ERROR_IS_ERROR;
-            result = TA_BOOLEAN;
-            arity = 1;
-        } else ta_integer(&body->writer, error_kind);
-        if (construct && !ta_is(ta_peek(reader), "(")) {
-            ta_box_value(body, TA_VOID);
-            ta_box_value(body, TA_VOID);
-            ta_call_intrinsic(body, method);
-            expression->types[expression->depth++] = result;
-            expression->wants_operand = false;
-            return true;
-        }
-        if (!ta_expect(reader, "(")) return false;
-        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
-            .function = method, .opcode = arity, .value_type = result};
-        return true;
     }
     if (ta_is(constructor, "RegExp") && !ta_local(body, constructor.text) &&
         ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX &&
