@@ -158,6 +158,8 @@ struct ta_tinyscript_invocation {
     struct { int32_t name; ta_key key; } image_keys[32];
     uint32_t pending_intrinsic;
     uint32_t resume_kind;
+    unsigned pending_error;
+    const char *error_message;
 };
 
 typedef struct {
@@ -1446,6 +1448,15 @@ static bool ta_runtime_error(ta_tinyscript_invocation *invocation, ta_tinyscript
     return false;
 }
 
+/* Return through C helpers before transferring guest control. A caller of
+ * a failed conversion must never resume midway through the old operation. */
+static bool ta_language_error(ta_tinyscript_invocation *state, unsigned kind, const char *message)
+{
+    state->pending_error = kind;
+    state->error_message = message;
+    return false;
+}
+
 static ta_object *ta_object_at(const ta_tinyscript_invocation *state, double id, ta_object_kind kind)
 {
     if (!(id >= 1 && id <= state->object_count) || (uint32_t)id != id) return NULL;
@@ -1677,7 +1688,7 @@ static bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t
         case TA_INTRINSIC_BIGINT_SUBTRACT: operator = TA_BIGINT_SUBTRACT; break;
         case TA_INTRINSIC_BIGINT_MULTIPLY: operator = TA_BIGINT_MULTIPLY; break;
         default:
-            if (right->count == 0) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+            if (right->count == 0) return ta_language_error(invocation, TA_ERROR_RANGEERROR, "BigInt division by zero");
             operator = intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ? TA_BIGINT_DIVIDE : TA_BIGINT_REMAINDER;
             break;
     }
@@ -1775,6 +1786,10 @@ static bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsi
         if (!ta_string_view_at(state, input, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         status = ta_bigint_from_string(&state->managed, text.units, &integer);
     } else status = ta_bigint_from_number(&state->managed, input, &integer);
+    if (status == TA_TINYSCRIPT_TRAP)
+        return intrinsic == TA_INTRINSIC_BIGINT_FROM_STRING ?
+            ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid BigInt string") :
+            ta_language_error(state, TA_ERROR_RANGEERROR, "BigInt requires an integral finite number");
     if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
     return ta_managed_store(state, integer);
 }
@@ -1868,7 +1883,7 @@ static uint64_t ta_array_element(const ta_array *array, double index)
 static bool ta_array_set_length(ta_tinyscript_invocation *state, ta_array *array, double value)
 {
     if (!(value >= 0 && value <= UINT32_MAX) || (uint32_t)value != value)
-        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
     uint32_t length = (uint32_t)value;
     ta_ordered_table *elements = &array->elements;
     if (length < array->length) {
@@ -2025,7 +2040,10 @@ static bool ta_closure_operation(ta_tinyscript_invocation *state, uint32_t intri
     if (intrinsic == TA_INTRINSIC_CELL_READ || intrinsic == TA_INTRINSIC_CELL_WRITE || intrinsic == TA_INTRINSIC_CELL_INIT) {
         uint64_t value = intrinsic != TA_INTRINSIC_CELL_READ ? state->values[--state->value_count].bits : 0;
         ta_object *obj = ta_cell_at(state, ta_pop(state));
-        if (!obj || (obj->value.cell == ta_tag_prefix(0)) != (intrinsic == TA_INTRINSIC_CELL_INIT))
+        if (!obj) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (obj->value.cell == ta_tag_prefix(0) && intrinsic != TA_INTRINSIC_CELL_INIT)
+            return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Binding is uninitialized");
+        if (obj->value.cell != ta_tag_prefix(0) && intrinsic == TA_INTRINSIC_CELL_INIT)
             return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (intrinsic == TA_INTRINSIC_CELL_READ) return ta_push_slot(state, (ta_binary64){.bits = obj->value.cell});
         obj->value.cell = value;
@@ -3275,7 +3293,7 @@ static bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrins
     object->value.ordinary.error = true;
     ta_record *error = object->value.ordinary.record;
     if (ta_tag_kind(message.bits) != TA_VOID) {
-        if (ta_tag_kind(message.bits) == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (ta_tag_kind(message.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
         if (!ta_value_string(state, message)) return false;
         if (!ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_MESSAGE), ta_pack_value(TA_STRING, ta_pop(state)))) return false;
     }
@@ -3677,9 +3695,9 @@ static bool ta_json_member(ta_tinyscript_invocation *state, ta_json_reader *read
                            ta_json_token *token)
 {
     if (!frame->object) return true;
-    if (token->kind != TA_JSON_TEXT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (token->kind != TA_JSON_TEXT) return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
     if (!ta_json_string_value(state, token, &frame->key)) return false;
-    if (ta_json_next(reader).kind != TA_JSON_COLON) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_json_next(reader).kind != TA_JSON_COLON) return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
     *token = ta_json_next(reader);
     return true;
 }
@@ -3689,7 +3707,7 @@ static bool ta_json_member(ta_tinyscript_invocation *state, ta_json_reader *read
 static bool ta_parse_json(ta_tinyscript_invocation *state)
 {
     ta_binary64 reviver = state->values[--state->value_count], source = state->values[--state->value_count];
-    if (ta_tag_kind(source.bits) == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_tag_kind(source.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
     if (!ta_value_string(state, source)) return false;
     ta_string_view text;
     if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -3703,7 +3721,7 @@ static bool ta_parse_json(ta_tinyscript_invocation *state)
                 if (!ta_json_string_value(state, &token, &value)) return false;
                 break;
             case TA_JSON_NUMBER:
-                if (!ta_parse_number(token.text, TA_NUMBER_STRING, &value.number)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                if (!ta_parse_number(token.text, TA_NUMBER_STRING, &value.number)) return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
                 break;
             case TA_JSON_TRUE: case TA_JSON_FALSE: value = ta_pack_value(TA_BOOLEAN, token.kind == TA_JSON_TRUE); break;
             case TA_JSON_NULL: value = ta_pack_value(TA_NULL, 0); break;
@@ -3723,7 +3741,7 @@ static bool ta_parse_json(ta_tinyscript_invocation *state)
                 if (!ta_json_member(state, &reader, frame, &token)) return false;
                 continue;
             }
-            default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            default: return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
         }
         while (frame) {
             double ref = ta_unpack_scalar(frame->container);
@@ -3740,7 +3758,7 @@ static bool ta_parse_json(ta_tinyscript_invocation *state)
                 break;
             }
             if (token.kind != (frame->object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY))
-                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
             value = frame->container;
             ta_json_frame *finished = frame;
             frame = finished->previous;
@@ -3748,7 +3766,7 @@ static bool ta_parse_json(ta_tinyscript_invocation *state)
             spare = finished;
         }
         if (!frame) {
-            if (ta_json_next(&reader).kind != TA_JSON_END) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (ta_json_next(&reader).kind != TA_JSON_END) return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
             uint8_t kind = ta_tag_kind(reviver.bits);
             if (kind == TA_FUNCTION || kind == TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
             return ta_push_slot(state, value);
@@ -3817,7 +3835,8 @@ static bool ta_json_primitive(ta_tinyscript_invocation *state, ta_json_output *o
         ok = ta_json_ascii(out, ta_text(ta_unpack_scalar(value) ? "true" : "false"));
     } else if (kind == TA_NULL || kind == TA_NUMBER || ta_json_omitted(kind)) {
         ok = ta_json_ascii(out, ta_text("null"));
-    } else return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    } else if (kind == TA_BIGINT) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a BigInt to JSON");
+    else return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return ok || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
@@ -3931,7 +3950,7 @@ static bool ta_stringify_json(ta_tinyscript_invocation *state)
                 ta_zero(active, bytes);
             }
             uint8_t bit = (uint8_t)(1u << (next->handle % 8));
-            if (active[next->handle / 8] & bit) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (active[next->handle / 8] & bit) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a circular structure");
             active[next->handle / 8] |= bit;
             frame = next;
             ++depth;
@@ -5125,11 +5144,8 @@ static bool ta_step_f32(ta_tinyscript_invocation *state, const ta_instruction *o
     return true;
 }
 
-static bool ta_throw_tag(ta_tinyscript_invocation *state, uint32_t tag)
+static bool ta_unwind(ta_tinyscript_invocation *state, uint32_t tag, uint8_t lane, bool carries, ta_binary64 payload)
 {
-    const ta_type *type = state->module->tags[tag];
-    ta_binary64 payload = {0};
-    if (type->count == 1) payload = state->values[state->value_count - 1];
     for (uint32_t depth = state->frame_count; depth; --depth) {
         ta_frame *frame = &state->frames[depth - 1];
         const ta_prepared_function *fn = frame->function;
@@ -5145,18 +5161,47 @@ static bool ta_throw_tag(ta_tinyscript_invocation *state, uint32_t tag)
         state->frame_count = depth;
         state->value_count = frame->value_base + best->base;
         frame->position = best->target;
-        if (best->tag != TA_NO_TARGET && type->count) return ta_push_slot(state, payload);
+        if (best->tag != TA_NO_TARGET && carries) return ta_push_slot(state, payload);
         return true;
     }
     state->frame_count = 0;
     state->value_count = 0;
-    state->result_type = state->module->exception_tag == tag + 1 ? TA_DYNAMIC :
-        type->count == 1 ? type->arguments[0] : TA_VOID;
+    state->result_type = lane;
     state->result_bits = payload.bits;
-    state->effect = (ta_tinyscript_outcome){.has_result = type->count == 1,
+    state->effect = (ta_tinyscript_outcome){.has_result = carries,
         .number = state->result_type == TA_F32 ? ta_promote_f32((uint32_t)payload.bits) :
             state->result_type == TA_NUMBER || state->result_type == TA_BOOLEAN ? payload.number : 0};
     return ta_runtime_error(state, TA_TINYSCRIPT_THROWN);
+}
+
+static bool ta_throw_tag(ta_tinyscript_invocation *state, uint32_t tag)
+{
+    const ta_type *type = state->module->tags[tag];
+    bool carries = type->count == 1;
+    ta_binary64 value = carries ? state->values[state->value_count - 1] : (ta_binary64){0};
+    uint8_t lane = state->module->exception_tag == tag + 1 ? TA_DYNAMIC : carries ? type->arguments[0] : TA_VOID;
+    return ta_unwind(state, tag, lane, carries, value);
+}
+
+static bool ta_dispatch_error(ta_tinyscript_invocation *state)
+{
+    unsigned kind = state->pending_error;
+    state->pending_error = 0;
+    ta_bytes ascii = ta_text(state->error_message);
+    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *units = ta_allocate(&state->managed, ascii.length * 2, 1);
+    if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *storage = (ta_buffer){units, ascii.length * 2, 0};
+    ta_writer writer = {storage, false};
+    ta_write_ascii_units(&writer, ascii);
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}})) return false;
+    ta_binary64 message = ta_pack_value(TA_STRING, ta_pop(state));
+    if (!ta_push(state, kind) || !ta_push_slot(state, message) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+        !ta_error_operation(state, TA_INTRINSIC_ERROR_NEW)) return false;
+    ta_binary64 value = ta_pack_value(TA_RECORD, ta_pop(state));
+    state->status = TA_TINYSCRIPT_YIELD;
+    /* With no declared JS tag a native WASM catch_all may still receive it. */
+    return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, value);
 }
 
 static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const ta_instruction *operation)
@@ -5676,7 +5721,8 @@ ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uin
             }
             const ta_instruction *operation = &frame->function->instructions[frame->position++];
             ++spent;
-            if (!ta_step(invocation, frame, operation)) break;
+            if (!ta_step(invocation, frame, operation) &&
+                (!invocation->pending_error || !ta_dispatch_error(invocation))) break;
         }
     }
     *outcome = invocation->effect;

@@ -47,7 +47,7 @@ for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_
         "export function main() { return BigInt($invalid, later()); }" > "$scratch/invalid-cast.js"
     if "$binary" run "$scratch/invalid-cast.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
     test "$(cat "$scratch/output")" = 17
-    grep -q 'execution trapped' "$scratch/error"
+    grep -q "uncaught exception" "$scratch/error"
 done
 test "$("$binary" run tests/decimal.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/division.ts
@@ -56,7 +56,7 @@ for jsop in / %; do
     echo "export function main() { return 1n $jsop 0n; }" > "$scratch/zero.js"
     "$binary" compile --out "$scratch/build/" "$scratch/zero.js"
     if "$binary" run "$scratch/build/zero.wasm" > "$scratch/zero-output" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/zero-output"
+    grep -q "uncaught exception" "$scratch/zero-output"
 done
 echo 'export function main() { return Number("1.25e2"); }' > "$scratch/constant-number.js"
 "$binary" compile --out "$scratch/build/" "$scratch/constant-number.js"
@@ -78,7 +78,7 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors language-errors; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
@@ -116,13 +116,13 @@ for body in 'const o = {}; o.self = o; return JSON.stringify(o);' 'return JSON.s
     printf 'export function main(){ %s }\n' "$body" > "$scratch/json-cycle.js"
     "$binary" compile --out "$scratch/build/" "$scratch/json-cycle.js"
     if "$binary" run "$scratch/build/json-cycle.wasm" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/error"
+    grep -q "uncaught exception" "$scratch/error"
 done
 for invalid_json in '01' '+1' '1.' '1e+' 'TRUE' 'null false' '[1,]' '{"x":1,}' '{"x" 2}' '[}' '"\\x41"' '"\\u123"' '/*comment*/ 0'; do
     printf "export function main(){ return JSON.parse('%s'); }\n" "$invalid_json" > "$scratch/json-error.js"
     "$binary" compile --out "$scratch/build/" "$scratch/json-error.js"
     if "$binary" run "$scratch/build/json-error.wasm" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/error"
+    grep -q "uncaught exception" "$scratch/error"
 done
 for operation in 'new WeakMap().set(1,2)' 'new WeakSet().add(Symbol.for("registered"))' 'new WeakMap([[null, 1]])' 'new WeakSet([undefined])' 'new WeakRef()' 'new WeakRef(Symbol.for("registered"))'; do
     echo "export function main(){ $operation; return 0; }" > "$scratch/invalid-weak.js"
@@ -136,7 +136,7 @@ for operation in '() => x' '() => { x = 1; }' '() => typeof x'; do
     echo "export function main(){ const f = $operation; f(); let x = 42; return x; }" > "$scratch/tdz.js"
     "$binary" compile --out "$scratch/build/" "$scratch/tdz.js"
     if "$binary" run "$scratch/build/tdz.wasm" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/error"
+    grep -q "uncaught exception" "$scratch/error"
 done
 echo 'function f(x) { let x=0; return () => x; } export function main(){ return f(4)(); }' > "$scratch/duplicate-parameter.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
@@ -176,7 +176,7 @@ for invalid in '-1' '0.5' 'NaN' 'Infinity' '4294967296'; do
     echo "export function main() { const a = []; a.length = $invalid; return 0; }" > "$scratch/length.js"
     "$binary" compile --out "$scratch/build/" "$scratch/length.js"
     if "$binary" run "$scratch/build/length.wasm" > "$scratch/length-output" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/length-output"
+    grep -q "uncaught exception" "$scratch/length-output"
 done
 for js in 'let name = typeof name;' 'let result = typeof (name); let name = 3;'; do
     echo "export function main() { $js return 1; }" > "$scratch/tdz.js"

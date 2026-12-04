@@ -408,7 +408,7 @@ static ta_status read_content(chart_instance *instance, ta_string_view text_valu
     if (start < text_value.length && strchr("{[\"-0123456789tfn", text_value.pointer[start])) {
         ta_tinyscript_status status = run_status(instance, "parseContent", &slot, 1);
         if (status == TA_TINYSCRIPT_DONE) return TA_OK;
-        if (status != TA_TINYSCRIPT_TRAP) return TA_ERROR_EXECUTION;
+        if (status != TA_TINYSCRIPT_THROWN) return TA_ERROR_EXECUTION;
     }
     char *normalized = malloc((size_t)text_value.length + 1);
     if (!normalized) return TA_ERROR_NO_MEMORY;
