@@ -110,7 +110,7 @@ cards show uncropped.
 
 Front matter `mood_image`, an image name of the post (`IMAGE.jpg`):
 `<mood src="../images/news/NAME/IMAGE.jpg"/>`, an image the writer chose
-to set the post's tone. The page draws it at half strength behind
+to set the post's tone. The page draws it at 30% strength behind
 everything, filling the window, and lays the post on it as a sheet of
 see-through paper, frosted (translucent, the image blurred behind it),
 so it shines gently through the whole post and the text stays legible. A reader whose system asks for less

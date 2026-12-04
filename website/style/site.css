@@ -74,7 +74,7 @@ img, picture { display: block; }
 
 /* ---------------------------------------------------- a post's mood image
    The image fills the window behind everything (the ants' layer, then the
-   content, above it), drawn at half strength over the page's ground. The
+   content, above it), drawn at 30% over the page's ground. The
    post is one sheet of see-through paper laid on it: translucent, the
    image behind it blurred, so the image shines gently through the whole
    post while its text keeps its contrast. The blocks of the post keep
@@ -83,7 +83,7 @@ img, picture { display: block; }
 
 .page--mood { background: transparent; --mood-paper: color-mix(in srgb, var(--bg-app) 72%, transparent); --mood-blur: blur(6px); }
 .mood { position: fixed; inset: 0; z-index: 0; background: var(--bg-app); pointer-events: none; }
-.mood img { width: 100%; height: 100%; object-fit: cover; opacity: .5; }
+.mood img { width: 100%; height: 100%; object-fit: cover; opacity: .3; }
 .page--mood main, .page--mood .site-footer {
   width: min(100% - 2 * var(--space-4), var(--content-max) + 2 * var(--space-12));
   margin-inline: auto; border-inline: 1px solid var(--border-1);
