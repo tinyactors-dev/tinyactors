@@ -2350,7 +2350,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .function = method, .opcode = arity, .value_type = result};
         return true;
     }
-    if (ta_is(constructor, "Array") && !ta_local(body, constructor.text) &&
+    if ((body->library || ta_is(token, "new")) && ta_is(constructor, "Array") && !ta_local(body, constructor.text) &&
         ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX)
         return ta_array_factory(reader, body, expression);
     if (ta_take(reader, "new")) {
