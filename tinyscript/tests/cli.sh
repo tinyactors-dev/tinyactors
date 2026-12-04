@@ -152,6 +152,7 @@ test "$("$binary" run tests/regexp-search.js)" = 0
 test "$("$binary" run tests/regexp-exec.js)" = 0
 test "$("$binary" run tests/regexp-string.js)" = 0
 test "$("$binary" run tests/regexp-resume.js)" = 0
+test "$("$binary" run tests/regexp-property.js)" = 0
 test "$("$binary" run tests/unicode-identifiers.js)" = 27
 test "$("$binary" run tests/debugger.js)" = 0
 # U+2028 and U+2029 separate a keyword from the next statement.

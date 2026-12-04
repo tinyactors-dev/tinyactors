@@ -257,7 +257,7 @@ static bool ta_regexp_build(ta_tinyscript_executor *state, const ta_regexp_sourc
             ta_heap_arena(state)->used = builder.before;
             if (status == TA_REGEXP_SYNTAX)
                 return ta_language_error(state, TA_ERROR_SYNTAXERROR, output.error ? output.error : "Invalid regular expression");
-            return ta_unsupported(state, "a Unicode property escape in a RegExp");
+            return ta_unsupported(state, "a Unicode property of strings in a RegExp");
         }
         builder.writer.failed = true;
         if (!ta_text_again(state, &builder)) return ta_end_text(state, &builder);

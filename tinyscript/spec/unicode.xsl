@@ -18,6 +18,17 @@
     <xsl:text>};&#10;</xsl:text>
   </xsl:template>
 
+  <!-- A set's bounds as LEB128 bytes of their differences, each from the one before (the first from 0). -->
+  <xsl:function name="local:leb" as="xs:integer*">
+    <xsl:param name="bounds" as="xs:string?"/>
+    <xsl:variable name="values" select="tokenize(string($bounds)) ! xs:integer(.)"/>
+    <xsl:sequence select="for $index in 1 to count($values)
+      let $delta := $values[$index] - (if ($index = 1) then 0 else $values[$index - 1])
+      return if ($delta lt 128) then $delta
+        else if ($delta lt 16384) then ($delta mod 128 + 128, $delta idiv 128)
+        else ($delta mod 128 + 128, $delta idiv 128 mod 128 + 128, $delta idiv 16384)"/>
+  </xsl:function>
+
   <xsl:template match="/unicode">
     <xsl:text>/* Unicode </xsl:text><xsl:value-of select="@version"/>
     <xsl:text> properties. Each pair of bounds is an inclusive start and exclusive end. */&#10;</xsl:text>
@@ -115,6 +126,23 @@
     <xsl:for-each-group select="compositions/compose" group-adjacent="(position() - 1) idiv 12">
       <xsl:value-of select="'    ' || string-join(current-group() ! string(xs:integer(@composite) - xs:integer(@first)), ', ') || ',&#10;'"/>
     </xsl:for-each-group>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:text>#elif defined(TA_UNICODE_PROPERTIES)&#10;</xsl:text>
+    <xsl:variable name="sets" select="properties/*"/>
+    <xsl:variable name="encoded" select="$sets ! array { local:leb(@bounds) }, $sets ! array { local:leb(@extensions) }"/>
+    <xsl:variable name="offsets" select="fold-left($encoded, 0, function($offsets, $set) { ($offsets, $offsets[last()] + count($set?*)) })"/>
+    <xsl:text>/* Each property's bounds, as LEB128 differences (ta_ucd_property). */&#10;static const uint8_t ta_ucd_property_bounds[] = {&#10;</xsl:text>
+    <xsl:for-each-group select="$encoded ! ?*" group-adjacent="(position() - 1) idiv 20">
+      <xsl:value-of select="'    ' || string-join(current-group() ! string(.), ', ') || ',&#10;'"/>
+    </xsl:for-each-group>
+    <xsl:text>};&#10;static const ta_ucd_property ta_ucd_properties[] = {&#10;</xsl:text>
+    <xsl:for-each select="$sets">
+      <xsl:variable name="index" select="position()"/>
+      <xsl:variable name="names" select="(@name, tokenize(string(@alias)), tokenize(string(@aliases)))"/>
+      <xsl:value-of select="'    {&quot;' || string-join(distinct-values($names), '\000') || '\000&quot;, TA_UCD_' || upper-case(local-name()) || ', '
+        || $offsets[$index] || ', ' || count(tokenize(string(@bounds))) || ', '
+        || $offsets[count($sets) + $index] || ', ' || count(tokenize(string(@extensions))) || '},&#10;'"/>
+    </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>#else&#10;</xsl:text>
     <xsl:for-each select="property[@name != 'Space_Separator' and not(@use)]">
