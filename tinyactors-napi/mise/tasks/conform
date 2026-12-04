@@ -6,9 +6,11 @@
 # The differential run (AGENTS.md, "Tasks"): the same suite on the
 # runtime datamodel (the driver's "node") and on quickjs (the host's
 # "ecmascript"), and both must pass, under each runtime the package
-# serves. The adapter's host.create registers only the one asked for, and
-# on "node" the suite's ECMAScript charts declare "node" (conform.mjs,
-# chartsFor; tinyactors-test/docs/driver.md, "The chart language"). The kind is
+# serves. The adapter's host.create answers the chart language ("node" or
+# "ecmascript"), so the runner converts the suite's charts with
+# confNode.xsl on "node", where the host registers quickjs beside the
+# runtime datamodel for the portable charts (conform.mjs, engine;
+# tinyactors-test/docs/driver.md, "The chart language"). The kind is
 # stated here, by the project that runs the suite, not by the adapter
 # ("Kinds"). The runtimes run by path: the runner is tinyactors-test's
 # task, whose PATH is its own. The adapter reads and writes the driver's

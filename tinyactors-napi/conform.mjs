@@ -49,10 +49,11 @@ const TA_RUN_IDLE = 0;
 const TA_RUN_EXHAUSTED = 3;
 const TA_RUN_FAULT = 4;
 // The driver's datamodel names (driver.md, "Datamodels"), each the
-// datamodel a host registers: "node" the runtime's, "quickjs" the
-// sandbox, "ecmascript". The suite writes its charts in the ECMAScript
-// language (driver.md, "The chart language"), which both run, so on
-// "node" the charts' datamodel attribute is "node" (chartsFor).
+// datamodel under test and the chart language host.create answers (the
+// vtable's name): "node" the runtime's, "quickjs" the sandbox,
+// "ecmascript". A run on "node" registers "ecmascript" beside it, so a
+// portable chart (one that names datamodel="ecmascript" itself) runs on
+// QuickJS there, as in every host.
 const DATAMODELS = new Map([
   ['node', 'node'],
   ['quickjs', 'ecmascript'],
@@ -100,27 +101,18 @@ function datamodelOf(params) {
   return datamodel;
 }
 
-// The Host options that register the datamodel: quickjs's realm only for quickjs.
+// The Host options that register the datamodel: quickjs's realm only for
+// quickjs; on "node", quickjs in its default realm beside it, for the
+// portable charts.
 function engine(params) {
   const datamodel = datamodelOf(params);
+  if (datamodel === 'node') return { datamodels: { node: {}, ecmascript: {} } };
   let options = {};
-  if (datamodel === 'quickjs' && params.realm !== undefined) {
+  if (params.realm !== undefined) {
     if (!REALMS.has(params.realm)) throw new DriverError(-32602, 'range', 'params.realm', 'a realm is shared or isolated');
     options = { realm: params.realm };
   }
-  return { datamodels: { [DATAMODELS.get(datamodel)]: options } };
-}
-
-// The call's documents for the datamodel asked for: on "node", each
-// <scxml> element's datamodel="ecmascript" is "node", the runtime
-// datamodel's name, which runs the same ECMAScript.
-function chartsFor(params, documents) {
-  if (datamodelOf(params) !== 'node' || !Array.isArray(documents)) return documents;
-  return documents.map((document) => {
-    if (document === null || typeof document !== 'object' || typeof document.text !== 'string') return document;
-    const text = document.text.replace(/<scxml\b[^>]*>/g, (tag) => tag.replace(/\bdatamodel=(["'])ecmascript\1/, 'datamodel=$1node$1'));
-    return { ...document, text };
-  });
+  return { datamodels: { ecmascript: options } };
 }
 
 // The resolver of a call's documents: a `src` names one by its name, with a
@@ -257,7 +249,7 @@ class Adapter {
     this.clock = clock;
     this.sends = sends;
     this.error = null;
-    return { status: 0, datamodel: 'ecmascript' };
+    return { status: 0, datamodel: DATAMODELS.get(this.datamodel) };
   }
 
   'host.free'() {
@@ -299,7 +291,7 @@ class Adapter {
 
   async 'image.add'(params) {
     const host = this.needHost();
-    const charts = chartsFor({ datamodel: this.datamodel }, required(params, 'charts'));
+    const charts = required(params, 'charts');
     try {
       return { status: 0, segment: compileImage(host, charts, charts) };
     } catch (error) {
@@ -368,12 +360,12 @@ class Adapter {
 
   async 'scenario.run'(params) {
     const options = engine(params);
-    return { outcome: await new Scenario(chartsFor(params, required(params, 'documents')), options).run(required(params, 'steps')) };
+    return { outcome: await new Scenario(required(params, 'documents'), options).run(required(params, 'steps')) };
   }
 
   async 'w3c.run'(params) {
     const options = engine(params);
-    return { outcome: await new W3C(chartsFor(params, required(params, 'documents')), options).run() };
+    return { outcome: await new W3C(required(params, 'documents'), options).run() };
   }
 }
 

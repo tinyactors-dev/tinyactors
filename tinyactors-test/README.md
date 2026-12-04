@@ -86,7 +86,8 @@ rename, under a lock, so a run never reads half a conversion
 A chart language is a stylesheet from the W3C suite's `conf:` notation to
 that language: W3C's `confEcma.xsl` (ecmascript) and `confXPath.xsl`
 (xpath) in `suites/w3c/irp`, ours in `suites/w3c` (`confPython.xsl`,
-python). The language's name is the datamodel its `conf:datamodel`
+python; `confNode.xsl`, node, which imports `confEcma.xsl` and writes only
+another datamodel name). The language's name is the datamodel its `conf:datamodel`
 template writes, and the runner picks it by the name `host.create`
 reports for the datamodel under test. The scenarios are written in that
 notation, so each language runs all of them. The W3C tests are written in
@@ -143,7 +144,7 @@ suites/protocol/        vectors, and setups/ (the charts of their setups; echo.t
                         conf: notation, converted per language)
 suites/scenarios/       <name>/<document>.txml and steps.txt
 suites/w3c/             convert.py (both conversions), check.py (check-languages),
-                        conf<Language>.xsl (ours: confPython.xsl), skip.txt
+                        conf<Language>.xsl (ours: confPython.xsl, confNode.xsl), skip.txt
 suites/w3c/irp/         the W3C IRP suite (vendored): manifest.xml, <id>/*.txml,
                         confEcma.xsl, confXPath.xsl, SOURCE, LICENSE
 lib/                    the runner: driver.rb (process, frames), runner.rb (suites, report),

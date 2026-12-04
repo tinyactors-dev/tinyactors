@@ -66,7 +66,7 @@ the set `mise run test` runs so far, and grows with the work.
 Progress (2026-10-17): phases p0 and p1 are done, and p2 but its last
 step: telemetry, hibernation, migration, snapshots, invoked services
 and the scaling gate are built, and `mise run test` holds the whole
-suite (`MILESTONE` M5, `GATE` protocol, scenarios and w3c): W3C 191 of
+suite (`MILESTONE` M5, since ADR 0022 M6, `GATE` protocol, scenarios and w3c): W3C 191 of
 191 and all 8 scenarios on node and bun, on the native datamodel and
 on quickjs (p2-w3c). The packages are built (p2-pack): `mise run pack`
 makes one zig-built addon per platform package, checked by its symbols,

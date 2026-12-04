@@ -36,7 +36,7 @@ module NodeAPI
   # The suite's set `mise run test` runs (`--milestone`, a set of
   # tinyactors-test/suites/milestones.txt), named here and nowhere else.
   # Which set the binding is held to now is in ROADMAP.md.
-  MILESTONE = 'M5'
+  MILESTONE = 'M6'
   # The runtimes the package serves, each running the same addon.
   RUNTIMES = %w[node bun].freeze
   # What of that set `mise run test` runs now: the suites (`--suite`) and

@@ -76,7 +76,10 @@ or `"isolated"`, read for quickjs only; another value answers -32602
 `range`.
 
 **The chart language** is the datamodel's own name, the vtable's `name`
-that `host.create` answers as `datamodel` (`"ecmascript"`, `"python"`).
+that `host.create` answers as `datamodel` (`"ecmascript"`, `"node"`,
+`"python"`); `"ecmascript"`, `"node"` and `"browser"` are ECMAScript
+languages, for the value vectors named "ECMAScript: ..." and "not
+ECMAScript: ...".
 The W3C suite is written for ECMAScript and runs on quickjs; a run on a
 runtime datamodel (`"node"`, `"browser"`, `"python"`) leaves it out and
 runs the protocol vectors and the scenarios. Before the scenarios and the
@@ -84,11 +87,10 @@ W3C suite, the runner creates a host on the
 datamodel under test, reads that name, frees the host, and converts the
 charts with the stylesheet that writes that datamodel (README.md,
 "Languages"); a name no stylesheet writes fails the suite. So the charts
-of a run on a runtime datamodel name it (`datamodel="python"`), and a host
-that holds quickjs beside it cannot run them on quickjs. Where a runtime
-datamodel answers `"ecmascript"` too (Node's, until it is named
-`"node"`), the adapter's `host.create` puts only the datamodel asked for
-in the host's environment.
+of a run on a runtime datamodel name it (`datamodel="python"`,
+`datamodel="node"`), and a host that holds quickjs beside it cannot run
+them on quickjs; it runs there only the portable charts, which name
+`datamodel="ecmascript"` themselves.
 
 ## Kinds
 

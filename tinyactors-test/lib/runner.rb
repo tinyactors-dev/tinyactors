@@ -17,6 +17,9 @@ class Runner
   # The runtime datamodels (docs/driver.md, "Datamodels"): they run the
   # protocol vectors and the scenarios; the W3C suite runs on quickjs.
   RUNTIME_DATAMODELS = %w[node browser python].freeze
+  # The chart languages whose values are ECMAScript's (values.txt, its
+  # header): quickjs's and the JavaScript runtimes' own datamodels.
+  ECMASCRIPT_LANGUAGES = %w[ecmascript node browser].freeze
   PROTOCOL = Pathname.new(__dir__).join('../suites/protocol').expand_path
 
   # Statuses of tinyactors-core/include/tinyactors/types.h.
@@ -213,7 +216,7 @@ class Runner
   def values_case(vector)
     created = create(config('h'), @datamodel)
     status!(created, OK, 'ta_host_create')
-    ecmascript = created['datamodel'] == 'ecmascript'
+    ecmascript = ECMASCRIPT_LANGUAGES.include?(created['datamodel'])
     case vector.kind
     when 'roundtrip', 'malformed'
       raise Skipped, "for ECMAScript; the datamodel is #{created['datamodel']}" if vector.name.start_with?('ECMAScript:') && !ecmascript
