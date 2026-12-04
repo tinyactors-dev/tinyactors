@@ -43,7 +43,7 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         types->signatures[types->count++] = signature;
         types->slots[signature] = (uint8_t)types->count;
     }
-    ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0));
+    ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0) + image->exception_tag);
     if (image->table_count) {
         uint8_t arguments[TA_MAX_PARAMETERS];
         for (uint32_t i = 0; i <= image->call_arity; ++i) arguments[i] = TA_DYNAMIC;
@@ -57,6 +57,10 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
         ta_type(writer, (ta_bytes){function->parameter_types, function->parameter_count}, function->result_type);
+    }
+    if (image->exception_tag) {
+        const uint8_t payload = TA_DYNAMIC;
+        ta_type(writer, (ta_bytes){&payload, 1}, TA_VOID);
     }
 }
 
@@ -78,7 +82,12 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
     for (uint32_t index = 0; index < image->count; ++index)
         if (image->functions[index].exported && image->functions[index].source == image->entry_source)
             ++count;
-    ta_write_unsigned(writer, count + (image->export_memory ? 1u : 0u));
+    ta_write_unsigned(writer, count + image->export_memory + image->exception_tag);
+    if (image->exception_tag) {
+        ta_name(writer, ta_text("tinyscript.exception"));
+        ta_write_byte(writer, 4);
+        ta_write_byte(writer, 0);
+    }
     if (image->export_memory) {
         ta_name(writer, ta_text("memory"));
         ta_write_byte(writer, 2);
@@ -204,6 +213,12 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write_unsigned(&body, image->input_memory ? 2u :
                           (uint32_t)((image->data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
         ta_section(&module, 5, &body);
+    }
+    if (image->exception_tag) {
+        ta_write_byte(&body, 1);
+        ta_write_byte(&body, 0);
+        ta_write_unsigned(&body, image->count + types.count + (image->table_count != 0));
+        ta_section(&module, 13, &body);
     }
     ta_exports(&body, image);
     ta_section(&module, 7, &body);

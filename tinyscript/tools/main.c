@@ -380,6 +380,7 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
     free(workspace);
     free(arguments);
     if (status == TA_TINYSCRIPT_DONE) return 0;
+    if (status == TA_TINYSCRIPT_THROWN) return message("uncaught exception");
     if (status == TA_TINYSCRIPT_YIELD) return message("instruction budget exhausted");
     if (status == TA_TINYSCRIPT_LIMIT) return message("execution resource limit exceeded");
     if (status == TA_TINYSCRIPT_UNSUPPORTED) return message("unsupported runtime operation");

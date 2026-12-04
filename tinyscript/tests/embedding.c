@@ -416,6 +416,14 @@ static int retained_realm(regions memory)
                    ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_DONE && out.number == 100,
                    "parked calls retain their roots and request identifiers remain unique across calls")) return 0;
     }
+    if (!check(run_export(realm, "failWithRecord", NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
+               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_UNSUPPORTED &&
+               ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "attempts", inputs, 1, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 17 &&
+               ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK,
+               "an uncaught value survives collection and can enter a later call by identity")) return 0;
     return check(ta_tinyscript_write_slot(realm, 2, NULL) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_write_slot(realm, 3, NULL) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&

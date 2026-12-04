@@ -60,6 +60,7 @@ typedef struct {
     uint32_t module_count;
     bool input_memory;
     bool export_memory;
+    bool exception_tag;
     uint8_t intrinsics[TA_ALL_INTRINSICS];
     uint8_t intrinsic_slots[TA_ALL_INTRINSICS];
     uint32_t intrinsic_count;
@@ -3392,7 +3393,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 }
 
 typedef enum {
-    TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY,
+    TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY, TA_SCOPE_NATIVE_TRY, TA_SCOPE_NATIVE_CATCH,
 } ta_scope_kind;
 typedef struct {
     uint32_t binding_count;
@@ -3819,8 +3820,16 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
     if (ta_take(reader, "let")) return ta_declare(reader, body, true);
     if (ta_take(reader, "console")) return ta_log(reader, body);
     if (ta_take(reader, "throw")) {
-        if (!body->function->generator || ta_line_break(reader) || ta_compile_expression(reader, body) != TA_NUMBER)
-            return ta_error(reader, "throw requires a numeric generator exception");
+        if (ta_line_break(reader)) return ta_error(reader, "line break after throw");
+        uint8_t type = ta_compile_expression(reader, body);
+        if (!type) return false;
+        if (!body->function->generator) {
+            ta_box_value(body, type);
+            body->program->exception_tag = true;
+            ta_index_instruction(&body->writer, TA_OP_THROW, 0);
+            return ta_end_statement(reader);
+        }
+        if (type != TA_NUMBER) return ta_error(reader, "generator completion requires a number");
         ta_integer(&body->writer, TA_TINYSCRIPT_THROW);
         ta_transfer_completion(body);
         return ta_end_statement(reader);
@@ -4051,8 +4060,21 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     scope->binding_count = body->binding_count;
     if (ta_take(reader, "try")) {
-        if (!body->function->generator || !ta_expect(reader, "{"))
-            return ta_error(reader, "try/finally currently requires a generator");
+        if (!ta_expect(reader, "{")) return false;
+        if (!body->function->generator) {
+            body->program->exception_tag = true;
+            scope->kind = TA_SCOPE_NATIVE_TRY;
+            ta_open_label(body, TA_OP_BLOCK); /* Normal completion skips the catch. */
+            ta_write_byte(&body->writer, TA_OP_BLOCK);
+            ta_write_byte(&body->writer, TA_I64); /* Thrown JS value arrives here. */
+            ++body->labels;
+            ta_open_label(body, TA_OP_TRY_TABLE);
+            ta_write_byte(&body->writer, 1);
+            ta_write_byte(&body->writer, 0); /* catch */
+            ta_write_byte(&body->writer, 0); /* tinyscript.exception */
+            ta_write_byte(&body->writer, 0); /* innermost surrounding label */
+            return true;
+        }
         ta_function *function = body->function;
         uint32_t slot = function->parameter_count + function->local_count;
         if (slot > TA_MAX_LOCALS - 2) return ta_error(reader, "generator cleanup exceeds local limit");
@@ -4107,6 +4129,26 @@ static bool ta_for_update(ta_reader *reader, ta_body *body, const ta_scope *scop
         (update.position == scope->update_end || ta_error(&update, "unparsed for update"));
 }
 
+static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
+{
+    if (ta_take(reader, "(")) {
+        ta_bytes name;
+        if (!ta_identifier(reader, &name) || !ta_expect(reader, ")")) return false;
+        if (ta_equal(name, ta_text("console"))) return ta_error(reader, "catch binding shadows host capability");
+        ta_function *function = body->function;
+        uint32_t slot = function->parameter_count + function->local_count;
+        if (slot >= TA_MAX_LOCALS) return ta_error(reader, "catch binding exceeds local limit");
+        function->local_types[function->local_count++] = type;
+        body->bindings[body->binding_count++] = (ta_binding){name, slot, type, true, {0}, false, 0, 0};
+        if (ta_captured(body, name)) {
+            ta_box_value(body, type);
+            ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
+            if (!ta_store_cell_local(reader, body, &body->bindings[body->binding_count - 1])) return false;
+        } else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
+    } else ta_write_byte(&body->writer, TA_OP_DROP);
+    return true;
+}
+
 static bool ta_start_catch(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     /* An abrupt completion inside the catch skips its remaining statements
@@ -4118,22 +4160,8 @@ static bool ta_start_catch(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_open_label(body, TA_OP_IF);
     ta_integer(&body->writer, TA_TINYSCRIPT_NEXT);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, scope->cleanup.kind);
-    if (ta_take(reader, "(")) {
-        ta_bytes name;
-        if (!ta_identifier(reader, &name) || !ta_expect(reader, ")")) return false;
-        if (ta_equal(name, ta_text("console"))) return ta_error(reader, "catch binding shadows host capability");
-        ta_function *function = body->function;
-        uint32_t slot = function->parameter_count + function->local_count;
-        if (slot >= TA_MAX_LOCALS) return ta_error(reader, "catch binding exceeds local limit");
-        function->local_types[function->local_count++] = TA_NUMBER;
-        body->bindings[body->binding_count++] = (ta_binding){name, slot, TA_NUMBER, true, {0}, false, 0, 0};
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->cleanup.value);
-        if (ta_captured(body, name)) {
-            ta_box_value(body, TA_NUMBER);
-            ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
-            if (!ta_store_cell_local(reader, body, &body->bindings[body->binding_count - 1])) return false;
-        } else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
-    }
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->cleanup.value);
+    if (!ta_catch_parameter(reader, body, TA_NUMBER)) return false;
     scope->kind = TA_SCOPE_CATCH;
     scope->first_returns = scope->returns;
     scope->returns = false;
@@ -4155,6 +4183,23 @@ static void ta_forward_completion(ta_body *body, const ta_cleanup *cleanup)
 static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     body->binding_count = scope->binding_count;
+    if (scope->kind == TA_SCOPE_NATIVE_TRY) {
+        ta_close_label(body);
+        ta_index_instruction(&body->writer, TA_OP_BR, 1);
+        ta_close_label(body);
+        if (!ta_expect(reader, "catch") || !ta_catch_parameter(reader, body, TA_DYNAMIC) ||
+            !ta_expect(reader, "{")) return false;
+        scope->kind = TA_SCOPE_NATIVE_CATCH;
+        scope->first_returns = scope->returns;
+        scope->returns = false;
+        return ta_scope_cells(reader, body);
+    }
+    if (scope->kind == TA_SCOPE_NATIVE_CATCH) {
+        ta_close_label(body);
+        scope->returns = scope->returns && scope->first_returns;
+        scope->kind = TA_SCOPE_FUNCTION;
+        return true;
+    }
     if (scope->kind == TA_SCOPE_TRY || scope->kind == TA_SCOPE_CATCH) {
         ta_close_label(body);
         if (scope->kind == TA_SCOPE_TRY && ta_take(reader, "catch"))
@@ -4725,7 +4770,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     ta_image image = {
         .functions = program->functions, .count = program->function_count, .entry_source = request->entry_source,
         .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
-        .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
+        .exception_tag = program->exception_tag, .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + (program->closure_count != 0),
         .imports = program->intrinsics, .import_count = program->intrinsic_count,
     };

@@ -65,7 +65,13 @@ requests. The terminal import `generator_complete(value, kind)` exits the
 invocation with a numeric return (1), throw (2), or empty return (3).
 A conventional WASM host must transfer control out of the invocation when
 this import runs. The C runtime implements the protocol through the public
-resume/run API. The current exception support covers numeric generator frames.
+resume/run API.
+
+Ordinary functions use WebAssembly `throw` and `try_table`. Images that
+use either export the tag `tinyscript.exception` with one i64 carrying a
+guest value. A catch receives the same value across calls. An uncaught
+exception returns `TA_TINYSCRIPT_THROWN` to an embedder, which can read
+the result or retain it in a realm slot.
 
 Regular-expression literal `.test(value)` compiles to a WASM loop and a
 DFA table. Characters that have identical transitions share a table column.
