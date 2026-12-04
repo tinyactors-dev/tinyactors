@@ -111,7 +111,9 @@ typedef struct {
     uint32_t function_start, function_end; /* Exclusive source byte offset from the syntax tree. */
     uint32_t source_end; /* Exclusive original byte offset, including any identifier escapes. */
     union { uint32_t statement_end, class_element_end; }; /* Exclusive grammar span on a statement or class member. */
-    uint32_t case_colon; /* Source byte of the direct colon delimiting a case or default clause. */
+    union { uint32_t case_colon, field_value; }; /* Direct case colon or field initializer from the grammar. */
+    struct ta_class_field *fields; /* Class field plan, present only on a class, its constructor or a field. */
+    uint8_t class_element_kind;
     union {
         uint32_t declarator_end; /* Byte end on a parsed variable declarator. */
         uint32_t class_body; /* Byte start of the class body on its keyword. */
@@ -120,7 +122,8 @@ typedef struct {
     uint32_t type_end; /* Exclusive end of a TypeScript node starting at this token. */
     uint8_t type_fact;
     uint32_t inferred_name; /* One-based token index; UINT32_MAX means a runtime key. */
-    uint32_t class_end, constructor_token; /* Class keyword only; explicit constructor parameters when present. */
+    uint32_t class_end;
+    union { uint32_t constructor_token, field_property; }; /* Class keyword only; explicit constructor parameters when present. */
     uint16_t default_constructor;
     bool class_declaration, class_strict;
     uint16_t closure; /* One-based compiler inventory entry. */
@@ -133,6 +136,8 @@ typedef struct {
     bool for_separator; /* Direct comma in a classic for header. */
     bool function_var; /* First token of a var binding in the generated grammar. */
 } ta_token;
+
+enum { TA_FIELD_INSTANCE = 1, TA_FIELD_STATIC, TA_FIELD_BLOCK };
 
 enum { TA_HAS_CATCH = 1, TA_HAS_FINALLY = 2 };
 

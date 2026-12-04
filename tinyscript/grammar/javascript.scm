@@ -628,8 +628,7 @@
   ; alternatives that each end in a name, with a bare name as the final fallback.
   (rule method_definition
     (seq (repeat decorator)
-         (optional kw_static)
-         method_head
+         (choice (seq kw_static method_head) method_head)
          (field parameters: formal_parameters)
          (field body: statement_block)))
 
@@ -648,8 +647,8 @@
 
   (rule field_definition
     (seq (repeat decorator)
-         (optional kw_static)
-         (field property: property_key)
+         (choice (seq kw_static (field property: property_key))
+                 (field property: property_key))
          (optional (seq "=" (field value: assignment_expression)))
          semi))
 
