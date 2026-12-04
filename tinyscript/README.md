@@ -100,8 +100,8 @@ WASM host can supply equivalent operations.
 `BigInt(value)` accepts finite integral Numbers, booleans, BigInts and integer
 strings. Strings may use decimal, binary, octal or hexadecimal notation.
 `Number(bigint)` rounds directly to the nearest binary64 value with ties to
-even. Invalid integer conversions currently trap. The core has no catchable
-RangeError or SyntaxError objects yet.
+even. BigInt conversion throws a catchable RangeError on a nonintegral or
+nonfinite Number, and a SyntaxError on a malformed integer string.
 
 A decimal literal and the same decimal supplied to `Number(text)` use one
 binary64 rounding routine. It handles subnormals, signed zero, midpoint ties
@@ -333,8 +333,8 @@ make -C tinyscript callgrind
 The default comparison uses vendored QuickJS-ng. A separate
 `callgrind-upstream` target accepts the path to Bellard’s QuickJS release.
 Both peers are benchmark-only dependencies. Each comparison checks equal
-results on fifteen workloads including a reconnect policy, a generator and
-string construction. The Callgrind targets count instructions inside
+results on sixteen workloads including a reconnect policy, a generator, string
+construction and a telemetry subscriber that catches malformed JSON frames. The Callgrind targets count instructions inside
 prepared invocations. Set `VALGRIND` to select the profiler executable.
 
 The compiler inlines eligible scalar helpers. During image preparation the

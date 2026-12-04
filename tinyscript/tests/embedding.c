@@ -363,6 +363,7 @@ static int retained_realm(regions memory)
     ta_tinyscript_value value, instant = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 7};
     ta_tinyscript_collection before, after;
     const uint32_t inputs[] = {0, 1};
+    for (size_t i = 0; i < workspace.capacity; ++i) workspace.data[i] = 0xa5;
     if (!check(ta_tinyscript_open_realm(module, workspace, UINT32_MAX, &realm) == TA_TINYSCRIPT_LIMIT && !realm &&
                ta_tinyscript_open_realm(module, workspace, 4, &realm) == TA_TINYSCRIPT_OK &&
                run_export(realm, "initialize", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&

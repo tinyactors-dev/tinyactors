@@ -131,8 +131,6 @@ enum { TA_FIELD_CACHE_SIZE = 8 };
 
 struct ta_tinyscript_invocation {
     const ta_tinyscript_module *module;
-    ta_frame frames[TA_FRAME_DEPTH];
-    ta_binary64 values[TA_VALUE_DEPTH];
     ta_binary64 *slots;
     uint32_t slot_count;
     uint64_t result_bits;
@@ -154,12 +152,15 @@ struct ta_tinyscript_invocation {
     ta_ordered_table *symbols;
     ta_record *root;
     uint32_t error_prototypes[TA_ERROR_COUNT];
-    ta_field_read fields[TA_FIELD_CACHE_SIZE];
-    struct { int32_t name; ta_key key; } image_keys[32];
     uint32_t pending_intrinsic;
     uint32_t resume_kind;
     unsigned pending_error;
     const char *error_message;
+    /* The workspace after this header is initialized by live range or cache sentinel. */
+    ta_frame frames[TA_FRAME_DEPTH];
+    ta_binary64 values[TA_VALUE_DEPTH];
+    ta_field_read fields[TA_FIELD_CACHE_SIZE];
+    struct { int32_t name; ta_key key; } image_keys[32];
 };
 
 typedef struct {
@@ -1300,19 +1301,16 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta
     ta_tinyscript_invocation *state = ta_allocate(&arena, sizeof *state, _Alignof(ta_tinyscript_invocation));
     if (state == NULL) return TA_TINYSCRIPT_LIMIT;
     if (slot_count > (arena.capacity - arena.used) / sizeof *state->slots) return TA_TINYSCRIPT_LIMIT;
+    ta_zero(state, offsetof(ta_tinyscript_invocation, frames));
     state->slots = ta_allocate(&arena, slot_count * sizeof *state->slots, _Alignof(ta_binary64));
     if (!state->slots) return TA_TINYSCRIPT_LIMIT;
     state->slot_count = slot_count;
     for (uint32_t i = 0; i < slot_count; ++i) state->slots[i].bits = ta_tag_prefix(TA_VOID);
     state->module = module;
-    state->value_count = 0;
     state->result_type = TA_VOID;
-    state->frame_count = 0;
     state->status = TA_TINYSCRIPT_OK;
-    state->effect = (ta_tinyscript_outcome){0};
     state->next_request = 1;
     state->resume_kind = TA_TINYSCRIPT_NEXT;
-    state->cli_arguments = (ta_wire_join){0};
     uintptr_t end = (uintptr_t)(arena.data + arena.capacity);
     size_t padding = end % _Alignof(ta_object);
     if (padding > arena.capacity - arena.used) return TA_TINYSCRIPT_LIMIT;
@@ -1321,14 +1319,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta
     state->collect_below = module->explicit_abi ? state->managed.capacity / 2 : 0;
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i) state->fields[i].object = 0;
     for (unsigned i = 0; i < 32; ++i) state->image_keys[i].name = -1;
-    state->root = NULL;
-    state->symbols = NULL;
-    state->object_count = 0;
-    state->free_head = 0;
-    state->importing_data = false;
-    state->kept_head = 0;
     state->input = input.data ? input : ta_text("undefined");
-    state->pages = 0;
     state->workspace_end = (uint8_t *)state->objects;
     if (!ta_grow_memory(state, module->pages)) return TA_TINYSCRIPT_LIMIT;
     if (module->memory_writable) {
