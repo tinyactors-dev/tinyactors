@@ -87,6 +87,7 @@ typedef struct {
     uint32_t function_end; /* Exclusive source byte offset from the syntax tree. */
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
+    bool function_var; /* First token of a var binding in the generated grammar. */
 } ta_token;
 
 enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION };
