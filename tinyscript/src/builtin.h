@@ -32,9 +32,11 @@
  *   when control returns to the run loop. Both return false, which a built-in returns at once.
  *
  * - Intrinsics by id (TA_WELL_KNOWN_*): Object.prototype is ta_object_prototype (after
- *   ta_ensure_root); every other intrinsic object is ta_well_known_id, zero until a built-in
- *   creates it and records it with ta_set_well_known. An intrinsic's handle may name an object of
- *   a read-only heap shared by every session of the image: read its payload through ta_*_at, and
+ *   ta_ensure_root); every other intrinsic object is ta_well_known_id. ta_build_intrinsics makes
+ *   them once per module, at prepare, in the image heap (image.c), whose handles are at or above
+ *   TA_IMAGE_BASE and which every session of the module shares; a built-in that makes another
+ *   records it with ta_set_well_known. An image handle names an object of that read-only heap:
+ *   read its payload through ta_*_at, and
  *   change it only through a pointer from ta_writable_record or ta_writable_array, which may copy
  *   it into the session's heap first (and fail with LIMIT). The same holds for every record and
  *   array a built-in did not create in the same operation; ta_record_at, ta_array_at and
@@ -180,7 +182,8 @@ typedef struct {
 
 /* The intrinsics a built-in creates once and finds again by id. */
 enum {
-    TA_WELL_KNOWN_GLOBAL_OBJECT,
+    TA_WELL_KNOWN_GLOBAL_OBJECT, /* The intrinsic global, once a program has named the global object. */
+    TA_WELL_KNOWN_INTRINSIC_GLOBAL, /* The global object, in the image heap: copied on write. */
     TA_WELL_KNOWN_SCRIPT_ENVIRONMENT,
     TA_WELL_KNOWN_MATH,
     TA_WELL_KNOWN_ARRAY_PROTOTYPE,
@@ -479,6 +482,7 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
+bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family);
 
 /* builtin-object.c */
 bool ta_borrowed_tag(ta_tinyscript_executor *state, ta_binary64 receiver);
@@ -523,6 +527,10 @@ bool ta_symbol_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* builtin-global.c */
 bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operation, ta_binary64 argument);
 bool ta_global_object(ta_tinyscript_executor *state);
+bool ta_intrinsic_global(ta_tinyscript_executor *state);
+bool ta_global_own(const ta_tinyscript_executor *state, const ta_key *key, uint64_t *value);
+/* Every intrinsic at once, for the image heap (ta_build_image). */
+bool ta_build_intrinsics(ta_tinyscript_executor *state);
 uint64_t ta_var_marker(void);
 bool ta_script_environment(ta_tinyscript_executor *state);
 bool ta_read_intrinsic_binding(ta_tinyscript_executor *state);
@@ -602,27 +610,35 @@ static inline bool ta_language_error(ta_tinyscript_executor *state, unsigned kin
     return false;
 }
 
-/* Handles and allocation. */
+/* Handles and allocation.
+ *
+ * A session's handles count up from 1; the image's (its intrinsics, built at prepare into a heap
+ * every session of the image reads) from TA_IMAGE_BASE + 1. An image handle the session has
+ * changed names the session's copy instead (ta_writable_record). */
+enum { TA_IMAGE_BASE = 1u << 30 };
+
+/* An image handle (the session's copy, once it made one), or an id that names no object. */
+__attribute__((cold)) ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind);
 
 static inline ta_object *ta_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind)
 {
     const ta_hot_state *hot = ta_hot_view(state);
-    if (!(id >= 1 && id <= hot->object_count) || (uint32_t)id != id) return NULL;
-    ta_object *slot = hot->objects - (uint32_t)id;
-    return slot->kind == kind ? slot : NULL;
+    const ta_object *slot;
+    if (id >= 1 && id <= hot->object_count && (uint32_t)id == id) slot = hot->objects - (uint32_t)id;
+    else return ta_image_object_at(state, id, kind);
+    return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
 }
 
-/* The slot of a handle the caller has checked (below ta_handle_bound), of any kind. */
+/* The slot of a session handle the caller has checked (at most object_count), of any kind. */
 static inline ta_object *ta_handle_slot(const ta_tinyscript_executor *state, uint32_t id)
 {
     return ta_hot_view(state)->objects - id;
 }
 
-/* Every handle id is below this bound, for side tables indexed by handle. */
-static inline uint32_t ta_handle_bound(const ta_tinyscript_executor *state)
-{
-    return ta_hot_view(state)->object_count + 1;
-}
+/* Side tables indexed by handle (a visited bitmap) take ta_handle_index(id), which is below
+ * ta_handle_bound: the image's handles first, then the session's; 0 for no handle. */
+uint32_t ta_handle_bound(const ta_tinyscript_executor *state);
+uint32_t ta_handle_index(const ta_tinyscript_executor *state, double id);
 
 /* The arena payloads are allocated from. */
 static inline ta_arena *ta_heap_arena(ta_tinyscript_executor *state)
@@ -646,7 +662,7 @@ static inline bool ta_store_object(ta_tinyscript_executor *invocation, ta_object
         hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
         if (hot->importing_data) object.kept_next = hot->free_head;
     } else {
-        if (hot->object_count == INT32_MAX || !ta_arena_lower_top(&hot->managed, sizeof object))
+        if (hot->object_count == TA_IMAGE_BASE - 1 || !ta_arena_lower_top(&hot->managed, sizeof object))
             return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
         id = ++hot->object_count;
     }
@@ -708,21 +724,23 @@ static inline const ta_array *ta_array_at(const ta_tinyscript_executor *state, d
 }
 
 /* A record or array to change, from the pointer ta_record_at or ta_array_at gave (the array with its
- * handle): today that payload itself. Under copy on write an intrinsic of the image's read-only heap
- * is first copied into the session's heap and its handle (the record's identity, the array's `ref`)
- * rebound to the copy, which may fail: NULL then means LIMIT, and the caller returns
+ * handle): a session's own payload itself. An intrinsic of the image's read-only heap is first
+ * copied into the session's heap and its handle (the record's identity, the array's `ref`) rebound
+ * to the copy, which may fail: NULL then means LIMIT, and the caller returns
  * ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) before it has changed anything. Once it has the
  * writable pointer, the caller reads through it too. */
+__attribute__((cold)) ta_record *ta_writable_image_record(ta_tinyscript_executor *state, const ta_record *record);
+__attribute__((cold)) ta_array *ta_writable_image_array(ta_tinyscript_executor *state, const ta_array *array, uint32_t ref);
+
 static inline ta_record *ta_writable_record(ta_tinyscript_executor *state, const ta_record *record)
 {
-    (void)state;
+    if (__builtin_expect(record && record->identity > TA_IMAGE_BASE, 0)) return ta_writable_image_record(state, record);
     return (ta_record *)(uintptr_t)record;
 }
 
 static inline ta_array *ta_writable_array(ta_tinyscript_executor *state, const ta_array *array, double ref)
 {
-    (void)state;
-    (void)ref;
+    if (__builtin_expect(array && ref > (double)TA_IMAGE_BASE, 0)) return ta_writable_image_array(state, array, (uint32_t)ref);
     return (ta_array *)(uintptr_t)array;
 }
 
@@ -810,6 +828,36 @@ static inline void ta_set_well_known(ta_tinyscript_executor *state, uint32_t id,
 
 /* The run loop's property caches. */
 
+/* A filter over a set of keys (an image's read-only ones): two bits of 256 per key, the same for
+ * equal keys. Its misses are sure; its hits are checked. */
+enum { TA_KEY_FILTER_WORDS = 4 };
+typedef struct { uint64_t words[TA_KEY_FILTER_WORDS]; } ta_key_filter;
+
+static inline uint64_t ta_key_mix(const ta_key *key)
+{
+    uint64_t mix = key->bits ^ ((uint64_t)key->type << 56) ^ ((uint64_t)key->tail.length << 40);
+    if (key->tail.length >= 2) /* UTF-16LE: the low bytes of the first, middle and last units. */
+        mix ^= key->tail.data[0] ^ (uint64_t)key->tail.data[(key->tail.length / 2) & ~(size_t)1] << 8 ^
+            (uint64_t)key->tail.data[key->tail.length - 2] << 16;
+    return mix * 0x9E3779B97F4A7C15u;
+}
+
+static inline void ta_key_filter_add(ta_key_filter *filter, const ta_key *key)
+{
+    uint64_t mix = ta_key_mix(key);
+    filter->words[mix >> 62] |= (uint64_t)1 << (mix >> 56 & 63);
+    filter->words[mix >> 54 & 3] |= (uint64_t)1 << (mix >> 48 & 63);
+}
+
+static inline bool ta_key_filter_may_hold(const ta_key_filter *filter, const ta_key *key)
+{
+    uint64_t mix = ta_key_mix(key);
+    return (filter->words[mix >> 62] >> (mix >> 56 & 63) & 1) && (filter->words[mix >> 54 & 3] >> (mix >> 48 & 63) & 1);
+}
+
+/* Whether the session made a read-only field. The image's are on its records (the global object,
+ * Math, the constructors and their prototypes), which ta_readonly_property checks through the
+ * module's filter, and none is an array index, so an index write needs only the session's. */
 static inline bool ta_has_read_only_fields(const ta_tinyscript_executor *state)
 {
     return ta_hot_view(state)->has_read_only_fields;

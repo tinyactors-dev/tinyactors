@@ -295,6 +295,54 @@ follows the live bytes, so the steps that take live bytes (the
 built-ins, 9 KB of the counter's 11.4 KB, and `create()`'s closures and
 dictionaries) take resident with them.
 
+## 2026-12-04: intrinsics in a read-only image heap
+
+Step 3 of p1-sessions builds the built-ins once per module, at
+`ta_tinyscript_prepare`, into an image heap in the module's workspace
+(d-image-heap): 59 objects, about 37 KB after the collector packs them,
+and about 80 KB of workspace while they are built. Their handles count
+from 2^30; a session reads them in place and copies one into its own
+heap the first time it changes it, through a sparse table of overrides
+(image handle to session handle). The global object is the image's,
+copied on write like the rest (d-global-copy): reads never copy, and the
+first write copies its table, 2,404 B and two handles. The adapter's
+`bind_global` writes it, so every SCXML session still pays that copy
+until step 4 moves the adapter to a slot map. Same machine and method;
+10,000 sessions, load about 2.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | Engine heap idle | Blocks reserved | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|
+| counter | 16,450 (21,826) | 16,450 (22,210) | 15,152 (22,303) | 8,008 | 10,951 (18,103) | 648 | 1,015 |
+| policy | 16,481 (23,009) | 28,517 (23,073) | 15,154 (22,303) | 9,168 | 10,954 (18,106) | 1,048 | 1,590 |
+| user | 16,888 (23,230) | 29,587 (24,096) | 16,176 (23,328) | 9,404 | 11,976 (19,128) | 835 | 1,202 |
+| job | 39,325 (35,694) | 39,614 (35,969) | 35,633 (38,688) | 22,264 | 25,288 (34,488) | 2,468 | 2,468 |
+
+The numbers in parentheses are the previous section's. Idle, the three
+small charts fell by 5.4 to 6.5 KB resident and 7 KB malloc, and every
+chart's engine heap by 4.4 to 4.9 KB: the built-ins are no longer in it.
+Two results went the other way, and neither is the image heap's bytes:
+
+- policy and user grow by 12 KB resident at their first event. The
+  event's capture no longer fits the gap of a heap that is 5 KB smaller,
+  so the heap moves to a larger block; malloc grows by 3 KB, and the
+  freed smaller blocks, each too small for the next session's larger
+  one, stay resident in the C library's free lists.
+- the job chart's resident rose by 3.6 KB while its malloc fell by 3 KB,
+  for the same reason during `create()` (an overflow block at its first
+  evaluation, 6 KB malloc).
+
+Both come from the growth rule (d-heap-sizing) meeting smaller live
+heaps, not from the image heap; steps 4 and 5 take more live bytes out of
+`create()` and change where the heap grows, so the rule is measured again
+after them. Callgrind, Tinyscript's instructions against the same tree
+without this step: -0.4 % to +4.2 % (scalar +1.2 %, backlog +4.2 %,
+requests +3.9 %, callbacks +3.8 %, checksum +3.5 %, reduction -0.4 %),
+recorded under
+d-executor-cost: `ta_object_at` now calls out for an id past the
+session's handles instead of returning NULL, which costs registers in the
+run loop's inlined paths, and a read of an image object goes through that
+call.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

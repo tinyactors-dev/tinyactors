@@ -8,7 +8,7 @@
 #include "compile_util.h"
 #include "compile/xml.h"
 
-enum { IMAGE_SPACE = 512 * 1024, REALM_SPACE = 512 * 1024 /* a realm's ceiling */, EXECUTOR_SPACE = 256 * 1024, COMPILE_SPACE = 16 * 1024 * 1024 };
+enum { IMAGE_SPACE = 512 * 1024, PREPARED_SPACE = IMAGE_SPACE + 96 * 1024 /* and the image heap, built at prepare */, REALM_SPACE = 512 * 1024 /* a realm's ceiling */, EXECUTOR_SPACE = 256 * 1024, COMPILE_SPACE = 16 * 1024 * 1024 };
 enum {
     FUNCTIONS,
     EXPRESSION,
@@ -348,7 +348,7 @@ static ta_status attach(void *context, const ta_datamodel_chart *chart, void **a
     code->states = ta_image_state_count(code->image, code->chart);
     code->expressions = ta_image_expression_count(code->image, code->chart);
     code->wasm = region(IMAGE_SPACE);
-    code->prepared = region(IMAGE_SPACE);
+    code->prepared = region(PREPARED_SPACE);
     expressions = code->expressions;
     /* At most one source per expression, plus the expression module and the
      * session's data declarations. Keep names and source bytes through emit. */

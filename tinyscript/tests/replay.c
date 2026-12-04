@@ -72,7 +72,7 @@ static ta_tinyscript_module *prepare(driver *state)
         return NULL;
     }
     free(request.workspace.data);
-    size_t size = compiled.image.length * 32 + 131072;
+    size_t size = compiled.image.length * 32 + 131072 + 98304; /* The image heap: about 80 KB while it is built. */
     ta_tinyscript_prepare_request preparation = {{compiled.image.data, compiled.image.length},
                                                  {replay_allocate(size), size, 0}};
     ta_tinyscript_prepare_result prepared = {0};

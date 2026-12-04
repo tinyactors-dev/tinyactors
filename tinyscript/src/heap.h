@@ -60,6 +60,8 @@ static inline uint32_t ta_weak_id(uint8_t kind, int32_t reference)
 }
 
 bool ta_heap_begin(ta_heap_trace *trace, ta_heap heap, ta_buffer scratch);
+/* Marks every handle in use, for a heap all of whose handles are roots (the image heap's). */
+void ta_heap_keep_all(ta_heap_trace *trace);
 void ta_heap_root(ta_heap_trace *trace, ta_binary64 word);
 /* Marks from the roots and plans every live payload's place: false when the scratch runs out,
  * with nothing changed. */

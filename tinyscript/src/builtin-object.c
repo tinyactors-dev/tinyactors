@@ -100,7 +100,8 @@ bool ta_extensibility(ta_tinyscript_executor *state, ta_binary64 argument, uint3
             break;
         }
         default: {
-            if (!id || id >= ta_handle_bound(state)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            /* Records and arrays are the image's only objects, and they have a case of their own. */
+            if (!id || id > ta_hot_view(state)->object_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             bool *flag = &ta_handle_slot(state, id)->nonextensible;
             if (prevent) *flag = true;
             closed = *flag;

@@ -205,8 +205,8 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
     }
     uint8_t kind = ta_tag_kind(method);
     if (kind == TA_NATIVE || kind == TA_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    if (!(ref >= 1 && ref < ta_handle_bound(state))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    frame->handle = (uint32_t)ref;
+    frame->handle = ta_handle_index(state, ref);
+    if (!frame->handle) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return true;
 }
 
@@ -278,6 +278,7 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
     ta_json_container *frame = NULL, *spare = NULL;
     uint32_t depth = 0;
     uint8_t *active = NULL;
+    size_t active_bytes = 0;
     for (;;) {
         const ta_binary64 *boxed = ta_boxed_primitive(state, value);
         if (boxed && ta_tag_kind(boxed->bits) == TA_NUMBER) {
@@ -298,11 +299,12 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
             *next = (ta_json_container){.previous = frame, .members = members};
             if (!ta_json_open_container(state, next, value, keys)) return false;
             if (!active) {
-                size_t bytes = (size_t)ta_handle_bound(state) / 8 + 1;
-                active = ta_allocate(ta_heap_arena(state), bytes, 1);
+                active_bytes = (size_t)ta_handle_bound(state) / 8 + 1;
+                active = ta_allocate(ta_heap_arena(state), active_bytes, 1);
                 if (!active) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-                ta_zero(active, bytes);
+                ta_zero(active, active_bytes);
             }
+            if (next->handle / 8 >= active_bytes) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             uint8_t bit = (uint8_t)(1u << (next->handle % 8));
             if (active[next->handle / 8] & bit) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a circular structure");
             active[next->handle / 8] |= bit;

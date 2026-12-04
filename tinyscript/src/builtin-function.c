@@ -255,6 +255,23 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
     return true;
 }
 
+bool ta_build_intrinsics(ta_tinyscript_executor *state)
+{
+    if (!ta_ensure_root(state) || !ta_ensure_function_prototype(state)) return false;
+    for (unsigned kind = TA_ERROR_ERROR; kind < TA_ERROR_COUNT; ++kind)
+        if (!ta_ensure_error_prototype(state, kind)) return false;
+    for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot)
+        if (!ta_init_constructor(state, slot)) return false;
+    static const uint8_t primitives[] = {TA_NUMBER, TA_BIGINT, TA_STRING, TA_BOOLEAN, TA_SYMBOL};
+    for (unsigned i = 0; i < sizeof primitives; ++i)
+        if (!ta_get_primitive_prototype(state, primitives[i])) return false;
+    for (unsigned family = 0; family < 4; ++family)
+        if (!ta_ensure_iterator_species(state, family)) return false;
+    if (!ta_array_prototype(state) || !ta_regexp_prototype(state) || !ta_intrinsic_global(state)) return false;
+    ta_drop(state, 3 + sizeof primitives);
+    return true;
+}
+
 bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver)
 {
     if (ta_tag_kind(receiver->bits) == TA_ITERATOR) return ta_iterator_properties(state, receiver);

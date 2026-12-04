@@ -1,5 +1,7 @@
 #include "heap.h"
 
+/* Ids past the session's handles name the image heap's objects, which live as long as the module
+ * and are never traced: they refer to no session object. */
 static void ta_mark_id(ta_heap_trace *trace, double candidate)
 {
     if (!(candidate >= 1 && candidate <= trace->heap.count)) return;
@@ -51,6 +53,11 @@ bool ta_heap_begin(ta_heap_trace *trace, ta_heap heap, ta_buffer scratch)
     ta_zero(trace->marked, heap.count);
     if (heap.root) ta_mark_id(trace, heap.root->identity);
     return true;
+}
+
+void ta_heap_keep_all(ta_heap_trace *trace)
+{
+    for (uint32_t id = 1; id <= trace->heap.count; ++id) ta_mark_id(trace, id);
 }
 
 static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
@@ -341,7 +348,7 @@ static bool ta_trace_reachable(ta_heap_trace *trace)
             if (!key->type) continue;
             uint32_t owner = ta_weak_id(key->type, (int32_t)key->value);
             uint64_t value = table->values[j];
-            if (!owner || trace->marked[owner - 1]) ta_mark_word(trace, value);
+            if (!owner || owner > trace->heap.count || trace->marked[owner - 1]) ta_mark_word(trace, value);
             else if (ta_tag_kind(value) != TA_NUMBER) {
                 if (!pending) {
                     if (trace->heap.count > trace->scratch.capacity / sizeof *pending) return false;
@@ -369,7 +376,7 @@ static void ta_sweep_weak(const ta_heap_trace *trace, ta_ordered_table *table)
         const ta_key *key = &table->entries[i].key;
         if (!key->type) continue;
         uint32_t id = ta_weak_id(key->type, (int32_t)key->value);
-        if (id && !trace->marked[id - 1]) ta_set_delete(table, key);
+        if (id && id <= trace->heap.count && !trace->marked[id - 1]) ta_set_delete(table, key);
     }
 }
 
@@ -407,7 +414,7 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
         if (object->kind == TA_OBJECT_WEAK_REF) {
             uint64_t target = object->value.weak_target;
             uint32_t id = ta_weak_id(ta_tag_kind(target), (int32_t)(uint32_t)target);
-            if (id && !trace->marked[id - 1]) object->value.weak_target = ta_tag_prefix(TA_VOID);
+            if (id && id <= trace->heap.count && !trace->marked[id - 1]) object->value.weak_target = ta_tag_prefix(TA_VOID);
         }
     }
     for (size_t i = 0; i < p->count; ++i) {
