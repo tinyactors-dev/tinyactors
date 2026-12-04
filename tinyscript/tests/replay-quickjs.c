@@ -218,15 +218,18 @@ static JSValue random_next(JSContext *context, JSValueConst self, int count, JSV
     return JS_NewFloat64(context, session_random(&state_of(context)->session));
 }
 
-static void install(JSContext *context, const char *object_name, const char *name, JSCFunction *function)
+typedef struct { const char *object, *name; JSCFunction *function; } global_function;
+
+static void install(JSContext *context, const global_function *entry)
 {
+    const char *name = entry->name;
     JSValue global = JS_GetGlobalObject(context);
-    JSValue object = JS_GetPropertyStr(context, global, object_name);
+    JSValue object = JS_GetPropertyStr(context, global, entry->object);
     if (JS_IsUndefined(object)) {
         object = JS_NewObject(context);
-        JS_SetPropertyStr(context, global, object_name, JS_DupValue(context, object));
+        JS_SetPropertyStr(context, global, entry->object, JS_DupValue(context, object));
     }
-    JS_SetPropertyStr(context, object, name, JS_NewCFunction(context, function, name, 0));
+    JS_SetPropertyStr(context, object, name, JS_NewCFunction(context, entry->function, name, 0));
     JS_FreeValue(context, object);
     JS_FreeValue(context, global);
 }
@@ -362,9 +365,10 @@ int main(int count, char **arguments)
     JS_SetContextOpaque(context, &state);
     JS_SetModuleLoaderFunc(runtime, normalize, load, &data);
     JS_SetInterruptHandler(runtime, interrupt, &state);
-    install(context, "console", "log", console_log);
-    install(context, "Date", "now", clock_now);
-    install(context, "Math", "random", random_next);
+    static const global_function globals[] = {
+        {"console", "log", console_log}, {"Date", "now", clock_now}, {"Math", "random", random_next},
+    };
+    for (size_t index = 0; index < sizeof globals / sizeof globals[0]; ++index) install(context, &globals[index]);
     int code = run(&state, context);
     JS_FreeContext(context);
     JS_FreeRuntime(runtime);
