@@ -433,7 +433,7 @@ module NodeAPI
     def smoke_in_containers!(tarballs)
       main = tarballs.fetch(NAME)
       tarballs.each do |name, tarball|
-        next if name == NAME
+        next if [NAME, WASM].include?(name) # the wasm package has smoke tests of its own (smoke_wasm!)
 
         platform = Toolchain::Target.release(name).container_platform or next
         CONTAINERS.each do |label, (image, engine)|
