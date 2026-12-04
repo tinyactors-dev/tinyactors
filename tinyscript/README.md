@@ -32,8 +32,11 @@ A named function can be passed to another function, selected at runtime, or
 stored as an object method. Property calls supply the receiver as `this`.
 A detached function receives `undefined`. Generic calls keep their arguments
 in WASM frame slots and select the target through a standard function table.
-The executable profile currently covers module-level declarations. Nested
-closures, arrow functions, and calls through `Function.prototype` are pending.
+Each evaluation of an arrow or function expression creates a fresh identity.
+Sibling callbacks share captured bindings after their parent returns. A
+`for (let …)` or `for … of` loop gives each iteration its own binding.
+An arrow keeps its enclosing receiver. Function.prototype methods, ordinary
+constructors, async functions and nested generator functions remain pending.
 
 A pure numeric module instantiates with `new WebAssembly.Instance(module)`
 in a standard engine. The compiler emits imports for the operations used by

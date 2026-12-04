@@ -77,9 +77,17 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
+done
+# Capturing a binding is legal before its declaration. Reading or assigning
+# through the closure must fail until the declaration has executed.
+for operation in '() => x' '() => { x = 1; }' '() => typeof x'; do
+    echo "export function main(){ const f = $operation; f(); let x = 42; return x; }" > "$scratch/tdz.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/tdz.js"
+    if "$binary" run "$scratch/build/tdz.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/error"
 done
 # Invalid callees still evaluate their arguments before failing.
 echo 'function note(){ console.log(17); } export function main(){ const f = 2; f(note()); }' > "$scratch/invalid-call.js"

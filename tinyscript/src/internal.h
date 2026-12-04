@@ -75,7 +75,12 @@ typedef struct {
     ta_bytes text;
     uint32_t offset;
     uint32_t kind;
+    uint32_t function_end; /* Exclusive source byte offset from the syntax tree. */
+    uint16_t closure; /* One-based compiler inventory entry. */
+    uint8_t form;
 } ta_token;
+
+enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION };
 
 enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION };
 
