@@ -65,7 +65,7 @@ typedef struct {
     ta_module_binding *bindings, *last_binding;
     ta_module_plan *plans;
     uint32_t binding_count, flag_count, start_function;
-    bool evaluate_modules;
+    bool evaluate_modules, script_entries;
     ta_function functions[TA_MAX_FUNCTIONS];
     uint8_t assumed_results[TA_MAX_FUNCTIONS];
     ta_import imports[TA_MAX_FUNCTIONS];
@@ -635,6 +635,7 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
 {
     const ta_tinyscript_compile_request *request = compilation->request;
     bool entry_script = false;
+    program->script_entries = request->script_count != 0;
     for (uint32_t i = 0; i < request->script_count; ++i)
         if (request->scripts[i].source == request->entry_source) entry_script = true;
     if (!entry_script) ta_include_module(program, request->entry_source);
@@ -1916,8 +1917,20 @@ static bool ta_reference_error(ta_reader *reader, ta_body *body, ta_token name, 
     return ta_throw_error(reader, body, TA_ERROR_REFERENCEERROR, (ta_bytes){text, name.text.length + suffix.length});
 }
 
+static void ta_environment_op(ta_body *body, uint32_t name, uint32_t operation)
+{
+    ta_integer(&body->writer, name);
+    ta_integer(&body->writer, operation);
+    ta_call_intrinsic(body, TA_INTRINSIC_SCRIPT_ENVIRONMENT);
+}
+
 static void ta_global_has(ta_body *body, uint32_t name)
 {
+    if (body->program->script_entries) {
+        ta_environment_op(body, name, TA_ENV_PRESENT);
+        ta_write_byte(&body->writer, TA_OP_I32_WRAP_I64);
+        return;
+    }
     ta_integer(&body->writer, name);
     ta_box_value(body, TA_STRING);
     ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
@@ -1953,6 +1966,10 @@ static bool ta_global_read(ta_reader *reader, ta_body *body, ta_token name, bool
 {
     uint32_t offset;
     if (!ta_intern_string(reader, body, name, &offset, NULL)) return false;
+    if (body->program->script_entries) {
+        ta_environment_op(body, offset, required ? TA_ENV_READ : TA_ENV_OPTIONAL);
+        return true;
+    }
     if (required) {
         ta_global_has(body, offset);
         if (!ta_require_reference(reader, body, name)) return false;
@@ -2117,9 +2134,12 @@ static void ta_check_initialized(ta_body *body, uint32_t flag)
 static void ta_get_binding(ta_body *body, const ta_binding *b)
 {
     if (b->global) {
-        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
-        ta_integer(&body->writer, b->slot);
-        ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_READ_FIELD);
+        if (body->program->script_entries) ta_environment_op(body, b->slot, TA_ENV_READ);
+        else {
+            ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
+            ta_integer(&body->writer, b->slot);
+            ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_READ_FIELD);
+        }
         return;
     }
     ta_check_initialized(body, b->flag);
@@ -3985,22 +4005,64 @@ static bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *bi
     return true;
 }
 
-static ta_binding *ta_script_binding(ta_reader *r, ta_body *body, ta_token name)
+/* Inspect declarations in the script's variable environment. A nested block
+ * contributes var declarations. Only direct children contribute lexicals and
+ * functions. Validate every name before the first declaration becomes visible. */
+static bool ta_prepare_script(ta_reader *r, ta_body *body)
 {
-    ta_binding *b = ta_local(body, name.text);
-    if (b && b->global) return b;
-    if (body->binding_count >= TA_MAX_LOCALS || b) {
-        ta_error(r, "global declaration conflicts with another binding or exceeds workspace");
-        return NULL;
+    uint32_t first = body->binding_count, depth = 0;
+    uint8_t modes[TA_MAX_LOCALS];
+    for (uint32_t i = r->position; i < body->function->end; ++i) {
+        ta_token name = r->source->tokens[i];
+        uint32_t mode = 0;
+        if (name.closure) {
+            ta_lexical *fn = body->program->closures[name.closure - 1];
+            if (!depth && fn->declaration) {
+                mode = TA_ENV_CHECK_FUNCTION;
+                name = (ta_token){.kind = TA_WORD, .text = fn->source.name};
+            }
+            i = fn->after - 1;
+        } else if (name.function_var) mode = TA_ENV_CHECK_VAR;
+        else if (!depth && name.lexical) mode = name.lexical == TA_LEXICAL_LET ? TA_ENV_CHECK_LET : TA_ENV_CHECK_CONST;
+        else if (ta_is(name, "(") || ta_is(name, "[") || ta_is(name, "{")) ++depth;
+        else if (ta_is(name, ")") || ta_is(name, "]") || ta_is(name, "}")) --depth;
+        if (!mode) continue;
+        /* These built-ins currently compile directly to instructions. Until
+         * they have realm objects, a different script cannot observe a
+         * replacement for the same name through normal lookup. */
+        if (ta_is(name, "console") || (ta_global_type(name) >= 0 && !ta_is(name, "globalThis") &&
+            !ta_is(name, "undefined") && !ta_is(name, "Infinity") && !ta_is(name, "NaN")))
+            return ta_error(r, "script binding shadows a builtin without a first-class realm object");
+        ta_binding *b = ta_local(body, name.text);
+        if (b) {
+            uint32_t slot = (uint32_t)(b - body->bindings);
+            if (slot < first || mode >= TA_ENV_CHECK_LET || modes[slot] >= TA_ENV_CHECK_LET)
+                return ta_error(r, "duplicate script lexical declaration");
+            if (mode == TA_ENV_CHECK_FUNCTION) modes[slot] = (uint8_t)mode;
+            continue;
+        }
+        if (body->binding_count == TA_MAX_LOCALS) return ta_error(r, "too many script bindings");
+        uint32_t key;
+        if (!ta_intern_string(r, body, name, &key, NULL)) return false;
+        modes[body->binding_count] = (uint8_t)mode;
+        b = &body->bindings[body->binding_count++];
+        *b = (ta_binding){.name = name.text, .slot = key, .global = true, .writable = true,
+            .type = TA_DYNAMIC, .declaration = mode >= TA_ENV_CHECK_LET ? i + 1 : UINT32_MAX};
     }
-    uint32_t key;
-    if (!ta_intern_string(r, body, name, &key, NULL)) return NULL;
-    b = &body->bindings[body->binding_count++];
-    *b = (ta_binding){.name = name.text, .slot = key, .global = true, .declaration = UINT32_MAX,
-                      .writable = true, .type = TA_DYNAMIC};
-    ta_integer(&body->writer, key);
-    ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_DECLARE);
-    return b;
+    for (uint32_t i = first; i < body->binding_count; ++i) {
+        ta_environment_op(body, body->bindings[i].slot, modes[i]);
+        ta_write_byte(&body->writer, TA_OP_DROP);
+    }
+    for (uint32_t i = first; i < body->binding_count; ++i) {
+        uint32_t key = body->bindings[i].slot;
+        ta_environment_op(body, key, modes[i] + TA_ENV_CREATE_VAR - TA_ENV_CHECK_VAR);
+        ta_write_byte(&body->writer, TA_OP_DROP);
+        if (modes[i] <= TA_ENV_CHECK_FUNCTION) {
+            ta_integer(&body->writer, key);
+            ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_DECLARE);
+        }
+    }
+    return true;
 }
 
 /* Instantiate var once per call, even when its statement never runs.
@@ -4016,10 +4078,6 @@ static bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_b
         if (!name.function_var) continue;
         if (name.kind != TA_WORD || ta_is(name, "console"))
             return ta_error(reader, "unsupported var binding");
-        if (body->function->script) {
-            if (!ta_script_binding(reader, body, name)) return false;
-            continue;
-        }
         ta_binding *b = ta_local(body, name.text);
         if (b && b->declaration == UINT32_MAX) continue;
         bool parameter = b && b >= body->bindings + parameter_base &&
@@ -4087,9 +4145,8 @@ static bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scop
             ta_bytes name = declaration ? body->program->closures[token.closure - 1]->source.name :
                 token.text;
             if (function_scope && body->function->script) {
-                if (!declaration) return ta_error(reader, "global lexical declarations require a realm lexical environment");
-                ta_token ident = {.kind = TA_WORD, .text = name};
-                ta_binding *b = ta_script_binding(reader, body, ident);
+                if (!declaration) continue;
+                ta_binding *b = ta_local(body, name);
                 ta_reader at = *reader;
                 if (!b || !ta_emit_closure(&at, body, token.closure)) return false;
                 ta_box_value(body, TA_FUNCTION);
@@ -4173,7 +4230,7 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
     bool initialized = ta_take(reader, "=");
     if (!initialized && !writable) return ta_error(reader, "const requires an initializer");
     uint32_t start = reader->position;
-    if (predeclared) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, pending->slot);
+    if (predeclared && !pending->global) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, pending->slot);
     uint8_t type = TA_VOID;
     if (initialized) {
         body->initializing = name;
@@ -4184,7 +4241,10 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
     if (!initialized || (!expected && writable && type == TA_VOID)) expected = TA_DYNAMIC;
     if (predeclared) {
         ta_box_value(body, type);
-        ta_call_intrinsic(body, TA_INTRINSIC_CELL_INIT);
+        if (pending->global) {
+            ta_integer(&body->writer, pending->slot);
+            ta_call_intrinsic(body, TA_INTRINSIC_INITIALIZE_LEXICAL);
+        } else ta_call_intrinsic(body, TA_INTRINSIC_CELL_INIT);
         return true;
     }
     if (ta_captured(body, name)) {
@@ -4491,13 +4551,9 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         ta_box_value(body, rhs);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
         if (!ta_require_reference(reader, body, head)) return false;
-        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
-        ta_box_value(body, TA_RECORD);
-        ta_integer(&body->writer, offset);
-        ta_box_value(body, TA_STRING);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
-        ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_WRITE);
-        ta_write_byte(&body->writer, TA_OP_DROP);
+        ta_integer(&body->writer, offset);
+        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_PUT);
         return ta_end_statement(reader);
     }
     if (head.identifier && reader->position + 1 < reader->source->count) {
@@ -5201,7 +5257,10 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         ta_close_label(body);
         return !body->writer.failed;
     }
-    if (!ta_hoist_vars(reader, body, parameter_base) || !ta_scope_cells(reader, body)) return false;
+    if (function->script) {
+        if (!ta_prepare_script(reader, body)) return false;
+    } else if (!ta_hoist_vars(reader, body, parameter_base)) return false;
+    if (!ta_scope_cells(reader, body)) return false;
     bool complete = false;
     while (reader->position < function->end || (scopes[depth - 1].single && complete)) {
         if (scopes[depth - 1].single ? complete : ta_take(reader, "}")) {

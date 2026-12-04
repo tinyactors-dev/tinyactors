@@ -358,9 +358,56 @@ static int script_units(regions memory)
     sources[2].text = ta_text("return 3;");
     if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
                "a script cannot return a value to the embedding function")) return 0;
-    sources[2].text = ta_text("let hidden=3;");
+    sources[2].text = ta_text("let hidden=3; var hidden;");
     return check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
-                 "diagnose script lexical declarations until realm lexical bindings are implemented");
+                 "reject conflicting declarations in a single script");
+}
+
+/* Evaluate scripts independently so declaration checks run against the actual
+ * realm. A failed declaration must leave earlier names in that script absent. */
+static int script_lexicals(regions memory)
+{
+    ta_tinyscript_source sources[] = {
+        {ta_text("entry.js"), ta_text("export function check(){return typeof secret==='undefined'?0:Number(secret);} "
+            "export function leaks(){return Object.hasOwn(globalThis, 'leak')||Object.hasOwn(globalThis, 'leak2')?1:0;} "
+            "export function errorName(err){return err.name==='SyntaxError'?1:err.name==='ReferenceError'?2:0;}")},
+        {ta_text("setup.js"), ta_text("globalThis.secret = 8; var read=()=>secret;")},
+        {ta_text("declare.js"), ta_text("const stride=2; let secret=start(); function start(){return 10;} secret+=stride;")},
+        {ta_text("later.js"), ta_text("secret++; if(read()!==13||globalThis.secret!==8)throw 1; "
+            "try{stride=9;throw 2;}catch(e){if(e.name!=='TypeError')throw 3;}")},
+        {ta_text("conflict.js"), ta_text("var leak; let secret=99;")},
+        {ta_text("restricted.js"), ta_text("var leak2; let Infinity=3;")},
+        {ta_text("tdz.js"), ta_text("let early=typeof future; const future=2;")},
+    };
+    ta_tinyscript_script scripts[] = {{1, ta_text("setup")}, {2, ta_text("declare")}, {3, ta_text("later")},
+        {4, ta_text("conflict")}, {5, ta_text("restricted")}, {6, ta_text("tdz")}};
+    ta_tinyscript_compile_request request = {.sources=sources, .source_count=7, .scripts=scripts, .script_count=6,
+        .workspace={memory.compilation, COMPILE_BYTES, 0}};
+    ta_tinyscript_compile_result image = {.image={memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &image) == TA_TINYSCRIPT_OK, "compile script lexical declarations")) return 0;
+    ta_tinyscript_prepare_request prepare = {{memory.image, image.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection gc;
+    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(module.module, (ta_buffer){memory.frames, RUN_BYTES, 0}, 1, &realm) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "check", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        run_export(realm, "setup", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        run_export(realm, "check", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 8 &&
+        run_export(realm, "declare", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_collect(realm, (ta_buffer){memory.other_frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "later", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        run_export(realm, "check", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 13,
+        "closures and modules see global lexicals independently of same-name object properties")) return 0;
+    const char *rejected[] = {"declare", "conflict", "restricted", "tdz"};
+    for (unsigned i = 0; i < 4; ++i)
+        if (!check(run_export(realm, rejected[i], NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
+            ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+            run_export(realm, "errorName", (uint32_t[]){0}, 1, &out) == TA_TINYSCRIPT_DONE && out.number == (i == 3 ? 2 : 1),
+            "declarations reject redeclaration, restricted globals and premature typeof")) return 0;
+    return check(run_export(realm, "leaks", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
+        "validate every declaration before creating global properties");
 }
 
 static int host_globals(regions memory)
@@ -1214,7 +1261,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !host_globals(memory) || !script_units(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !host_globals(memory) || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
