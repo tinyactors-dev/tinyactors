@@ -42,6 +42,10 @@ else's application. A WinterTC-compatible web server under
 3. **Tinyscript's own implementations stay inside the module:** URL,
    RegExp, JSON and the rest are the runtime's, compiled in, not
    borrowed from the host.
+4. **The positioning below is the product's**, and it stays in this
+   proposal, not in tinyscript's plan, until the maintainer moves it:
+   the plan's goals do not yet include the ahead-of-time target, the
+   debugger, source in the image or heap snapshots.
 
 ## Whom it serves, what exists, who pays, what is out
 
@@ -78,6 +82,77 @@ SCXML datamodel stay as they are, with no cost per event or per actor.
 process (an instance costs at least a 64 KiB page); host objects held
 as `externref` (the DOM, the host's own `Request`); a Wasm GC backend;
 the WinterTC surface (a later step, section 6).
+
+## The positioning, once tinyscript keeps its promise
+
+What the site says when tinyscript is done: the plan's gates hold
+(instructions, memory per session, test262, W3C, the corpus), the
+ahead-of-time target of this proposal works, and the tooling below
+exists. None of it is true today; it is the target the copy is written
+toward.
+
+**One compile, two ways to run.** The same `.wasm` runs inside
+tinyscript's interpreter (millions of sessions per process, fuel,
+suspension anywhere, sessions snapshotted as values) or ahead of time
+on any WebAssembly engine (wasmtime, V8, SpiderMonkey compile it to
+machine code). One artifact, one semantics, one set of debug
+information. QuickJS and Javy interpret, V8 needs its JIT,
+AssemblyScript is not JavaScript, and Porffor has no interpreter to
+embed. The front door's line, a draft: "JavaScript and TypeScript,
+compiled once: interpreted a million sessions at a time, or ahead of
+time on any WebAssembly engine."
+
+**The sandbox.** The argument is structural, and the site makes it so:
+
+- the guest is validated WebAssembly: no native code, no JIT writing
+  machine code at run time;
+- the interpreter is freestanding C, with no libc, no allocator of its
+  own, no system calls and no clock;
+- memory is the caller's buffer, time is fuel, and the world is
+  reached only through host requests the embedder answers;
+- ahead of time there is a second wall: the engine's sandbox, and a
+  WIT world that lists every capability the program can touch, read
+  off the artifact before it runs.
+
+Against V8 isolates (a JIT, a large attack surface, Spectre
+mitigations) and QuickJS (malloc, libc, a heap of raw pointers), it is
+the strongest design there is. What makes "unbreakable" undeniable
+rather than loud: a continuous fuzzing gate and an outside review,
+both linked from the page.
+
+**Debugging is first class:** DWARF in every image; the source bundled
+into the image on request; a step-by-step debugger on the interpreter
+(breakpoints, stepping, a session's values), with the same DWARF
+serving engines' debuggers ahead of time; heap snapshots of a session,
+saved, restored and compared; `disassemble` with source lines; errors
+that say what and where.
+
+**The audiences and what answers their objections:**
+
+| Audience | Objection | Answer |
+|---|---|---|
+| C embedder (knows Lua, QuickJS, Duktape) | Why not QuickJS? | Fewer instructions on every workload and no more memory per session, on the code people write today; ahead of time, engine speed no interpreter reaches. Proof: the gates' tables, per workload, with machine and commit. |
+| | Why not V8? | Ahead of time, machine code without a JIT in the process; interpreted, a few kilobytes per session against an isolate's megabytes, and it runs where executable memory is forbidden (iOS, consoles, W^X). Needs a V8 comparison in the benchmarks before the page states numbers. |
+| | Is it enough JavaScript? | Strict-mode ECMAScript, the everyday tier at test262's verdict, `eval`, `new Function`, `import()`, the pure web-platform APIs. |
+| | Can I bound a guest? | Fuel to the instruction, memory to the byte, the world to the request. |
+| | Can I move a session? | Sessions are values: snapshot, restore elsewhere, hibernate millions to disk. |
+| Tool or agent author (knows isolates, containers) | Can I run code a model wrote? | That is what it is for: the blind corpus shows it runs what models write, and the sandbox means it can run unread. |
+| | Can I check it before it runs? | Standard WebAssembly: validate, disassemble, list its imports, read its WIT world. |
+| | Compile at run time? | `tinyscript:compiler` inside an invocation, under the same limits. |
+| | Reproducible? | The host owns the clock and randomness: the same inputs give the same run, interpreted or ahead of time. |
+| Developer shipping WebAssembly (CLI tools, plugins, edge functions, browser modules) | Real JavaScript, or a look-alike? | ECMAScript's semantics (closures, prototypes, exceptions, generators, async) compiled ahead of time; not a dialect. |
+| | Fast? | Machine code from the engine's compiler, fast paths in line, no interpreter in the module. |
+| | Where does it run? | Wherever components run: `wasmtime run`, `wasmtime serve`, browsers and Node.js through jco, any language's embedder from the world. |
+| | What must my host give it? | What the world lists: WASI, and the `host:` modules the program declares. |
+| | How big? | Only the runtime it uses is linked; the size is a published number per example. |
+| tinyactors chart author | Do my charts change? | No: the same `ecmascript` datamodel, the W3C suite passing, every chart faster. Replacing QuickJS is a new ADR (ADR 0022 names it). |
+| | More actors? | At least as many per process, and a hibernated actor holds nothing in the engine. |
+| | My hibernated sessions and snapshots? | Converted on upgrade, nothing lost: a design still to write before the switch. |
+
+Work this list implies beyond the plan: the ahead-of-time target
+(this proposal), the debugger, source in the image, heap snapshots, a
+fuzzing gate, a V8 comparison, and the conversion of QuickJS blobs and
+snapshots.
 
 ## 1. The idea: the interpreter drops out, the runtime stays
 
