@@ -15,7 +15,7 @@ ta_bytes ta_type_name_units(unsigned index)
 
 /* Source text is UTF-8. JavaScript strings are sequences of UTF-16 code
  * units and may contain an unpaired surrogate, including in strict mode. */
-static bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point)
+bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point)
 {
     uint8_t first = text.data[(*position)++];
     if (first < 0x80) {
