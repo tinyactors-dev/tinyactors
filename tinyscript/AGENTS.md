@@ -77,9 +77,10 @@ these are the rules an agent follows.
   rest in a struct passed by pointer, called with designated
   initializers. Change a function in place; no `_ex` or `_v2` beside it.
 - Public names start with `ta_tinyscript_`; internal ones with `ta_`.
-- The library allocates nothing: memory comes from caller buffers
-  (`ta_tinyscript_buffer`), and a short buffer is a status, never a
-  truncation.
+- The library calls no allocator of its own: memory comes from caller
+  buffers (`ta_tinyscript_buffer`) or from the allocator an embedder gives
+  an executor, which session heaps grow and shrink through
+  (d-session-allocator); a short buffer is a status, never a truncation.
 - Constants are enums or `static const`, never `#define`.
 - Strict mode is the default; a sloppy behaviour exists only as an
   SCXML exception that names its W3C test.
