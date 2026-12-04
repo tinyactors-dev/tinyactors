@@ -19,7 +19,7 @@
     <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
     <section title="Deployment">Native-function references embedded in an image use the stable native-abi table. The assignments are pinned starting at revision 126f6be9. Earlier experimental images that used different implicit ordinals must be recompiled from source. An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from the syntax of calls, declared parameters and the arguments passed by built-in callbacks. Each guest table entry receives the receiver, positional arguments, callee identity, new.target and supplied argument count in distinct lanes. Ordinary calls supply undefined for new.target. Reflect.apply reserves the supported width and reports a resource limit for a longer argument list. A native call borrows the live lanes of one statically typed WebAssembly import specialized to that image width. Its frame signature inserts one i64 per positional lane between the i64 receiver/callee pair and the final i32 argument count. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. The generic frame receives the callee. One table entry invokes all supported native methods, and each user closure receives its own environment. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construction reads the current constructor prototype, supplies new.target and respects returned objects and bound constructors. Map, Set, WeakMap, WeakSet and WeakRef methods are also callable through computed keys and Reflect.apply. Each method checks its receiver's brand before accessing storage. Collection expandos and mutable collection prototypes remain pending.</section>
-    <section title="Array visitor dispatch">The optional tinyscript.array-visitor section contains version byte 1 and the unsigned LEB128 index of a defined WASM function taking receiver, callback, option, provided flag and method mode, with a trailing boolean in its wide form; the parameter count selects the form. A program links the wide form only when it names a member whose whole loop runs in the visitor (flatMap, a comparator sort or toSorted, Array.from with a mapping function or an ordinary object, Object.groupBy, toLocaleString). Such a member’s mode has bit 128 set, and the runtime runs it in the visitor only in the wide form; otherwise its native function answers. Its validated guest frame runs borrowed and dynamically selected methods with ordinary suspension, callback and exception semantics. Direct array calls use the corresponding typed loop only while property lookup resolves to that exact native function. Array map and filter resolve the receiver’s constructor and well-known species before visiting elements. Their callbacks and species constructor use ordinary resumable guest frames.</section>
+    <section title="Array visitor dispatch">The optional tinyscript.array-visitor section contains version byte 1 and the unsigned LEB128 index of a defined WASM function taking receiver, callback, option, provided flag and method mode. Its validated guest frame runs borrowed and dynamically selected methods with ordinary suspension, callback and exception semantics. Direct array calls use the corresponding typed loop only while property lookup resolves to that exact native function. Array map and filter resolve the receiver’s constructor and well-known species before visiting elements. Their callbacks and species constructor use ordinary resumable guest frames.</section>
     <section title="Object coercion">An optional tinyscript.coercion version 1 section maps import slots to one-based WASM functions with the same signature. When an operator receives an ordinary object, its adapter resolves Symbol.toPrimitive or the ordinary valueOf and toString methods in order. The receiver and earlier operands remain in guest locals across getters, callbacks, host effects and throws. The existing native kernel consumes the primitive results. Images without this section retain the previous native coercion paths. Native library argument conversions and mutable exotic receivers are tracked separately.</section>
     <section title="Property accessors">An accessor descriptor stores two callable identities in a traced heap cell. Ordinary and reflective property reads and writes enter the same WASM dispatcher used for JavaScript calls. The optional tinyscript.dispatch custom section locates its validated signature and the descriptor-conversion driver. A getter on a descriptor can mutate later fields or throw before the definition commits. The receiver and the assignment result remain rooted in VM lanes across effects, exceptions and nested calls.</section>
     <section title="Array callback methods">The compiler generates private traversal bodies from the iteration policy of each method and links them on demand. The callback and traversal both run on resumable WASM frames. A proven scalar reducer can execute in the traversal frame over bounded spans of numbers. A hole or mixed value resumes the ordinary callback at the same index.</section>
@@ -436,8 +436,6 @@
     <member path="Object.values" static-length="1" static-intrinsic="object_values" status="partial" evidence="tests/accessor-enumeration.js">Snapshots own string keys in property order and rechecks enumerability immediately before each read. A suspended getter resumes without repeating earlier reads.</member>
     <member path="Object.entries" static-length="1" static-intrinsic="object_entries" status="partial" evidence="tests/accessor-enumeration.js">Creates a fresh key/value array for each currently enumerable own string key. Getters can change later keys or throw.</member>
     <member path="Object.fromEntries" static-length="1" status="partial" evidence="tests/object-from-entries.js">Makes an ordinary object of the key and value of each entry of an iterable whose Symbol.iterator is built in. A guest iterator, an accessor element and a key that needs ToPrimitive are unsupported (d-native-reentry).</member>
-    <member path="Object.groupBy" static-length="2" status="partial" evidence="tests/object-group-by.js">Walks the iterable on a resumable guest loop, closing it when the callback throws, and groups the values by the property key the callback returns into arrays of an object with a null prototype.</member>
-    <member path="Object.toLocaleString" prototype-length="0" status="partial" evidence="tests/object-group-by.js">Invokes the receiver's toString with the receiver, a primitive unboxed, on a guest frame. Compiled only into programs that name toLocaleString; elsewhere a call is unsupported.</member>
     <member path="Object.getOwnPropertyNames" static-length="1" static-intrinsic="object_names" status="partial" evidence="tests/own-keys.ts">Includes non-enumerable own string keys such as array length.</member>
     <member path="Object.getOwnPropertySymbols" static-length="1" static-intrinsic="object_symbols" status="partial" evidence="tests/own-keys.ts">Returns only own symbol keys in creation order.</member>
     <member path="Reflect.apply" status="partial" evidence="tests/reflect-apply.ts">Calls a guest or native function with an explicit receiver and arguments from a data-property array or array-like object.</member>
@@ -532,7 +530,7 @@
     <member path="String.length" status="partial" evidence="tests/strings.ts">Counts UTF-16 code units in a string value.</member>
     <member path="Array.Array" status="partial" evidence="tests/array-constructor.js">Writable first-class realm constructor, available through identifiers, aliases and globalThis. A single Number sets length. Other argument lists initialize elements in order.</member>
     <member path="Array.of" static-length="0" status="partial" evidence="tests/array-constructor.js">Creates an array containing all supplied arguments. Aliases share the callable and replacements affect subsequent method lookup. Generic construction with user-defined receivers requires the guest construction protocol.</member>
-    <member path="Array.from" static-length="1" status="partial" evidence="tests/array-from.js">Copies an iterable or an array-like into a new array. Iterables whose Symbol.iterator is built in (arrays, strings, Map, Set and their iterators) are walked in C. With a mapping function, or an ordinary object as items (a guest Symbol.iterator, which is closed when the mapping function throws, or an array-like), it runs on a resumable guest loop in programs that name from. An accessor element and a constructor other than Array as this are unsupported.</member>
+    <member path="Array.from" static-length="1" status="partial" evidence="tests/array-from.js">Copies an iterable or an array-like into a new array. Iterables whose Symbol.iterator is built in (arrays, strings, Map, Set and their iterators) are walked in C. A mapping function, a guest Symbol.iterator, an accessor element and a constructor other than Array as this are unsupported (d-native-reentry).</member>
     <member path="Array.isArray" static-length="1" status="partial" evidence="tests/array-constructor.js">First-class writable static method reads the runtime brand independent of the receiver. Proxy unwrapping requires Proxy.</member>
     <member path="Array.concat" status="partial" evidence="tests/concat.ts" prototype-length="1">A function on Array.prototype. A direct call on an array whose concat is the built-in keeps its compiled loop; other calls copy the receiver and each argument, spreading arrays and objects whose Symbol.isConcatSpreadable is truthy, into an ArraySpeciesCreate result, keeping holes. A guest species constructor and a guest Symbol.isConcatSpreadable getter are unsupported.</member>
     <member path="Array.push" status="partial" evidence="tests/array-mutator-dispatch.js">First-class variadic method on the mutable Array.prototype. Appends arguments in order to arrays and borrowed ordinary records, returns the new length, and preserves index writes on array-length overflow. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
@@ -566,10 +564,8 @@
     <member path="Array.copyWithin" prototype-length="2" status="partial" evidence="tests/array-reorder.js">Copies a relative range within the receiver in the order that keeps overlapping elements, deleting where the source is a hole.</member>
     <member path="Array.flat" prototype-length="0" status="partial" evidence="tests/array-splice.js">Flattens nested arrays to the given depth, default one, skipping holes, with an explicit stack of at most 1024 levels. A species constructor other than Array is unsupported.</member>
     <member path="Array.toSpliced" prototype-length="2" status="partial" evidence="tests/array-splice.js">Returns a new dense array with a relative range replaced by the remaining arguments, holes read as undefined.</member>
-    <member path="Array.sort" prototype-length="1" status="partial" evidence="tests/array-sort.js">Stable sort by the UTF-16 units of each element's string, undefined after the rest and holes last. A comparator function runs on a resumable guest merge sort in programs that name sort, and is unsupported elsewhere (d-native-reentry); any other non-undefined comparator is a TypeError.</member>
-    <member path="Array.toSorted" prototype-length="1" status="partial" evidence="tests/array-sort.js">Sorts a dense copy as sort does, holes read as undefined. A comparator function runs on a resumable guest merge sort in programs that name toSorted.</member>
-    <member path="Array.flatMap" prototype-length="1" status="partial" evidence="tests/array-flat-map.js">Maps each present element through the callback on a resumable guest loop and spreads a result that is an array one level into an ArraySpeciesCreate result. Compiled only into programs that name flatMap; elsewhere a call is unsupported.</member>
-    <member path="Array.toLocaleString" prototype-length="0" status="partial" evidence="tests/array-to-locale-string.js">Joins the result of each element's own toLocaleString with commas, null and undefined empty, on a resumable guest loop. Locale arguments are ignored. Compiled only into programs that name toLocaleString; elsewhere a call is unsupported.</member>
+    <member path="Array.sort" prototype-length="1" status="partial" evidence="tests/array-sort.js">Stable sort by the UTF-16 units of each element's string, undefined after the rest and holes last. A comparator function is unsupported until it runs on a guest frame (d-native-reentry); any other non-undefined comparator is a TypeError.</member>
+    <member path="Array.toSorted" prototype-length="1" status="partial" evidence="tests/array-sort.js">Sorts a dense copy as sort does, holes read as undefined.</member>
     <member path="Array.length" status="partial" evidence="tests/arrays.ts">Read length or assign an unsigned 32-bit numeric length. Truncation removes indexed properties, preserving non-index properties.</member>
     <member path="String.@@iterator" prototype-length="0" status="implemented" evidence="tests/iterator-protocol.js">Stringifies its receiver and advances by Unicode code point.</member>
     <member path="Iterator.@@iterator" prototype-length="0" status="implemented" evidence="tests/iterator-protocol.js">Returns the receiver unchanged. The four built-in iterator families inherit this same method.</member>
@@ -675,125 +671,6 @@
     <method name="findLastIndex" result="number" holes="visit" reverse="true"><visit>if (invokeCallback(option, callback, value, index, list)) return index;</visit><finish>return -1;</finish></method>
     <method name="reduce" result="dynamic"><visit>if (provided) option = invokeCallback(undefined, callback, option, value, index, list); else { option = value; provided = true; }</visit><finish>if (!provided) failEmptyReduce(); return option;</finish></method>
     <method name="reduceRight" result="dynamic" reverse="true"><visit>if (provided) option = invokeCallback(undefined, callback, option, value, index, list); else { option = value; provided = true; }</visit><finish>if (!provided) failEmptyReduce(); return option;</finish></method>
-    <method name="flatMap" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-requireCallable(callback);
-const result = speciesResult(list, 0); let target = 0;
-for (let at = 0; at &lt; extent; at++) {
-  if (!(at in list)) continue;
-  const element = invokeCallback(option, callback, list[at], at, list);
-  if (Array.isArray(element)) {
-    const inner = +element.length; const span = inner &gt; 0 ? (inner &gt;= 9007199254740991 ? 9007199254740991 : inner - inner % 1) : 0;
-    for (let k = 0; k &lt; span; k++) if (k in element) defineResult(result, target++, element[k]);
-  } else defineResult(result, target++, element);
-}
-return result;</body></method>
-    <method name="sort" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-let items:any = []; let count = 0; let undefinedCount = 0;
-for (let at = 0; at &lt; extent; at++) {
-  if (!(at in list)) continue;
-  const item = list[at];
-  if (item === undefined) undefinedCount++; else defineResult(items, count++, item);
-}
-let spare:any = []; let width = 1;
-while (width &lt; count) {
-  let low = 0;
-  while (low &lt; count) {
-    const middle = low + width &lt; count ? low + width : count; const high = middle + width &lt; count ? middle + width : count;
-    let left = low; let right = middle; let place = low;
-    while (left &lt; middle &amp;&amp; right &lt; high) {
-      if (+invokeCallback(undefined, callback, items[left], items[right]) &gt; 0) defineResult(spare, place++, items[right++]);
-      else defineResult(spare, place++, items[left++]);
-    }
-    while (left &lt; middle) defineResult(spare, place++, items[left++]);
-    while (right &lt; high) defineResult(spare, place++, items[right++]);
-    low = high;
-  }
-  const swap = items; items = spare; spare = swap; width = width * 2;
-}
-for (let at = 0; at &lt; count; at++) list[at] = items[at];
-for (let at = count; at &lt; count + undefinedCount; at++) list[at] = undefined;
-for (let at = count + undefinedCount; at &lt; extent; at++) delete list[at];
-return list;</body></method>
-    <method name="toSorted" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-if (extent &gt; 4294967295) throw new RangeError("Invalid array length");
-let items:any = []; let count = 0; let undefinedCount = 0;
-for (let at = 0; at &lt; extent; at++) {
-  const item = list[at];
-  if (item === undefined) undefinedCount++; else defineResult(items, count++, item);
-}
-let spare:any = []; let width = 1;
-while (width &lt; count) {
-  let low = 0;
-  while (low &lt; count) {
-    const middle = low + width &lt; count ? low + width : count; const high = middle + width &lt; count ? middle + width : count;
-    let left = low; let right = middle; let place = low;
-    while (left &lt; middle &amp;&amp; right &lt; high) {
-      if (+invokeCallback(undefined, callback, items[left], items[right]) &gt; 0) defineResult(spare, place++, items[right++]);
-      else defineResult(spare, place++, items[left++]);
-    }
-    while (left &lt; middle) defineResult(spare, place++, items[left++]);
-    while (right &lt; high) defineResult(spare, place++, items[right++]);
-    low = high;
-  }
-  const swap = items; items = spare; spare = swap; width = width * 2;
-}
-for (let at = 0; at &lt; undefinedCount; at++) defineResult(items, count + at, undefined);
-items.length = extent;
-return items;</body></method>
-    <method name="from" native="STATIC_ARRAY_FROM" result="dynamic" direct="false"><body>if (callback !== undefined) requireCallable(callback);
-const result:any = [];
-const method = list[Symbol.iterator];
-if (method !== undefined &amp;&amp; method !== null) {
-  requireCallable(method);
-  const iterator = invokeCallback(list, method);
-  if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The iterator is not an object");
-  const next = iterator.next; let at = 0;
-  while (true) {
-    const step = invokeCallback(iterator, next);
-    if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-    if (step.done) { result.length = at; return result; }
-    let item = step.value;
-    if (callback !== undefined) {
-      try { item = invokeCallback(option, callback, item, at); }
-      catch (error) { const close = iterator.return; if (close !== undefined &amp;&amp; close !== null) invokeCallback(iterator, close); throw error; }
-    }
-    defineResult(result, at, item); at++;
-  }
-}
-const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-if (extent &gt; 4294967295) throw new RangeError("Invalid array length");
-for (let at = 0; at &lt; extent; at++) {
-  const item = list[at];
-  defineResult(result, at, callback !== undefined ? invokeCallback(option, callback, item, at) : item);
-}
-result.length = extent;
-return result;</body></method>
-    <method name="toLocaleString" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-let text = "";
-for (let at = 0; at &lt; extent; at++) {
-  if (at &gt; 0) text += ",";
-  const item = list[at];
-  if (item !== undefined &amp;&amp; item !== null) text += `${invokeCallback(item, item.toLocaleString)}`;
-}
-return text;</body></method>
-    <method name="objectGroupBy" path="Object.groupBy" native="STATIC_OBJECT_GROUPBY" result="dynamic" direct="false"><body>if (list === undefined || list === null) throw new TypeError("groupBy requires an iterable");
-requireCallable(callback);
-const result:any = Object.create(null);
-const iterator = invokeCallback(list, list[Symbol.iterator]);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The iterator is not an object");
-const next = iterator.next; let at = 0;
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return result;
-  const item = step.value; let key:any;
-  try { key = invokeCallback(undefined, callback, item, at); if (typeof key !== "symbol") key = String(key); }
-  catch (error) { const close = iterator.return; if (close !== undefined &amp;&amp; close !== null) invokeCallback(iterator, close); throw error; }
-  let group = result[key];
-  if (group === undefined) { group = []; Object.defineProperty(result, key, {value: group, writable: true, enumerable: true, configurable: true}); }
-  defineResult(group, group.length, item); at++;
-}</body></method>
-    <method name="objectToLocaleString" path="Object.toLocaleString" native="PROTO_OBJECT_TOLOCALESTRING" result="dynamic" direct="false"><body>return invokeCallback(list, list.toString);</body></method>
   </array-visitors>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>
@@ -1258,10 +1135,6 @@ while (true) {
     <entry id="240" name="PROTO_ARRAY_CONCAT"/>
     <entry id="241" name="STATIC_JSON_RAWJSON"/>
     <entry id="242" name="STATIC_JSON_ISRAWJSON"/>
-    <entry id="243" name="PROTO_ARRAY_FLATMAP"/>
-    <entry id="244" name="PROTO_ARRAY_TOLOCALESTRING"/>
-    <entry id="245" name="STATIC_OBJECT_GROUPBY"/>
-    <entry id="246" name="PROTO_OBJECT_TOLOCALESTRING"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>

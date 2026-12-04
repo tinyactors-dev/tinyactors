@@ -602,32 +602,6 @@ sessions: counter 199.5M → 196.5M, policy 243.9M → 237.2M, user
 266.2M → 259.6M, job 785.6M → 772.1M (each about 1.5 to 2.7 % fewer):
 a swap copies 184 B fewer.
 
-## 2026-12-04: the layout index is the executor's
-
-`ta_extend_shape` dedupes the layouts a session makes, using a
-32-bucket index of them (128 B). That index used to sit in every session
-record. It is now the executor's and holds the running session's
-layouts only. A collection rebuilds it from the live layouts, as before.
-After a swap-in, the session's first new layout rebuilds it from the
-session's handles. That is a scan, done only for a session that holds
-layouts of its own. No session of the benchmark charts makes one. The
-record falls from 644 to 516 B. A test in `tests/embedding.c`
-(`layouts_across_swaps`) runs two sessions in turn, each keeping a record
-whose layouts it made. It checks that neither leaves new layouts live
-beside its old ones. Same machine and method; 10,000 sessions.
-
-| Chart | Tinyscript resident idle | After one event | Malloc idle | After one event | QuickJS resident idle | After one event |
-|---|---|---|---|---|---|---|
-| counter | 1,825 (1,953) | 1,825 (1,953) | 1,824 | 1,824 | 648 | 1,015 |
-| policy | 1,841 (1,969) | 3,413 (3,541) | 1,840 | 2,400 | 1,048 | 1,590 |
-| user | 1,821 (1,950) | 3,118 (3,246) | 1,824 | 2,080 | 835 | 1,202 |
-| job | 3,807 (4,100) | 3,807 (4,100) | 3,557 | 3,557 | 2,468 | 2,468 |
-
-The previous section's figures are in parentheses. Every collection now
-clears the index, also in a session without layouts, because the index
-may hold another session's. requests retires 4,760 more instructions
-(+0.016 %). The other 17 workloads are unchanged.
-
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

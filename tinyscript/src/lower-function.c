@@ -47,7 +47,7 @@ bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id)
  * bodies keep their ordinary allocation, control flow and escape semantics. */
 static ta_lexical *ta_factory_seeds(const ta_program *p, const ta_function *fn, ta_capture_seed *seeds)
 {
-    if (fn->result_type != TA_FUNCTION || !p->closure_count) return NULL;
+    if (fn->result_type != TA_FUNCTION || !p->closure_count || !ta_plain_parameters(fn)) return NULL;
     const ta_token *tokens = p->sources[fn->source]->tokens;
     ta_bytes names[TA_MAX_LOCALS];
     ta_capture_seed bindings[TA_MAX_LOCALS];
@@ -76,6 +76,7 @@ static ta_lexical *ta_factory_seeds(const ta_program *p, const ta_function *fn, 
     }
     if (at + 1 >= fn->end || !ta_is(tokens[at], "return") || !tokens[at + 1].closure) return NULL;
     ta_lexical *site = p->closures[tokens[at + 1].closure - 1];
+    if (!ta_plain_parameters(&site->source)) return NULL;
     if (!site->arrow || !site->capture_count || site->capture_count + site->source.parameter_count > TA_MAX_PARAMETERS ||
         (site->after != fn->end && (site->after + 1 != fn->end || !ta_is(tokens[site->after], ";")))) return NULL;
     for (uint32_t i = 0; i < site->capture_count; ++i) {
@@ -245,7 +246,7 @@ ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
 bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *source, ta_function *entry)
 {
     entry->callable_kind = source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
-    entry->source_arity = (uint8_t)source->parameter_count;
+    entry->source_arity = (uint8_t)ta_parameter_length(source);
     entry->text_start = source->text_start;
     entry->text_end = source->text_end;
     ta_token name = {.kind = TA_WORD, .text = source->name};

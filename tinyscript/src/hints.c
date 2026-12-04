@@ -306,8 +306,8 @@ bool ta_signature(ta_reader *reader, ta_function *function)
     while (!ta_take(reader, ")")) {
         uint32_t index = function->parameter_count;
         if (index >= TA_SOURCE_PARAMETERS) return ta_error(reader, "too many parameters");
-        if (!ta_identifier(reader, &function->parameters[index])) return false;
-        for (uint32_t previous = 0; previous < index; ++previous)
+        if (!ta_parameter_target(reader, function, index)) return false;
+        for (uint32_t previous = 0; previous < index && function->parameters[index].length; ++previous)
             if (ta_equal(function->parameters[previous], function->parameters[index]))
                 return ta_error(reader, "duplicate parameter");
         bool arguments = false;
@@ -323,6 +323,13 @@ bool ta_signature(ta_reader *reader, ta_function *function)
             break;
         }
         if (type == TA_VOID) return ta_error(reader, "void is not a parameter type");
+        if (!ta_parameter_initializer(reader, function, index)) return false;
+        if (function->rest_parameter == index + 1 || (function->parameter_forms &&
+            (function->parameter_forms[index].pattern || function->parameter_forms[index].initializer))) {
+            /* Such a parameter reads undefined, an array or any value: it is dynamic. */
+            type = TA_DYNAMIC;
+            function->inferred_parameters &= ~(1u << index);
+        }
         function->parameter_types[index] = type;
         ++function->parameter_count;
         if (!ta_take(reader, ",")) {

@@ -62,7 +62,7 @@ return
               not((if ($m/parent::math-members) then 'Math.' else 'Number.') || $m/@name = $paths)))
     then error((), 'A built-in coverage claim lacks a reference entry or evidence')
   else if (count($root/array-visitors/method) != count(distinct-values($root/array-visitors/method/@name)) or
-           (some $m in $root/array-visitors/method satisfies not((($m/@path, 'Array.' || $m/@name)[1]) = $claims/@path) or
+           (some $m in $root/array-visitors/method satisfies not('Array.' || $m/@name = $claims/@path) or
             not($m/@result = ('array','number','boolean','dynamic','void'))))
     then error((), 'Invalid array traversal or MDN member')
   else if (not(deep-equal(sort($root/native-methods/iterator/@source ! string(.)), ('Array','Map','Set','String'))))

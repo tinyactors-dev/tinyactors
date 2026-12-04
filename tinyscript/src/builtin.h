@@ -436,11 +436,6 @@ bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
 typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_array_call;
 bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call);
 bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call);
-/* A visitor mode with this bit runs in the wider visitor (array-visitors.xsl adds 128 for a
- * method whose direct is false); that visitor takes this many parameters. */
-enum { TA_WIDE_VISITOR = 128, TA_WIDE_VISITOR_PARAMETERS = 6 };
-typedef struct { const ta_binary64 *frame; uint32_t id, count; ta_binary64 list, callback, option; bool route; } ta_visitor_call;
-bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call);
 bool ta_element_get(ta_tinyscript_executor *state, ta_binary64 receiver, double index, ta_binary64 *value);
 typedef struct { ta_binary64 value; bool more; } ta_list_step;
 bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_binary64 *iterator);

@@ -1140,9 +1140,6 @@ bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call)
         case TA_NATIVE_PROTO_ARRAY_SORT: return ta_list_sort(state, receiver, ta_argument(args, 0));
         case TA_NATIVE_PROTO_ARRAY_TOSORTED: return ta_list_to_sorted(state, receiver, ta_argument(args, 0));
         case TA_NATIVE_PROTO_ARRAY_CONCAT: return ta_list_concat(state, receiver, args);
-        /* Only the wider visitor runs these: a program that never names them links none. */
-        case TA_NATIVE_PROTO_ARRAY_FLATMAP: case TA_NATIVE_PROTO_ARRAY_TOLOCALESTRING:
-            return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         default: return ta_array_search(state, call->id, receiver, args);
     }
 }
@@ -1196,58 +1193,6 @@ bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator
 
 /* Array.from (23.1.2.1) with %Array% as the constructor and no mapping function: either would
  * run guest code. */
-/* Whether Array.from called with this as its this value makes a plain array: true for Array
- * itself and for a value that is not a constructor. */
-static bool ta_from_makes_array(ta_binary64 constructor)
-{
-    uint8_t kind = ta_tag_kind(constructor.bits);
-    return !(kind == TA_FUNCTION || (kind == TA_NATIVE && constructor.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits &&
-        (uint32_t)constructor.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)constructor.bits]].constructible));
-}
-
-/* Whether a member of the wider visitor runs there (d-native-reentry: its callbacks need guest
- * frames), and its visitor arguments. sort and toSorted run there with a callable comparator,
- * Array.from with a mapping function or an ordinary object as items (a guest Symbol.iterator, an
- * array-like) when this makes a plain array; flatMap, toLocaleString and groupBy always. The
- * natives answer the rest. */
-bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
-{
-    ta_binary64 undefined = ta_pack_value(TA_VOID, 0), receiver = call->frame[0];
-    ta_binary64 first = call->count ? call->frame[2] : undefined, second = call->count > 1 ? call->frame[3] : undefined;
-    ta_binary64 third = call->count > 2 ? call->frame[4] : undefined;
-    call->route = true;
-    call->list = receiver;
-    call->callback = first;
-    call->option = second;
-    switch (call->id) {
-        case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING: return true; /* Invoke(this, "toString"): this unboxed. */
-        case TA_NATIVE_STATIC_OBJECT_GROUPBY:
-            call->list = first;
-            call->callback = second;
-            call->option = undefined;
-            return true;
-        case TA_NATIVE_STATIC_ARRAY_FROM:
-            call->route = ta_from_makes_array(receiver) &&
-                (ta_tag_kind(second.bits) != TA_VOID || ta_tag_kind(first.bits) == TA_RECORD);
-            call->list = first;
-            call->callback = second;
-            call->option = third;
-            return true;
-        case TA_NATIVE_PROTO_ARRAY_SORT: case TA_NATIVE_PROTO_ARRAY_TOSORTED:
-            call->route = ta_callable(first);
-            break;
-        default: break;
-    }
-    if (!call->route) return true;
-    uint8_t kind = ta_tag_kind(receiver.bits);
-    if (kind == TA_NULL || kind == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array method requires a receiver");
-    if (!ta_object_type(kind)) {
-        if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
-        call->list = ta_pop_slot(state);
-    }
-    return true;
-}
-
 bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call)
 {
     ta_binary64 constructor = call->receiver;
@@ -1257,7 +1202,10 @@ bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call)
         if (!ta_callable(mapping)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array.from: the mapping function is not callable");
         return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     }
-    if (!ta_from_makes_array(constructor)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    uint8_t kind = ta_tag_kind(constructor.bits);
+    if (kind == TA_FUNCTION || (kind == TA_NATIVE && constructor.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits &&
+        (uint32_t)constructor.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)constructor.bits]].constructible))
+        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     ta_binary64 iterator, list;
     if (!ta_native_iterator(state, items, &iterator) || !ta_new_list(state, &list)) return false;
     if (ta_tag_kind(iterator.bits) != TA_VOID) {

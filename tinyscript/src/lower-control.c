@@ -970,6 +970,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
             .host_layout = !lexical && !body->library ?
                 ta_host_layout(reader, source->name, source->parameters[index]) : NULL};
     }
+    if (!ta_parameter_prologue(reader, body, source)) return false;
     for (uint32_t i = first; i < body->binding_count; ++i) {
         ta_binding *b = &body->bindings[i];
         if (b->cell || !ta_captured(body, b->name)) continue;

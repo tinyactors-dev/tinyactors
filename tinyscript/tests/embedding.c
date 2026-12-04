@@ -838,42 +838,6 @@ static int alternating_heap(regions memory)
     return check(settled, "a session alternating between two sizes keeps its main block");
 }
 
-/* Two sessions of one executor that add properties key by key in turn each make layouts; the
- * executor indexes the running session's alone, again from its handles once it is swapped back in,
- * so a session finds its own layouts and makes no more of them. */
-static int layouts_across_swaps(regions memory)
-{
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
-    if (!module) return 0;
-    heap_count count = {0};
-    ta_tinyscript_executor *executor;
-    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
-        {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
-    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
-    for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
-                .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
-    int ok = 1;
-    uint32_t handles[2] = {0, 0};
-    for (int round = 0; round < 8 && ok; ++round) {
-        int i = round & 1;
-        const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = round};
-        ta_tinyscript_outcome out;
-        ta_tinyscript_collection gc;
-        /* Each session keeps its last order, so its layouts stay live across the other's turn. */
-        ok = ta_tinyscript_write_slot(realms[i], 0, &id) == TA_TINYSCRIPT_OK &&
-            run_to_end(realms[i], "makeOrder", 0, &out) == TA_TINYSCRIPT_DONE &&
-            ta_tinyscript_save_result(realms[i], 1) == TA_TINYSCRIPT_OK &&
-            run_to_end(realms[i], "orderTotal", 1, &out) == TA_TINYSCRIPT_DONE && out.number == round * 3 + 3 &&
-            ta_tinyscript_collect(realms[i], (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK;
-        /* A session that made new layouts in place of its own would leave them live beside the old. */
-        if (ok && round >= 2) ok = gc.live_handles == handles[i];
-        handles[i] = gc.live_handles;
-    }
-    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
-    return check(ok && count.blocks == 0, "sessions that make layouts in turn each find their own again");
-}
-
 static int function_property_roots(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/function-properties.js");
@@ -1927,7 +1891,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

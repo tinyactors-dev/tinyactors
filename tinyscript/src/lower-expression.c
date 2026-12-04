@@ -1285,10 +1285,6 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_open_call(reader, body, &expression)) return 0;
         } else if (optional_name || ta_take(reader, ".")) {
             uint8_t receiver = expression.depth ? expression.types[expression.depth - 1] : 0;
-            ta_token named = ta_peek(reader); /* A member of the wider visitor links it (lower-protocol.c). */
-            if (!body->library && named.text.length < 32 && (TA_WIDE_VISITOR_LENGTHS >> named.text.length & 1u))
-                for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
-                    if (ta_is(named, ta_wide_visitor_names[k])) body->program->extended_visitors = true;
             ta_operator *deletion = ta_delete_subject(reader, &expression, expression.count, reader->position + 1);
             if (deletion) {
                 ta_box_value(body, receiver);

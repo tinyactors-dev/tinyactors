@@ -9,8 +9,6 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
         ta_token member = reader->source->tokens[reader->position + 2];
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
             if (!ta_is(builtin, ta_static_functions[i].owner) || !ta_is(member, ta_static_functions[i].member)) continue;
-            for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k) /* Array.from, Object.groupBy */
-                if (ta_is(member, ta_wide_visitor_names[k])) body->program->extended_visitors = true;
             if (ta_static_functions[i].direct_lowering && !ta_pending_construct(expression) && reader->position + 3 < reader->source->count &&
                 ta_is(reader->source->tokens[reader->position + 3], "(")) break;
             ta_token path = {.kind = TA_WORD, .text = ta_text(ta_static_functions[i].path)};

@@ -341,28 +341,39 @@ static bool ta_pattern_element(ta_reader *reader, ta_body *body, ta_pattern_walk
 
 /* Evaluate the default after the target when the value is undefined, and
  * return the token after it. */
-static bool ta_pattern_default(ta_reader *reader, ta_body *body, uint32_t value, uint32_t *after)
+/* A default: the value in its local is replaced by the initializer's when it is
+ * undefined. The reader ends after the initializer. */
+typedef struct { uint32_t value, initializer; ta_bytes name; } ta_default_site;
+
+static bool ta_default_value(ta_reader *reader, ta_body *body, ta_default_site site)
 {
-    uint32_t target = reader->position, end = ta_target_end(reader, target);
-    *after = end;
-    if (end >= reader->source->count || !ta_is(reader->source->tokens[end], "=")) return true;
     ta_writer *w = &body->writer;
-    ta_is_undefined(body, value);
+    ta_is_undefined(body, site.value);
     ta_write_byte(w, TA_OP_IF);
     ta_write_byte(w, TA_I64);
     ++body->labels;
-    reader->position = end + 1;
+    reader->position = site.initializer;
     ta_bytes initializing = body->initializing;
-    if (end == target + 1) body->initializing = reader->source->tokens[target].text;
+    if (site.name.length) body->initializing = site.name;
     uint8_t type = ta_compile_expression(reader, body);
     body->initializing = initializing;
     if (!type) return false;
     ta_box_value(body, type);
     ta_write_byte(w, TA_OP_ELSE);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, site.value);
     ta_write_byte(w, TA_OP_END);
     --body->labels;
-    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, site.value);
+    return true;
+}
+
+static bool ta_pattern_default(ta_reader *reader, ta_body *body, uint32_t value, uint32_t *after)
+{
+    uint32_t target = reader->position, end = ta_target_end(reader, target);
+    *after = end;
+    if (end >= reader->source->count || !ta_is(reader->source->tokens[end], "=")) return true;
+    ta_bytes name = end == target + 1 ? reader->source->tokens[target].text : (ta_bytes){0};
+    if (!ta_default_value(reader, body, (ta_default_site){value, end + 1, name})) return false;
     *after = reader->position;
     reader->position = target;
     return true;
@@ -431,5 +442,166 @@ bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind)
     reader->position = pattern;
     if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, kind})) return false;
     reader->position = after;
+    return true;
+}
+
+/* Whether the pattern opening at open binds name: a name in an array
+ * pattern, a shorthand property, a property's value or a rest element;
+ * not a property key, an initializer or a computed key. */
+bool ta_pattern_binds(const ta_tokens *source, uint32_t open, ta_bytes name)
+{
+    bool object[TA_PATTERN_DEPTH];
+    uint32_t depth = 0, close = ta_pattern_close(source, open);
+    for (uint32_t i = open; i <= close && i < source->count; ++i) {
+        ta_token token = source->tokens[i];
+        bool after_colon = i > open && (ta_is(source->tokens[i - 1], ":") || ta_is(source->tokens[i - 1], "..."));
+        if (ta_pattern_head(token)) {
+            if (depth && object[depth - 1] && !after_colon) { i = ta_pattern_close(source, i); continue; } /* [key] */
+            if (depth == TA_PATTERN_DEPTH) return false;
+            object[depth++] = ta_is(token, "{");
+        } else if (ta_is(token, "]") || ta_is(token, "}")) {
+            if (depth) --depth;
+        } else if (ta_is(token, "=")) {
+            for (uint32_t nested = 0; i + 1 < source->count; ++i) {
+                ta_token next = source->tokens[i + 1];
+                if (!nested && (ta_is(next, ",") || ta_is(next, "]") || ta_is(next, "}"))) break;
+                if (ta_is(next, "(") || ta_is(next, "[") || ta_is(next, "{")) ++nested;
+                else if (ta_is(next, ")") || ta_is(next, "]") || ta_is(next, "}")) --nested;
+            }
+        } else if (token.kind == TA_WORD && depth && ta_equal(token.text, name)) {
+            bool key = object[depth - 1] && !after_colon && i + 1 < source->count && ta_is(source->tokens[i + 1], ":");
+            if (!key) return true;
+        }
+    }
+    return false;
+}
+
+static ta_parameter_form *ta_parameter_forms(ta_reader *reader, ta_function *function)
+{
+    if (!function->parameter_forms) {
+        size_t bytes = TA_SOURCE_PARAMETERS * sizeof *function->parameter_forms;
+        function->parameter_forms = ta_allocate(&reader->compilation->arena, bytes, _Alignof(ta_parameter_form));
+        if (!function->parameter_forms) {
+            ta_error(reader, "parameter forms exceed workspace");
+            return NULL;
+        }
+        ta_zero(function->parameter_forms, bytes);
+    }
+    return function->parameter_forms;
+}
+
+/* One formal parameter's target: a name, a pattern, or a rest element of either. */
+bool ta_parameter_target(ta_reader *reader, ta_function *function, uint32_t index)
+{
+    if (index == 0) function->parameter_head = reader->position;
+    if (function->rest_parameter) return ta_error(reader, "a rest parameter must be last");
+    if (ta_take(reader, "...")) function->rest_parameter = (uint8_t)(index + 1);
+    if (!ta_pattern_head(ta_peek(reader))) return ta_identifier(reader, &function->parameters[index]);
+    ta_parameter_form *forms = ta_parameter_forms(reader, function);
+    if (!forms) return false;
+    forms[index].pattern = reader->position + 1;
+    function->parameters[index] = (ta_bytes){0};
+    reader->position = ta_pattern_close(reader->source, reader->position) + 1;
+    return reader->position <= reader->source->count || ta_error(reader, "unterminated pattern");
+}
+
+/* A formal parameter's initializer, after its annotation: recorded and skipped. */
+bool ta_parameter_initializer(ta_reader *reader, ta_function *function, uint32_t index)
+{
+    if (function->rest_parameter == index + 1) {
+        if (ta_is(ta_peek(reader), "=")) return ta_error(reader, "a rest parameter has no initializer");
+        return ta_is(ta_peek(reader), ")") || ta_error(reader, "a rest parameter must be last");
+    }
+    if (!ta_take(reader, "=")) return true;
+    ta_parameter_form *forms = ta_parameter_forms(reader, function);
+    if (!forms) return false;
+    forms[index].initializer = reader->position + 1;
+    for (uint32_t depth = 0; reader->position < reader->source->count; ++reader->position) {
+        ta_token token = ta_peek(reader);
+        if (!depth && (ta_is(token, ",") || ta_is(token, ")"))) return true;
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if (ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) --depth;
+    }
+    return ta_error(reader, "unterminated parameter initializer");
+}
+
+/* Whether every parameter is a plain name, so a call may pass them directly. */
+bool ta_plain_parameters(const ta_function *function)
+{
+    return !function->parameter_forms && !function->rest_parameter;
+}
+
+/* The function's length: the parameters before the first initializer or rest. */
+uint32_t ta_parameter_length(const ta_function *function)
+{
+    for (uint32_t i = 0; i < function->parameter_count; ++i)
+        if (function->rest_parameter == i + 1 || (function->parameter_forms && function->parameter_forms[i].initializer)) return i;
+    return function->parameter_count;
+}
+
+/* A rest parameter's array, from the call's lanes past the declared ones and
+ * the supplied count (the generic frame); a direct entry has none. */
+static bool ta_rest_array(ta_reader *reader, ta_body *body, uint32_t index)
+{
+    ta_writer *w = &body->writer;
+    uint32_t list = ta_frame_local(body->function, TA_ARRAY);
+    if (list == UINT32_MAX) return ta_error(reader, "rest parameter exceeds local limit");
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, list);
+    uint32_t arity = body->program->arity;
+    for (uint32_t lane = index; body->generic_source && lane < arity; ++lane) {
+        ta_index_instruction(w, TA_OP_LOCAL_GET, arity + 3);
+        ta_integer(w, lane);
+        ta_write_byte(w, TA_OP_I32_GT_S);
+        ta_empty_block(w, TA_OP_IF);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, list);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, lane + 1);
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        ta_write_byte(w, TA_OP_DROP);
+        ta_write_byte(w, TA_OP_END);
+    }
+    ta_index_instruction(w, TA_OP_LOCAL_GET, list);
+    ta_box_value(body, TA_ARRAY);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, index + (body->generic_source != NULL));
+    return true;
+}
+
+/* The parameters past plain names, in order (ECMA-262 10.2.11): a rest
+ * parameter's array, an initializer when the argument is undefined, then a
+ * pattern's names, bound as the function's own. */
+/* Whether a function body's directive prologue says "use strict". */
+static bool ta_strict_directive(const ta_reader *reader, const ta_function *source)
+{
+    const ta_tokens *tokens = reader->source;
+    for (uint32_t i = source->body; i < source->end && tokens->tokens[i].kind == TA_LITERAL_STRING; ++i) {
+        ta_token directive = tokens->tokens[i];
+        ta_reader end = *reader;
+        end.position = i + 1;
+        bool semi = i + 1 < source->end && ta_is(tokens->tokens[i + 1], ";");
+        if (!semi && i + 1 < source->end && !ta_line_break(&end)) break;
+        if (ta_is(directive, "\"use strict\"") || ta_is(directive, "'use strict'")) return true;
+        if (semi) ++i;
+    }
+    return false;
+}
+
+bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *source)
+{
+    if (ta_plain_parameters(source)) return true;
+    if ((!body->lexical || !body->lexical->expression) && ta_strict_directive(reader, source))
+        return ta_error(reader, "a function with non-simple parameters cannot say \"use strict\"");
+    uint32_t position = reader->position;
+    for (uint32_t i = 0; i < source->parameter_count; ++i) {
+        uint32_t slot = i + (body->generic_source != NULL);
+        ta_parameter_form form = source->parameter_forms ? source->parameter_forms[i] : (ta_parameter_form){0};
+        if (source->rest_parameter == i + 1 && !ta_rest_array(reader, body, i)) return false;
+        if (form.initializer &&
+            !ta_default_value(reader, body, (ta_default_site){slot, form.initializer - 1, source->parameters[i]})) return false;
+        if (form.pattern) {
+            reader->position = form.pattern - 1;
+            if (!ta_bind_pattern(reader, body, (ta_pattern_bind){slot, TA_PATTERN_LET})) return false;
+        }
+    }
+    reader->position = position;
     return true;
 }
