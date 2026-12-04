@@ -152,6 +152,7 @@ struct ta_tinyscript_invocation {
     uint64_t next_request;
     ta_bytes input;
     ta_wire_join cli_arguments;
+    ta_buffer host_packet, host_scratch;
     ta_arena managed;
     uint8_t *workspace_end;
     uint32_t pages;
@@ -3738,20 +3739,17 @@ static ta_tinyscript_status ta_cbor_tree(ta_tinyscript_invocation *state, ta_byt
 /* Reused handles retain their old free-list links until the slot commits.
  * A short buffer or malformed nested value can therefore unwind every new
  * allocation without tracing the heap or touching existing guest objects. */
-ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
-                                                  ta_bytes message, ta_buffer scratch)
+static ta_tinyscript_status ta_import_cbor(ta_tinyscript_invocation *realm, ta_bytes message, ta_buffer scratch,
+                                           ta_binary64 *value)
 {
-    if (!ta_between_calls(realm) || slot >= realm->slot_count || !message.length || !message.data ||
-        (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
     ta_arena saved = realm->managed;
     ta_record *root = realm->root;
     uint32_t count = realm->object_count, free_head = realm->free_head, previous = realm->status;
-    realm->value_count = 0;
+    uint32_t base = realm->value_count;
     realm->importing_data = true;
-    ta_binary64 value;
     uint8_t empty;
     ta_arena frames = {scratch.data ? scratch.data : &empty, scratch.capacity, 0};
-    ta_tinyscript_status status = ta_cbor_tree(realm, message, frames, &value);
+    ta_tinyscript_status status = ta_cbor_tree(realm, message, frames, value);
     realm->importing_data = false;
     for (uint32_t id = free_head; id != realm->free_head;) {
         ta_object *item = realm->objects - id;
@@ -3760,15 +3758,25 @@ ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *rea
         if (status != TA_TINYSCRIPT_OK) *item = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = next};
         id = next;
     }
-    if (status == TA_TINYSCRIPT_OK) realm->slots[slot] = value;
-    else {
+    if (status != TA_TINYSCRIPT_OK) {
         realm->managed = saved;
         realm->object_count = count;
         realm->free_head = free_head;
         realm->root = root;
     }
-    realm->value_count = 0;
+    realm->value_count = base;
     realm->status = previous;
+    return status;
+}
+
+ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                  ta_bytes message, ta_buffer scratch)
+{
+    if (!ta_between_calls(realm) || slot >= realm->slot_count || !message.length || !message.data ||
+        (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
+    ta_binary64 value;
+    ta_tinyscript_status status = ta_import_cbor(realm, message, scratch, &value);
+    if (status == TA_TINYSCRIPT_OK) realm->slots[slot] = value;
     return status;
 }
 
@@ -3823,17 +3831,14 @@ typedef struct ta_data_output_frame {
     uint32_t handle, index, slots;
 } ta_data_output_frame;
 
-ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
-                                                 ta_buffer *output, ta_buffer scratch)
+static ta_tinyscript_status ta_export_cbor(ta_tinyscript_invocation *realm, ta_binary64 value,
+                                           ta_buffer *output, ta_buffer scratch)
 {
-    if (!ta_between_calls(realm) || slot >= realm->slot_count || !output || (output->capacity && !output->data) ||
-        (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
     uint8_t empty;
     ta_arena frames = {scratch.data ? scratch.data : &empty, scratch.capacity, 0};
-    ta_buffer encoded = {output->data ? output->data : &empty, output->capacity, 0};
+    ta_buffer encoded = *output;
     ta_writer writer = {&encoded, false};
     ta_data_output_frame *frame = NULL;
-    ta_binary64 value = realm->slots[slot];
     uint8_t *active = NULL;
     for (;;) {
         uint8_t kind = ta_tag_kind(value.bits);
@@ -3905,6 +3910,17 @@ ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *real
     }
     output->length = encoded.length;
     return TA_TINYSCRIPT_OK;
+}
+
+ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                 ta_buffer *output, ta_buffer scratch)
+{
+    if (!ta_between_calls(realm) || slot >= realm->slot_count || !output || (output->capacity && !output->data) ||
+        (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
+    ta_buffer packet = {output->data, output->capacity, 0};
+    ta_tinyscript_status status = ta_export_cbor(realm, realm->slots[slot], &packet, scratch);
+    if (status == TA_TINYSCRIPT_OK) output->length = packet.length;
+    return status;
 }
 
 static bool ta_json_string_value(ta_tinyscript_invocation *state, const ta_json_token *token, ta_binary64 *value)
@@ -5046,6 +5062,29 @@ static bool ta_generator_complete(ta_tinyscript_invocation *invocation)
     return false;
 }
 
+static bool ta_host_request(ta_tinyscript_invocation *state)
+{
+    ta_binary64 args = state->values[--state->value_count];
+    ta_binary64 method = state->values[--state->value_count];
+    ta_string_view name;
+    if (ta_tag_kind(method.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(method), &name) ||
+        !name.units.length || ta_tag_kind(args.bits) != TA_ARRAY)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Host request requires a method name and an argument array");
+    if (state->next_request == UINT64_MAX || !state->host_packet.data) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_buffer packet = state->host_packet;
+    packet.length = 0;
+    ta_writer writer = {&packet, false};
+    ta_wire_prefix(&writer, 4, state->next_request);
+    ta_tinyscript_status status = ta_cbor_write_text(&writer, name.units);
+    if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, args, &packet, state->host_scratch);
+    if (status == TA_TINYSCRIPT_UNSUPPORTED)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Host request contains a value outside the CBOR data model");
+    if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
+    state->pending_intrinsic = TA_INTRINSIC_HOST_REQUEST;
+    state->effect = (ta_tinyscript_outcome){.request = state->next_request++, .message = {packet.data, packet.length}};
+    return ta_runtime_error(state, TA_TINYSCRIPT_EFFECT);
+}
+
 static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
 {
     if (invocation->next_request == UINT64_MAX) {
@@ -5831,6 +5870,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     if (!ta_parse_number(text.units, TA_NUMBER_STRING, &value)) value = ta_binary64_nan();
                     return ta_push(invocation, value);
                 }
+                if (intrinsic == TA_INTRINSIC_HOST_REQUEST) return ta_host_request(invocation);
                 return ta_effect(invocation, intrinsic);
             }
             if (!ta_start_frame(invocation, &invocation->module->functions[callee])) {
@@ -6058,14 +6098,43 @@ ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uin
     return (ta_tinyscript_status)invocation->status;
 }
 
+static bool ta_regions_overlap(uintptr_t a, size_t an, uintptr_t b, size_t bn)
+{
+    return a < b + bn && b < a + an;
+}
+
+ta_tinyscript_status ta_tinyscript_set_host_buffers(ta_tinyscript_invocation *realm, ta_buffer packet, ta_buffer scratch)
+{
+    uintptr_t p = (uintptr_t)packet.data, s = (uintptr_t)scratch.data;
+    if (!realm || realm->status == TA_TINYSCRIPT_EFFECT || !p || !s || !packet.capacity || !scratch.capacity ||
+        packet.capacity > UINTPTR_MAX - p || scratch.capacity > UINTPTR_MAX - s ||
+        ta_regions_overlap(p, packet.capacity, s, scratch.capacity)) return TA_TINYSCRIPT_INVALID;
+    uintptr_t base = (uintptr_t)realm;
+    size_t bytes = (uintptr_t)realm->workspace_end - base;
+    if (ta_regions_overlap(base, bytes, p, packet.capacity) || ta_regions_overlap(base, bytes, s, scratch.capacity))
+        return TA_TINYSCRIPT_INVALID;
+    realm->host_packet = packet;
+    realm->host_scratch = scratch;
+    return TA_TINYSCRIPT_OK;
+}
+
 ta_tinyscript_status ta_tinyscript_reply(ta_tinyscript_invocation *invocation, ta_bytes message)
 {
-    ta_wire_reply reply;
-    if (invocation == NULL || invocation->status != TA_TINYSCRIPT_EFFECT ||
-        !ta_wire_read_reply(message, &reply) || reply.id != invocation->next_request - 1)
-        return TA_TINYSCRIPT_INVALID;
+    if (!invocation || invocation->status != TA_TINYSCRIPT_EFFECT) return TA_TINYSCRIPT_INVALID;
     uint32_t intrinsic = invocation->pending_intrinsic;
-    if (ta_intrinsics[intrinsic].type == TA_INTRINSIC_VOID_TO_NUMBER) {
+    ta_wire_reply reply;
+    if (intrinsic == TA_INTRINSIC_HOST_REQUEST) {
+        uint64_t id;
+        if (!ta_wire_read_prefix(&message, 3, &id) || id != invocation->next_request - 1 || !message.length)
+            return TA_TINYSCRIPT_INVALID;
+        if (invocation->value_count == TA_VALUE_DEPTH) return TA_TINYSCRIPT_LIMIT;
+        ta_binary64 value;
+        ta_tinyscript_status status = ta_import_cbor(invocation, message, invocation->host_scratch, &value);
+        if (status != TA_TINYSCRIPT_OK) return status;
+        invocation->values[invocation->value_count++] = value;
+    } else if (!ta_wire_read_reply(message, &reply) || reply.id != invocation->next_request - 1) {
+        return TA_TINYSCRIPT_INVALID;
+    } else if (ta_intrinsics[intrinsic].type == TA_INTRINSIC_VOID_TO_NUMBER) {
         double number = reply.value.number;
         if (reply.value.kind != TA_WIRE_NUMBER) return TA_TINYSCRIPT_INVALID;
         if (intrinsic == TA_INTRINSIC_RANDOM_NEXT) {

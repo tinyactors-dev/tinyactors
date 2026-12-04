@@ -444,9 +444,26 @@ static uint32_t ta_resolve_source(ta_reader *reader, ta_bytes folder, ta_bytes r
     return index;
 }
 
+/* This source has a unique address. Only its wrapper can emit the host
+ * intrinsic. A user module may freely bind the same spellings. */
+static const uint8_t ta_host_source[] =
+    "export function request(method:unknown,args:unknown):unknown{return exchange(method,args);}";
+
 static uint32_t ta_import_source(ta_reader *reader)
 {
     ta_token path = ta_peek(reader);
+    if (path.kind == TA_LITERAL_STRING && path.text.length >= 2 &&
+        ta_equal((ta_bytes){path.text.data + 1, path.text.length - 2}, ta_text("tinyscript:host"))) {
+        ta_compilation *comp = reader->compilation;
+        ++reader->position;
+        for (uint32_t i = 0; i < comp->source_count; ++i)
+            if (comp->sources[i].text.data == ta_host_source) return i;
+        if (comp->source_count == TA_MAX_FUNCTIONS) return UINT32_MAX;
+        uint32_t source = comp->source_count++;
+        comp->sources[source] = (ta_tinyscript_source){ta_text("tinyscript:host.ts"),
+            {ta_host_source, sizeof ta_host_source - 1}};
+        return source;
+    }
     if (path.kind != TA_LITERAL_STRING || path.text.length < 5 ||
         path.text.data[1] != '.' || path.text.data[2] != '/') return UINT32_MAX;
     ta_bytes relative = {path.text.data + 3, path.text.length - 4};
@@ -2075,6 +2092,13 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             ++reader->position;
             return true;
         }
+    }
+    if (ta_is(token, "exchange") && reader->compilation->sources[reader->source_index].text.data == ta_host_source) {
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
+            .opcode = 2, .function = TA_INTRINSIC_HOST_REQUEST, .value_type = TA_DYNAMIC};
+        return true;
     }
     if (body->library && body->reducer && (ta_is(token, "numericReducer") || ta_is(token, "numberSpan"))) {
         bool numeric = ta_is(token, "numericReducer");
@@ -5247,7 +5271,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .request = request, .source_count = request->source_count, .diagnostic = &result->diagnostic,
         .arena = {request->workspace.data, request->workspace.capacity, 0},
     };
-    uint32_t capacity_sources = request->resolve == NULL ? request->source_count : TA_MAX_FUNCTIONS;
+    uint32_t capacity_sources = request->resolve == NULL && request->source_count < TA_MAX_FUNCTIONS ? request->source_count + 1 : TA_MAX_FUNCTIONS;
     size_t source_bytes = (size_t)(capacity_sources + 1) * sizeof(ta_tinyscript_source);
     compilation.sources = ta_allocate(&compilation.arena, source_bytes, _Alignof(ta_tinyscript_source));
     if (compilation.sources == NULL) return TA_TINYSCRIPT_LIMIT;

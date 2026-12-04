@@ -4,7 +4,7 @@
 #include "internal.h"
 
 enum { TA_WIRE_REPLY_BYTES = 20 };
-enum { TA_WIRE_NULL, TA_WIRE_NUMBER, TA_WIRE_BYTES, TA_WIRE_BIGINT_POSITIVE, TA_WIRE_BIGINT_NEGATIVE };
+enum { TA_WIRE_NULL, TA_WIRE_NUMBER, TA_WIRE_BYTES, TA_WIRE_BIGINT_POSITIVE, TA_WIRE_BIGINT_NEGATIVE, TA_WIRE_TEXT };
 
 typedef struct {
     uint8_t kind;
@@ -39,6 +39,8 @@ bool ta_cbor_read_span(ta_bytes *input, uint8_t major, ta_bytes *value);
 void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta_wire_join *join);
 bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value);
 
+void ta_wire_prefix(ta_writer *writer, uint32_t fields, uint64_t id);
+bool ta_wire_read_prefix(ta_bytes *input, uint32_t fields, uint64_t *id);
 bool ta_wire_write_request(ta_buffer *output, const ta_wire_request *request, const ta_wire_join *join);
 bool ta_wire_read_request(ta_bytes input, ta_wire_request *request);
 bool ta_wire_write_reply(ta_buffer *output, const ta_wire_reply *reply);
