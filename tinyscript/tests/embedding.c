@@ -270,6 +270,26 @@ static int collection(regions memory)
     return check(status == TA_TINYSCRIPT_DONE && out.number == 145, "graph, iterators, symbol and closures survive compaction");
 }
 
+static int weak_collection(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/weak-collections.ts");
+    if (!module) return 0;
+    ta_tinyscript_invoke_request request = {.name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invocation *inv;
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_invoke(module, &request, &inv) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(inv, 1000000, &out) == TA_TINYSCRIPT_SUSPENDED, "park weak graph")) return 0;
+    ta_buffer scratch = {memory.other_frames, RUN_BYTES, 0};
+    ta_tinyscript_collection stats;
+    if (!check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK &&
+               stats.live_handles >= 23 && stats.live_handles < 40 && stats.after_bytes < stats.before_bytes,
+               "release weak key-value cycles while retaining the chain rooted in a generator")) return 0;
+    ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, out.request, 0};
+    return check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_run(inv, 1000000, &out) == TA_TINYSCRIPT_DONE && out.number == 20,
+                 "trace a reverse-ordered chain of ephemerons through a suspended key");
+}
+
 static int generator_cleanup(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/generator-cleanup.js");
@@ -604,7 +624,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!collection(memory) || !indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!collection(memory) || !weak_collection(memory) || !indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

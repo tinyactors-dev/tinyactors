@@ -6,7 +6,7 @@
     <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for binding and lowering. A work list resolves unannotated return representations across direct calls and named imports, then checks return paths and any assumptions made at recursive calls. SXML checks the catalogue and emits the instruction register and reference.</section>
     <section title="Compiler facts">The planned compiler accepts embedder-neutral descriptions of inputs and storage: field names, value representations, mutability, and module visibility. SCXML can supply these for a datamodel, and standalone hosts can supply the same descriptions. TypeScript annotations feed specialization only where the compiler proves the representation or installs a boundary check. An unchecked assertion, an any type, or a declaration file alone supplies no runtime guarantee. The current compiler accepts narrow scalar annotations and does not expose a facts API.</section>
     <section title="Runtime-typed JavaScript values">A TypeScript any, unknown or heterogeneous union, a heterogeneous JavaScript conditional, and an inferred function with different return types use a tagged i64 word. Numbers retain their binary64 bits except that numerical NaNs are canonicalized at the boxing boundary. Negative quiet-NaN space encodes the type and a signed i32 payload for references, booleans, null and undefined. Known single-type paths continue to use native lanes. Strict equality compares strings and BigInts by value and collections by identity. The public API copies dynamic primitive results using their concrete public kinds. Generic objects, property dispatch and general operator overloading remain in scope.</section>
-    <section title="Heap and identity">An invocation owns an arena. Object handles grow down from its upper end and typed payloads grow up from its lower end. A tracing collector keeps stable identities while it compacts payloads and recycles dead handle slots. It traces guest frames, the operand stack, closures, registered symbols, collections and the realm prototype. Shared string backing buffers move once. Collection can run at a host boundary or under allocation pressure before an image import. The pending effect message remains borrowed until reply. Weak collections still require an ephemeron pass. WeakRef and finalization require explicit job scheduling.</section>
+    <section title="Heap and identity">An invocation owns an arena. Object handles grow down from its upper end and typed payloads grow up from its lower end. A tracing collector keeps stable identities while it compacts payloads and recycles dead handle slots. It traces guest frames, the operand stack, closures, registered symbols, collections and the realm prototype. Shared string backing buffers move once. Collection can run at a host boundary or under allocation pressure before an image import. The pending effect message remains borrowed until reply. For a live WeakMap, values wait on their keys during tracing. Discovery of a reachable key releases its waiting values into the same mark queue. Sweep removes dead keys before reusing handles. WeakRef and finalization require explicit job scheduling.</section>
     <section title="Ordinary records">The first two own properties live inside the record. A third distinct key promotes it to the ordered table. Both representations preserve key order and prototype lookup. Literal strings share immutable UTF-16 data within the compiled image. A named-field initializer creates a record with its first value in one operation after evaluating the initializer.</section>
     <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. Within numeric generators, return, throw, break and continue pass through the enclosing finalizers. A pair of WASM locals preserves the pending completion for each protected region. A throw enters the nearest matching catch. Iterator objects, iterator closing and delegation remain planned. Suspension is represented separately from a host effect reply.</section>
     <section title="WASM image linking">An artifact imports each intrinsic on its first emitted use. Standard numeric operations compile without imports or linear memory. Residual direct function calls are linked after all import slots are known. The tinyscript.abi custom section begins with a version and flags byte. Version 1 ends there and selects the scalar export convention. Version 2 appends a nonempty unsigned LEB128 record count. Each record contains an exported function index as unsigned LEB128, its source result tag and one source tag per WASM parameter. The module signature supplies the arity. The loader validates records after decoding all sections. An implementation supporting only version 1 rejects version 2. Its flags byte is 1 for the input region at address 65536, otherwise 0. Standard WASM hosts may ignore this section. The C loader resolves imports by name and type and also accepts the earlier fixed import tables.</section>
@@ -181,9 +181,9 @@
     <feature name="Uint32Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Uint8Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Uint8ClampedArray" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="WeakMap" area="built-in" status="planned">Ephemeron semantics with weak object and eligible symbol keys.</feature>
+    <feature name="WeakMap" area="built-in" status="partial">Construct from a supported iterable, set, get, query and delete weak entries. Ephemeron tracing retains values only for reachable keys. Registered symbols are ineligible. Custom iterator protocols, intrinsic prototypes and catchable errors remain pending.</feature>
     <feature name="WeakRef" area="built-in" status="planned">Implement reachability and keep-alive during the current ECMAScript job. Collection scheduling must be replayable.</feature>
-    <feature name="WeakSet" area="built-in" status="planned">Weak membership with object and eligible symbol keys.</feature>
+    <feature name="WeakSet" area="built-in" status="partial">Construct from a supported iterable, add, query and delete weak object and nonregistered symbol keys. Collection removes dead handles before slot reuse. Dynamic method dispatch and intrinsic prototypes remain pending.</feature>
     <feature name="WebAssembly" area="built-in" status="planned">Provide the guest WebAssembly API over the supported engine. Engine feature coverage and guest scheduling need their own conformance inventory.</feature>
     <feature name="console" area="built-in" status="partial">Host-mediated log for a numeric expression, a string literal, or main argument joining.</feature>
     <feature name="decodeURI" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -348,6 +348,8 @@
     <review owner="Array"/>
     <review owner="Set"/>
     <review owner="Map"/>
+    <review owner="WeakMap"/>
+    <review owner="WeakSet"/>
     <review owner="String"/>
     <review owner="Symbol"/>
     <review owner="Object"/>
@@ -424,6 +426,15 @@
     <member path="Map.values" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
     <member path="Map.entries" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
     <member path="Set.Set" status="partial" evidence="tests/sets.js">Construct from no argument, null, undefined, another built-in Set, an array, or string code points.</member>
+    <member path="WeakMap.WeakMap" status="partial" evidence="tests/weak-collections.ts">Accept an empty, null, undefined or supported iterable initializer. Each entry supplies a weak key and a value.</member>
+    <member path="WeakSet.WeakSet" status="partial" evidence="tests/weak-collections.ts">Accept an empty, null, undefined or supported iterable initializer.</member>
+    <member path="WeakMap.set" status="partial" evidence="tests/weak-collections.ts">Bind an object or eligible symbol to a value and return the receiver.</member>
+    <member path="WeakMap.get" status="partial" evidence="tests/weak-collections.ts">Read the value while the key is live. Ineligible keys return undefined.</member>
+    <member path="WeakMap.has" status="partial" evidence="tests/weak-collections.ts">Test membership without retaining the key.</member>
+    <member path="WeakMap.delete" status="partial" evidence="tests/weak-collections.ts">Remove an eligible key and return its previous membership.</member>
+    <member path="WeakSet.add" status="partial" evidence="tests/weak-collections.ts">Add an object or eligible symbol and return the receiver.</member>
+    <member path="WeakSet.has" status="partial" evidence="tests/weak-collections.ts">Test membership without retaining the key.</member>
+    <member path="WeakSet.delete" status="partial" evidence="tests/weak-collections.ts">Remove an eligible key and return its previous membership.</member>
     <member path="Set.add" status="partial" evidence="tests/sets.js">Returns the receiver, with identity and value semantics for executable types.</member>
     <member path="Set.clear" status="partial" evidence="tests/sets.js">Empties the receiver while retaining its identity.</member>
     <member path="Set.delete" status="partial" evidence="tests/sets.js">Returns whether a matching entry was removed.</member>
@@ -596,7 +607,7 @@
   </host-protocol>
   <type-names>
     <atom name="undefined" kinds="void"/>
-    <atom name="object" kinds="null set map array iterator iter_result record"/>
+    <atom name="object" kinds="null set map weak_set weak_map array iterator iter_result record"/>
     <atom name="boolean" kinds="boolean"/>
     <atom name="number" kinds="number"/>
     <atom name="bigint" kinds="bigint"/>
@@ -701,11 +712,11 @@
     <intrinsic id="21" name="string_char_code_at" type="string-index-to-number" extension="string"/>
     <intrinsic id="22" name="string_char_at" type="string-index-to-unit" extension="string"/>
     <intrinsic id="23" name="set_new" type="void-to-i32" extension="set"/>
-    <intrinsic id="24" name="set_size" type="i32-to-i32" extension="set"/>
-    <intrinsic id="25" name="set_add" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="26" name="set_has" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="27" name="set_delete" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="28" name="set_clear" type="i32-to-void" extension="set"/>
+    <intrinsic id="24" name="set_size" member="Set.size" result-kind="number" type="i32-to-i32" extension="set"/>
+    <intrinsic id="25" name="set_add" member="Set.add" result-kind="set" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="26" name="set_has" member="Set.has" result-kind="boolean" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="27" name="set_delete" member="Set.delete" result-kind="boolean" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="28" name="set_clear" member="Set.clear" result-kind="void" type="i32-to-void" extension="set"/>
     <intrinsic id="29" name="set_from_set" type="i32-to-i32" extension="set"/>
     <intrinsic id="30" name="set_from_string" type="i32-to-i32" extension="set"/>
     <intrinsic id="31" name="bigint_from_number" type="number-to-handle" extension="conversion"/>
@@ -727,12 +738,12 @@
     <intrinsic id="47" name="set_delete_value" type="set-value" extension="set"/>
     <intrinsic id="48" name="map_new" type="void-to-i32" extension="map"/>
     <intrinsic id="49" name="map_from_map" type="i32-to-i32" extension="map"/>
-    <intrinsic id="50" name="map_size" type="i32-to-i32" extension="map"/>
-    <intrinsic id="51" name="map_set" type="map-pair" extension="map"/>
-    <intrinsic id="52" name="map_get" type="map-value-result" extension="map"/>
-    <intrinsic id="53" name="map_has" type="set-value" extension="map"/>
-    <intrinsic id="54" name="map_delete" type="set-value" extension="map"/>
-    <intrinsic id="55" name="map_clear" type="i32-to-void" extension="map"/>
+    <intrinsic id="50" name="map_size" member="Map.size" result-kind="number" type="i32-to-i32" extension="map"/>
+    <intrinsic id="51" name="map_set" member="Map.set" result-kind="map" type="map-pair" extension="map"/>
+    <intrinsic id="52" name="map_get" member="Map.get" result-kind="dynamic" type="map-value-result" extension="map"/>
+    <intrinsic id="53" name="map_has" member="Map.has" result-kind="boolean" type="set-value" extension="map"/>
+    <intrinsic id="54" name="map_delete" member="Map.delete" result-kind="boolean" type="set-value" extension="map"/>
+    <intrinsic id="55" name="map_clear" member="Map.clear" result-kind="void" type="i32-to-void" extension="map"/>
     <intrinsic id="56" name="value_typeof" type="value-to-test" extension="value"/>
     <intrinsic id="57" name="array_new" type="void-to-i32" extension="array"/>
     <intrinsic id="58" name="array_append" type="set-value" extension="array"/>
@@ -799,6 +810,17 @@
     <intrinsic id="119" name="argument_length" type="value-to-test" extension="object"/>
     <intrinsic id="120" name="value_read_field" type="tagged-step" extension="object"/>
     <intrinsic id="121" name="object_from_field" type="set-value" extension="object"/>
+    <intrinsic id="122" name="weak_map_new" type="void-to-i32" extension="object"/>
+    <intrinsic id="123" name="weak_set_new" type="void-to-i32" extension="object"/>
+    <intrinsic id="124" name="weak_map_set" member="WeakMap.set" result-kind="weak_map" type="map-pair" extension="object"/>
+    <intrinsic id="125" name="weak_map_get" member="WeakMap.get" result-kind="dynamic" type="map-value-result" extension="object"/>
+    <intrinsic id="126" name="weak_map_has" member="WeakMap.has" result-kind="boolean" type="set-value" extension="object"/>
+    <intrinsic id="127" name="weak_map_delete" member="WeakMap.delete" result-kind="boolean" type="set-value" extension="object"/>
+    <intrinsic id="128" name="weak_set_add" member="WeakSet.add" result-kind="weak_set" type="set-value" extension="object"/>
+    <intrinsic id="129" name="weak_set_has" member="WeakSet.has" result-kind="boolean" type="set-value" extension="object"/>
+    <intrinsic id="130" name="weak_set_delete" member="WeakSet.delete" result-kind="boolean" type="set-value" extension="object"/>
+    <intrinsic id="131" name="weak_map_consume" type="table-consume" extension="object"/>
+    <intrinsic id="132" name="weak_set_consume" type="table-consume" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

@@ -214,7 +214,13 @@ the number of live handles. A parked generator or CBOR request can be
 collected. A pending message remains readable at its original address until
 the host replies. If the planning scratch is too small, the call returns
 `TA_TINYSCRIPT_LIMIT` and the embedder can retry. Collection pauses are
-synchronous. Weak collections and finalization remain in scope.
+synchronous.
+
+`WeakMap` and `WeakSet` accept objects and nonregistered symbols. A live
+weak map retains a value when its key is independently reachable. This
+also covers chains where a value leads to another key. Entries with dead
+keys disappear before the collector reuses their handles. Weak references
+and finalization remain in scope.
 
 ## Query language coverage
 

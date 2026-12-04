@@ -47,7 +47,7 @@ static bool ta_set_allocate(ta_ordered_table *set, uint32_t capacity, ta_arena *
         return false;
     }
     ta_zero(buckets, (size_t)capacity * sizeof *buckets);
-    *set = (ta_ordered_table){.ordinals = ordinals, .last_ordinal = set->last_ordinal, .entries = entries, .buckets = buckets, .capacity = capacity, .mapped = set->mapped, .values = values};
+    *set = (ta_ordered_table){.ordinals = ordinals, .last_ordinal = set->last_ordinal, .entries = entries, .buckets = buckets, .capacity = capacity, .mapped = set->mapped, .weak = set->weak, .values = values};
     return true;
 }
 
