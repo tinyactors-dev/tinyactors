@@ -602,6 +602,9 @@ bool ta_ensure_root(ta_tinyscript_executor *state)
         method.key.hidden = true;
         if (!ta_record_put(root, &method, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
+    ta_map_pair locale = {.key = ta_native_key(TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING).bits};
+    locale.key.hidden = true;
+    if (!ta_record_put(root, &locale, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->hot.root = root;
     return true;
 }

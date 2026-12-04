@@ -128,6 +128,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_STATIC_ARRAY_FROM: return ta_array_from(state, &(ta_array_call){id, receiver, args});
         case TA_NATIVE_STATIC_OBJECT_FROMENTRIES: return ta_object_from_entries(state, arg);
         case TA_NATIVE_STATIC_JSON_RAWJSON: case TA_NATIVE_STATIC_JSON_ISRAWJSON: return ta_json_raw(state, id, arg);
+        case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING:
+            return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* Only the wider visitor runs these. */
         case TA_NATIVE_STATIC_ARRAY_ISARRAY: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(arg.bits) == TA_ARRAY));
         case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_CLZ32:
         case TA_NATIVE_STATIC_MATH_ROUND: case TA_NATIVE_STATIC_MATH_SIGN: case TA_NATIVE_STATIC_MATH_F16ROUND:
@@ -296,7 +298,25 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
         return true;
     }
     unsigned id = (uint32_t)frame[1].bits;
-    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_visitor_modes[id]) {
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (ta_visitor_modes[id] & TA_WIDE_VISITOR)) {
+        /* A member that needs guest code runs in the wider visitor, which a program links
+         * only when it names one; otherwise, or when ta_visitor_route declines, its native answers. */
+        const ta_prepared_function *wide = state->module->array_visitor ?
+            &state->module->functions[state->module->array_visitor - 1] : NULL;
+        ta_visitor_call call = {.id = id, .frame = frame, .count = count};
+        if (wide && wide->type->count == TA_WIDE_VISITOR_PARAMETERS) {
+            if (!ta_visitor_route(state, &call)) return false;
+            if (call.route) {
+                state->hot.value_count = base;
+                if (!ta_push_slot(state, call.list) || !ta_push_slot(state, call.callback) || !ta_push_slot(state, call.option) ||
+                    !ta_push(state, 0) || !ta_push(state, ta_visitor_modes[id] & ~TA_WIDE_VISITOR) || !ta_push(state, 1) ||
+                    !ta_start_frame(state, wide))
+                    return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                state->frames[state->frame_count - 1].truth_result = truth_result;
+                return true;
+            }
+        }
+    } else if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_visitor_modes[id]) {
         if (!state->module->array_visitor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         ta_binary64 list = frame[0], undef = ta_pack_value(TA_VOID, 0);
         if (ta_tag_kind(list.bits) == TA_NULL || ta_tag_kind(list.bits) == TA_VOID)

@@ -133,6 +133,7 @@ typedef struct {
     uint32_t function_count, function_capacity, import_capacity, closure_capacity, source_capacity;
     uint32_t definitions, closure_count, array_visitor, species_result;
     bool dynamic_visitors;
+    bool extended_visitors; /* The program names a member of the wider visitor (array-visitors.xsl). */
     ta_lexical **closures;
     ta_private_worker **workers;
     uint32_t import_count;
