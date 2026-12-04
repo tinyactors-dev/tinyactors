@@ -1121,7 +1121,9 @@ static bool ta_string_locale_compare(ta_tinyscript_executor *state, const ta_tex
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, order));
 }
 
-static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call)
+/* split, replace, replaceAll, match and matchAll: a RegExp kernel they reach may pause, since a
+ * replay repeats them (ta_native_journal). */
+static bool ta_text_pattern_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call)
 {
     switch (id) {
         case TA_NATIVE_PROTO_STRING_SPLIT: return ta_string_split(state, call);
@@ -1129,7 +1131,20 @@ static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, 
             return ta_string_replace(state, call, id == TA_NATIVE_PROTO_STRING_REPLACEALL) &&
                 ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
         case TA_NATIVE_PROTO_STRING_MATCH: return ta_string_match(state, call, false);
-        case TA_NATIVE_PROTO_STRING_MATCHALL: return ta_string_match(state, call, true);
+        default: return ta_string_match(state, call, true);
+    }
+}
+
+static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call)
+{
+    switch (id) {
+        case TA_NATIVE_PROTO_STRING_SPLIT: case TA_NATIVE_PROTO_STRING_REPLACE: case TA_NATIVE_PROTO_STRING_REPLACEALL:
+        case TA_NATIVE_PROTO_STRING_MATCH: case TA_NATIVE_PROTO_STRING_MATCHALL: {
+            ta_native_journal_begin(state);
+            bool ok = ta_text_pattern_method(state, id, call);
+            ta_native_journal_end(state);
+            return ok;
+        }
         case TA_NATIVE_PROTO_STRING_TOLOWERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALELOWERCASE:
             return ta_string_case(state, call->receiver, false);
         case TA_NATIVE_PROTO_STRING_TOUPPERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALEUPPERCASE:

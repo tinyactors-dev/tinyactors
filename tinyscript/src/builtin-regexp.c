@@ -16,8 +16,18 @@ enum { TA_DESCRIPTOR_CLASSES = 2, TA_DESCRIPTOR_FLAGS = 7, TA_DESCRIPTOR_PROGRAM
  * direct-mapped, so RegExps of one pattern share a program; the RegExps hold their entries, so an
  * entry the cache drops lives while one refers to it. */
 enum { TA_REGEXP_ENTRY_PROGRAM = TA_REGEXP_FACT_SET + 1, TA_REGEXP_ENTRY_FIELDS, TA_REGEXP_CACHE_SLOTS = 8 };
-/* The steps one exec may take until matches can pause and resume (d-native-fuel). */
+/* The steps an engine run may take where it cannot pause: outside a kernel a replay repeats, or
+ * once its log is full (d-native-fuel). */
 static const uint64_t ta_regexp_steps = (uint64_t)1 << 32;
+/* A resume object (hot.pending): its kind, the paused call (ta_pending_call), the value the kernel
+ * set aside, its log of finished engine runs (their words as a string's units) and how many it
+ * holds, and the paused run's words: TA_PAUSED_HEADER words of its registers, then its slots and
+ * its backtrack stack. */
+enum {
+    TA_PENDING_KIND, TA_PENDING_NATIVE, TA_PENDING_RECEIVER, TA_PENDING_ARGUMENT, TA_PENDING_SECOND,
+    TA_PENDING_TRUTH, TA_PENDING_ASIDE, TA_PENDING_LOG, TA_PENDING_COUNT, TA_PENDING_PAUSED, TA_PENDING_FIELDS
+};
+enum { TA_PAUSED_PC, TA_PAUSED_POSITION, TA_PAUSED_START, TA_PAUSED_PHASE, TA_PAUSED_SLOTS, TA_PAUSED_STACK, TA_PAUSED_HEADER };
 
 static uint32_t ta_regex_word(const uint8_t *p)
 {
@@ -541,6 +551,147 @@ typedef struct {
     bool sticky;
 } ta_regexp_attempt;
 
+void ta_native_journal_begin(ta_tinyscript_executor *state)
+{
+    ta_native_journal *journal = ta_native_journal_of(state);
+    journal->pausable = true;
+    if (journal->replaying) return;
+    journal->overflowed = false;
+    journal->count = journal->next = 0;
+    journal->resumed = UINT32_MAX;
+    journal->aside = ta_pack_value(TA_VOID, 0).bits;
+}
+
+void ta_native_journal_end(ta_tinyscript_executor *state)
+{
+    ta_native_journal *journal = ta_native_journal_of(state);
+    journal->pausable = journal->replaying = false;
+}
+
+/* words as a string's units, pushed: a log or a paused run kept in the session's heap. */
+static bool ta_regexp_words(ta_tinyscript_executor *state, const uint32_t *words, size_t count)
+{
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do ta_write(&builder.writer, (ta_bytes){(const uint8_t *)words, count * sizeof *words});
+    while (ta_text_again(state, &builder));
+    return ta_end_text(state, &builder) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+/* The resume object of an engine run whose fuel ran out, as hot.pending: the kernel stops (false,
+ * the session still running) and ta_call_native records its call (ta_pending_record). */
+static bool ta_regexp_pause(ta_tinyscript_executor *state, const ta_regexp_state *paused, uint32_t slot_count)
+{
+    ta_native_journal *journal = ta_native_journal_of(state);
+    uint32_t header[TA_PAUSED_HEADER] = {paused->pc, paused->position, paused->start, paused->phase, slot_count, paused->stack_count};
+    ta_text_builder builder;
+    if (!ta_regexp_words(state, journal->log, journal->words) || !ta_begin_text(state, &builder)) return false;
+    do {
+        ta_write(&builder.writer, (ta_bytes){(const uint8_t *)header, sizeof header});
+        ta_write(&builder.writer, (ta_bytes){(const uint8_t *)paused->slots, slot_count * sizeof *paused->slots});
+        ta_write(&builder.writer, (ta_bytes){(const uint8_t *)paused->stack, paused->stack_count * sizeof *paused->stack});
+    } while (ta_text_again(state, &builder));
+    if (!ta_end_text(state, &builder) || !ta_regexp_array(state, TA_PENDING_FIELDS)) return false;
+    uint64_t *fields = ta_regexp_array_at(state, 0)->elements.values;
+    fields[TA_PENDING_KIND] = ta_pack_value(TA_NUMBER, TA_PENDING_REGEXP).bits;
+    fields[TA_PENDING_ASIDE] = journal->aside;
+    fields[TA_PENDING_LOG] = ta_peek(state, 2)->bits;
+    fields[TA_PENDING_COUNT] = ta_pack_value(TA_NUMBER, journal->count).bits;
+    fields[TA_PENDING_PAUSED] = ta_pack_value(TA_STRING, ta_peek(state, 1)->number).bits;
+    ta_hot(state)->pending = (uint32_t)ta_unpack_scalar(ta_pop_slot(state));
+    ta_drop(state, 2);
+    return false;
+}
+
+bool ta_pending_record(ta_tinyscript_executor *state, const ta_pending_call *call)
+{
+    uint64_t *fields = ta_new_array_at(state, ta_hot(state)->pending)->elements.values;
+    fields[TA_PENDING_NATIVE] = ta_pack_value(TA_NUMBER, call->call.id).bits;
+    fields[TA_PENDING_RECEIVER] = call->call.receiver.bits;
+    fields[TA_PENDING_ARGUMENT] = call->call.argument.bits;
+    fields[TA_PENDING_SECOND] = call->call.second.bits;
+    fields[TA_PENDING_TRUTH] = ta_pack_value(TA_BOOLEAN, call->truth_result).bits;
+    return false;
+}
+
+bool ta_pending_replay(ta_tinyscript_executor *state, ta_pending_call *call)
+{
+    const uint64_t *fields = ta_array_at(state, ta_hot(state)->pending)->elements.values;
+    ta_native_journal *journal = ta_native_journal_of(state);
+    ta_string_view log;
+    if (fields[TA_PENDING_KIND] != ta_pack_value(TA_NUMBER, TA_PENDING_REGEXP).bits ||
+        !ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = fields[TA_PENDING_LOG]}), &log) ||
+        log.units.length > sizeof journal->log) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    *call = (ta_pending_call){{(uint32_t)ta_unpack_scalar((ta_binary64){.bits = fields[TA_PENDING_NATIVE]}),
+        {.bits = fields[TA_PENDING_RECEIVER]}, {.bits = fields[TA_PENDING_ARGUMENT]}, {.bits = fields[TA_PENDING_SECOND]}},
+        fields[TA_PENDING_TRUTH] == ta_pack_value(TA_BOOLEAN, 1).bits};
+    ta_copy(journal->log, log.units.data, log.units.length);
+    journal->words = (uint32_t)(log.units.length / sizeof *journal->log);
+    journal->count = journal->resumed = (uint32_t)ta_unpack_scalar((ta_binary64){.bits = fields[TA_PENDING_COUNT]});
+    journal->next = 0;
+    journal->overflowed = false;
+    journal->aside = fields[TA_PENDING_ASIDE];
+    journal->replaying = true;
+    return true;
+}
+
+/* The paused run's registers, slots and stack back in the engine's workspace. */
+static bool ta_regexp_resume(ta_tinyscript_executor *state, ta_regexp_state *resumed, uint32_t slot_count)
+{
+    const uint64_t *fields = ta_array_at(state, ta_hot(state)->pending)->elements.values;
+    ta_string_view paused;
+    uint32_t header[TA_PAUSED_HEADER];
+    if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = fields[TA_PENDING_PAUSED]}), &paused) ||
+        paused.units.length < sizeof header) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_copy(header, paused.units.data, sizeof header);
+    size_t bytes = ((size_t)header[TA_PAUSED_SLOTS] + header[TA_PAUSED_STACK]) * sizeof *resumed->slots;
+    if (header[TA_PAUSED_SLOTS] != slot_count || header[TA_PAUSED_STACK] > resumed->stack_capacity ||
+        paused.units.length != sizeof header + bytes) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_copy(resumed->slots, paused.units.data + sizeof header, slot_count * sizeof *resumed->slots);
+    ta_copy(resumed->stack, paused.units.data + sizeof header + slot_count * sizeof *resumed->slots,
+            header[TA_PAUSED_STACK] * sizeof *resumed->stack);
+    resumed->stack_count = header[TA_PAUSED_STACK];
+    resumed->pc = header[TA_PAUSED_PC];
+    resumed->position = header[TA_PAUSED_POSITION];
+    resumed->start = header[TA_PAUSED_START];
+    resumed->phase = header[TA_PAUSED_PHASE];
+    return true;
+}
+
+/* One engine run in a kernel that may pause: taken from the log on a replay, else run on the run's
+ * fuel and logged; its fuel out, it pauses. Elsewhere it runs on ta_regexp_steps. A logged run is
+ * its outcome and its captures' slots; a kernel's runs share one program. */
+static bool ta_regexp_journaled(ta_tinyscript_executor *state, const ta_regexp_match *match, ta_regexp_state *run, bool *matched)
+{
+    ta_native_journal *journal = ta_native_journal_of(state);
+    uint32_t captured = 2 * match->program->captures, width = 1 + captured;
+    uint32_t slot_count = captured + match->program->registers;
+    if (journal->next < journal->count) {
+        const uint32_t *entry = journal->log + (size_t)journal->next++ * width;
+        if ((size_t)journal->next * width > journal->words) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        *matched = entry[0] != 0;
+        ta_copy(run->slots, entry + 1, captured * sizeof *run->slots);
+        return true;
+    }
+    if (journal->next == journal->resumed && !ta_regexp_resume(state, run, slot_count)) return false;
+    uint64_t budget = journal->overflowed ? ta_regexp_steps : journal->fuel, fuel = budget;
+    ta_regexp_status status = ta_regexp_run(match, run, &fuel);
+    journal->fuel = journal->overflowed ? journal->fuel : fuel;
+    if (status == TA_REGEXP_PAUSED && !journal->overflowed) return ta_regexp_pause(state, run, slot_count);
+    if (status == TA_REGEXP_UNSUPPORTED) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *matched = status == TA_REGEXP_MATCHED;
+    if ((size_t)(journal->next + 1) * width > TA_NATIVE_LOG_WORDS) journal->overflowed = true;
+    if (!journal->overflowed) {
+        uint32_t *entry = journal->log + (size_t)journal->next * width;
+        entry[0] = *matched;
+        ta_copy(entry + 1, run->slots, captured * sizeof *run->slots);
+        journal->count = ++journal->next;
+        journal->words = journal->count * width;
+    }
+    return true;
+}
+
 static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt *attempt, bool *matched)
 {
     const ta_regexp_engine *engine = attempt->engine;
@@ -551,6 +702,7 @@ static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt
     uint32_t slot_count = 2 * engine->program.captures + engine->program.registers;
     ta_regexp_state match_state = {engine->slots, engine->slots + slot_count, engine->words - slot_count, 0, 0, 0, 0, 0};
     ta_regexp_match match = {&engine->program, view.units, attempt->start, attempt->sticky};
+    if (ta_native_journal_of(state)->pausable) return ta_regexp_journaled(state, &match, &match_state, matched);
     uint64_t fuel = ta_regexp_steps;
     ta_regexp_status status = ta_regexp_run(&match, &match_state, &fuel);
     if (status == TA_REGEXP_UNSUPPORTED) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
@@ -679,6 +831,10 @@ static bool ta_regexp_search(ta_tinyscript_executor *state, ta_binary64 receiver
     if (!ta_regexp_receiver(state, receiver) || !ta_regexp_input(state, argument) ||
         !ta_regexp_get(state, receiver, TA_FIELD_LAST_INDEX)) return false;
     ta_binary64 previous = *ta_peek(state, 0);
+    /* A replay reads back the 0 this call wrote: the value it read first was set aside. */
+    ta_native_journal *journal = ta_native_journal_of(state);
+    if (journal->replaying) previous.bits = ta_peek(state, 0)->bits = journal->aside;
+    journal->aside = previous.bits;
     bool same;
     if (!ta_regexp_same(state, previous, ta_pack_value(TA_NUMBER, 0), &same) ||
         (!same && !ta_regexp_set_index(state, receiver, 0)) || !ta_regexp_builtin(state, receiver)) return false;

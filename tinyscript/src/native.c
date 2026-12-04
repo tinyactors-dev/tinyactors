@@ -202,8 +202,12 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
             ta_iterator_object(state, ta_unpack_scalar(receiver)) : NULL;
         if (!object || ta_iterator_next_id(object->value.iterator) != id)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator next called with incompatible receiver");
-        if (!ta_push(state, ta_unpack_scalar(receiver)) || !ta_iter_instruction(state, TA_INTRINSIC_ITER_NEXT)) return false;
-        return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+        /* A RegExp String Iterator's step may pause in its match: its replay repeats it. */
+        bool pausable = id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT;
+        if (pausable) ta_native_journal_begin(state);
+        bool stepped = ta_push(state, ta_unpack_scalar(receiver)) && ta_iter_instruction(state, TA_INTRINSIC_ITER_NEXT);
+        if (pausable) ta_native_journal_end(state);
+        return stepped && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
     }
     if (ta_native_methods[id].owner == TA_ARRAY) {
         if (id == TA_NATIVE_ARRAY_WITH || id == TA_NATIVE_ARRAY_AT || id == TA_NATIVE_ARRAY_TO_REVERSED)
@@ -216,8 +220,12 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
     }
     if (ta_native_methods[id].owner == TA_BIGINT) return ta_bigint_method(state, id, receiver, arg);
     if (ta_native_methods[id].owner == TA_NUMBER) return ta_number_method(state, id, receiver, arg);
-    if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH)
-        return ta_regexp_method(state, &(ta_regexp_call){id, receiver, arg, second});
+    if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH) {
+        ta_native_journal_begin(state);
+        bool ok = ta_regexp_method(state, &(ta_regexp_call){id, receiver, arg, second});
+        ta_native_journal_end(state);
+        return ok;
+    }
     if (ta_native_methods[id].owner == TA_STRING) return ta_invoke_text_method(state, id, receiver, arg, second);
     if (ta_native_methods[id].intrinsic) return ta_invoke_collection_method(state, id, receiver, arg, second);
     switch (id) {
@@ -447,6 +455,9 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
     state->hot.value_count = base;
     if (!ok) {
         if (state->hot.status == TA_TINYSCRIPT_EFFECT) state->effect_truth_result = truth_result;
+        else if (__builtin_expect(state->hot.pending != 0, 0))
+            return ta_pending_record(state, &(ta_pending_call){{id, frame[0], count ? args.values[0] : absent,
+                                                                count > 1 ? args.values[1] : absent}, truth_result});
         return false;
     }
     if (ta_constructors[ta_constructor_slots[id]].error && id != TA_NATIVE_GLOBAL_SUPPRESSEDERROR &&
@@ -474,4 +485,28 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
     if (!ta_push_slot(state, result)) return false;
     if (!truth_result) return true;
     return ta_boolean_result(state);
+}
+
+/* The native that paused, run again over its recorded call: its finished engine runs come from the
+ * log and the paused one goes on (ta_native_journal), so it takes up where it stopped. Its receiver
+ * and arguments stay rooted on the stack while it runs; its result is pushed as ta_call_native's
+ * would have been. */
+bool ta_native_resume(ta_tinyscript_executor *state)
+{
+    ta_pending_call pending;
+    uint32_t paused = state->hot.pending, base = state->hot.value_count;
+    if (!ta_pending_replay(state, &pending) || !ta_push_slot(state, pending.call.receiver) ||
+        !ta_push_slot(state, pending.call.argument) || !ta_push_slot(state, pending.call.second)) {
+        state->hot.pending = 0;
+        return false;
+    }
+    ta_native_arguments args = {state->hot.values + base + 1, 2};
+    bool ok = ta_invoke_native(state, state->hot.values[base], ta_pack_value(TA_NATIVE, pending.call.id), args);
+    ta_native_journal_end(state); /* Ends a replay the native did not take up. */
+    ta_binary64 result = ok ? state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);
+    state->hot.value_count = base;
+    if (state->hot.pending == paused) state->hot.pending = 0; /* Not paused again: the object is done. */
+    if (!ok) return state->hot.pending ? ta_pending_record(state, &pending) : false;
+    if (!ta_push_slot(state, result)) return false;
+    return !pending.truth_result || ta_boolean_result(state);
 }
