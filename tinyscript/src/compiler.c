@@ -4055,7 +4055,7 @@ static bool ta_prepare_script(ta_reader *r, ta_body *body)
     }
     for (uint32_t i = first; i < body->binding_count; ++i) {
         uint32_t key = body->bindings[i].slot;
-        ta_environment_op(body, key, modes[i] + TA_ENV_CREATE_VAR - TA_ENV_CHECK_VAR);
+        ta_environment_op(body, key, (uint32_t)modes[i] + (TA_ENV_CREATE_VAR - TA_ENV_CHECK_VAR));
         ta_write_byte(&body->writer, TA_OP_DROP);
         if (modes[i] <= TA_ENV_CHECK_FUNCTION) {
             ta_integer(&body->writer, key);
