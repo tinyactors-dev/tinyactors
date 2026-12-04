@@ -46,7 +46,7 @@ Playwright 1.56.1); the programs are in `tools/spikes/browser/`.
 | Download | built: 137 KiB brotli at `-Oz` (core, the compiler, txml and our C layer; 166 KiB at `-O2`); quickjs later as a second module, about 300 KB brotli more | "Sizes" |
 | Boundary | 5 to 11 ns a call either way, against 75 to 210 ns for a Node-API call; a short string 50 to 600 ns depending on how it is copied | "Boundary costs" |
 | Memory growth | no view of linear memory outlives a call that can allocate: the layer re-derives its views when one reads `byteLength === 0` (1 to 2.4 ns); nothing the application holds is a view | "Memory" |
-| Native datamodel | one shared realm per host (a hidden iframe on a page, `node:vm` in node and bun, the worker's own global in a Worker); a scope per session, as the addon (49 B); a chart-level script's functions the chart's helpers, a top-level `var` the session's, `let`, `const` and `class` refused, as the addon (2026-11-19, replacing M2's session function per declaring chart) | "The native datamodel without node:vm" |
+| Native datamodel | one shared realm per host (a hidden iframe on a page, `node:vm` in node and bun, the worker's own global in a Worker); a scope per session, as the addon (49 B); a script a function body, as the addon (ADR 0022, replacing the declarations M3 asked of the engine) | "The native datamodel without node:vm" |
 | CSP | the module needs `'wasm-unsafe-eval'`, the native datamodel `'unsafe-eval'`; without it, under a CSP `sandbox`, or with Trusted Types enforced, a host on the native datamodel is refused at creation (`TA_ERROR_UNSUPPORTED`, the message naming the directive) and quickjs (later) is the way | spike, "CSP" |
 | Exceptions | every import catches and returns a status; an exception that escapes into wasm, or a `WebAssembly.RuntimeError`, poisons the instance, and every host on it refuses with a fault naming the cause; the stack size is set explicitly | the refuter's spike: 1,000 throws leaked 256 KB of shadow stack |
 | Values | CBOR is read and written by core's `ta_cbor_reader` and `ta_cbor_writer` in C, one token per call, and JavaScript makes the values; payloads of the native datamodel are never encoded (a row in `ta_table`, the value at its slot in a JavaScript array, as the addon) | "How values cross" |
@@ -434,16 +434,9 @@ and node 22, and only primitives and callables cross it).
 context, keep native as default"; it replaces M2's session function per
 declaring chart, below in "As built" and in "Realms", a record): a scope
 object per session in the shared realm, the addon's code path (49 B),
-whatever the chart's scripts declare. What a script declares is asked of
-the engine by `realm.js`'s `script`, shared with the addon (a candidate
-name is declared when the script followed by `let <name>` does not parse
-as a strict function body, lexically when the script followed by `var
-<name>` does not either, a function when `typeof` reads one before any
-statement runs): a chart-level script's functions are the chart's
-helpers, made once on its scopes' prototype; a top-level `var` is a
-variable of the session, read from the scope before the script runs and
-written back after; a top-level `let`, `const` or `class` refuses the
-script (its `error.execution`), and `compileCharts` warns of it.
+whatever the chart's scripts declare. A script is a function body, as
+in the addon: compiled as an expression is, its declarations its run's
+own; nothing analyses it.
 Hibernation, migration and snapshots have one path, the addon's.
 
 **CSP** (decided, with M3). The native datamodel evaluates chart text,

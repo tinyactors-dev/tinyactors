@@ -603,19 +603,18 @@ TA_ERROR_INVALID - the host has no chart of that name
 - **`using host = new Host(...)` needs a runtime that parses `using`:**
   Bun 1.4 does, Node.js 22 does not. `Symbol.dispose` and
   `Symbol.asyncDispose` call `close()`, which works everywhere.
-- **A script's top-level declarations are the session's or the
-  chart's, never a context of their own.** On the native datamodel every
-  session of a host is an object in the host's one `vm` context. A
-  chart-level `<script>`'s `function`s are the chart's helpers, made once
-  and seeing no session's variables by name (pass them what they read); a
-  top-level `var` is a variable of the session; a top-level `let`,
-  `const` or `class` is refused, the script's `error.execution`, and
-  `compileCharts` warns of each at its script's line, naming the
-  `<data id>` to declare instead
-  ([Writing charts](docs/guide/charts.md#scripts)). So every session can
-  be hibernated, migrated and snapshotted whatever its scripts declare.
+- **A `"node"` chart's `<script>` is a function body.** Every
+  `<script>`, chart-level or not, runs as a strict function inside the
+  session's scope, as an expression does: its `var`, `let`, `const`,
+  `class` and `function` declarations are its run's own, gone when it
+  returns, and an assignment to a name the session does not declare is
+  the script's `error.execution`. A session's state is its `<data>` (and
+  the names its `<foreach>`es bind): what hibernation, migration and a
+  snapshot keep ([Writing charts](docs/guide/charts.md#scripts)). A blob
+  or snapshot that holds another name, written before scripts were
+  function bodies, is refused with `TA_ERROR_INVALID` naming it.
 - **The charts of a host share the builtins of its shared context.** On
-  the native datamodel the charts run in one `vm` context per host, so a chart that changes a builtin (`Math.random = ...`,
+  the `"node"` datamodel the charts run in one `vm` context per host, so a chart that changes a builtin (`Math.random = ...`,
   `Array.prototype.sum = ...`) changes it for the host's other charts
   there; its sessions' own variables stay apart. On quickjs the same holds,
   unless `datamodels: { ecmascript: { realm: 'isolated' } }` gives each session a context of

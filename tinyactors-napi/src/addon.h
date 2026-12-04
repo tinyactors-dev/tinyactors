@@ -540,7 +540,7 @@ napi_value ta_napi_native_value(ta_napi_native *native, ta_payload payload);
 napi_value ta_napi_native_exported(ta_napi_native *native, ta_payload payload);
 /* The kit of the realm's script run in the application's realm, made once
  * per environment: what it makes is the application's (instanceof Array
- * holds there), and the compile call asks it what a script declares. NULL
+ * holds there). NULL
  * with an exception pending. */
 napi_value ta_napi_realm_application(napi_env env);
 /* The drops let go: after the outer call into core returns. */

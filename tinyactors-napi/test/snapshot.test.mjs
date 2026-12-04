@@ -327,13 +327,21 @@ test('restore refuses another system\'s config, another datamodel, another progr
   throws(() => restore(relabelled), status('TA_ERROR_INVALID'), "another program's label");
 });
 
-test('a chart with a var and a helper: the var comes back with the snapshot, the helper with the chart', async () => {
+test('a chart\'s scripts: ecmascript\'s globals come back with the snapshot, a "node" session\'s <data> only', async () => {
   const logs = new Logs();
-  const declaring = scxml('decl', `
+  const declaring = DATAMODEL === 'ecmascript'
+    ? scxml('decl', `
   <script>var total = 0; function bump(t, k) { return t + k; }</script>
   <state id="s">
     <transition event="add"><script>total = bump(total, _event.data)</script></transition>
     <transition event="report"><log label="total" expr="total + ' ' + bump(total, 0) + ' ' + _event.name"/></transition>
+  </state>`)
+    : scxml('decl', `
+  <datamodel><data id="total" expr="0"/></datamodel>
+  <script>var scratch = 1;</script>
+  <state id="s">
+    <transition event="add"><script>function bump(t, k) { return t + k; } total = bump(total, _event.data)</script></transition>
+    <transition event="report"><log label="total" expr="total + ' ' + typeof scratch + ' ' + _event.name"/></transition>
   </state>`);
   let host = new Host([], { ...CONFIG, ...ENGINE, clock: new SimulatedClock() });
   host.addImage(image({ decl: declaring }));
@@ -349,7 +357,7 @@ test('a chart with a var and a helper: the var comes back with the snapshot, the
   await host.idle();
   const again = host.snapshot();
   host.close();
-  equal(logs.labelled('total').join('|'), '9 9 report', 'its var and its helper');
+  equal(logs.labelled('total').join('|'), DATAMODEL === 'ecmascript' ? '9 9 report' : '9 undefined report', 'its state');
   if (again.length === 0) throw new Error('no snapshot of the restored host');
 });
 

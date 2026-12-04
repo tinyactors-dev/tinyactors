@@ -1,10 +1,9 @@
-/* The native datamodel's contexts (docs/plan.xml, decision d-declarations):
+/* The "node" datamodel's contexts:
  * node:vm, reached with process.getBuiltinModule (a JavaScript call made
  * with Node-API, not V8's C++ API), its contexts, and the realm's script
  * (realm.js, embedded by the build) every context runs for its kit. One
- * context per host holds every chart and session of its native datamodel.
- * What a chart's scripts declare is asked of the engine, through the kit:
- * the addon parses no JavaScript.
+ * context per host holds every chart and session of its "node" datamodel.
+ * The addon parses no JavaScript.
  * In() is one function per environment that reads the evaluating
  * datamodel from the instance, so it holds no pointer that could outlive
  * a host. */

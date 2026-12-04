@@ -1,6 +1,6 @@
-// The native "ecmascript" datamodel through the package's API, runtime-
-// neutral, for a page and a Worker (browser.mjs): a chart with data only
-// and one whose chart-level script declares a var and a helper, their logs, where the charts ran, and,
+// The "node" datamodel through the package's API, runtime-neutral, for a
+// page and a Worker (browser.mjs): a chart with data only and one whose
+// scripts declare (each run's own), their logs, where the charts ran, and,
 // on a page, the host's realm (a hidden iframe) made at its first chart
 // and removed at close().
 import { Host, compileCharts } from '../index.mjs';
@@ -14,10 +14,10 @@ const SHARED = `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" dat
 </scxml>`;
 
 const HELPERS = `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="node" name="helpers" initial="a">
-  <datamodel><data id="n" expr="5"/></datamodel>
-  <script>var total = n; function twice(t) { return t * 2; }</script>
+  <datamodel><data id="total" expr="5"/></datamodel>
+  <script>var scratch = 1; function twice(t) { return t * 2; }</script>
   <state id="a">
-    <transition event="go"><script>total = total + 1;</script><log label="t" expr="twice(total) + ':' + total + ':' + typeof twice"/></transition>
+    <transition event="go"><script>function twice(t) { return t * 2; } total = twice(total) - 4;</script><log label="t" expr="total + ':' + typeof twice + ':' + typeof scratch"/></transition>
   </state>
 </scxml>`;
 

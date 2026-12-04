@@ -200,8 +200,8 @@ part, is in
   resident actors after an event need about 1.2 GB of it, so the run
   above sets 8 GiB ([the quickjs sandbox](quickjs.md#the-limits)).
 
-What a chart's scripts declare adds nothing per actor: its helpers are
-the chart's, made once, and a top-level `var` is one more variable
+What a `"node"` chart's scripts declare adds nothing per actor: a
+script's declarations are its run's own
 ([Writing charts](charts.md#scripts)).
 
 ## Work does not grow with the population

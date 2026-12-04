@@ -93,23 +93,20 @@ heater stays on: at 18°C the heater is turning on, and the recorder logs
 ## Scripts
 
 `<script>` runs statements: in a transition, in `<onentry>` or
-`<onexit>`, or at the top of the chart, once when an actor starts. On the
-native datamodel, every actor of a host runs in one context the host
-shares, as an object of its own, and what a script declares at its top
-level decides what it means:
+`<onexit>`, or at the top of the chart, once when an actor starts. What
+its declarations mean depends on the chart's datamodel:
 
-- **`function`, in a chart-level script, is a helper of the chart.** It
-  is made once for the chart, not per actor, and every expression and
-  script of the chart's actors can call it; another chart's cannot. A
-  helper sees no actor's variables by name: pass it what it reads.
-- **`function`, in a script of executable content,** is that run's own,
-  gone when the script ends.
-- **`var` declares a variable of the actor**, as a `<data>` does: it is
-  read before the script runs and written back after, so it keeps its
-  value between runs and is hibernated with the actor.
-- **`let`, `const` and `class` are refused:** the script is
-  `error.execution` each time it runs, its message naming the `<data id>`
-  to declare instead. Inside a block or a function they are fine.
+- **On `"ecmascript"` (QuickJS, the sandbox)** a chart-level script runs
+  as global code in the actor's context: its declarations of every kind
+  are the actor's own, kept between runs, and its functions see the
+  actor's variables (the [quickjs guide](quickjs.md) says what that
+  context costs).
+- **On `"node"`** every `<script>`, chart-level or not, is a function
+  body, as an expression is: its `var`, `let`, `const`, `class` and
+  `function` declarations are its run's own, gone when it returns, and
+  an assignment to a name the actor does not declare is the script's
+  `error.execution`. An actor's state is its `<data>`: what hibernation,
+  migration and a snapshot keep.
 
 ```js
 import { compileCharts, Host } from '@tinyactors/node';
@@ -147,16 +144,9 @@ host.close();
 total 15
 ```
 
-The helpers are the chart's, so a hibernated, migrated or snapshotted
-actor gets them back from its chart, not from its blob. A function held
-in a variable is not a value, and keeps its actor in memory: hibernation
-stores the variables as values. Declare helpers with `function` in a
-chart-level script instead.
-
-On quickjs (the sandbox), a chart-level script runs as global code in the
-actor's context: its declarations of every kind are the actor's own, and
-its functions see its variables (the [quickjs guide](quickjs.md) says
-what that context costs).
+The chart is `"ecmascript"`, so `price` is a global of each actor. In a
+`"node"` chart it would be the chart-level script's own, gone when the
+script returns.
 
 ## Sending events
 

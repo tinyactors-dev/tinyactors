@@ -249,20 +249,20 @@ test('an actor with a value outside the table fails and stays on version 1', asy
   equal(logs.labelled('n').join('|'), 'v1 1', 'still version 1');
 });
 
-test('node: a chart with a var and a helper migrates: its old names go, the new chart\'s var is declared', async () => {
+test('node: a chart whose scripts declare migrates with its <data>: the old bindings hold no script\'s name', async () => {
   if (DATAMODEL !== 'node') return; // quickjs keeps its own globals
   const logs = new Logs();
   const v1 = scxml('counter', `
     <datamodel><data id="n" expr="0"/></datamodel>
     <script>var old = 7; function twice(x) { return 2 * x; }</script>
-    <state id="s"><transition event="inc"><assign location="n" expr="twice(n + 1)"/></transition></state>`);
+    <state id="s"><transition event="inc"><script>function twice(x) { return 2 * x; } n = twice(n + 1);</script></transition></state>`);
   const v2 = scxml('counter', `
-    <datamodel><data id="n" expr="0"/></datamodel>
-    <script>var fresh = 1;</script>
+    <datamodel><data id="n" expr="0"/><data id="fresh" expr="1"/></datamodel>
+    <script>var scratch = 1;</script>
     <state id="s">
-      <transition event="error.platform.upgrade"><assign location="n" expr="_event.data.n + _event.data.old"/></transition>
+      <transition event="error.platform.upgrade"><assign location="n" expr="_event.data.n + Object.keys(_event.data).length"/></transition>
       <transition event="report">
-        <log label="n" expr="n + ' ' + typeof old + ' ' + typeof twice + ' ' + fresh"/>
+        <log label="n" expr="[n, typeof old, typeof twice, typeof scratch, fresh].join(' ')"/>
       </transition>
     </state>`);
   const host = hostWith({ counter: v1 }, { log: logs.handler });
@@ -275,9 +275,8 @@ test('node: a chart with a var and a helper migrates: its old names go, the new 
   host.send(session, 'report');
   await host.idle();
   host.close();
-  // fresh is declared (a bare read of it does not throw) and undefined: a
-  // migrated actor's chart-level scripts do not run again; twice was v1's helper
-  equal(logs.labelled('n').join('|'), '9 undefined undefined undefined', 'the old bindings in the data, the old names gone');
+  // the old bindings are v1's <data> alone ({n: 2}); core initializes v2's added <data>
+  equal(logs.labelled('n').join('|'), '3 undefined undefined undefined 1', 'the old bindings, the new chart\'s data');
 });
 
 test('the Migrated view: fields on first read, stale after the ack', async () => {

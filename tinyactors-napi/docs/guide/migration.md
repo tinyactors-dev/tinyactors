@@ -232,10 +232,10 @@ of the actor names the variable). On the native datamodel that is one whose vari
 outside the value table (a function, a `Map`, a `Date`, ...), the same
 actors [hibernation](hibernation.md) refuses.
 
-On the native datamodel the upgrade event's data holds exactly the old
-version's variables. The actor gets the new version's helpers, and the
-new version's `var`s are declared and `undefined` (a migration runs no
-script); the old names the new version does not declare are gone.
+On the `"node"` datamodel the upgrade event's data holds exactly the old
+version's `<data>`. A migration runs no script; the new version's added
+`<data>` are initialized, and the old names the new version does not
+declare are gone.
 
 ## Most actors hibernated
 

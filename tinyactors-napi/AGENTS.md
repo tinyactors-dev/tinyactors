@@ -628,45 +628,25 @@ d-dom, d-separate):
   it); a host that names none registers `ecmascript` alone, and
   `ta_host_add_image` refuses a chart whose datamodel the host lacks.
 - **Charts evaluate in one `node:vm` context per host, never the
-  application's realm**, and each session is a scope object inside it,
-  whatever its chart's scripts declare (the maintainer, 2026-11-19: "cut
-  the declaring-chart context, keep native as default"; the context per
-  session of a declaring chart cost about 143 KB on node and 60 KB on
-  bun, and one that declared with `let`, `const` or `class` could never
-  hibernate). What a script declares at its top level is asked of the
-  engine, in the context, by the kit's `script` (`realm.js`; the addon
-  parses no JavaScript): a candidate name is declared when the script
-  followed by `let <name>` does not parse as a strict function body,
-  lexically when the script followed by `var <name>` does not either, and
-  a function when `typeof` reads one before any statement runs.
-  - A chart-level script's (`TA_EXPRESSION_GLOBAL_SCRIPT`'s) functions
-    are the chart's helpers, made once per chart at `chart_attach` from
-    the script's text (`'use strict';return {f, ...};` ahead of it, no
-    statement run) onto its scopes' prototype, so every expression of the
-    chart's sessions sees them through `with (scope)` and no other chart
-    does. A helper closes over the context's globals only: it takes the
-    session's variables as arguments. Its other statements run once per
-    session, as SCXML runs a chart-level script, the helpers visible.
-  - A script's top-level `var`s are variables of the session: on the
-    chart's shape, read from the scope before the script runs and written
-    back after (`try { ... } finally { ... }` around it), so W3C 302, 303
-    and 304 hold and a `var` hibernates as a `<data>` does.
-  - A top-level `let`, `const` or `class`, in any script, refuses the
-    script: each evaluation of it is `error.execution`, the message
-    naming the `<data id>` to declare instead. Inside a block or a
-    function they are the script's own.
-  - A function a script of executable content declares is that run's,
-    local to the strict function the script runs in.
+  application's realm**, and each session is a scope object inside it
+  (the maintainer, 2026-11-19: "cut the declaring-chart context"; the
+  context per session of a declaring chart cost about 143 KB on node and
+  60 KB on bun).
+- **A script is a function body** (ADR 0022, decisions 5 and 13): every
+  `<script>`, chart-level (`TA_EXPRESSION_GLOBAL_SCRIPT`) or not, is
+  compiled as an expression is, a strict function inside `with (scope)`,
+  so its `var`, `let`, `const`, `class` and `function` declarations are
+  its run's own and an assignment to a name the session does not declare
+  throws (`error.execution`). Nothing analyses a script: the addon and the
+  kit parse no JavaScript. A session's state is its `<data>`, the names
+  its `<foreach>`es bind and its `_event`.
 - **A scope is shaped once per chart:** a per-chart constructor whose
   properties are, from the start, the `<data>` ids, the names a
-  `<foreach>`'s item and index and a script's top-level `var`s bind, the
-  session's link and `_event`, over a frozen prototype of null prototype
-  holding the system variables as read-only accessors (and, for a chart
-  with helpers, a frozen prototype of the chart's own over it holding
-  them) (V8 makes an
-  `Object.create(null)` object a dictionary: 280 B against 56 to 64 B).
-  `_event` is a non-writable data property redefined at each
-  `bind_event`.
+  `<foreach>`'s item and index bind, the session's link and `_event`, over
+  a frozen prototype of null prototype holding the system variables as
+  read-only accessors (V8 makes an `Object.create(null)` object a
+  dictionary: 280 B against 56 to 64 B). `_event` is a non-writable data
+  property redefined at each `bind_event`.
 - **Expressions compile one at a time, lazily,** at their first
   evaluation, in the context's shape sloppy outer `with (scope)`, strict
   inner function, so an undeclared assignment throws and a syntax error
@@ -691,17 +671,22 @@ d-dom, d-separate):
   for text, else from the session's own.
 - **Hibernation writes the session out** (decided 2026-10-16, as the
   Python binding's "hibernation writes the session out"; docs/plan.xml,
-  p2-hibernate). `serialize` writes the session's variables and its
-  `_event` as one CBOR document through the value table, `{"vars": {name:
-  value}, "event": [its eight fields, then core's ids of its name, invoke
-  and origintype] | null}`, into the writer the datamodel keeps until its
+  p2-hibernate). `serialize` writes the chart that wrote it, the
+  session's variables and its `_event` as one CBOR document through the
+  value table, `{"chart": [segment, index], "vars": {name: value},
+  "event": [its eight fields, then core's ids of its name, invoke and
+  origintype] | null}`, into the writer the datamodel keeps until its
   next call; core puts the bytes in the blob and calls `destroy`, which
   removes the row, so a hibernated session holds nothing in the engine.
   The ids live in the session's row (set at `bind_event`), not on the
   frozen `_event`. A session's variables are its scope's own names but
-  `_event`; the chart's helpers are the chart's, on its prototype, and
-  never written. `deserialize` makes a new scope and copies the blob's
-  variables its chart declares into it with the context's constructors.
+  `_event`. `deserialize` makes a new scope and copies the blob's
+  variables its chart declares into it with the context's constructors;
+  a blob its chart wrote (its `"chart"`, or none: one written before
+  blobs named their chart) that holds a name the chart does not declare
+  (a script's variable, written before scripts were function bodies) is
+  refused with `TA_ERROR_INVALID`, the reason naming it for `host.wake`'s
+  error, as a snapshot's session that holds one refuses the restore.
   A value outside the table (a function,
   a `Map`, a `Date`, a class's instance, an XML document) refuses too, and
   the datamodel keeps why (the variable's name and the value table's
@@ -720,8 +705,7 @@ d-dom, d-separate):
   Python's `row->extra` holds them (no field in the session's row: the
   link is the session's already). `migrate` answers them, exactly the old
   chart's variables, as one payload copied into the shared context. The
-  new scope has the new chart's names and helpers; no script runs: a
-  `var` the new chart's scripts declare is there, `undefined`, and core
+  new scope has the new chart's names; no script runs, and core
   initializes the new chart's added `<data>`.
 - **Snapshots write every row out** (decided 2026-10-16, as the Python
   binding's "Snapshots of the datamodel"; docs/plan.xml, p2-snapshot).
@@ -807,27 +791,25 @@ file.
   Tests: `test/datamodel.test.mjs: 'the scope refuses an undeclared
   assignment, a system variable and _event'` and `'a syntax error is its
   own evaluation's error.execution: the chart's other expressions run'`.
-- **A script's top-level declarations are the session's or the chart's,
-  never a context of their own:** a chart-level script's functions are
-  its chart's helpers, made once and on its prototype only, seeing no
-  session variable by name; a top-level `var` is a variable of the
-  session, kept between runs and hibernated; a top-level `let`, `const` or
-  `class` is the script's `error.execution`. Tests: `test/datamodel.test.mjs: 'a
-  chart-level script's functions are the chart's helpers (W3C 452), its
-  top-level var the session's'`, `'a script's top-level var is a variable
-  of the session, kept between its runs (W3C 303)'`, `'the node
-  datamodel refuses a script's top-level let, const and class:
-  error.execution, naming <data>'`, `'the node datamodel: helpers see no
-  session variable, and are their chart's alone'` and `'the node
-  datamodel: a function a script of executable content declares is that
-  run's'`;
-  `test/hibernation.test.mjs: 'a chart with helpers: its var comes back
-  with the blob, its helpers with the chart'` and `'a script's let: native
-  refuses the script and hibernates the actor, quickjs keeps the
-  binding'`; `test/snapshot.test.mjs: 'a chart with a var and a helper:
-  the var comes back with the snapshot, the helper with the chart'`;
-  `test/migration.test.mjs: 'node: a chart with a var and a helper
-  migrates: its old names go, the new chart's var is declared'`.
+- **A `"node"` chart's script is a function body; a session's state is
+  its `<data>`:** a script's `var`, `let`, `const`, `class` and
+  `function`, chart-level or not, are its run's own; an assignment to a
+  name the session does not declare is `error.execution`; a blob, a
+  migration and a snapshot hold the `<data>` (and `<foreach>` names) and
+  `_event` only, and a blob of the same chart that holds another name is
+  refused with `TA_ERROR_INVALID` naming it. Tests:
+  `test/datamodel.test.mjs: 'the node datamodel: a script is a function
+  body: its var, let, const, class and function are its run's own'`,
+  `'the node datamodel: an assignment to a name the session does not
+  declare is error.execution'` and `'ecmascript: a script is global code:
+  a chart-level script's functions and vars are the session's (W3C 452,
+  303)'`; `test/hibernation.test.mjs: 'a chart's scripts: an ecmascript
+  blob keeps their globals, a "node" blob holds its <data> only'` and
+  `'node: a blob that holds a name its chart does not declare is refused,
+  naming it'`; `test/snapshot.test.mjs: 'a chart's scripts: ecmascript's
+  globals come back with the snapshot, a "node" session's <data> only'`;
+  `test/migration.test.mjs: 'node: a chart whose scripts declare
+  migrates with its <data>: the old bindings hold no script's name'`.
 - **One handle scope per vtable entry:** a run is one native call, so
   handles opened by the entries would pile up until it returns
   (`napi_open_handle_scope` around each entry). No test: handles live
@@ -1017,10 +999,9 @@ file.
   deadline keeps the process alive while the host is open (bindings.md,
   section 11), that a handler's error ends the process by default, and
   that `using` needs a runtime that parses it (bun 1.4 does, node 22 does
-  not); and (decided 2026-10-17, l-coord-decisions; 2026-11-19) that a
-  chart-level script's functions are the chart's helpers, a script's
-  top-level `var` a variable of the session and its top-level `let`,
-  `const` or `class` refused, that the charts of a host share the builtins
+  not); and (ADR 0022) that a `"node"` chart's script is a function
+  body, its declarations its run's own and a session's state its
+  `<data>`, that the charts of a host share the builtins
   of its shared context; and its services guide (`docs/guide/services.md`) that a
   service handler returns the service or a promise of it, with the
   pattern of a service whose methods await its own start.

@@ -164,9 +164,10 @@ value table ([README](../../README.md#values)): numbers, `bigint`s,
 strings, `Uint8Array`s, arrays, plain objects, `true`, `false`, `null`
 and `undefined`. A variable holding something else (a function, a `Map`,
 a `Date`, a class's instance, an XML document) keeps the actor in memory.
-A script's top-level `var`s are variables of the actor and come back
-from the blob; a chart-level script's functions are the chart's helpers
-and come back with the chart, not the blob. On quickjs the engine writes its
+What a `"node"` chart's scripts declare is their runs' own: the blob
+holds the actor's `<data>` and its `_event` only, and a blob written
+before scripts were function bodies that holds another name is refused
+naming it. On quickjs the engine writes its
 own values, so a `Date`, a `Map`, a `Set` or a typed array is stored too
 ([The quickjs sandbox](quickjs.md#what-differs-from-the-native-datamodel)).
 

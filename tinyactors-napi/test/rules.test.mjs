@@ -294,8 +294,8 @@ test('the README says what no test can show: charts are trusted, deadlines keep 
     ['a node chart\'s code is trusted, a vm context no boundary, an ecmascript chart sandboxed', /`"node"` chart's code is trusted code\..*not a security boundary.*`"ecmascript"` chart runs on QuickJS, the sandbox/],
     ['a pending deadline keeps the process alive until close()', /pending deadline keeps the process alive.*host\.close\(\)/],
     ['a handler\'s error ends the process by default', /A handler's error ends the process by default.*uncaughtException.*unhandledRejection/],
-    ['a script\'s top-level let, const or class is refused, a var the session\'s, a function the chart\'s helper',
-      /chart-level `<script>`'s `function`s are the chart's helpers.*top-level `var` is a variable of the session.*top-level `let`, `const` or `class` is refused/],
+    ['a node chart\'s script is a function body, its declarations its run\'s, a session\'s state its <data>',
+      /`"node"` chart's `<script>` is a function body\..*declarations are its run's own.*A session's state is its `<data>`/],
     ['the charts of a host share builtins', /The charts of a host share the builtins of its shared context/],
     ['using needs a runtime that parses it', /`using host = new Host\(\.\.\.\)` needs a runtime that parses `using`:\*\* Bun 1\.4 does, Node\.js 22 does not/],
   ]) if (!said.test(readme)) throw new Error(`the README does not say: ${what}`);

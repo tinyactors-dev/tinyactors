@@ -1,5 +1,5 @@
-/* The native "ecmascript" datamodel's vtable (tinyactors/datamodel.h;
- * AGENTS.md, "The native "ecmascript" datamodel"; structured as
+/* The "node" datamodel's vtable (tinyactors/datamodel.h;
+ * AGENTS.md, "The "node" datamodel"; structured as
  * tinyactors-cpython/src/datamodel/datamodel.c, sharing no code or text with
  * quickjs's datamodel). A chart is a row holding its record (datamodel.h);
  * a session a row whose scope, made by its chart's constructor in the
@@ -179,77 +179,17 @@ static napi_value ta_napi_chart_names(napi_env env, const ta_datamodel_chart *ch
     return names;
 }
 
-/* A chart's scripts, asked of the kit (its `script`) at chart_attach: each
- * script's head and tail, or its refusal, kept in `scripts` by expression;
- * the vars each declares appended to `names`, the session's variables; a
- * chart-level script's functions, with its source, appended to `helpers`
- * (the chart's helpers, made by the kit's `shape`). */
-typedef struct ta_napi_scripts_of {
-    const ta_datamodel_chart *chart;
-    napi_value kit;
-    napi_value names, scripts, helpers; /* arrays, appended to */
-} ta_napi_scripts_of;
-
-static bool ta_napi_append(napi_env env, napi_value array, napi_value value) {
-    uint32_t length = 0;
-    return napi_get_array_length(env, array, &length) == napi_ok && napi_set_element(env, array, length, value) == napi_ok;
-}
-
-static bool ta_napi_chart_scripts(napi_env env, const ta_napi_scripts_of *of) {
-    uint32_t count = ta_image_expression_count(of->chart->image, of->chart->chart);
-    for (uint32_t e = 0; e < count; e++) {
-        ta_expression_info info;
-        if (ta_image_expression(of->chart->image, (ta_chart_item){of->chart->chart, e}, &info) != TA_OK ||
-            (info.kind != TA_EXPRESSION_SCRIPT && info.kind != TA_EXPRESSION_GLOBAL_SCRIPT))
-            continue;
-        napi_value source, found, functions, vars, refused, part, prepared, pair;
-        napi_valuetype type = napi_undefined;
-        uint32_t length = 0;
-        if (napi_create_string_utf8(env, info.source.pointer != NULL ? info.source.pointer : "", info.source.length, &source) != napi_ok ||
-            (found = ta_napi_kit(env, of->kit, &(ta_napi_kit_call){"script", 1, {source}})) == NULL ||
-            napi_typeof(env, found, &type) != napi_ok)
-            return false;
-        if (type != napi_object) continue; /* it does not parse: its evaluation's SyntaxError */
-        if (napi_get_element(env, found, 0, &functions) != napi_ok || napi_get_element(env, found, 1, &vars) != napi_ok ||
-            napi_get_element(env, found, 2, &refused) != napi_ok || napi_typeof(env, refused, &type) != napi_ok)
-            return false;
-        if (type == napi_string) { /* refused: its evaluation's error.execution */
-            if (napi_set_element(env, of->scripts, e, refused) != napi_ok) return false;
-            continue;
-        }
-        if (napi_create_array_with_length(env, 2, &prepared) != napi_ok || napi_get_element(env, found, 3, &part) != napi_ok ||
-            napi_set_element(env, prepared, 0, part) != napi_ok || napi_get_element(env, found, 4, &part) != napi_ok ||
-            napi_set_element(env, prepared, 1, part) != napi_ok || napi_set_element(env, of->scripts, e, prepared) != napi_ok ||
-            napi_get_array_length(env, vars, &length) != napi_ok)
-            return false;
-        for (uint32_t i = 0; i < length; i++)
-            if (napi_get_element(env, vars, i, &part) != napi_ok || !ta_napi_append(env, of->names, part)) return false;
-        if (info.kind != TA_EXPRESSION_GLOBAL_SCRIPT || napi_get_array_length(env, functions, &length) != napi_ok || length == 0)
-            continue;
-        if (napi_create_array_with_length(env, 2, &pair) != napi_ok || napi_set_element(env, pair, 0, source) != napi_ok ||
-            napi_set_element(env, pair, 1, functions) != napi_ok || !ta_napi_append(env, of->helpers, pair))
-            return false;
-    }
-    return true;
-}
-
-/* A chart's record (datamodel.h): its scopes' constructor, its caches, its
- * scripts. */
+/* A chart's record (datamodel.h): its scopes' constructor and its
+ * caches. */
 static napi_value ta_napi_chart_record(ta_napi_native *native, const ta_datamodel_chart *chart) {
     napi_env env = native->host->env;
-    napi_value record, slot, shared, kit, names, helpers, shape;
+    napi_value record, slot, shared, kit, names, shape;
     if (napi_create_array_with_length(env, TA_NAPI_CHART_RECORD, &record) != napi_ok) return NULL;
     for (uint32_t i = TA_NAPI_CHART_GETTERS; i < TA_NAPI_CHART_RECORD; i++)
         if (napi_create_array(env, &slot) != napi_ok || napi_set_element(env, record, i, slot) != napi_ok) return NULL;
-    ta_napi_scripts_of of = {chart, NULL, NULL, NULL, NULL};
     if ((shared = ta_napi_realm_shared(native)) == NULL || napi_get_element(env, shared, TA_NAPI_REALM_KIT, &kit) != napi_ok ||
-        (names = ta_napi_chart_names(env, chart)) == NULL || napi_create_array(env, &helpers) != napi_ok ||
-        napi_get_element(env, record, TA_NAPI_CHART_SCRIPTS, &of.scripts) != napi_ok)
-        return NULL;
-    of.kit = kit;
-    of.names = names;
-    of.helpers = helpers;
-    if (!ta_napi_chart_scripts(env, &of) || (shape = ta_napi_kit(env, kit, &(ta_napi_kit_call){"shape", 2, {names, helpers}})) == NULL ||
+        (names = ta_napi_chart_names(env, chart)) == NULL ||
+        (shape = ta_napi_kit(env, kit, &(ta_napi_kit_call){"shape", 1, {names}})) == NULL ||
         napi_set_element(env, record, TA_NAPI_CHART_SHAPE, shape) != napi_ok)
         return NULL;
     return record;
@@ -802,14 +742,13 @@ static bool ta_napi_event_write(ta_napi_native *native, const ta_napi_event_out 
     return true;
 }
 
-/* A session's state written into the datamodel's output: its variables
- * and its _event as one CBOR map {"vars": {name: value}, "event": [...] |
- * null}, through the value table (no format that runs code when read:
- * bindings.md section 8). Then core calls destroy, which removes the row:
- * a hibernated session holds nothing in the engine. A value outside the
- * table keeps it resident (TA_ERROR_UNSUPPORTED, `reason` says which). The
- * chart's helpers are not written: they are the chart's, made again when
- * it is attached. */
+/* A session's state written into the datamodel's output: the chart that
+ * wrote it, its variables and its _event as one CBOR map {"chart":
+ * [segment, index], "vars": {name: value}, "event": [...] | null}, through
+ * the value table (no format that runs code when read: bindings.md section
+ * 8). Then core calls destroy, which removes the row: a hibernated session
+ * holds nothing in the engine. A value outside the table keeps it resident
+ * (TA_ERROR_UNSUPPORTED, `reason` says which). */
 static ta_status ta_napi_serialize(const ta_datamodel_call *call, ta_bytes *out) {
     ta_napi_native *native = (ta_napi_native *)call->datamodel;
     *out = (ta_bytes){NULL, 0};
@@ -837,7 +776,11 @@ static ta_status ta_napi_serialize(const ta_datamodel_call *call, ta_bytes *out)
     document.room = (ta_napi_room){&native->output, &native->host->allocator, {NULL, 0}};
     document.arena = &native->host->arena;
     ta_napi_document_open(&document);
-    ta_cbor_write_map(&document.writer, 2);
+    ta_cbor_write_map(&document.writer, 3);
+    ta_cbor_write_text(&document.writer, (ta_string_view){"chart", 5}); /* which chart wrote it: deserialize's refusal */
+    ta_cbor_write_array(&document.writer, 2);
+    ta_cbor_write_uint(&document.writer, evaluation->row.segment);
+    ta_cbor_write_uint(&document.writer, evaluation->row.chart);
     ta_cbor_write_text(&document.writer, (ta_string_view){"vars", 4});
     ta_cbor_write_map(&document.writer, count);
     for (uint32_t i = 0; ok && i < count; i++) {
@@ -933,11 +876,38 @@ static napi_value ta_napi_event_from(ta_napi_native *native, const ta_napi_event
     return ta_napi_kit(env, in->kit, &(ta_napi_kit_call){"event", 1, {fields}});
 }
 
+/* Whether a blob's state was written by `chart` (its "chart", [segment,
+ * index]); a blob without one was written before blobs named their chart,
+ * by this chart as far as anything can tell. */
+static bool ta_napi_blob_of(napi_env env, napi_value state, const ta_napi_chart_row *chart) {
+    napi_value writer, part;
+    bool has = false, array = false;
+    uint32_t segment = 0, index = 0;
+    if (napi_has_named_property(env, state, "chart", &has) != napi_ok || !has) return true;
+    return napi_get_named_property(env, state, "chart", &writer) == napi_ok && napi_is_array(env, writer, &array) == napi_ok &&
+           array && napi_get_element(env, writer, 0, &part) == napi_ok && napi_get_value_uint32(env, part, &segment) == napi_ok &&
+           napi_get_element(env, writer, 1, &part) == napi_ok && napi_get_value_uint32(env, part, &index) == napi_ok &&
+           segment == chart->segment && index == chart->chart;
+}
+
+/* `text`, a string of the kit's, as the reason (truncated): why the state
+ * is refused, for the host's error. */
+static void ta_napi_reason_of(ta_napi_native *native, napi_value text) {
+    size_t length = 0;
+    if (napi_get_value_string_utf8(native->host->env, text, native->reason, sizeof native->reason, &length) != napi_ok)
+        length = 0;
+    native->reason[length] = '\0';
+}
+
 /* A session from a blob serialize wrote, for its chart now: a new scope,
- * the variables of the blob its chart declares, and its _event. Every variable of the
- * blob is kept in the session's link as its `init` until the first event
- * or migrate takes it, as a spawn's params are: when the blob is of an
- * older version of the chart, migrate answers them as the old bindings. */
+ * the variables of the blob its chart declares, and its _event. A blob its
+ * chart wrote that holds a name the chart does not declare (a script's
+ * variable, written before a script's names were its own) is refused
+ * (TA_ERROR_INVALID, the reason naming it for the host's error). Every
+ * variable of the blob is kept in the session's link as its `init` until
+ * the first event or migrate takes it, as a spawn's params are: when the
+ * blob is of an older version of the chart, migrate answers them as the
+ * old bindings. */
 static ta_status ta_napi_deserialize(void *datamodel, const ta_datamodel_start *start, uint64_t *instance) {
     ta_napi_native *native = (ta_napi_native *)datamodel;
     napi_env env = native->host->env;
@@ -947,7 +917,8 @@ static ta_status ta_napi_deserialize(void *datamodel, const ta_datamodel_start *
     ta_napi_chart_row *found = (ta_napi_chart_row *)ta_table_get(&native->host->charts, chart_handle);
     ta_napi_chart_row chart = found != NULL ? *found : (ta_napi_chart_row){NULL, NULL, 0, 0};
     ta_napi_session_row row = {chart_handle, TA_NIL, TA_NIL, TA_NIL};
-    napi_value state = NULL, vars = NULL, fields = NULL, made = NULL, record, kit, shared, undefined, event;
+    napi_value state = NULL, vars = NULL, fields = NULL, made = NULL, record, kit, shared, undefined, event, undeclared;
+    native->reason[0] = '\0';
     napi_valuetype type = napi_undefined;
     bool ok = found != NULL && napi_get_undefined(env, &undefined) == napi_ok && ta_napi_keep_strings(native, start->system_variables) &&
               (record = ta_napi_native_get(native, chart.functions)) != NULL &&
@@ -957,8 +928,14 @@ static ta_status ta_napi_deserialize(void *datamodel, const ta_datamodel_start *
               napi_get_named_property(env, state, "event", &fields) == napi_ok &&
               (made = ta_napi_session_new(native, &(ta_napi_start_of){&chart, start->system_variables, vars, NULL})) != NULL;
     ok = ok && (shared = ta_napi_realm_shared(native)) != NULL && napi_get_element(env, shared, TA_NAPI_REALM_KIT, &kit) == napi_ok &&
-         ta_napi_kit(env, kit, &(ta_napi_kit_call){"restore", 2, {made, vars}}) != NULL &&
-         napi_typeof(env, fields, &type) == napi_ok;
+         (undeclared = ta_napi_kit(env, kit, &(ta_napi_kit_call){"restore", 2, {made, vars}})) != NULL &&
+         napi_typeof(env, undeclared, &type) == napi_ok;
+    if (ok && type == napi_string && ta_napi_blob_of(env, state, &chart)) {
+        ta_napi_reason_of(native, undeclared);
+        ta_napi_frame_close(&frame);
+        return TA_ERROR_INVALID;
+    }
+    ok = ok && napi_typeof(env, fields, &type) == napi_ok;
     if (ok && type != napi_null && type != napi_undefined) {
         event = ta_napi_event_from(native, &(ta_napi_event_in){fields, kit, record, &row});
         napi_property_descriptor property = {"_event", NULL, NULL, NULL, NULL, event, napi_enumerable | napi_configurable, NULL};
@@ -1433,8 +1410,14 @@ static bool ta_napi_restore_session(ta_napi_native *native, const ta_napi_sessio
         ok = napi_get_element(env, keys, i, &name) == napi_ok && napi_get_property(env, given, name, &value) == napi_ok &&
              (value = ta_napi_restore_value(env, value)) != NULL && napi_set_property(env, vars, name, value) == napi_ok;
     ok = ok && (made = ta_napi_session_new(native, &(ta_napi_start_of){&chart, NULL, init, system})) != NULL;
-    ok = ok && ta_napi_kit(env, kit, &(ta_napi_kit_call){"restore", 2, {made, vars}}) != NULL &&
-         (event_fields = ta_napi_restore_value(env, parts[4])) != NULL && napi_typeof(env, event_fields, &type) == napi_ok;
+    napi_value undeclared = NULL;
+    ok = ok && (undeclared = ta_napi_kit(env, kit, &(ta_napi_kit_call){"restore", 2, {made, vars}})) != NULL &&
+         napi_typeof(env, undeclared, &type) == napi_ok;
+    if (ok && type == napi_string) { /* the snapshot's session is its chart's: a name it does not declare refuses */
+        ta_napi_reason_of(native, undeclared);
+        return ta_napi_restore_refuse(env, native->reason);
+    }
+    ok = ok && (event_fields = ta_napi_restore_value(env, parts[4])) != NULL && napi_typeof(env, event_fields, &type) == napi_ok;
     if (ok && type != napi_null && type != napi_undefined) {
         napi_value event = ta_napi_event_from(native, &(ta_napi_event_in){event_fields, kit, record, &row});
         napi_property_descriptor property = {"_event", NULL, NULL, NULL, NULL, event, napi_enumerable | napi_configurable, NULL};

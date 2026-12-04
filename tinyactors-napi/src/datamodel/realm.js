@@ -1,13 +1,12 @@
-// The realm's script of the native "ecmascript" datamodel (AGENTS.md, "The
-// native "ecmascript" datamodel"; src/datamodel/realms.c): run once in every
+// The realm's script of the "node" datamodel (AGENTS.md, "The "node"
+// datamodel"; src/datamodel/realms.c): run once in every
 // node:vm context the datamodel makes (the host's one shared context), with
 // In() as its argument. It returns the context's kit, the functions that
 // make what must be made with that context's constructors: copies of values
 // crossing between actors, the scopes of a chart (one constructor per
 // chart, over a frozen prototype of null prototype holding the system
-// variables and the chart's helpers), the system variables of a session,
-// _event, and XML documents; and what a chart's scripts declare, asked of
-// the engine (the binding parses no JavaScript). It runs in the
+// variables), the system variables of a session, _event, and XML
+// documents. It runs in the
 // application's realm too, once, for the copies the application reads.
 // The build embeds it in the addon (mise/napi.rb); it is not shipped as a
 // file.
@@ -21,7 +20,6 @@
   const source = Function.prototype.toString;
   const isArray = Array.isArray;
   const isView = ArrayBuffer.isView;
-  const Code = Function; // this context's: what it compiles is this context's
 
   // The errors copy throws for a value that cannot cross, by status: an
   // input refused with them throws a TinyactorsError of that status.
@@ -218,103 +216,18 @@
     In: { value: In, enumerable: true },
   }));
 
-  // ---- what a script declares ----------------------------------------------
-
-  // Whether `body` parses as a function body of this context, nothing run.
-  function parses(body) {
-    try {
-      Code(body); // eslint-disable-line no-new-func
-      return true;
-    } catch (error) {
-      if (error instanceof SyntaxError) return false;
-      throw error;
-    }
-  }
-
-  // What may be an identifier in a script's text: the candidates the
-  // engine is asked about.
-  const candidates = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/gu;
-  const declaring = /\b(?:var|let|const|class|function)\b/;
-
-  // The names a script declares at its top level, asked of the engine:
-  // [functions, vars, lexicals] (let, const and class), each in the order
-  // of the text; null when the script does not parse as the strict
-  // function body the datamodel runs it as. A candidate is declared when
-  // the script followed by `let <name>` does not parse, lexically when the
-  // script followed by `var <name>` does not either; a declared var holds
-  // a function before any statement runs when it is a function
-  // declaration.
-  function declarations(source) {
-    const body = "'use strict';\n" + source;
-    if (!parses(body)) return null;
-    const functions = [], vars = [], lexicals = [];
-    if (!declaring.test(source)) return [functions, vars, lexicals];
-    const seen = new Set(), hoisted = [];
-    for (const [name] of source.matchAll(candidates)) {
-      if (seen.has(name)) continue;
-      seen.add(name);
-      if (!parses("'use strict';let " + name + ';') || parses(body + '\n;let ' + name + ';')) continue;
-      if (!parses(body + '\n;var ' + name + ';')) lexicals.push(name);
-      else hoisted.push(name);
-    }
-    if (hoisted.length) {
-      const kinds = Code("'use strict';return [" + hoisted.map((name) => 'typeof ' + name).join(',') + '];\n' + source)();
-      for (let i = 0; i < hoisted.length; i++) (kinds[i] === 'function' ? functions : vars).push(hoisted[i]);
-    }
-    return [functions, vars, lexicals];
-  }
-
-  const advised = (name) => 'declare it with <data id="' + name + '"/> instead';
-
-  // Why the native datamodel refuses a script: its first top-level let,
-  // const or class declaration; undefined when it refuses none.
-  function refusal(found) {
-    if (found === null || !found[2].length) return undefined;
-    return 'a <script> declares ' + found[2][0] + ' with let, const or class at its top level, which the native ' +
-      '"ecmascript" datamodel refuses (the script is error.execution): ' + advised(found[2][0]);
-  }
-
-  // A script as the datamodel runs it, a function of the session's scope:
-  // [functions, vars, refusal, head, tail], the head and tail around its
-  // source; null when it does not parse (its evaluation's SyntaxError). Its
-  // top-level vars are the session's variables: read from the scope before
-  // it runs and written back after, as global code would keep them.
-  function script(source) {
-    const found = declarations(source);
-    if (found === null) return null;
-    const [functions, vars] = found;
-    let head = "(function(__s){with(__s){(function(){'use strict';", tail = '\n';
-    if (vars.length) {
-      head += vars.map((name) => name + '=__s.' + name + ';').join('') + 'try{';
-      tail += '}finally{' + vars.map((name) => '__s.' + name + '=' + name + ';').join('') + '}';
-    }
-    return [functions, vars, refusal(found), head + '\n', tail + '})();}})'];
-  }
-
   // A chart's constructor of scopes: the session's link, then every name the
-  // chart declares, then _event, so every scope of the chart has one shape.
-  // Its prototype holds the system variables and, when its chart-level
-  // scripts declare functions, those: made once per chart from each
-  // script's text ([source, function names] in `scripts`), no statement of
-  // it run, so they close over this context's globals and nothing of a
-  // session's.
-  function shape(names, scripts) {
+  // chart declares (its <data> ids and the names its <foreach>es bind), then
+  // _event, so every scope of the chart has one shape. Its prototype holds
+  // the system variables.
+  function shape(names) {
     const declared = [...new Set(names)];
-    let prototype = variables;
-    if (scripts.length) {
-      const helpers = {};
-      for (const [source, functions] of scripts) {
-        const made = Code("'use strict';return {" + functions.join(',') + '};\n' + source)();
-        for (const name of functions) helpers[name] = { value: made[name], enumerable: true };
-      }
-      prototype = freeze(create(variables, helpers));
-    }
     function Scope(link) {
       this[LINK] = link;
       for (let i = 0; i < declared.length; i++) own(this, declared[i], undefined);
       defineProperty(this, '_event', { value: undefined, enumerable: true, configurable: true });
     }
-    Scope.prototype = prototype;
+    Scope.prototype = variables;
     return Scope;
   }
 
@@ -364,11 +277,22 @@
     return [found, values];
   }
 
-  // A woken session's variables, `vars` of a hibernation blob (made in
-  // another realm), copied into this context: the scope keeps the names its
-  // chart declares.
+  // A woken session's variables, `vars` of a hibernation blob or a
+  // snapshot (made in another realm), copied into this context: the scope
+  // keeps the names its chart declares. It answers why the state is not its
+  // chart's when it holds a name the chart does not declare (a script's
+  // variable, written before a script's names were its own), else
+  // undefined; the caller refuses it when the state was written by this
+  // chart, and a migration's old bindings keep it.
   function restore(target, vars) {
-    for (const name of keys(vars)) if (hasOwn(target, name)) target[name] = copy(vars[name], 0);
+    let undeclared;
+    for (const name of keys(vars)) {
+      if (hasOwn(target, name) && name !== '_event') target[name] = copy(vars[name], 0);
+      else if (undeclared === undefined) undeclared = name;
+    }
+    if (undeclared === undefined) return undefined;
+    return 'the state holds the variable `' + undeclared + '`, which its chart does not declare: ' +
+      'state written before a "node" script\'s names were its own (declare it with <data id="' + undeclared + '"/>)';
   }
 
   // A woken session migrated to a new version of its chart: the old
@@ -419,7 +343,6 @@
     exported: (value) => exported(value, 0),
     refusal: (error) => refusals.get(error),
     shape,
-    script,
     system,
     event,
     record,

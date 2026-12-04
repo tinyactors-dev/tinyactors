@@ -105,9 +105,8 @@ behind the shared tests.
 **Answered (2026-11-19):** neither package keeps declaring sessions. The
 maintainer cut the declaring-chart context (root ROADMAP.md 8.6, items
 16 and 17): both packages run every session as a scope in the shared
-context, a chart-level script's functions are the chart's helpers, a
-top-level `var` is a variable of the session, and a top-level `let`,
-`const` or `class` is the script's `error.execution`.
+context. Since ADR 0022 a script is a function body in both, its
+declarations its run's own.
 
 ### 6. Limits of the wasm package
 

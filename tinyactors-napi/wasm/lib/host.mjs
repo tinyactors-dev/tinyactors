@@ -2082,9 +2082,11 @@ export class Host {
       module.setWord64(0, id);
       module.setWord(2, at);
       module.setWord(3, length);
+      state.reason = '';
       const status = state.fn.ta_web_host_wake(state.pointer);
       if (status !== TA_OK) {
-        throw refusal(module.statusName(status), 'the wake was refused (TA_ERROR_STATE: the session is not hibernated; TA_ERROR_INVALID: not its blob; TA_ERROR_STALE: not its latest blob)');
+        // the "node" datamodel's reason, when it refused the blob
+        throw refusal(module.statusName(status), status === TA_ERROR_INVALID && state.reason ? state.reason : 'the wake was refused (TA_ERROR_STATE: the session is not hibernated; TA_ERROR_INVALID: not its blob; TA_ERROR_STALE: not its latest blob)');
       }
       state.schedule(); // its mailbox runs at the next turn
     });
