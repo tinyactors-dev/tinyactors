@@ -290,7 +290,7 @@
     <feature name="Multiplication_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Nullish_coalescing" area="operators" status="partial">Scalar and BigInt expressions preserve their left value, including false, signed zero and NaN. Null and undefined evaluate the fallback. Known present operands remove fallback code and its imports from the image. For a tagged operand, a runtime null or undefined selects the fallback.</feature>
     <feature name="Nullish_coalescing_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Object_initializer" area="operators" status="partial">Data property definitions support named, quoted, numeric, computed and shorthand keys, duplicate data keys, nested objects and trailing commas. A prototype setter in a literal is distinguished from a computed data property. Methods, accessor definitions and spreads remain in scope.</feature>
+    <feature name="Object_initializer" area="operators" status="partial">Data property definitions support named, quoted, numeric, computed and shorthand keys, duplicate data keys, nested objects and trailing commas. A prototype setter in a literal is distinguished from a computed data property. Concise ordinary methods capture lexical bindings and receive the calling object, including methods with computed Symbol names. Object spread copies own enumerable data properties, preserving aliases. Accessors, super and generator methods remain in scope.</feature>
     <feature name="Operator_precedence" area="operators" status="partial">Supported unary, binary, logical, conditional and yield expressions preserve their ECMAScript precedence and associativity.</feature>
     <feature name="Optional_chaining" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Property_accessors" area="operators" status="partial">Dot and computed access read and write ordinary record data. Computed keys preserve symbol identity and normalize string and number spellings. Arrays retain their indexed and length behavior.</feature>
@@ -298,7 +298,7 @@
     <feature name="Remainder_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
     <feature name="Right_shift" area="operators" status="partial">Implements Number coercion modulo 32 bits and the applicable BigInt semantics. Mixed numeric kinds trap. User-defined conversion hooks remain planned.</feature>
     <feature name="Right_shift_assignment" area="operators" status="partial">Assignments to local and captured bindings use the underlying bitwise operation. Property assignments remain planned.</feature>
-    <feature name="Spread_syntax" area="operators" status="planned">Array and argument spreads consume iterators. Object spread enumerates own keys, including Symbols, reads enumerable values and creates own data properties.</feature>
+    <feature name="Spread_syntax" area="operators" status="partial">Object spread copies own enumerable data properties, including Symbols and virtual UTF-16 indices, into fresh own data properties. Array and argument spreads, and invoking accessors during object spread, remain in scope.</feature>
     <feature name="Strict_equality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Strict_inequality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Subtraction" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -913,6 +913,7 @@
     <intrinsic id="162" name="array_concat_finish" type="i32-to-i32" extension="array"/>
     <intrinsic id="163" name="call_native_pair" type="four-values" extension="object"/>
     <intrinsic id="164" name="dispatch_slot" type="value-to-test" extension="object"/>
+    <intrinsic id="165" name="object_spread" type="set-value" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

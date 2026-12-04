@@ -19,7 +19,7 @@ export function main() {
     if (Reflect.apply(methods[2], true, [2]) !== 'u' || Reflect.apply(methods[3], 12, [1]) !== 50) return 9;
     if (Reflect.apply(text.endsWith, 'abc', ['b', 2]) !== true || text.startsWith.length !== 1) return 10;
     if (Reflect.apply(text.trimStart, '  z  ', []) !== 'z  ' || text.trim.length !== 0) return 11;
-    if (windowOf({slice:function(a,b){return this.x + a + b;}, x:3}, 4, 5) !== 12) return 12;
+    if (windowOf({slice(a,b){return this.x + a + b;}, x:3}, 4, 5) !== 12) return 12;
     try { slice(0, 1); return 13; } catch (e) { if (e.name !== 'TypeError') return 14; }
     return 0;
 }

@@ -3113,6 +3113,29 @@ static ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
         .value = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit[0] + (uint32_t)unit[1] * 256).bits};
 }
 
+/* With data descriptors the reads have no effects. Copy storage directly;
+ * the receiver's own-key enumeration supplies index/string/symbol order.
+ * This avoids a temporary key vector, including for sparse arrays. */
+static bool ta_object_spread(ta_tinyscript_invocation *state)
+{
+    ta_binary64 value = state->values[--state->value_count];
+    ta_record *target = ta_record_at(state, state->values[state->value_count - 1].number);
+    if (!target) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return true;
+    if (kind == TA_FUNCTION) return ta_function_target(state, ta_unpack_scalar(value)) != 0 ||
+        ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_own_source source = {0};
+    if (!ta_own_source_for(state, value, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
+        ta_map_pair property = ta_own_slot(&source, slot);
+        if (!property.key.type || property.key.hidden) continue;
+        if (!ta_record_put(target, &property, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    ta_invalidate_fields(state);
+    return true;
+}
+
 enum { TA_SKIP_KEY, TA_INDEX_KEY, TA_TEXT_KEY, TA_SYMBOL_KEY };
 static unsigned ta_own_group(const ta_key *key, uint32_t op)
 {
@@ -5577,6 +5600,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR);
                 if (intrinsic >= TA_INTRINSIC_ERROR_NEW && intrinsic <= TA_INTRINSIC_ERROR_IS_ERROR)
                     return ta_error_operation(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_OBJECT_READ_FIELD || intrinsic == TA_INTRINSIC_VALUE_READ_FIELD) {

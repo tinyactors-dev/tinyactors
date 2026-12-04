@@ -115,7 +115,10 @@ preserves all decimal digits of a BigInt. Arrays use comma-separated conversion,
 including holes, nested arrays, and cyclic references. Dynamic `+` selects
 string concatenation or numeric addition after evaluating both operands.
 
-Object literals support named, computed and shorthand data properties. Their
+Object literals support named, computed and shorthand data properties, concise
+methods and object spread. A method such as `[key]() { return this.value; }`
+retains its calling receiver. Spreading copies own enumerable data, including
+Symbol keys and present indices in a sparse array. Object literals’
 default prototype supplies `toString`, `valueOf`, `hasOwnProperty` and
 `isPrototypeOf`. Calling an inherited method retains the original receiver.
 A literal such as `{ __proto__: defaults, [id]: value }` sets its prototype
