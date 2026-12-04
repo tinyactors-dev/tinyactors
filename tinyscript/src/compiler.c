@@ -126,7 +126,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_REDUCER_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -1235,6 +1235,12 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
             return true;
         }
         uint8_t method, arity = 2, result = TA_DYNAMIC;
+        if (reflect && ta_take(reader, "apply")) {
+            if (!ta_expect(reader, "(")) return false;
+            expression->operators[expression->count++] = (ta_operator){
+                .kind = TA_APPLY_CALL, .base = expression->depth, .opcode = 3, .value_type = TA_DYNAMIC};
+            return true;
+        }
         if (reflect) {
             if (!ta_expect(reader, "ownKeys")) return false;
             method = TA_INTRINSIC_REFLECT_KEYS; arity = 1; result = TA_ARRAY;
@@ -2369,6 +2375,41 @@ static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, 
     return true;
 }
 
+/* Generic frames consume at most the image's positional width. Ordinary
+ * data properties beyond it have no observable read effects. */
+static bool ta_apply_callback(ta_reader *reader, ta_body *body)
+{
+    if (!ta_argument_locals(reader, body, 3)) return false;
+    const uint8_t *slots = body->argument_slots;
+    for (unsigned i = 3; i > 0; --i) ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[i - 1]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
+    ta_call_intrinsic(body, TA_INTRINSIC_FUNCTION_SLOT);
+    ta_write_byte(&body->writer, TA_OP_DROP);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);
+    ta_call_intrinsic(body, TA_INTRINSIC_ARGUMENT_LENGTH);
+    uint32_t length = ta_scratch_slot(body, TA_BOOLEAN);
+    if (length == UINT32_MAX) return ta_error(reader, "argument list exceeds local limit");
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, length);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[1]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
+    for (uint32_t i = 0; i < body->program->arity; ++i) {
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, length);
+        ta_integer(&body->writer, i);
+        ta_write_byte(&body->writer, TA_OP_I32_GT_S);
+        ta_write_byte(&body->writer, TA_OP_IF);
+        ta_write_byte(&body->writer, TA_I64);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);
+        ta_number_constant(&body->writer, i);
+        ta_box_value(body, TA_NUMBER);
+        ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+        ta_write_byte(&body->writer, TA_OP_ELSE);
+        ta_box_value(body, TA_VOID);
+        ta_write_byte(&body->writer, TA_OP_END);
+    }
+    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    return true;
+}
+
 static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
@@ -2391,12 +2432,14 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
     }
-    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_VISITOR_CALL) {
+    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_APPLY_CALL) {
         if (!expression->wants_operand && !ta_object_argument(reader, body, expression)) return false;
         unsigned argc = marker.commas + (expression->wants_operand ? 0u : 1u);
         bool provided = argc >= 2;
         while (argc++ < marker.opcode) ta_box_value(body, TA_VOID);
-        if (marker.kind == TA_VISITOR_CALL) {
+        if (marker.kind == TA_APPLY_CALL) {
+            if (!ta_apply_callback(reader, body)) return false;
+        } else if (marker.kind == TA_VISITOR_CALL) {
             if (!ta_call_visitor(reader, body, marker, provided)) return false;
         } else if (marker.kind == TA_METHOD_CALL) ta_call_definition(body, TA_MAX_FUNCTIONS);
         else ta_call_intrinsic(body, (uint8_t)marker.function);
@@ -2896,7 +2939,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
-            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_VISITOR_CALL) {
+            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_VISITOR_CALL || marker->kind == TA_APPLY_CALL) {
                 if (!ta_object_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_RECEIVER_CALL) {
                 if (!ta_ignored_argument(reader, body, &expression)) return 0;

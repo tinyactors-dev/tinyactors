@@ -32,6 +32,9 @@ A named function can be passed to another function, selected at runtime, or
 stored as an object method. Property calls supply the receiver as `this`.
 A detached function receives `undefined`. Generic calls keep their arguments
 in WASM frame slots and select the target through a standard function table.
+`Reflect.apply(fn, receiver, args)` accepts sparse arrays and ordinary
+array-like objects, including inherited length and indexed data properties.
+It uses the same call frame, so the callee can suspend for a host reply.
 Each evaluation of an arrow or function expression creates a fresh identity.
 Sibling callbacks share captured bindings after their parent returns. A
 `for (let …)` or `for … of` loop gives each iteration its own binding.
@@ -185,9 +188,10 @@ extend existing storage while earlier string values keep their original length a
 literal through a branch or function needs no heap allocation. Console output
 converts lone surrogates to the UTF-8 replacement character. Conditional branches and logical expressions evaluate only the selected path.
 A mixed result carries its JavaScript type. For example, `typeof map.get(key)`
-can distinguish a missing entry from a stored string. Untyped parameters default
-to Number in the current compiler. A TypeScript annotation can request a dynamic
-parameter. Assignment targets and lexical shadowing are still restricted. The
+can distinguish a missing entry from a stored string. The compiler first tries a numeric entry for
+unannotated parameters. When the body needs a dynamic receiver, it can
+compile those parameters as tagged values. An explicit `any` or `unknown`
+parameter and a callback's generic entry also preserve the argument's type. Assignment targets and lexical shadowing are still restricted. The
 effect API, WASM loader and interpreter are implemented in freestanding C.
 `-g` emits a standard function name section. Source maps and DWARF are
 planned. Open work includes generator objects, iteration protocols, general

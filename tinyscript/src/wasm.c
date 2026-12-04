@@ -2568,6 +2568,29 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     return ta_push_slot(state, value);
 }
 
+/* CreateListFromArrayLike on the currently supported data objects. Clip
+ * the number of observable positions only after length has been coerced. */
+static bool ta_argument_length(ta_tinyscript_invocation *state)
+{
+    ta_binary64 list = state->values[--state->value_count];
+    uint8_t kind = ta_tag_kind(list.bits);
+    if (!ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    double length = 0;
+    if (kind == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        length = array->length;
+    } else if (kind == TA_RECORD) {
+        if (!ta_push_slot(state, list) || !ta_push_slot(state, ta_pack_value(TA_STRING, TA_FIELD_LENGTH)) ||
+            !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ) ||
+            !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+        length = ta_pop(state);
+    }
+    /* Other supported built-ins have no indexed data properties. */
+    uint32_t retained = !(length > 0) ? 0 : length >= TA_SOURCE_PARAMETERS ? TA_SOURCE_PARAMETERS : (uint32_t)length;
+    return ta_push(state, retained);
+}
+
 /* OwnPropertyKeys visits integer indices numerically, the remaining strings
  * in creation order, then symbols in creation order. The order buffer is the
  * destination array itself, so there is no second key list to allocate. */
@@ -3731,6 +3754,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) return ta_enumerate(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_CELL_NEW && intrinsic <= TA_INTRINSIC_CELL_INIT)
                     return ta_closure_operation(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_ARGUMENT_LENGTH) return ta_argument_length(invocation);
                 if (intrinsic == TA_INTRINSIC_ARRAY_NUMBER_SPAN) return ta_array_number_span(invocation);
                 if (intrinsic == TA_INTRINSIC_FUNCTION_SLOT) {
                     ta_binary64 value = invocation->values[--invocation->value_count];
