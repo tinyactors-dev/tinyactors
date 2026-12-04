@@ -69,6 +69,14 @@ test "$("$binary" run tests/sets.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/maps.ts
 test "$("$binary" run "$scratch/build/maps.wasm")" = 0
 test "$("$binary" run tests/type-names.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/arrays.ts
+test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
+for invalid in '-1' '0.5' 'NaN' 'Infinity' '4294967296'; do
+    echo "export function main() { const a = []; a.length = $invalid; return 0; }" > "$scratch/length.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/length.js"
+    if "$binary" run "$scratch/build/length.wasm" > "$scratch/length-output" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/length-output"
+done
 for js in 'let name = typeof name;' 'let result = typeof (name); let name = 3;'; do
     echo "export function main() { $js return 1; }" > "$scratch/tdz.js"
     "$binary" compile --out "$scratch/build/" "$scratch/tdz.js"

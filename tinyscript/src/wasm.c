@@ -38,11 +38,15 @@ typedef struct {
     bool block_entry;
     bool trims_stack;
     bool carries_value;
+    uint8_t register_opcode; /* A value operation supplied by an image import. */
 } ta_instruction;
 
+enum {
+    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS
+};
 typedef enum { TA_CONSTANT, TA_LOCAL, TA_TEMPORARY } ta_operand_kind;
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
-typedef struct { ta_operand_reference left; ta_operand_reference right; uint8_t opcode; } ta_numeric_operation;
+typedef struct { ta_operand_reference left; ta_operand_reference right; uint8_t opcode; ta_operand_reference third; } ta_numeric_operation;
 typedef struct { uint8_t opcode, left, right, destination; } ta_register_op;
 
 enum { TA_BLOCK_OPERATIONS = 48, TA_BLOCK_INSTRUCTIONS = 128 };
@@ -54,6 +58,8 @@ typedef struct {
     uint8_t condition;
     uint8_t count;
     bool branch_on_zero;
+    bool extended;
+    uint8_t write_operand;
     ta_register_op operations[];
 } ta_numeric_block;
 
@@ -99,7 +105,12 @@ typedef struct {
     size_t length;
 } ta_string_prefix;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE } ta_object_kind;
+typedef struct {
+    ta_ordered_table elements;
+    uint32_t length;
+} ta_array;
+
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY } ta_object_kind;
 
 typedef struct {
     ta_object_kind kind;
@@ -107,6 +118,7 @@ typedef struct {
         const ta_bigint *bigint;
         ta_string_prefix string;
         ta_ordered_table *table;
+        ta_array *array;
     } value;
 } ta_object;
 
@@ -426,6 +438,19 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             return ta_control_instruction(state, instruction);
         case TA_OP_CALL: {
             if (argument >= state->module->function_count) return false;
+            if (argument < state->module->import_count) {
+                switch (state->module->imports[argument]) {
+                    case TA_INTRINSIC_NUMBER_REMAINDER: instruction->register_opcode = TA_REG_REMAINDER; break;
+                    case TA_INTRINSIC_VALUE_NUMBER: instruction->register_opcode = TA_REG_BOX_NUMBER; break;
+                    case TA_INTRINSIC_VALUE_DEFAULT: instruction->register_opcode = TA_REG_DEFAULT; break;
+                    case TA_INTRINSIC_VALUE_TO_NUMBER: instruction->register_opcode = TA_REG_TO_NUMBER; break;
+                    case TA_INTRINSIC_MAP_GET: instruction->register_opcode = TA_REG_MAP_GET; break;
+                    case TA_INTRINSIC_MAP_HAS: instruction->register_opcode = TA_REG_MAP_HAS; break;
+                    case TA_INTRINSIC_ARRAY_WRITE: instruction->register_opcode = TA_REG_ARRAY_WRITE; break;
+                    case TA_INTRINSIC_ARRAY_READ: instruction->register_opcode = TA_REG_ARRAY_READ; break;
+                    default: break;
+                }
+            }
             const ta_type *type = state->module->functions[argument].type;
             uint32_t count = type->count;
             while (count != 0)
@@ -506,32 +531,44 @@ typedef struct {
     ta_numeric_operation operations[TA_REGION_OPERATIONS];
     uint32_t operand_count;
     uint8_t operation_count;
+    bool guarded;
+    bool writes;
 } ta_region_builder;
 
 static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *operation)
 {
-    uint8_t opcode = operation->opcode;
+    if (builder->writes) return false; /* A mutation must finish the expression. */
+    uint8_t opcode = operation->register_opcode ? operation->register_opcode : operation->opcode;
     if (opcode == TA_OP_LOCAL_GET) {
         builder->operands[builder->operand_count++] = (ta_operand_reference){
             .index = operation->argument, .kind = TA_LOCAL,
         };
         return true;
     }
-    if (opcode == TA_OP_F64_CONST || opcode == TA_OP_I32_CONST) {
+    if (opcode == TA_OP_F64_CONST || opcode == TA_OP_I32_CONST || opcode == TA_OP_I64_CONST) {
         builder->operands[builder->operand_count++] = (ta_operand_reference){
             .constant = operation->number, .kind = TA_CONSTANT,
         };
         return true;
     }
-    bool unary = opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG;
+    if (opcode == TA_OP_I64_REINTERPRET_F64 || opcode == TA_OP_F64_REINTERPRET_I64) return builder->operand_count > 0;
+    bool unary = opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER;
     bool binary = (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
-        (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX);
-    if ((!unary && !binary) || builder->operation_count == TA_REGION_OPERATIONS ||
-        builder->operand_count < (unary ? 1u : 2u)) return false;
+        (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
+        opcode == TA_REG_REMAINDER || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS;
+    bool write = opcode == TA_REG_ARRAY_WRITE;
+    if ((!unary && !binary && !write) || builder->operation_count == TA_REGION_OPERATIONS ||
+        builder->operand_count < (write ? 3u : unary ? 1u : 2u)) return false;
+    ta_operand_reference third = {0};
+    if (write) {
+        third = builder->operands[--builder->operand_count];
+        builder->writes = builder->guarded = true;
+    }
+    if (opcode == TA_REG_ARRAY_READ || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS) builder->guarded = true;
     ta_operand_reference right = builder->operands[--builder->operand_count];
     ta_operand_reference left = unary ? right : builder->operands[--builder->operand_count];
     uint32_t index = builder->operation_count++;
-    builder->operations[index] = (ta_numeric_operation){left, right, opcode};
+    builder->operations[index] = (ta_numeric_operation){left, right, opcode, third};
     builder->operands[builder->operand_count++] = (ta_operand_reference){.index = index, .kind = TA_TEMPORARY};
     return true;
 }
@@ -571,6 +608,8 @@ typedef struct {
     uint32_t cost;
     uint8_t condition;
     bool branch_on_zero;
+    bool extended;
+    uint8_t write_operand;
 } ta_block_builder;
 
 static bool ta_register_expression(ta_register_constants *pool, ta_block_builder *block,
@@ -581,6 +620,8 @@ static bool ta_register_expression(ta_register_constants *pool, ta_block_builder
         ta_register_op prepared = {.opcode = op->opcode, .destination = (uint8_t)(pool->first - TA_REGION_OPERATIONS + i)};
         if (!ta_register_for(pool, op->left, &prepared.left) ||
             !ta_register_for(pool, op->right, &prepared.right)) return false;
+        if (op->opcode >= TA_REG_REMAINDER) block->extended = true;
+        if (op->opcode == TA_REG_ARRAY_WRITE && !ta_register_for(pool, op->third, &block->write_operand)) return false;
         block->ops[block->count++] = prepared;
     }
     return ta_register_for(pool, expression->operands[0], result);
@@ -612,12 +653,16 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         while (end < fn->count && end - pc < TA_REGION_INSTRUCTIONS &&
                ta_region_operand(&expression, &fn->instructions[end])) ++end;
         if (end == fn->count || end == pc || expression.operand_count != 1) break;
+        /* Guarded expressions may return to the interpreter. At entry,
+         * no visible assignment or effect from this block has run. */
+        if (expression.guarded && pc != start) break;
         const ta_instruction *terminal = &fn->instructions[end];
         bool jump_store = terminal->opcode == TA_OP_BR && terminal->carries_value &&
             !terminal->trims_stack && fn->instructions[terminal->target].opcode == TA_OP_LOCAL_SET;
         bool branch = terminal->opcode == TA_OP_IF || (terminal->opcode == TA_OP_BR_IF &&
             !terminal->trims_stack && !terminal->carries_value);
-        if (!jump_store && !branch && terminal->opcode != TA_OP_LOCAL_SET) break;
+        bool discard = terminal->opcode == TA_OP_DROP;
+        if (!jump_store && !branch && !discard && terminal->opcode != TA_OP_LOCAL_SET) break;
         uint8_t result;
         if (!ta_register_expression(pool, block, &expression, &result)) return false;
         block->cost += end - pc + 1;
@@ -628,15 +673,20 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
             block->taken = terminal->target;
             break;
         }
+        if (discard) {
+            if (expression.guarded) break;
+            continue;
+        }
         uint8_t destination = (uint8_t)(jump_store ? fn->instructions[terminal->target].argument : terminal->argument);
         if (expression.operation_count != 0) block->ops[block->count - 1].destination = destination;
-        else block->ops[block->count++] = (ta_register_op){TA_OP_LOCAL_GET, result, result, destination};
+        else block->ops[block->count++] = (ta_register_op){.opcode = TA_OP_LOCAL_GET, .left = result, .right = result, .destination = destination};
         if (jump_store) {
             block->linear_end = pc;
             block->next = terminal->target + 1;
             ++block->cost;
             return true;
         }
+        if (expression.guarded) break;
     }
     block->linear_end = pc;
     block->next = pc;
@@ -681,6 +731,8 @@ static void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
         compiled->cost = block.cost;
         compiled->condition = block.condition;
         compiled->branch_on_zero = block.branch_on_zero;
+        compiled->extended = block.extended;
+        compiled->write_operand = block.write_operand;
         compiled->count = (uint8_t)block.count;
         ta_copy(compiled->operations, block.ops, bytes);
         fn->blocks[i] = compiled;
@@ -1261,6 +1313,95 @@ static ta_ordered_table *ta_table_at(const ta_tinyscript_invocation *state, doub
     return object->kind == TA_OBJECT_TABLE && object->value.table->mapped == (type == TA_MAP) ? object->value.table : NULL;
 }
 
+static ta_array *ta_array_at(const ta_tinyscript_invocation *state, double ref)
+{
+    if (!(ref >= 1 && ref <= state->object_count) || (uint32_t)ref != ref) return NULL;
+    const ta_object *object = &state->objects[(uint32_t)ref - 1];
+    return object->kind == TA_OBJECT_ARRAY ? object->value.array : NULL;
+}
+
+static ta_key ta_index_key(double index)
+{
+    if (index == 0) index = 0;
+    else if (index != index) index = ta_binary64_nan();
+    return (ta_key){.type = TA_NUMBER, .value = index, .bits = (ta_binary64){.number = index}.bits};
+}
+
+static uint64_t ta_array_element(const ta_array *array, double index)
+{
+    uint64_t word = ta_tag_prefix(TA_VOID);
+    ta_key key = ta_index_key(index);
+    ta_map_get(&array->elements, &key, &word);
+    return word;
+}
+
+static bool ta_array_set_length(ta_tinyscript_invocation *state, ta_array *array, double value)
+{
+    if (!(value >= 0 && value <= UINT32_MAX) || (uint32_t)value != value)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t length = (uint32_t)value;
+    ta_ordered_table *elements = &array->elements;
+    if (length < array->length) {
+        if (elements->dense) {
+            if (elements->size > length) elements->used = elements->size = length;
+        } else {
+            for (uint32_t i = 0; i < elements->used; ++i) {
+                const ta_key *key = &elements->entries[i].key;
+                double n = key->value;
+                if (key->type == TA_NUMBER && n >= length && n < UINT32_MAX && (uint32_t)n == n)
+                    ta_set_delete(elements, key);
+            }
+        }
+    }
+    array->length = length;
+    return ta_push(state, value);
+}
+
+static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    if (intrinsic == TA_INTRINSIC_ARRAY_NEW) {
+        ta_array *array = ta_allocate(&state->managed, sizeof *array, _Alignof(ta_array));
+        if (array == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *array = (ta_array){.elements = {.mapped = true, .dense = true}};
+        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
+    }
+    if (intrinsic == TA_INTRINSIC_ARRAY_UNPACK) {
+        ta_binary64 tagged = state->values[--state->value_count];
+        double ref = ta_unpack_scalar(tagged);
+        if (ta_tag_kind(tagged.bits) != TA_ARRAY || !ta_array_at(state, ref)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_push(state, ref);
+    }
+    ta_map_pair pair = {0};
+    double index = 0;
+    if (intrinsic == TA_INTRINSIC_ARRAY_APPEND || intrinsic == TA_INTRINSIC_ARRAY_WRITE) pair.value = state->values[--state->value_count].bits;
+    if (intrinsic == TA_INTRINSIC_ARRAY_READ || intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH) index = ta_pop(state);
+    double ref = ta_pop(state);
+    ta_array *array = ta_array_at(state, ref);
+    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (intrinsic == TA_INTRINSIC_ARRAY_LENGTH) return ta_push(state, array->length);
+    if (intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH) return ta_array_set_length(state, array, index);
+    if (intrinsic == TA_INTRINSIC_ARRAY_HAS) {
+        ta_key key = ta_index_key(ta_pop(state));
+        return ta_push(state, ta_set_has(&array->elements, &key));
+    }
+    if (intrinsic == TA_INTRINSIC_ARRAY_WRITE) {
+        pair.key = ta_index_key(index);
+        if (!ta_map_put(&array->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (index >= array->length && index < UINT32_MAX && (uint32_t)index == index)
+            array->length = (uint32_t)index + 1;
+        return ta_push_slot(state, (ta_binary64){.bits = pair.value});
+    }
+    if (intrinsic == TA_INTRINSIC_ARRAY_READ)
+        return ta_push_slot(state, (ta_binary64){.bits = ta_array_element(array, index)});
+    if (array->length == UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (intrinsic == TA_INTRINSIC_ARRAY_APPEND) {
+        pair.key = ta_index_key(array->length);
+        if (!ta_map_put(&array->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    ++array->length;
+    return ta_push(state, ref);
+}
+
 static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
 {
     uint32_t type = key->type;
@@ -1296,6 +1437,10 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
             key->tail = (ta_bytes){(const uint8_t *)integer->limbs, (size_t)integer->count * sizeof(uint32_t)};
             return true;
         }
+        case TA_ARRAY:
+            if (ta_array_at(state, value) == NULL) return false;
+            key->bits = (uint32_t)value;
+            return true;
         case TA_SET: case TA_MAP:
             if (ta_table_at(state, value, key->type) == NULL) return false;
             key->bits = (uint32_t)value;
@@ -1318,16 +1463,103 @@ static uint32_t ta_next_codepoint(ta_bytes units, size_t *cursor)
     return 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00;
 }
 
+static bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, ta_binary64 element)
+{
+    ta_map_pair pair = {0};
+    if (table->mapped) {
+        uint8_t kind = ta_tag_kind(element.bits);
+        if (!ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        double ref = ta_unpack_scalar(element);
+        if (kind == TA_ARRAY) {
+            const ta_array *entry = ta_array_at(state, ref);
+            if (!entry) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            element.bits = ta_array_element(entry, 0);
+            pair.value = ta_array_element(entry, 1);
+        } else {
+            if (!ta_table_at(state, ref, kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            element.bits = pair.value = ta_tag_prefix(TA_VOID);
+        }
+    }
+    pair.key = (ta_key){.type = ta_tag_kind(element.bits), .value = ta_unpack_scalar(element)};
+    if (!ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool ok = table->mapped ? ta_map_put(table, &pair, &state->managed) : ta_set_add(table, &pair.key, &state->managed);
+    return ok || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+static void ta_sift_index(uint32_t *indices, uint32_t count, uint32_t root)
+{
+    uint32_t value = indices[root];
+    while (root < count / 2) {
+        uint32_t child = root * 2 + 1;
+        if (child + 1 < count && indices[child] < indices[child + 1]) ++child;
+        if (value >= indices[child]) break;
+        indices[root] = indices[child];
+        root = child;
+    }
+    indices[root] = value;
+}
+
+/* Array iteration visits numeric positions in ascending order. With the
+ * built-in iterator and unmodified prototypes, an entire gap contributes
+ * just one undefined Set key (or fails immediately as a Map entry). */
+static bool ta_array_into_table(ta_tinyscript_invocation *state, ta_ordered_table *table, const ta_array *array)
+{
+    const ta_ordered_table *elements = &array->elements;
+    ta_binary64 hole = {.bits = ta_tag_prefix(TA_VOID)};
+    if (elements->dense) {
+        for (uint32_t i = 0; i < elements->size; ++i)
+            if (!ta_table_consume(state, table, (ta_binary64){.bits = elements->values[i]})) return false;
+        return elements->size == array->length || ta_table_consume(state, table, hole);
+    }
+    /* Borrow scratch space at the far end of the invocation arena. */
+    ta_arena *arena = &state->managed;
+    size_t capacity = arena->capacity;
+    if (elements->size > (capacity - arena->used) / sizeof(uint32_t)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    uintptr_t end = (uintptr_t)(arena->data + capacity - (size_t)elements->size * sizeof(uint32_t));
+    end -= end % _Alignof(uint32_t);
+    if (end < (uintptr_t)(arena->data + arena->used)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    uint32_t *indices = (uint32_t *)end;
+    arena->capacity = end - (uintptr_t)arena->data;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < elements->used; ++i) {
+        double key = elements->entries[i].key.value;
+        if (elements->entries[i].key.type == TA_NUMBER && key >= 0 && key < array->length && (uint32_t)key == key)
+            indices[count++] = (uint32_t)key;
+    }
+    for (uint32_t i = count / 2; i > 0; --i) ta_sift_index(indices, count, i - 1);
+    for (uint32_t i = count; i > 1; --i) {
+        uint32_t top = indices[0];
+        indices[0] = indices[i - 1];
+        indices[i - 1] = top;
+        ta_sift_index(indices, i - 1, 0);
+    }
+    bool ok = true;
+    uint32_t next = 0;
+    for (uint32_t i = 0; i < count && ok; ++i) {
+        uint32_t index = indices[i];
+        if (next != index) ok = ta_table_consume(state, table, hole);
+        if (ok) ok = ta_table_consume(state, table, (ta_binary64){.bits = ta_array_element(array, index)});
+        next = index + 1;
+    }
+    if (ok && next < array->length) ok = ta_table_consume(state, table, hole);
+    arena->capacity = capacity;
+    return ok;
+}
+
 static bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_ordered_table *set = ta_allocate(&state->managed, sizeof *set, _Alignof(ta_ordered_table));
     if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    bool map = intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP;
+    bool map = intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP || intrinsic == TA_INTRINSIC_MAP_FROM_ARRAY;
     *set = (ta_ordered_table){.mapped = map, .dense = map};
     if (intrinsic == TA_INTRINSIC_SET_FROM_SET || intrinsic == TA_INTRINSIC_MAP_FROM_MAP) {
         const ta_ordered_table *source = ta_table_at(state, ta_pop(state), map ? TA_MAP : TA_SET);
         if (source == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_set_copy(set, source, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    } else if (intrinsic == TA_INTRINSIC_SET_FROM_ARRAY || intrinsic == TA_INTRINSIC_MAP_FROM_ARRAY) {
+        const ta_array *array = ta_array_at(state, ta_pop(state));
+        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_array_into_table(state, set, array)) return false;
     } else if (intrinsic == TA_INTRINSIC_SET_FROM_STRING) {
         ta_string_view text;
         if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -1378,6 +1610,10 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             result = comparing ? ta_equal(x.units, y.units) : x.units.length != 0;
             break;
         }
+        case TA_ARRAY:
+            if (!ta_array_at(state, a) || (comparing && !ta_array_at(state, b))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = !comparing || a == b;
+            break;
         case TA_SET: case TA_MAP:
             if (ta_table_at(state, a, type) == NULL || (comparing && ta_table_at(state, b, type) == NULL))
                 return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -1523,7 +1759,7 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
         result = ta_unpack_scalar(word);
         if (kind == TA_VOID)
             return result == 0 ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_TRAP;
-        if (ta_collection_type(kind))
+        if (ta_object_type(kind))
             return ta_table_at(invocation, result, kind) ? TA_TINYSCRIPT_UNSUPPORTED : TA_TINYSCRIPT_TRAP;
         if (kind != TA_NUMBER && kind != TA_BOOLEAN && kind != TA_BIGINT && kind != TA_NULL && kind != TA_STRING)
             return TA_TINYSCRIPT_TRAP;
@@ -2090,6 +2326,17 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_set_instruction(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_MAP_NEW && intrinsic <= TA_INTRINSIC_MAP_CLEAR)
                     return ta_map_instruction(invocation, intrinsic);
+                if ((intrinsic >= TA_INTRINSIC_ARRAY_NEW && intrinsic <= TA_INTRINSIC_ARRAY_UNPACK) ||
+                    intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_HAS || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH)
+                    return ta_array_instruction(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_SET_FROM_ARRAY || intrinsic == TA_INTRINSIC_MAP_FROM_ARRAY)
+                    return ta_construct_table(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_VALUE_DEFAULT) {
+                    ta_binary64 fallback = invocation->values[--invocation->value_count];
+                    ta_binary64 *value = &invocation->values[invocation->value_count - 1];
+                    if (value->bits == ta_tag_prefix(TA_VOID) || value->bits == ta_tag_prefix(TA_NULL)) *value = fallback;
+                    return true;
+                }
                 if (intrinsic == TA_INTRINSIC_VALUE_TYPEOF) {
                     unsigned name = ta_type_name(ta_tag_kind(invocation->values[--invocation->value_count].bits));
                     return name == TA_NAME_COUNT ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :
@@ -2140,7 +2387,64 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
     return true;
 }
 
-static uint64_t ta_run_blocks(ta_frame *frame, uint64_t budget)
+static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *registers, const ta_numeric_block *block)
+{
+    for (uint32_t i = 0; i < block->count; ++i) {
+        ta_register_op op = block->operations[i];
+        double left = registers[op.left].number;
+        double right = registers[op.right].number;
+        switch (op.opcode) {
+            case TA_REG_ARRAY_WRITE: {
+                ta_array *array = ta_array_at(state, left);
+                if (!array || !array->elements.dense || !(right >= 0 && right < array->elements.size) ||
+                    (uint32_t)right != right) return false;
+                array->elements.values[(uint32_t)right] = registers[block->write_operand].bits;
+                registers[op.destination] = registers[block->write_operand];
+                continue;
+            }
+            case TA_REG_MAP_GET: case TA_REG_MAP_HAS: {
+                const ta_ordered_table *map = ta_table_at(state, left, TA_MAP);
+                if (!map) return false;
+                ta_binary64 tagged = registers[op.right];
+                ta_key key = {.type = ta_tag_kind(tagged.bits), .value = ta_unpack_scalar(tagged)};
+                if (!ta_make_key(state, &key)) return false;
+                uint64_t value = ta_tag_prefix(TA_VOID);
+                bool present = ta_map_get(map, &key, &value);
+                if (op.opcode == TA_REG_MAP_HAS) registers[op.destination].number = present;
+                else registers[op.destination].bits = value;
+                continue;
+            }
+            case TA_REG_ARRAY_READ: {
+                const ta_array *array = ta_array_at(state, left);
+                if (!array) return false;
+                registers[op.destination].bits = ta_array_element(array, right);
+                continue;
+            }
+            case TA_REG_TO_NUMBER:
+                if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER) return false;
+                registers[op.destination] = registers[op.left];
+                continue;
+            case TA_REG_REMAINDER: registers[op.destination].number = ta_number_remainder(left, right); continue;
+            case TA_REG_BOX_NUMBER: registers[op.destination] = ta_pack_value(TA_NUMBER, left); continue;
+            case TA_REG_DEFAULT: {
+                uint64_t word = registers[op.left].bits;
+                registers[op.destination] = word == ta_tag_prefix(TA_VOID) || word == ta_tag_prefix(TA_NULL)
+                    ? registers[op.right] : registers[op.left];
+                continue;
+            }
+            case TA_OP_LOCAL_GET: registers[op.destination] = registers[op.left]; continue;
+            case TA_OP_I32_EQZ: registers[op.destination].number = left == 0; continue;
+            case TA_OP_F64_NEG: registers[op.destination].number = -left; continue;
+            case TA_OP_F64_MIN: case TA_OP_F64_MAX:
+                registers[op.destination].number = ta_extremum(op.opcode, left, right);
+                continue;
+            default: registers[op.destination].number = ta_arithmetic(op.opcode, left, right); continue;
+        }
+    }
+    return true;
+}
+
+static uint64_t ta_run_blocks(ta_tinyscript_invocation *state, ta_frame *frame, uint64_t budget)
 {
     const ta_numeric_block *const *blocks = frame->function->blocks;
     ta_binary64 *registers = frame->locals;
@@ -2148,19 +2452,23 @@ static uint64_t ta_run_blocks(ta_frame *frame, uint64_t budget)
     uint64_t remaining = budget;
     const ta_numeric_block *block;
     while ((block = blocks[pc]) != NULL && block->cost <= remaining) {
-        for (uint32_t i = 0; i < block->count; ++i) {
-            ta_register_op op = block->operations[i];
-            double left = registers[op.left].number;
-            double right = registers[op.right].number;
-            double value;
-            switch (op.opcode) {
-                case TA_OP_LOCAL_GET: registers[op.destination] = registers[op.left]; continue;
-                case TA_OP_I32_EQZ: value = left == 0; break;
-                case TA_OP_F64_NEG: value = -left; break;
-                case TA_OP_F64_MIN: case TA_OP_F64_MAX: value = ta_extremum(op.opcode, left, right); break;
-                default: value = ta_arithmetic(op.opcode, left, right); break;
+        if (block->extended) {
+            if (!ta_value_registers(state, registers, block)) break;
+        } else {
+            for (uint32_t i = 0; i < block->count; ++i) {
+                ta_register_op op = block->operations[i];
+                double left = registers[op.left].number;
+                double right = registers[op.right].number;
+                double value;
+                switch (op.opcode) {
+                    case TA_OP_LOCAL_GET: registers[op.destination] = registers[op.left]; continue;
+                    case TA_OP_I32_EQZ: value = left == 0; break;
+                    case TA_OP_F64_NEG: value = -left; break;
+                    case TA_OP_F64_MIN: case TA_OP_F64_MAX: value = ta_extremum(op.opcode, left, right); break;
+                    default: value = ta_arithmetic(op.opcode, left, right); break;
+                }
+                registers[op.destination].number = value;
             }
-            registers[op.destination].number = value;
         }
         remaining -= block->cost;
         pc = block->next;
@@ -2181,7 +2489,7 @@ ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uin
             ta_frame *frame = &invocation->frames[invocation->frame_count - 1];
             if (frame->function->blocks != NULL && frame->function->blocks[frame->position] != NULL &&
                 invocation->value_count < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
-                spent += ta_run_blocks(frame, fuel - spent);
+                spent += ta_run_blocks(invocation, frame, fuel - spent);
                 if (spent == fuel) break;
             }
             const ta_instruction *operation = &frame->function->instructions[frame->position++];
