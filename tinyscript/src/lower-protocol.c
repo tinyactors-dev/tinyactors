@@ -868,14 +868,20 @@ bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
     if (sites && !entries) return false;
     for (ta_call_site *call = p->calls; call; call = call->previous) {
         if (call->function < TA_CALL_VISITOR || call->function == UINT32_MAX) continue;
-        uint32_t key = call->function - TA_CALL_VISITOR;
-        uint32_t method = key % TA_ARRAY_VISITORS, reducer = key / TA_ARRAY_VISITORS;
-        uint32_t entry = 0;
+        uint32_t key = call->function, entry = 0;
         while (entry < count && entries[entry].key != key) ++entry;
         if (entry < count) { call->function = entries[entry].index; continue; }
         call->function = p->function_count;
         entries[count].key = key;
         entries[count++].index = call->function;
+        /* A lowered body is the guest half of a native member (d-library-bodies). */
+        if (key >= TA_CALL_LOWERED) {
+            if (!ta_compile_visitor(compilation, p, scanner, source, ta_lowered_visitors[key - TA_CALL_LOWERED].source, TA_DYNAMIC, 0))
+                return false;
+            continue;
+        }
+        key -= TA_CALL_VISITOR;
+        uint32_t method = key % TA_ARRAY_VISITORS, reducer = key / TA_ARRAY_VISITORS;
         const char *code = reducer ? ta_array_visitors[method].numeric : ta_array_visitors[method].source;
         if (!ta_compile_visitor(compilation, p, scanner, source, code, ta_array_visitors[method].result, reducer)) return false;
     }

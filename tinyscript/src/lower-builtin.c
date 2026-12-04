@@ -2,6 +2,40 @@
  * dispatch and visitors. */
 #include "compiler-internal.h"
 
+/* The second argument of a JSON call, read from the tokens after its parenthesis. A reviver, or a
+ * replacer that is not null, undefined or an array literal, calls the guest body directly; any other
+ * JSON.stringify calls it when the native serializer returns null (d-json-guest). JSON.parse without
+ * a reviver links nothing (d-library-bodies). */
+uint32_t ta_json_route(const ta_tokens *source, uint32_t position, bool stringify)
+{
+    const ta_token *tokens = source->tokens;
+    uint32_t count = source->count, at = position, start = 0, depth = 0;
+    for (; at < count; ++at) {
+        ta_token token = tokens[at];
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if (ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) {
+            if (!depth) break;
+            --depth;
+        } else if (!depth && ta_is(token, ",")) {
+            if (start) break;
+            start = at + 1;
+        }
+    }
+    if (!start || start >= at) return stringify ? TA_JSON_FALLBACK : 0;
+    if (at - start == 1 && (ta_is(tokens[start], "null") || ta_is(tokens[start], "undefined")))
+        return stringify ? TA_JSON_FALLBACK : 0;
+    if (!stringify) return TA_JSON_GUEST;
+    if (ta_is(tokens[start], "[") && ta_is(tokens[at - 1], "]")) {
+        uint32_t nesting = 0, close = start;
+        for (; close < at; ++close) {
+            if (ta_is(tokens[close], "(") || ta_is(tokens[close], "[") || ta_is(tokens[close], "{")) ++nesting;
+            else if ((ta_is(tokens[close], ")") || ta_is(tokens[close], "]") || ta_is(tokens[close], "}")) && --nesting == 0) break;
+        }
+        if (close == at - 1) return TA_JSON_FALLBACK;
+    }
+    return TA_JSON_GUEST;
+}
+
 bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
@@ -26,8 +60,10 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
         if (!ta_expect(reader, ".")) return false;
         bool stringify = ta_take(reader, "stringify");
         if ((!stringify && !ta_expect(reader, "parse")) || !ta_expect(reader, "(")) return false;
+        uint32_t route = body->library ? 0 : ta_json_route(reader->source, reader->position, stringify);
         expression->operators[expression->count++] = (ta_operator){
-            .kind = TA_OBJECT_CALL, .base = expression->depth, .function = stringify ? TA_INTRINSIC_JSON_STRINGIFY : TA_INTRINSIC_JSON_PARSE, .opcode = stringify ? 3 : 2,
+            .kind = TA_OBJECT_CALL, .base = expression->depth,
+            .function = (stringify ? TA_INTRINSIC_JSON_STRINGIFY : TA_INTRINSIC_JSON_PARSE) | route, .opcode = stringify ? 3 : 2,
             .value_type = TA_DYNAMIC};
         return true;
     }
@@ -496,6 +532,36 @@ bool ta_call_checked_builtin(ta_reader *reader, ta_body *body, ta_operator call)
     ta_call_intrinsic(body, (uint8_t)call.function);
     ta_box_value(body, ta_native_methods[ta_intrinsics[call.function].native].result);
     ta_close_method_dispatch(body, argc + 2, argc);
+    return true;
+}
+
+/* A JSON call whose arguments are on the stack, boxed and padded to the intrinsic's count. */
+bool ta_call_json(ta_reader *reader, ta_body *body, ta_operator call)
+{
+    uint8_t intrinsic = (uint8_t)call.function;
+    uint32_t guest = TA_CALL_LOWERED + (intrinsic == TA_INTRINSIC_JSON_PARSE ? TA_LOWERED_JSONPARSE : TA_LOWERED_JSONSTRINGIFY);
+    ta_writer *writer = &body->writer;
+    if (call.function & TA_JSON_GUEST) {
+        if (call.opcode < 3) ta_box_value(body, TA_VOID); /* JSON.parse has no option. */
+        ta_call_definition(body, guest);
+        return true;
+    }
+    if (!ta_argument_locals(reader, body, 4)) return false;
+    const uint8_t *slots = body->argument_slots;
+    for (uint32_t i = 3; i > 0; --i) ta_index_instruction(writer, TA_OP_LOCAL_SET, slots[i - 1]);
+    for (uint32_t i = 0; i < 3; ++i) ta_index_instruction(writer, TA_OP_LOCAL_GET, slots[i]);
+    ta_call_intrinsic(body, intrinsic);
+    ta_index_instruction(writer, TA_OP_LOCAL_TEE, slots[3]);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, ta_tag_prefix(TA_NULL));
+    ta_write_byte(writer, TA_OP_I64_EQ);
+    ta_write_byte(writer, TA_OP_IF);
+    ta_write_byte(writer, TA_I64);
+    for (uint32_t i = 0; i < 3; ++i) ta_index_instruction(writer, TA_OP_LOCAL_GET, slots[i]);
+    ta_call_definition(body, guest);
+    ta_write_byte(writer, TA_OP_ELSE);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots[3]);
+    ta_write_byte(writer, TA_OP_END);
     return true;
 }
 

@@ -4520,7 +4520,7 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 89 failing (compile-error 48, runtime-error 41); most often unsupported runtime operation
+# built-ins/JSON: 58 failing (compile-error 46, runtime-error 12); most often propertyHelper.js: first-class access to this global is not implemented
 built-ins/JSON/15.12-0-1.js
 built-ins/JSON/15.12-0-2.js
 built-ins/JSON/15.12-0-3.js
@@ -4538,24 +4538,15 @@ built-ins/JSON/parse/revived-proxy-revoked.js
 built-ins/JSON/parse/revived-proxy.js
 built-ins/JSON/parse/reviver-array-define-prop-err.js
 built-ins/JSON/parse/reviver-array-delete-err.js
-built-ins/JSON/parse/reviver-array-get-prop-from-prototype.js
 built-ins/JSON/parse/reviver-array-length-coerce-err.js
 built-ins/JSON/parse/reviver-array-length-get-err.js
-built-ins/JSON/parse/reviver-array-non-configurable-prop-create.js
-built-ins/JSON/parse/reviver-array-non-configurable-prop-delete.js
 built-ins/JSON/parse/reviver-call-args-after-forward-modification.js
-built-ins/JSON/parse/reviver-call-err.js
-built-ins/JSON/parse/reviver-call-order.js
 built-ins/JSON/parse/reviver-context-source-array-literal.js
 built-ins/JSON/parse/reviver-context-source-object-literal.js
 built-ins/JSON/parse/reviver-context-source-primitive-literal.js
 built-ins/JSON/parse/reviver-forward-modifies-object.js
-built-ins/JSON/parse/reviver-get-name-err.js
 built-ins/JSON/parse/reviver-object-define-prop-err.js
 built-ins/JSON/parse/reviver-object-delete-err.js
-built-ins/JSON/parse/reviver-object-get-prop-from-prototype.js
-built-ins/JSON/parse/reviver-object-non-configurable-prop-create.js
-built-ins/JSON/parse/reviver-object-non-configurable-prop-delete.js
 built-ins/JSON/parse/reviver-object-own-keys-err.js
 built-ins/JSON/parse/reviver-wrapper.js
 built-ins/JSON/parse/text-object-abrupt.js
@@ -4570,23 +4561,13 @@ built-ins/JSON/stringify/length.js
 built-ins/JSON/stringify/name.js
 built-ins/JSON/stringify/not-a-constructor.js
 built-ins/JSON/stringify/prop-desc.js
-built-ins/JSON/stringify/property-order.js
 built-ins/JSON/stringify/replacer-array-abrupt.js
-built-ins/JSON/stringify/replacer-array-duplicates.js
 built-ins/JSON/stringify/replacer-array-number-object.js
 built-ins/JSON/stringify/replacer-array-proxy-revoked-realm.js
 built-ins/JSON/stringify/replacer-array-proxy-revoked.js
 built-ins/JSON/stringify/replacer-array-proxy.js
 built-ins/JSON/stringify/replacer-array-string-object.js
 built-ins/JSON/stringify/replacer-array-wrong-type.js
-built-ins/JSON/stringify/replacer-function-abrupt.js
-built-ins/JSON/stringify/replacer-function-arguments.js
-built-ins/JSON/stringify/replacer-function-array-circular.js
-built-ins/JSON/stringify/replacer-function-object-circular.js
-built-ins/JSON/stringify/replacer-function-object-deleted-property.js
-built-ins/JSON/stringify/replacer-function-result-undefined.js
-built-ins/JSON/stringify/replacer-function-result.js
-built-ins/JSON/stringify/replacer-function-tojson.js
 built-ins/JSON/stringify/replacer-function-wrapper.js
 built-ins/JSON/stringify/space-number-object.js
 built-ins/JSON/stringify/space-string-object.js
@@ -4594,22 +4575,10 @@ built-ins/JSON/stringify/value-array-abrupt.js
 built-ins/JSON/stringify/value-array-proxy-revoked.js
 built-ins/JSON/stringify/value-array-proxy.js
 built-ins/JSON/stringify/value-bigint-cross-realm.js
-built-ins/JSON/stringify/value-bigint-order.js
-built-ins/JSON/stringify/value-bigint-replacer.js
-built-ins/JSON/stringify/value-bigint-tojson-receiver.js
-built-ins/JSON/stringify/value-bigint-tojson.js
-built-ins/JSON/stringify/value-boolean-object.js
 built-ins/JSON/stringify/value-number-object.js
-built-ins/JSON/stringify/value-object-abrupt.js
-built-ins/JSON/stringify/value-object-circular.js
 built-ins/JSON/stringify/value-object-proxy-revoked.js
 built-ins/JSON/stringify/value-object-proxy.js
 built-ins/JSON/stringify/value-string-object.js
-built-ins/JSON/stringify/value-tojson-abrupt.js
-built-ins/JSON/stringify/value-tojson-arguments.js
-built-ins/JSON/stringify/value-tojson-array-circular.js
-built-ins/JSON/stringify/value-tojson-object-circular.js
-built-ins/JSON/stringify/value-tojson-result.js
 
 # built-ins/Map: 170 failing (compile-error 136, runtime-error 34); most often test: first-class access to this global is not implemented
 built-ins/Map/Symbol.species/length.js

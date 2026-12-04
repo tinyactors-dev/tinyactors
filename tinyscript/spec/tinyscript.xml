@@ -19,7 +19,7 @@
     <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
     <section title="Deployment">Native-function references embedded in an image use the stable native-abi table. The assignments are pinned starting at revision 126f6be9. Earlier experimental images that used different implicit ordinals must be recompiled from source. An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from the syntax of calls, declared parameters and the arguments passed by built-in callbacks. Each guest table entry receives the receiver, positional arguments, callee identity, new.target and supplied argument count in distinct lanes. Ordinary calls supply undefined for new.target. Reflect.apply reserves the supported width and reports a resource limit for a longer argument list. A native call borrows the live lanes of one statically typed WebAssembly import specialized to that image width. Its frame signature inserts one i64 per positional lane between the i64 receiver/callee pair and the final i32 argument count. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. The generic frame receives the callee. One table entry invokes all supported native methods, and each user closure receives its own environment. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construction reads the current constructor prototype, supplies new.target and respects returned objects and bound constructors. Map, Set, WeakMap, WeakSet and WeakRef methods are also callable through computed keys and Reflect.apply. Each method checks its receiver's brand before accessing storage. Collection expandos and mutable collection prototypes remain pending.</section>
-    <section title="Array visitor dispatch">The optional tinyscript.array-visitor section contains a version byte, 1 for the five-parameter form and 2 for the wide form, and the unsigned LEB128 index of a defined WASM function taking receiver, callback, option, provided flag and method mode, with a trailing boolean in its wide form; the version byte names the form, and preparation refuses a function whose parameter count does not match it. A program links the wide form only when it names a member whose whole loop runs in the visitor (flatMap, a comparator sort or toSorted, Array.from with a mapping function or an ordinary object, Object.groupBy, toLocaleString). Such a member’s mode has bit 128 set, and the runtime runs it in the visitor only in the wide form; otherwise its native function answers. Its validated guest frame runs borrowed and dynamically selected methods with ordinary suspension, callback and exception semantics. Direct array calls use the corresponding typed loop only while property lookup resolves to that exact native function. Array map and filter resolve the receiver’s constructor and well-known species before visiting elements. Their callbacks and species constructor use ordinary resumable guest frames.</section>
+    <section title="Array visitor dispatch">The optional tinyscript.array-visitor section contains a version byte, 1 for the five-parameter form and 2 for the wide form, and the unsigned LEB128 index of a defined WASM function taking receiver, callback, option, provided flag and method mode, with a trailing boolean in its wide form; the version byte names the form, and preparation refuses a function whose parameter count does not match it. A program links the wide form only when it names a member whose whole loop runs in the visitor (flatMap, a comparator sort or toSorted, Array.from with a mapping function or an ordinary object, Object.groupBy, toLocaleString). Such a member’s mode has bit 128 set, and the runtime runs it in the visitor only in the wide form; otherwise its native function answers. The JSON members are not visitor modes: their guest halves are lowered library bodies, functions of their own that a program links only when one of its calls can reach them. A JSON.parse with a reviver, or a JSON.stringify whose replacer is not null, undefined or an array literal, calls its body directly, and a JSON.parse without a reviver links nothing. Any other JSON.stringify runs the native serializer, which returns null, never its own result, when it meets a guest toJSON, an accessor, a BigInt, an object of another kind or a callable replacer, before it has called anything; the compiled call then runs the body from the start. Library bodies keep the native calls. Its validated guest frame runs borrowed and dynamically selected methods with ordinary suspension, callback and exception semantics. Direct array calls use the corresponding typed loop only while property lookup resolves to that exact native function. Array map and filter resolve the receiver’s constructor and well-known species before visiting elements. Their callbacks and species constructor use ordinary resumable guest frames.</section>
     <section title="Object coercion">An optional tinyscript.coercion version 1 section maps import slots to one-based WASM functions with the same signature. When an operator receives an ordinary object, its adapter resolves Symbol.toPrimitive or the ordinary valueOf and toString methods in order. The receiver and earlier operands remain in guest locals across getters, callbacks, host effects and throws. The existing native kernel consumes the primitive results. Images without this section retain the previous native coercion paths. Native library argument conversions and mutable exotic receivers are tracked separately.</section>
     <section title="Property accessors">An accessor descriptor stores two callable identities in a traced heap cell. Ordinary and reflective property reads and writes enter the same WASM dispatcher used for JavaScript calls. The optional tinyscript.dispatch custom section locates its validated signature and the descriptor-conversion driver. A getter on a descriptor can mutate later fields or throw before the definition commits. The receiver and the assignment result remain rooted in VM lanes across effects, exceptions and nested calls.</section>
     <section title="Array callback methods">The compiler generates private traversal bodies from the iteration policy of each method and links them on demand. The callback and traversal both run on resumable WASM frames. A proven scalar reducer can execute in the traversal frame over bounded spans of numbers. A hole or mixed value resumes the ordinary callback at the same index.</section>
@@ -417,9 +417,9 @@
     <member path="Error.toString" status="partial" evidence="tests/errors.ts">Read name and message through the receiver and omit the separator when either string is empty.</member>
     <member path="BigInt.asIntN" static-length="2" static-intrinsic="bigint_as_int_n" status="partial" evidence="tests/bigint-width.ts">Retain the low bits and interpret them as a signed two’s-complement integer. Invalid widths throw RangeError or TypeError.</member>
     <member path="BigInt.asUintN" static-length="2" static-intrinsic="bigint_as_uint_n" status="partial" evidence="tests/bigint-width.ts">Retain the low bits as an unsigned integer. A negative input can require storage proportional to the requested width.</member>
-    <member path="JSON.stringify" status="partial" evidence="tests/json.ts">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Cycles and BigInts throw TypeError. Guest toJSON methods and callable replacers remain planned.</member>
+    <member path="JSON.stringify" status="partial" evidence="tests/json-replacer.js">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Cycles and BigInts throw TypeError. A guest toJSON, an accessor, a callable replacer or a BigInt runs the whole call on a resumable guest loop instead, which calls toJSON and the replacer in order and unwraps Number, String, Boolean and BigInt objects.</member>
     <member path="JSON.stringify.well_formed_stringify" status="implemented" evidence="tests/json.ts">Escape unpaired surrogates and preserve paired UTF-16 code units.</member>
-    <member path="JSON.parse" status="partial" evidence="tests/json.ts">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Invalid syntax throws a catchable SyntaxError. Callable revivers remain planned.</member>
+    <member path="JSON.parse" status="partial" evidence="tests/json-reviver.js">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Invalid syntax throws a catchable SyntaxError. A reviver visits the parsed values depth first on a resumable guest loop, deleting a property whose revived value is undefined and defining the rest.</member>
     <member path="JSON.rawJSON" static-length="1" status="partial" evidence="tests/json-raw.js">Makes a frozen object of null prototype whose rawJSON is the text of a JSON primitive, which JSON.stringify writes unquoted; text with surrounding whitespace, an object, an array or invalid JSON throws SyntaxError. An argument whose string needs a guest toString is unsupported.</member>
     <member path="JSON.isRawJSON" static-length="1" status="implemented" evidence="tests/json-raw.js">True only for an object JSON.rawJSON made: the mark is an internal slot, not a property.</member>
     <member path="RegExp.source" getter-name="get source" status="partial" evidence="tests/regexp-search.js">Compiled regexp instances inherit a source getter that reads the immutable pattern spelling in their image. The prototype returns (?:).</member>
@@ -794,6 +794,109 @@ while (true) {
   defineResult(group, group.length, item); at++;
 }</body></method>
     <method name="objectToLocaleString" path="Object.toLocaleString" native="PROTO_OBJECT_TOLOCALESTRING" result="dynamic" direct="false"><body>return invokeCallback(list, list.toString);</body></method>
+    <method name="jsonParse" path="JSON.parse" lowered="true" result="dynamic" direct="false"><body>const root = JSON.parse(list);
+if (typeof callback !== "function") return root;
+const top:any = {}; top[""] = root;
+const frames:any = [{holder: top, name: "", node: undefined, keys: null, extent: 0, position: -1}];
+let depth = 1;
+while (true) {
+  const frame = frames[depth - 1];
+  if (frame.position &lt; 0) {
+    const node = frame.holder[frame.name];
+    frame.node = node; frame.position = 0;
+    if (typeof node === "object" &amp;&amp; node !== null) {
+      if (Array.isArray(node)) { const size = +node.length; frame.extent = size &gt; 0 ? size - size % 1 : 0; }
+      else { frame.keys = Object.keys(node); frame.extent = frame.keys.length; }
+    }
+  }
+  if (frame.position &lt; frame.extent) {
+    const at = frame.position; frame.position = at + 1;
+    frames[depth] = {holder: frame.node, name: frame.keys === null ? String(at) : frame.keys[at], node: undefined, keys: null, extent: 0, position: -1};
+    depth = depth + 1;
+    continue;
+  }
+  const revived = invokeCallback(frame.holder, callback, frame.name, frame.node);
+  depth = depth - 1; frames[depth] = undefined;
+  if (depth === 0) return revived;
+  if (revived === undefined) Reflect.deleteProperty(frame.holder, frame.name);
+  else Reflect.defineProperty(frame.holder, frame.name, {value: revived, writable: true, enumerable: true, configurable: true});
+}</body></method>
+    <method name="jsonStringify" path="JSON.stringify" lowered="true" result="dynamic" direct="false"><body>let replacerFunction:any = undefined; let properties:any = undefined; let tag:any = undefined; let item:any = undefined; let k = 0;
+if (typeof callback === "function") replacerFunction = callback;
+else if (Array.isArray(callback)) {
+  properties = [];
+  const size = +callback.length; const extent = size &gt; 0 ? size - size % 1 : 0;
+  for (let at = 0; at &lt; extent; at++) {
+    const entry = callback[at]; item = undefined;
+    if (typeof entry === "string") item = entry;
+    else if (typeof entry === "number") item = String(entry);
+    else if (typeof entry === "object" &amp;&amp; entry !== null) {
+      tag = Object.prototype.toString.call(entry);
+      if (tag === "[object String]" || tag === "[object Number]") item = String(entry);
+    }
+    if (item !== undefined &amp;&amp; properties.indexOf(item) &lt; 0) properties[properties.length] = item;
+  }
+}
+let space:any = option;
+if (typeof space === "object" &amp;&amp; space !== null) {
+  tag = Object.prototype.toString.call(space);
+  if (tag === "[object Number]") space = Number(space); else if (tag === "[object String]") space = String(space);
+}
+let gap = "";
+if (typeof space === "number") { const width = space &gt;= 10 ? 10 : space - space % 1; for (k = 0; k &lt; width; k++) gap += " "; }
+else if (typeof space === "string") gap = space.length &lt;= 10 ? space : space.slice(0, 10);
+const top:any = {}; top[""] = list;
+const frames:any = []; let depth = 0;
+let holder:any = top; let key:any = ""; let indent = ""; let text:any = undefined;
+while (true) {
+  item = holder[key];
+  if ((typeof item === "object" &amp;&amp; item !== null) || typeof item === "bigint") {
+    tag = item.toJSON;
+    if (typeof tag === "function") item = invokeCallback(item, tag, key);
+  }
+  if (replacerFunction !== undefined) item = invokeCallback(holder, replacerFunction, key, item);
+  if (typeof item === "object" &amp;&amp; item !== null) {
+    tag = Object.prototype.toString.call(item);
+    if (tag === "[object Number]") item = Number(item);
+    else if (tag === "[object String]") item = String(item);
+    else if (tag === "[object Boolean]" || tag === "[object BigInt]") item = item.valueOf();
+  }
+  text = undefined;
+  if (item === null) text = "null";
+  else if (item === true) text = "true";
+  else if (item === false) text = "false";
+  else if (typeof item === "string") text = JSON.stringify(item);
+  else if (typeof item === "number") text = item === item &amp;&amp; item !== Infinity &amp;&amp; item !== -Infinity ? String(item) : "null";
+  else if (typeof item === "bigint") throw new TypeError("Do not know how to serialize a BigInt");
+  else if (typeof item === "object" &amp;&amp; JSON.isRawJSON(item)) text = item.rawJSON;
+  else if (typeof item === "object") {
+    for (k = 0; k &lt; depth; k++) if (frames[k].node === item) throw new TypeError("Converting circular structure to JSON");
+    tag = {node: item, keys: null, extent: 0, position: 0, parts: [], outer: indent, key: key};
+    if (Array.isArray(item)) { const count = +item.length; tag.extent = count &gt; 0 ? count - count % 1 : 0; }
+    else { tag.keys = properties !== undefined ? properties : Object.keys(item); tag.extent = tag.keys.length; }
+    frames[depth] = tag; depth = depth + 1; indent = indent + gap;
+    text = null;
+  }
+  while (true) {
+    if (text !== null &amp;&amp; depth === 0) return text;
+    const owner = frames[depth - 1];
+    if (text !== null) {
+      if (owner.keys === null) owner.parts[owner.parts.length] = text === undefined ? "null" : text;
+      else if (text !== undefined) owner.parts[owner.parts.length] = JSON.stringify(key) + (gap === "" ? ":" : ": ") + text;
+    }
+    text = null;
+    if (owner.position &lt; owner.extent) {
+      k = owner.position; owner.position = k + 1;
+      holder = owner.node; key = owner.keys === null ? String(k) : owner.keys[k];
+      break;
+    }
+    const array = owner.keys === null; const members = owner.parts;
+    if (members.length === 0) text = array ? "[]" : "{}";
+    else if (gap === "") text = (array ? "[" : "{") + members.join(",") + (array ? "]" : "}");
+    else text = (array ? "[" : "{") + "\n" + indent + members.join(",\n" + indent) + "\n" + owner.outer + (array ? "]" : "}");
+    indent = owner.outer; key = owner.key; depth = depth - 1; frames[depth] = undefined;
+  }
+}</body></method>
   </array-visitors>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>

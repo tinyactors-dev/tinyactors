@@ -29,7 +29,7 @@
     <!-- Members whose loop needs more than one visit per element (flatMap, a comparator sort, Array.from with a
            mapping function, groupBy, toLocaleString) run whole bodies in a wider visitor, which a program links only
            when it names one of them. Its sixth parameter marks the wider signature for the native dispatch. -->
-    <xsl:variable name="wide" select="string-join(('function visit(list:any,callback:any,option:any,provided:boolean,mode:number,wide:boolean):any {', array-visitors/method[@direct = 'false'] ! ('if (mode === ' || (count(preceding-sibling::method)+1) || ') {&#xA;' || string(body) || '&#xA;}'), $visit), '&#xA;')"/>
+    <xsl:variable name="wide" select="string-join(('function visit(list:any,callback:any,option:any,provided:boolean,mode:number,wide:boolean):any {', array-visitors/method[@direct = 'false'][not(@lowered = 'true')] ! ('if (mode === ' || (count(preceding-sibling::method)+1) || ') {&#xA;' || string(body) || '&#xA;}'), $visit), '&#xA;')"/>
     <xsl:value-of select="'static const char ta_wide_visitors[] = {' || string-join(string-to-codepoints($wide) ! string(.), ',') || ',0};&#xA;'"/>
     <xsl:text>static const struct { const char *name, *source, *numeric; uint8_t result; } ta_array_visitors[] = {
 </xsl:text>
@@ -38,7 +38,11 @@
 enum { TA_ARRAY_VISITORS = sizeof ta_array_visitors / sizeof ta_array_visitors[0] };
 </xsl:text>
     <!-- The compiler links the wider visitor only into a program that names one of these. -->
-    <xsl:variable name="wide-names" select="distinct-values(array-visitors/method[@direct = 'false'] ! (substring-after(@path, '.')[. != ''], string(@name))[1])"/>
+    <xsl:variable name="wide-names" select="distinct-values(array-visitors/method[@direct = 'false'][not(@lowered = 'true')] ! (substring-after(@path, '.')[. != ''], string(@name))[1])"/>
     <xsl:value-of select="'static const char *const ta_wide_visitor_names[] = { ' || string-join($wide-names ! ('&quot;' || . || '&quot;'), ', ') || ' };&#xA;enum { TA_WIDE_VISITOR_NAMES = sizeof ta_wide_visitor_names / sizeof ta_wide_visitor_names[0], TA_WIDE_VISITOR_LENGTHS = ' || string-join(distinct-values($wide-names ! string-length(.)) ! ('(1u &lt;&lt; ' || . || ')'), ' | ') || ' };&#xA;'"/>
+    <!-- A lowered member is a native function's guest half: a function of its own, which the compiler links
+         only into a program whose call can reach it (lower-builtin.c, d-library-bodies). -->
+    <xsl:for-each select="array-visitors/method[@lowered = 'true']"><xsl:variable name="source" select="'function ' || @name || '(list:any, callback:any, option:any):any {&#xA;' || string(body) || '&#xA;return undefined;&#xA;}'"/><xsl:value-of select="'static const char ta_lowered_' || @name || '[] = {' || string-join(string-to-codepoints($source) ! string(.), ',') || ',0};&#xA;'"/></xsl:for-each>
+    <xsl:value-of select="'static const struct { const char *source; } ta_lowered_visitors[] = {&#xA;' || string-join(array-visitors/method[@lowered = 'true'] ! ('    { ta_lowered_' || @name || ' },&#xA;'), '') || '};&#xA;enum { ' || string-join(array-visitors/method[@lowered = 'true'] ! ('TA_LOWERED_' || upper-case(@name) || ' = ' || (position() - 1)), ', ') || ' };&#xA;'"/>
   </xsl:template>
 </xsl:stylesheet>

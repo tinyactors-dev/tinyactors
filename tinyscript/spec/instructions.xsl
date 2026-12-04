@@ -138,8 +138,9 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
 </xsl:text>
     <xsl:text>static const uint8_t ta_visitor_modes[TA_NATIVE_COUNT] = {
 </xsl:text>
-    <xsl:for-each select="array-visitors/method">
-      <xsl:value-of select="'    [TA_NATIVE_' || (@native, 'PROTO_ARRAY_' || upper-case(@name))[1] || '] = ' || (if (@direct = 'false') then position() + 128 else position()) || ',&#xA;'"/>
+    <xsl:for-each select="array-visitors/method[not(@lowered = 'true')]">
+      <xsl:variable name="mode" select="count(preceding-sibling::method) + 1"/>
+      <xsl:value-of select="'    [TA_NATIVE_' || (@native, 'PROTO_ARRAY_' || upper-case(@name))[1] || '] = ' || (if (@direct = 'false') then $mode + 128 else $mode) || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>

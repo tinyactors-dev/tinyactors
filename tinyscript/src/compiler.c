@@ -410,6 +410,12 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
             if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
             ta_token token = source->tokens[j];
             if (ta_is(token, "[") || ta_is(token, "Reflect") || ta_is(token, "Object")) program->dynamic_visitors = true;
+            /* A JSON call that can reach its guest body passes the callback's arguments (d-json-guest). */
+            if (ta_is(token, "JSON") && ta_is(source->tokens[j + 1], ".") && j + 3 < source->count &&
+                (ta_is(source->tokens[j + 2], "parse") || ta_is(source->tokens[j + 2], "stringify")) &&
+                ta_is(source->tokens[j + 3], "(") && program->arity < 3 &&
+                ta_json_route(source, j + 4, ta_is(source->tokens[j + 2], "stringify")))
+                program->arity = 3;
             if (!ta_is(token, ".")) continue;
             ta_token field = source->tokens[j + 1];
             for (unsigned k = 0; k < TA_ARRAY_VISITORS; ++k)
