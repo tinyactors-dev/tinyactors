@@ -81,7 +81,7 @@ typedef struct {
     ta_module_binding *bindings, *last_binding;
     ta_module_plan *plans;
     uint32_t binding_count, flag_count, start_function;
-    bool evaluate_modules, script_entries, regex_objects;
+    bool evaluate_modules, script_entries, regex_objects, needs_descriptors;
     ta_compiled_pattern *patterns;
     ta_function functions[TA_MAX_FUNCTIONS];
     uint8_t assumed_results[TA_MAX_FUNCTIONS];
@@ -4324,7 +4324,10 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
                 const ta_lexical *scope = ta_nonarrow_scope(body);
                 if (scope && !ta_initialize_fields(reader, body, scope->fields, true)) return false;
             }
-        } else ta_call_intrinsic(body, (uint8_t)marker.function);
+        } else {
+            if (marker.function == TA_INTRINSIC_OBJECT_CREATE && argc >= 2) body->program->needs_descriptors = true;
+            ta_call_intrinsic(body, (uint8_t)marker.function);
+        }
         expression->types[expression->depth++] = marker.value_type;
         --expression->count;
         expression->wants_operand = false;
@@ -7639,13 +7642,29 @@ static bool ta_build_own_value_driver(ta_program *program)
     ta_call_intrinsic(&body, TA_INTRINSIC_OWN_ENUMERABLE);
     ta_write_byte(w, TA_OP_IF);
     ta_write_byte(w, TA_VOID);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 3);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, key);
+    unsigned value = ta_frame_local(fn, TA_DYNAMIC);
     ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
     ta_index_instruction(w, TA_OP_LOCAL_GET, key);
     ta_call_intrinsic(&body, TA_INTRINSIC_PROPERTY_READ);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 3);
+    ta_write_byte(w, TA_OP_I32_EQZ); /* Zero collects normalized descriptors. */
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_VOID);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
+    ta_box_value(&body, TA_ARRAY);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, key);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    ta_integer(w, TA_DEFINE_STAGE);
+    ta_call_definition(&body, program->definition_driver - 1);
+    ta_write_byte(w, TA_OP_DROP);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 3);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, key);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
     ta_call_intrinsic(&body, TA_INTRINSIC_COLLECT_OWN_VALUE);
+    ta_write_byte(w, TA_OP_END);
     ta_write_byte(w, TA_OP_END);
     ta_index_instruction(w, TA_OP_LOCAL_GET, i);
     ta_number_constant(w, 1);
@@ -7653,6 +7672,13 @@ static bool ta_build_own_value_driver(ta_program *program)
     ta_index_instruction(w, TA_OP_LOCAL_SET, i);
     ta_index_instruction(w, TA_OP_BR, 0);
     ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 3);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_VOID);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
+    ta_call_intrinsic(&body, TA_INTRINSIC_APPLY_STAGED_PROPERTIES);
     ta_write_byte(w, TA_OP_END);
     ta_write_byte(w, TA_OP_END);
     fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
@@ -7745,7 +7771,7 @@ static bool ta_build_iterable_driver(ta_program *program)
 static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
 {
     uint32_t definitions = program->function_count;
-    bool needs_dispatch = program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
+    bool needs_dispatch = program->needs_descriptors || program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
     for (ta_call_site *site = program->calls; site; site = site->previous)
         if (site->function >= TA_MAX_FUNCTIONS) needs_dispatch = true;
     if (!needs_dispatch && !program->closure_count) {
