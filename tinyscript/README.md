@@ -455,7 +455,8 @@ the plan, so update both in one commit):
 | p0-memory | done (8b6964b0) | Bytes per session beside QuickJS |
 | p1-sessions-spike | done (9f3bdc94) | What a session needs, measured before the heap is frozen |
 | p1-split | done (6f740f40) | The compiler and interpreter in reviewable modules |
-| p1-heap-api | todo | A frozen internal heap and object interface |
+| p1-heap-api | done (21be0935) | A frozen internal heap and object interface |
+| p1-writable | todo | Mutation of shared objects goes through the writable calls |
 | p1-sessions | todo | Many sessions in one instance's memory |
 | p1-state | todo | A session is stored as its values |
 | p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
