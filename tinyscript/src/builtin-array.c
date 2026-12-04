@@ -345,16 +345,19 @@ bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 rec
     if (kind == TA_STRING || kind == TA_FUNCTION || kind == TA_NATIVE)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot change read-only length");
     if (!source_array && !source_record && ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_array *array = NULL;
-    ta_record *record = NULL;
-    if (source_array && !(array = ta_writable_array(state, source_array, ta_unpack_scalar(receiver))))
-        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    if (source_record && !(record = ta_writable_record(state, source_record))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 
     const double safe = 9007199254740991.0;
     ta_key length_key = ta_fixed_key(TA_FIELD_LENGTH);
     uint64_t initial;
     if (!ta_array_like_length(state, receiver, &initial)) return false;
+    /* Taken after the length: its getter may call an import, whose boundary
+     * is a safe point where the heap moves. Nothing below runs guest code. */
+    ta_array *array = NULL;
+    ta_record *record = NULL;
+    if (source_array && !(array = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(receiver)), ta_unpack_scalar(receiver))))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (source_record && !(record = ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(receiver)))))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     double length = (double)initial;
     ta_binary64 result = ta_pack_value(TA_VOID, 0);
     if (id == TA_NATIVE_ARRAY_APPEND) {

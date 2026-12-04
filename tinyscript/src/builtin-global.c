@@ -75,7 +75,8 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
         bool deleted = false;
         if (!lexical && !ta_delete_own(state, ta_record_ref(global), &entry.key, &deleted)) return false;
         if (declared && deleted) {
-            ta_record *writable = ta_writable_record(state, env);
+            /* The delete may have copied or moved records: take env again. */
+            ta_record *writable = ta_writable_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT)));
             if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_remove_own_record(state, writable, &entry.key)) return false;
         }
