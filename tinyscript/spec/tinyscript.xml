@@ -45,6 +45,26 @@
       <constraint>Preserve Symbol identity, well-known protocol keys and SameValueZero without conflating them with string equality or allocation addresses.</constraint>
       <witness>Mutate Map and Set during iteration and distinguish two Symbols with the same description from a registry Symbol.</witness>
     </case>
+    <case name="iterator-acquisition-and-close" state="planned">
+      <constraint>Cache the iterator next method, preserve its receiver, and implement IteratorClose with the required precedence of pending completions. Object spread uses own-property enumeration.</constraint>
+      <witness>Break from a for-of loop whose iterator return method throws. Repeat with a throw from the loop body and observe which exception escapes. Spread an object with an enumerable Symbol key and a getter.</witness>
+    </case>
+    <case name="sparse-arrays-and-exotic-properties" state="planned">
+      <constraint>Represent holes separately from undefined. Handle array-index keys, ordinary string keys, prototypes, property attributes and the side effects of writing length.</constraint>
+      <witness>Map over a hole with an inherited indexed getter. Shorten an array past a nonconfigurable index and observe the retained length and the elements already deleted.</witness>
+    </case>
+    <case name="coercion-and-reentry" state="planned">
+      <constraint>Conversions, accessors and proxy traps can execute arbitrary JavaScript. Evaluate references and arguments in ECMAScript order. Preserve managed roots across callbacks and recheck facts that a callback can invalidate.</constraint>
+      <witness>A computed property key changes its target's prototype inside Symbol.toPrimitive. A setter reenters the caller before a compound assignment completes.</witness>
+    </case>
+    <case name="construction-and-class-initialization" state="planned">
+      <constraint>Track new.target, lexical super, uninitialized this, private brands and the order of field initialization for base and derived classes.</constraint>
+      <witness>A base constructor returns a replacement object. A derived field installs a private brand on that object. Observe field order and the result of reading this before super returns.</witness>
+    </case>
+    <case name="lexical-goals-and-early-errors" state="partial">
+      <constraint>Select division or a regular expression using the parser's lexical goal, retain restricted line breaks for ASI, and validate context-sensitive strict, async, generator and module forms before lowering.</constraint>
+      <witness>Compare return followed by a line break and a regexp literal with a same-line return. Parse nested template substitutions and diagnose a duplicate lexical binding even on an unreachable branch.</witness>
+    </case>
     <case name="managed-heap-and-weak-reachability" state="partial">
       <constraint>Trace frames, suspended continuations, images, embedder handles and ephemerons. Govern WeakRef and finalization observations through explicit job and collection scheduling.</constraint>
       <witness>A WeakMap value makes another key reachable. A suspended generator retains one key and releases it on completion.</witness>
@@ -222,7 +242,7 @@
     <feature name="using" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="var" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="while" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="with" area="statements" status="excluded">Outside the first executable profile.</feature>
+    <feature name="with" area="statements" status="excluded">Source modules are strict. Dynamic scope injection conflicts with statically resolved bindings.</feature>
     <feature name="Addition" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Addition_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Array_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -270,7 +290,7 @@
     <feature name="Remainder_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Right_shift" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Right_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Spread_syntax" area="operators" status="excluded">Outside the first executable profile.</feature>
+    <feature name="Spread_syntax" area="operators" status="planned">Array and argument spreads consume iterators. Object spread enumerates own keys, including Symbols, reads enumerable values and creates own data properties.</feature>
     <feature name="Strict_equality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Strict_inequality" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Subtraction" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
