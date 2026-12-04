@@ -129,7 +129,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
             ta_reader r = {compilation, &span, top->source, step->begin};
             const ta_module_binding *b = step->binding;
             if (!b) {
-                if (!ta_simple_statement(&r, &body) || r.position != span.count)
+                if (!ta_module_statement(&r, &body) || r.position != span.count)
                     return ta_error(&r, "unsupported module statement");
                 continue;
             }

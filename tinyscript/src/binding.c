@@ -57,9 +57,11 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
                 continue;
             }
             uint32_t end_offset = ta_peek(&reader).statement_end;
-            if (!exported && end_offset) {
+            if (!exported && (end_offset || !ta_is(ta_peek(&reader), "function"))) {
                 uint32_t first = reader.position;
-                do { ++reader.position; } while (reader.position < reader.source->count && ta_peek(&reader).offset < end_offset);
+                if (end_offset) {
+                    do { ++reader.position; } while (reader.position < reader.source->count && ta_peek(&reader).offset < end_offset);
+                } else if (!ta_statement_extent(&reader) || !ta_hoist_module_vars(&reader, program, first)) return false;
                 program->evaluate_modules = true;
                 if (!ta_add_module_step(&reader, program, NULL, first, reader.position)) return false;
                 continue;

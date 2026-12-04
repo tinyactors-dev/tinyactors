@@ -193,13 +193,39 @@ bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_base)
     return true;
 }
 
+/* Whether the body is the module start function, which runs the
+ * statements of every module's top level. */
+bool ta_module_start(const ta_body *body)
+{
+    const ta_program *program = body->program;
+    return program->start_function && body->function == &program->functions[program->start_function - 1];
+}
+
+/* The binding a var declaration of location->name assigns: the function's hoisted var, or in
+ * a module's top-level statement the module's. NULL when the name is a
+ * lexical binding there instead. */
+ta_binding *ta_var_target(ta_reader *reader, ta_body *body, ta_binding *location)
+{
+    ta_bytes name = location->name;
+    ta_binding *b = ta_local(body, name);
+    if (!b && ta_module_start(body)) {
+        const ta_module_binding *own = ta_own_binding(body->program, reader->source_index, name);
+        if (own && own->hoisted) {
+            b = ta_resolve_value(reader, body, name, location);
+            if (b) b->declaration = UINT32_MAX;
+        }
+    }
+    return b && b->declaration == UINT32_MAX ? b : NULL;
+}
+
 bool ta_var_statement(ta_reader *reader, ta_body *body)
 {
     do {
         ta_bytes name;
         if (!ta_identifier(reader, &name)) return false;
-        ta_binding *b = ta_local(body, name);
-        if (!b || b->declaration != UINT32_MAX) return ta_error(reader, "var conflicts with a lexical binding");
+        ta_binding location = {.name = name};
+        ta_binding *b = ta_var_target(reader, body, &location);
+        if (!b) return ta_error(reader, "var conflicts with a lexical binding");
         (void)ta_annotation(reader, 0, NULL);
         if (ta_take(reader, "=")) {
             if (b->cell) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, b->slot);

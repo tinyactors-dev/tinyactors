@@ -249,7 +249,8 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
         return ta_end_statement(reader);
     }
     if (ta_take(reader, "return")) {
-        if (body->function->script || (body->lexical && body->lexical->static_block)) return ta_error(reader, "return outside a function");
+        if (body->function->script || (body->lexical && body->lexical->static_block) ||
+            ta_module_start(body)) return ta_error(reader, "return outside a function");
         bool empty = ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}");
         uint8_t type = empty ? TA_VOID : ta_compile_expression(reader, body);
         if (type == 0) return false;

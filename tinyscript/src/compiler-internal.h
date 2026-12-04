@@ -263,6 +263,8 @@ bool ta_collection_types(ta_reader *reader, bool map);
 const ta_ts_declaration *ta_type_name_lookup(const ta_tokens *source, const ta_token *type, bool *ambiguous);
 void ta_skip_type_span(ta_reader *reader, unsigned kind);
 uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset);
+bool ta_statement_extent(ta_reader *reader);
+bool ta_using_declaration(const ta_reader *reader);
 
 /* hints.c */
 const ta_tinyscript_record_layout *ta_host_layout(const ta_reader *reader, ta_bytes function_name, ta_bytes binding);
@@ -288,6 +290,7 @@ const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta
 bool ta_add_module_step(ta_reader *r, ta_program *p, const ta_module_binding *binding,
                                uint32_t begin, uint32_t end);
 bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool exported, bool hoisted);
+bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first);
 
 /* binding.c */
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
@@ -420,6 +423,9 @@ bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
 void ta_transfer_completion(ta_body *body);
 bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type);
 bool ta_simple_statement(ta_reader *reader, ta_body *body);
+bool ta_module_start(const ta_body *body);
+ta_binding *ta_var_target(ta_reader *reader, ta_body *body, ta_binding *location);
+bool ta_module_statement(ta_reader *reader, ta_body *body);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);
 void ta_open_label(ta_body *body, uint8_t opcode);
 void ta_close_label(ta_body *body);
