@@ -46,7 +46,7 @@ typedef struct {
 } ta_instruction;
 
 enum {
-    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX
+    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER
 };
 typedef enum { TA_CONSTANT, TA_LOCAL, TA_TEMPORARY } ta_operand_kind;
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
@@ -807,6 +807,14 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     if (opcode == TA_REG_ARRAY_READ || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ) builder->guarded = true;
     ta_operand_reference right = builder->operands[--builder->operand_count];
     ta_operand_reference left = unary ? right : builder->operands[--builder->operand_count];
+    /* Number(list[i]) can check the loaded lane in the same operation.
+     * On a different type the original WASM performs full JS conversion. */
+    if (opcode == TA_REG_TO_NUMBER && left.kind == TA_TEMPORARY &&
+        builder->operations[left.index].opcode == TA_REG_ARRAY_READ) {
+        builder->operations[left.index].opcode = TA_REG_ARRAY_NUMBER;
+        builder->operands[builder->operand_count++] = left;
+        return true;
+    }
     uint32_t index = builder->operation_count++;
     builder->operations[index] = (ta_numeric_operation){left, right, opcode, third};
     builder->operands[builder->operand_count++] = (ta_operand_reference){.index = index, .kind = TA_TEMPORARY};
@@ -6830,10 +6838,12 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
                 registers[op.destination] = registers[left != 0 ? op.right : alternatives[i]];
                 continue;
             }
-            case TA_REG_ARRAY_READ: {
+            case TA_REG_ARRAY_NUMBER: case TA_REG_ARRAY_READ: {
                 const ta_array *array = ta_array_at(state, left);
                 if (!array) return false;
-                registers[op.destination].bits = ta_array_element(state, array, right);
+                ta_binary64 value = {.bits = ta_array_element(state, array, right)};
+                if (op.opcode == TA_REG_ARRAY_NUMBER && ta_tag_kind(value.bits) != TA_NUMBER) return false;
+                registers[op.destination] = value;
                 continue;
             }
             case TA_REG_TO_NUMBER:
