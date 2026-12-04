@@ -236,10 +236,19 @@ typedef struct {
     bool library;
     bool pattern_assigning; /* Inside the walk of an assignment pattern, whose targets are references. */
     uint32_t reducer; /* One-based proven scalar callback for the linked library body. */
+    uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */
+    uint32_t catches; /* Open try blocks with a catch: a host generator's yield there is guarded. */
+    uint32_t host_value; /* One-based: the number a host generator's guarded yield resumed with. */
     ta_bytes initializing;
     ta_program *program;
     ta_writer writer;
 } ta_body;
+
+/* Whether the body is a generator function's (its own or its generic entry's). */
+static inline bool ta_generator_body(const ta_body *body)
+{
+    return (body->generic_source ? body->generic_source : body->function)->generator;
+}
 
 enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_HERITAGE, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_SUPER_KEY, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_OPTIONAL_CHAIN, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
@@ -304,7 +313,7 @@ typedef enum { TA_NO_INLINE, TA_FALLTHROUGH, TA_RETURN_BLOCK } ta_inline_exit;
 enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_NAMED_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };
 
 typedef enum {
-    TA_SCOPE_FUNCTION, TA_SCOPE_SWITCH, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY, TA_SCOPE_NATIVE_TRY, TA_SCOPE_NATIVE_CATCH, TA_SCOPE_NATIVE_FINALLY,
+    TA_SCOPE_FUNCTION, TA_SCOPE_SWITCH, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_NATIVE_TRY, TA_SCOPE_NATIVE_CATCH, TA_SCOPE_NATIVE_FINALLY,
 } ta_scope_kind;
 extern const uint8_t ta_host_source[];
 
@@ -542,8 +551,9 @@ bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *
 bool ta_mark_arguments(ta_program *program);
 void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t method);
 void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint64_t key);
-void ta_transfer_completion(ta_body *body);
+void ta_generator_completion(ta_body *body);
 bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type);
+bool ta_return_value(ta_reader *reader, ta_body *body, uint8_t type);
 bool ta_simple_statement(ta_reader *reader, ta_body *body);
 bool ta_module_start(const ta_body *body);
 ta_binding *ta_var_target(ta_reader *reader, ta_body *body, ta_binding *location);

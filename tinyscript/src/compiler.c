@@ -207,8 +207,11 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
             ta_reader reader = {compilation, source, function->source, function->body};
             ta_body body = {.function = function, .owner = entry->index, .program = program, .writer = {&program->code, false}};
             size_t start = program->code.length;
-            if (function->generator && function->result_type != TA_DYNAMIC && ta_wasm_type(function->result_type) != function->result_type)
-                return ta_error(&reader, "generator completion currently requires a scalar result");
+            if (function->generator && function->result_type == TA_VOID) {
+                /* A host generator's return at a yield completes with the number it resumed with. */
+                function->result_type = TA_DYNAMIC;
+                function->infer_result = false;
+            }
             ta_emission_mark start_body = ta_mark_emission(&body);
             bool private_disabled = false;
             while (!ta_compile_body(&reader, &body)) {

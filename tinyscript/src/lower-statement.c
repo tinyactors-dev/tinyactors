@@ -158,19 +158,14 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
     return ta_end_statement(reader);
 }
 
-/* The value and kind are on the operand stack, in that order. A handler
- * owns its pair of locals across every yield or effect in its finalizer. */
-void ta_transfer_completion(ta_body *body)
+/* A generator's body completes with the value on the stack (27.5.3.2): generator_return gives the
+ * caller of next { value, done: true }, or gives the embedder's body the value to return. */
+void ta_generator_completion(ta_body *body)
 {
-    ta_cleanup *target = body->cleanup;
-    if (target != NULL) {
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, target->kind);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, target->value);
-        ta_index_instruction(&body->writer, TA_OP_BR, body->labels - target->label);
-    } else {
-        ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_COMPLETE);
-        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
-    }
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->generator);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->generator - 1);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->generator);
+    ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_RETURN);
 }
 
 /* Typed return locals keep references alive while finally runs and preserve
@@ -184,6 +179,7 @@ bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type)
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, ta_local(body, ta_text("this"))->slot);
             ta_call_intrinsic(body, TA_INTRINSIC_DERIVED_RESULT);
         }
+        if (body->generator) ta_generator_completion(body);
         ta_write_byte(&body->writer, TA_OP_RETURN);
         return true;
     }
@@ -202,6 +198,24 @@ bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type)
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->kind);
     ta_index_instruction(&body->writer, TA_OP_BR, body->labels - cleanup->label);
     return true;
+}
+
+/* Returns the value of the type on the stack: the result type it infers, or widens. */
+bool ta_return_value(ta_reader *reader, ta_body *body, uint8_t type)
+{
+    if (body->function->infer_result && !body->saw_return) body->function->result_type = type;
+    body->saw_return = true;
+    if (body->function->result_type == TA_DYNAMIC) { ta_box_value(body, type); type = TA_DYNAMIC; }
+    if (type != body->function->result_type) {
+        /* A TypeScript annotation cannot constrain a replacement method
+         * or a property read. Preserve the observed JavaScript result. */
+        if (!body->function->infer_result &&
+            (type != TA_DYNAMIC || body->function->result_type == TA_VOID))
+            return ta_error(reader, "return type mismatch");
+        body->widen_result = true;
+        return false;
+    }
+    return ta_ordinary_return(reader, body, type);
 }
 
 bool ta_simple_statement(ta_reader *reader, ta_body *body)
@@ -240,15 +254,9 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
         if (ta_line_break(reader)) return ta_error(reader, "line break after throw");
         uint8_t type = ta_compile_expression(reader, body);
         if (!type) return false;
-        if (!body->function->generator) {
-            ta_box_value(body, type);
-            body->program->exception_tag = true;
-            ta_index_instruction(&body->writer, TA_OP_THROW, 0);
-            return ta_end_statement(reader);
-        }
-        if (type != TA_NUMBER) return ta_error(reader, "generator completion requires a number");
-        ta_integer(&body->writer, TA_TINYSCRIPT_THROW);
-        ta_transfer_completion(body);
+        ta_box_value(body, type);
+        body->program->exception_tag = true;
+        ta_index_instruction(&body->writer, TA_OP_THROW, 0);
         return ta_end_statement(reader);
     }
     if (ta_take(reader, "return")) {
@@ -256,30 +264,7 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
             ta_module_start(body)) return ta_error(reader, "return outside a function");
         bool empty = ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}");
         uint8_t type = empty ? TA_VOID : ta_compile_expression(reader, body);
-        if (type == 0) return false;
-        if (body->function->infer_result && !body->saw_return) body->function->result_type = type;
-        body->saw_return = true;
-        if (body->function->result_type == TA_DYNAMIC) { ta_box_value(body, type); type = TA_DYNAMIC; }
-        if (type != body->function->result_type) {
-            /* A TypeScript annotation cannot constrain a replacement method
-             * or a property read. Preserve the observed JavaScript result. */
-            if (!body->function->infer_result &&
-                (type != TA_DYNAMIC || body->function->result_type == TA_VOID))
-                return ta_error(reader, "return type mismatch");
-            body->widen_result = true;
-            return false;
-        }
-        if (!body->function->generator) {
-            if (!ta_ordinary_return(reader, body, type)) return false;
-        } else if (body->cleanup == NULL) {
-            ta_write_byte(&body->writer, TA_OP_RETURN);
-        } else {
-            if (type == TA_VOID) ta_number_constant(&body->writer, 0);
-            else if (type == TA_BOOLEAN) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
-            else if (type != TA_NUMBER) return ta_error(reader, "managed generator completion is unsupported");
-            ta_integer(&body->writer, empty ? TA_RETURN_EMPTY : TA_TINYSCRIPT_RETURN);
-            ta_transfer_completion(body);
-        }
+        if (type == 0 || !ta_return_value(reader, body, type)) return false;
         return ta_end_statement(reader);
     }
     ta_binding location;

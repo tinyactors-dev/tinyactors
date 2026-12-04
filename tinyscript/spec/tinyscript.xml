@@ -667,6 +667,9 @@
     <member area="grammar" path="unicode_point_escapes" status="implemented" evidence="tests/unicode-identifiers.js">Braced scalar escapes denote UTF-16 units in strings and exact code points in identifiers, including astral letters. Escapes above U+10FFFF are rejected.</member>
     <member area="grammar" path="null_literal" status="implemented" evidence="tests/conditionals.js">The null literal produces null.</member>
     <member area="functions" path="method_definitions" status="partial" evidence="tests/concise-methods.ts">Ordinary methods support quoted, numeric, computed and identifier names. Async methods, generators and super remain open.</member>
+    <member path="Generator.next" status="partial" evidence="tests/generators.js"/>
+    <member path="Generator.return" status="partial" evidence="tests/generators.js"/>
+    <member path="Generator.throw" status="partial" evidence="tests/generators.js"/>
   </member-coverage>
   <array-visitors>
     <species>function makeResult(list:any, length:number):any {
@@ -1170,6 +1173,9 @@ while (true) {
     <method name="array_at" member="Array.at" function-length="1" result-kind="dynamic"/>
     <method name="array_with" member="Array.with" function-length="2" result-kind="dynamic"/>
     <method name="array_to_reversed" member="Array.toReversed" function-length="0" result-kind="dynamic"/>
+    <method name="generator_next" member="Generator.next" function-length="1" result-kind="dynamic"/>
+    <method name="generator_return" member="Generator.return" function-length="1" result-kind="dynamic"/>
+    <method name="generator_throw" member="Generator.throw" function-length="1" result-kind="dynamic"/>
     <iterator source="Array" spec="https://tc39.es/ecma262/#sec-%25arrayiteratorprototype%25.next"/>
     <iterator source="Map" spec="https://tc39.es/ecma262/#sec-%25mapiteratorprototype%25.next"/>
     <iterator source="Set" spec="https://tc39.es/ecma262/#sec-%25setiteratorprototype%25.next"/>
@@ -1435,6 +1441,9 @@ while (true) {
     <entry id="521" name="STATIC_DATE_NOW"/>
     <entry id="522" name="CONSOLE_LOG"/>
     <entry id="545" name="THROW_TYPE_ERROR"/>
+    <entry id="553" name="GENERATOR_NEXT"/>
+    <entry id="554" name="GENERATOR_RETURN"/>
+    <entry id="555" name="GENERATOR_THROW"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
@@ -1772,6 +1781,9 @@ while (true) {
     <intrinsic id="230" name="array_default_species" type="value-to-test" extension="array"/><intrinsic id="231" name="session_read" type="handle-to-value" extension="object"/><intrinsic id="232" name="session_write" type="named-value-write" extension="object"/>
     <intrinsic id="233" name="arguments_from_array" type="handle-to-value" extension="object"/>
     <intrinsic id="234" name="planned_global" type="handle-to-value" extension="object"/>
+    <intrinsic id="235" name="generator_start" type="value-to-test" extension="completion"/>
+    <intrinsic id="236" name="generator_yield" type="map-value-result" extension="completion"/>
+    <intrinsic id="237" name="generator_return" type="map-value-result" extension="completion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none"/>

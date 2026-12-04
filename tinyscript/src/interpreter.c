@@ -10,6 +10,7 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
     ta_frame *frame = &invocation->frames[invocation->frame_count++];
     frame->function = function;
     frame->position = 0;
+    frame->generator = 0; /* Beside position: one store clears both. */
     frame->truth_result = false;
     frame->return_saved = false;
     invocation->hot.value_count -= function->type->count;
@@ -105,18 +106,150 @@ static bool ta_managed_log(ta_tinyscript_executor *invocation, ta_wire_request *
     return true;
 }
 
-static bool ta_generator_complete(ta_tinyscript_executor *invocation)
+static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane, bool carries, ta_binary64 payload);
+
+/* Generators (ECMA-262 27.5). A generator's frame lies on the executor's stack while its body runs
+ * and in its record while it is suspended. Nothing recurses in C: next, return and throw move the
+ * frame back onto the stack and return to the run loop, which runs the body; generator_yield and
+ * generator_return move it off and hand the run loop the result for next's caller. The body the
+ * embedder calls has no record and runs none of these: its yields park the invocation for the host
+ * (ta_effect), which resumes it with a number. */
+
+static ta_generator_record *ta_generator_at(ta_tinyscript_executor *state, double handle)
 {
-    double kind = ta_pop(invocation);
-    double value = ta_pop(invocation);
-    if (kind != (double)TA_TINYSCRIPT_RETURN && kind != (double)TA_TINYSCRIPT_THROW && kind != (double)TA_RETURN_EMPTY)
-        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
-    invocation->frame_count = 0;
-    invocation->hot.value_count = 0;
-    invocation->effect = (ta_tinyscript_outcome){.has_result = kind != (double)TA_RETURN_EMPTY, .number = value};
-    if (kind == (double)TA_TINYSCRIPT_THROW) invocation->result_type = TA_NUMBER;
-    invocation->hot.status = kind == (double)TA_TINYSCRIPT_THROW ? TA_TINYSCRIPT_THROWN : TA_TINYSCRIPT_DONE;
-    return false;
+    const ta_object *object = ta_object_at(state, handle, TA_OBJECT_RECORD);
+    return object && object->value.ordinary.brand == TA_BRAND_GENERATOR ?
+        (ta_generator_record *)object->value.ordinary.record : NULL;
+}
+
+/* Leaves the running generator's frame, its result pushed for the caller as a return pushes it. */
+static bool ta_generator_leave(ta_tinyscript_executor *state, ta_binary64 result)
+{
+    const ta_frame *frame = &state->frames[--state->frame_count];
+    state->hot.value_count = frame->value_base;
+    if (!ta_push_slot(state, result)) return false;
+    return !frame->truth_result || ta_boolean_result(state);
+}
+
+/* The running frame, and its values above the operands already taken, into the generator's record. */
+static bool ta_generator_save(ta_tinyscript_executor *state, double handle)
+{
+    const ta_frame *frame = &state->frames[state->frame_count - 1];
+    const ta_prepared_function *fn = frame->function;
+    uint32_t locals = fn->local_count, values = state->hot.value_count - frame->value_base;
+    ta_generator_record *generator = ta_generator_at(state, handle);
+    ta_generator_frame *saved = generator->frame;
+    if (!saved || saved->capacity < locals + values) {
+        saved = ta_allocate(&state->hot.managed, sizeof *saved + (locals + values) * sizeof *saved->slots,
+                            _Alignof(ta_generator_frame));
+        if (!saved) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        saved->capacity = locals + values;
+        generator->frame = saved;
+    }
+    saved->function = (uint32_t)(fn - state->module->functions);
+    saved->position = frame->position;
+    saved->local_count = locals;
+    saved->value_count = values;
+    ta_copy(saved->slots, frame->locals, locals * sizeof *saved->slots);
+    ta_copy(saved->slots + locals, state->hot.values + frame->value_base, values * sizeof *saved->slots);
+    return true;
+}
+
+/* generator_start(callee): after the parameters are bound, the call returns the generator object
+ * (27.5.3.1, 15.5.2); its first next resumes here with the object's handle as this call's result. */
+static bool ta_generator_start(ta_tinyscript_executor *state)
+{
+    ta_binary64 callee = ta_pop_slot(state);
+    if (ta_tag_kind(callee.bits) != TA_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 prototype;
+    if (!ta_generator_prototype(state, callee, &prototype)) return false;
+    ta_generator_record *generator = ta_allocate(&state->hot.managed, sizeof *generator, _Alignof(ta_generator_record));
+    if (!generator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *generator = (ta_generator_record){.ordinary.prototype = prototype, .state = TA_GENERATOR_SUSPENDED_START};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
+            .value.ordinary = {.record = &generator->ordinary, .brand = TA_BRAND_GENERATOR}})) return false;
+    double handle = ta_pop(state);
+    return ta_generator_save(state, handle) && ta_generator_leave(state, ta_pack_value(TA_RECORD, handle));
+}
+
+/* The generator whose body runs in the top frame, from its handle operand. */
+static ta_generator_record *ta_running_generator(ta_tinyscript_executor *state, double handle)
+{
+    ta_generator_record *generator = ta_generator_at(state, handle);
+    if (generator && state->frames[state->frame_count - 1].generator == (uint32_t)(int32_t)handle) return generator;
+    ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return NULL;
+}
+
+/* generator_yield(generator, value) -> the value next sent; resume_kind says how it resumed. */
+static bool ta_generator_yield(ta_tinyscript_executor *state)
+{
+    ta_binary64 value = ta_pop_slot(state);
+    double handle = ta_pop(state);
+    ta_generator_record *generator = ta_running_generator(state, handle);
+    if (!generator || !ta_generator_save(state, handle) || !ta_iteration_result(state, value, false)) return false;
+    ta_generator_at(state, handle)->state = TA_GENERATOR_SUSPENDED_YIELD;
+    return ta_generator_leave(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
+/* generator_return(generator, value): the body completes with value (27.5.3.2). */
+static bool ta_generator_return(ta_tinyscript_executor *state)
+{
+    ta_binary64 value = ta_pop_slot(state);
+    double handle = ta_pop(state);
+    ta_generator_record *generator = ta_running_generator(state, handle);
+    if (!generator) return false;
+    generator->state = TA_GENERATOR_COMPLETED;
+    generator->frame = NULL;
+    if (!ta_iteration_result(state, value, true)) return false;
+    return ta_generator_leave(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
+bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call *call)
+{
+    double handle = ta_tag_kind(call->receiver.bits) == TA_RECORD ? ta_unpack_scalar(call->receiver) : 0;
+    ta_generator_record *generator = handle != 0 ? ta_generator_at(state, handle) : NULL;
+    if (!generator) return ta_language_error(state, TA_ERROR_TYPEERROR, "Receiver is not a generator");
+    if (generator->state == TA_GENERATOR_EXECUTING) {
+        /* A body an exception left is complete (27.5.3.3); one still on the stack runs. */
+        if (generator->depth < state->frame_count && state->frames[generator->depth].generator == (uint32_t)(int32_t)handle)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Generator is already running");
+        generator->state = TA_GENERATOR_COMPLETED;
+    }
+    if (generator->state == TA_GENERATOR_SUSPENDED_START && call->method != TA_NATIVE_GENERATOR_NEXT)
+        generator->state = TA_GENERATOR_COMPLETED;
+    if (generator->state == TA_GENERATOR_COMPLETED) {
+        generator->frame = NULL;
+        if (call->method == TA_NATIVE_GENERATOR_THROW)
+            return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, call->value);
+        ta_binary64 value = call->method == TA_NATIVE_GENERATOR_RETURN ? call->value : ta_pack_value(TA_VOID, 0);
+        if (!ta_iteration_result(state, value, true) || !ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)))) return false;
+        return !call->truth_result || ta_boolean_result(state);
+    }
+    const ta_generator_frame *saved = generator->frame;
+    const ta_prepared_function *fn = &state->module->functions[saved->function];
+    if (state->frame_count == TA_FRAME_DEPTH || saved->value_count + 1u > TA_VALUE_DEPTH - state->hot.value_count)
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_frame *frame = &state->frames[state->frame_count++];
+    frame->function = fn;
+    frame->position = saved->position;
+    frame->value_base = state->hot.value_count;
+    frame->truth_result = call->truth_result;
+    frame->return_saved = false;
+    frame->generator = (uint32_t)(int32_t)handle;
+    ta_copy(frame->locals, saved->slots, saved->local_count * sizeof *saved->slots);
+    if (fn->constant_count != 0)
+        ta_copy(frame->locals + fn->local_count + TA_REGION_OPERATIONS, fn->constants, fn->constant_count * sizeof(double));
+    ta_copy(state->hot.values + state->hot.value_count, saved->slots + saved->local_count, saved->value_count * sizeof *saved->slots);
+    state->hot.value_count += saved->value_count;
+    bool start = generator->state == TA_GENERATOR_SUSPENDED_START;
+    generator->state = TA_GENERATOR_EXECUTING;
+    generator->depth = state->frame_count - 1;
+    generator->frame->local_count = generator->frame->value_count = 0; /* Nothing for the collector to keep. */
+    if (start) return ta_push(state, handle);
+    state->resume_kind = call->method == TA_NATIVE_GENERATOR_NEXT ? TA_TINYSCRIPT_NEXT :
+        call->method == TA_NATIVE_GENERATOR_RETURN ? TA_TINYSCRIPT_RETURN : TA_TINYSCRIPT_THROW;
+    return ta_push_slot(state, call->value);
 }
 
 static bool ta_host_request(ta_tinyscript_executor *state)
@@ -217,6 +350,11 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     } else if (intrinsic == TA_INTRINSIC_PLANNED_GLOBAL) {
         --invocation->next_request; /* Off the path of every other effect: a refusal takes no request. */
         return ta_refuse_planned_global(invocation);
+    } else if (intrinsic - TA_INTRINSIC_GENERATOR_START <= TA_INTRINSIC_GENERATOR_RETURN - TA_INTRINSIC_GENERATOR_START) {
+        /* No effect either: a generator object's frame switch, kept off every other intrinsic's path. */
+        --invocation->next_request;
+        return intrinsic == TA_INTRINSIC_GENERATOR_START ? ta_generator_start(invocation) :
+            intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) : ta_generator_return(invocation);
     }
     /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
      * packed session's heap always needs (d-heap-sizing-small). */
@@ -619,7 +757,8 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane,
     }
     state->frame_count = 0;
     state->hot.value_count = 0;
-    state->result_type = lane;
+    /* A thrown Number reaches the embedder as a number, as a returned one does (ta_leave_frame). */
+    state->result_type = lane == TA_DYNAMIC && carries && ta_tag_kind(payload.bits) == TA_NUMBER ? TA_NUMBER : lane;
     state->result_bits = payload.bits;
     state->effect = (ta_tinyscript_outcome){.has_result = carries,
         .number = state->result_type == TA_F32 ? ta_promote_f32((uint32_t)payload.bits) :
@@ -1162,7 +1301,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 if (intrinsic == TA_INTRINSIC_STRING_EQUAL || intrinsic == TA_INTRINSIC_STRING_CONCAT ||
                     intrinsic == TA_INTRINSIC_STRING_LENGTH) return ta_string_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_RESUME_KIND) return ta_push(invocation, invocation->resume_kind);
-                if (intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE) return ta_generator_complete(invocation);
+                if (intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 if (intrinsic >= TA_INTRINSIC_SET_NEW && intrinsic <= TA_INTRINSIC_SET_FROM_STRING)
                     return ta_set_instruction(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_BIGINT_FROM_NUMBER && intrinsic <= TA_INTRINSIC_BIGINT_TO_NUMBER)

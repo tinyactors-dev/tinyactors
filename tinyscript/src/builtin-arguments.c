@@ -11,7 +11,7 @@ bool ta_arguments_from_array(ta_tinyscript_executor *state)
     double list_handle = ta_pop(state);
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_object *object = ta_handle_slot(state, (uint32_t)ta_peek(state, 0)->number);
-    object->value.ordinary.arguments = true;
+    object->value.ordinary.brand = TA_BRAND_ARGUMENTS;
     ta_record *record = object->value.ordinary.record;
     const ta_array *list = ta_array_at(state, list_handle);
     if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

@@ -618,7 +618,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         expression->types[expression->depth++] = ta_is(token, "null") ? TA_NULL : TA_BOOLEAN;
         expression->wants_operand = false;
     } else if (ta_is(token, "yield")) {
-        if (!body->function->generator || (expression->count != 0 &&
+        if (!ta_generator_body(body) || (expression->count != 0 &&
             expression->operators[expression->count - 1].kind >= TA_UNARY &&
             expression->operators[expression->count - 1].kind != TA_ALTERNATE))
             return ta_error(reader, "yield must start a generator expression");
@@ -626,12 +626,15 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         if (ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}"))
             return ta_error(reader, "yield needs a number on the same line");
         --reader->position;
-        if (body->cleanup != NULL) {
+        /* A host generator's yield where a return or throw must run code resumes inside a block
+         * that carries the number out (ta_host_yield). */
+        bool guarded = !body->generator && (body->cleanup != NULL || body->catches != 0);
+        if (guarded) {
             ta_write_byte(&body->writer, TA_OP_BLOCK);
             ta_write_byte(&body->writer, TA_NUMBER);
             ++body->labels;
         }
-        expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION};
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION, .opcode = guarded};
     } else if (ta_is(token, "-") || ta_is(token, "~") || ta_is(token, "!") || ta_is(token, "+") || ta_is(token, "void") || ta_is(token, "(")) {
         expression->operators[expression->count++] = (ta_operator){
             .kind = ta_is(token, "(") ? TA_GROUP : ta_is(token, "void") ? TA_VOID_EXPRESSION :
@@ -713,10 +716,11 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 return true;
             }
             ++reader->position;
-            if (body->program->functions[function].arguments_main ||
-                body->program->functions[function].generator)
+            if (body->program->functions[function].arguments_main)
                 return ta_error(reader, "this entry point is called only by the embedder");
+            /* A generator's call runs its generic entry, whose frame the generator object keeps. */
             if (ta_pending_construct(expression) || !ta_is(ta_peek(reader), "(") || body->generic_source ||
+                body->program->functions[function].generator ||
                 ta_spread_arguments(&(ta_reader){reader->compilation, reader->source, reader->source_index, reader->position + 1})) {
                 if (!ta_address_definition(body->program, function)) body->writer.failed = true;
                 ta_integer(&body->writer, TA_FIRST_GUEST_SLOT + function);

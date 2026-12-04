@@ -359,6 +359,13 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
         state->frames[state->frame_count - 1].truth_result = truth_result;
         return true;
     }
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner == TA_GENERATOR) {
+        /* Resuming a generator switches frames: the run loop runs its body (d-native-reentry). */
+        ta_generator_call call = {.receiver = frame[0], .value = count ? frame[2] : ta_pack_value(TA_VOID, 0), .method = id,
+                                  .truth_result = truth_result};
+        state->hot.value_count = base;
+        return ta_generator_resume(state, &call);
+    }
     ta_native_arguments args = {frame + 2, count};
     ta_accessor_call access = {0};
     if (!construct && id == TA_NATIVE_STATIC_OBJECT_ASSIGN) {
