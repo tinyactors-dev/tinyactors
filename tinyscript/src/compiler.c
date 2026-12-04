@@ -3745,7 +3745,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length") &&
                 !(next_call && (ta_is(ta_peek(reader), "keys") || ta_is(ta_peek(reader), "values") || ta_is(ta_peek(reader), "entries")));
             if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_NUMBER || array_field || (builtin_field && !next_call) ||
-                ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty")) {
+                ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
+                ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
+                ((builtin_object || receiver == TA_ITER_RESULT || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
