@@ -316,7 +316,23 @@ static const ta_token *ta_annotation_shape(const ta_reader *reader, const ta_tok
     return type;
 }
 
-static int32_t ta_shape_slot(const ta_token *shape, ta_token field)
+/* A nested hint belongs to the field's declared or literal value. Each
+ * member access checks its receiver independently, including after a miss
+ * that obtained the nested object from the prototype. */
+static const ta_token *ta_nested_shape(const ta_reader *reader, const ta_token *field)
+{
+    const ta_token *at = field + 1;
+    if (at->offset < field->type_end && ta_is(*at, "?")) ++at;
+    if (at->offset >= field->type_end || !ta_is(*at, ":")) return NULL;
+    ++at;
+    if (at->offset >= field->type_end) return NULL;
+    if (field->type_fact == TA_LITERAL_MEMBER)
+        return at->type_fact == TA_LITERAL_LAYOUT && at->type_end == field->type_end ? at : NULL;
+    if (ta_type_atom_end(reader->source, at) != field->type_end) return NULL;
+    return ta_annotation_shape(reader, at);
+}
+
+static int32_t ta_shape_slot(const ta_token *shape, ta_token field, const ta_token **member)
 {
     int32_t slot = 0;
     if (shape->type_fact == TA_TS_ARGUMENTS) {
@@ -345,7 +361,10 @@ static int32_t ta_shape_slot(const ta_token *shape, ta_token field)
             if (at->kind != TA_WORD && at->kind != TA_LITERAL_STRING) return -1;
             if (ta_equal(key, ta_text("__proto__"))) return -1;
         }
-        if (at->type_fact != TA_TS_OTHER_MEMBER && ta_equal(key, field.text)) return slot;
+        if (at->type_fact != TA_TS_OTHER_MEMBER && ta_equal(key, field.text)) {
+            *member = at;
+            return slot;
+        }
         uint32_t end = at->type_end;
         ++slot;
         do { ++at; } while (at->offset < end);
@@ -4642,8 +4661,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
                 bool call = next_call;
+                const ta_token *member = NULL;
                 int32_t slot = expression.shape && expression.shape_field == reader->position - 1 ?
-                    ta_shape_slot(expression.shape, field) : -1;
+                    ta_shape_slot(expression.shape, field, &member) : -1;
                 if (!call && !assignment) {
                     if (slot >= 0 || (receiver != TA_RECORD && receiver != TA_DYNAMIC)) ta_box_value(body, receiver);
                     if (!ta_emit_string(reader, body, field)) return 0;
@@ -4651,6 +4671,10 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                         ta_integer(&body->writer, (uint32_t)slot);
                         ta_call_intrinsic(body, TA_INTRINSIC_SHAPE_READ);
                     } else ta_call_intrinsic(body, receiver == TA_RECORD ? TA_INTRINSIC_OBJECT_READ_FIELD : TA_INTRINSIC_VALUE_READ_FIELD);
+                    if (member && ta_is(ta_peek(reader), ".")) {
+                        expression.shape = ta_nested_shape(reader, member);
+                        expression.shape_field = reader->position + 1;
+                    }
                     expression.types[expression.depth - 1] = TA_DYNAMIC;
                     continue;
                 }
