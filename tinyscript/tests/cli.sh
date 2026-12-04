@@ -187,6 +187,7 @@ test "$("$binary" run tests/collection-dispatch.js)" = 0
 test "$("$binary" run tests/string-filling.js)" = 0
 test "$("$binary" run tests/string-patterns.js)" = 0
 test "$("$binary" run tests/string-case.js)" = 0
+test "$("$binary" run tests/string-normalize.js)" = 0
 test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0

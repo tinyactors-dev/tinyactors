@@ -853,6 +853,223 @@ static bool ta_string_case(ta_tinyscript_executor *state, ta_binary64 receiver, 
     return ta_end_text(state, &builder) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 
+/* Normalization (Unicode Standard Annex #15; ECMA-262, 22.1.3.15) and the code point comparison of
+ * canonically equivalent forms localeCompare makes without Intl (22.1.3.12). */
+
+typedef enum {
+    TA_HANGUL_S = 0xAC00, TA_HANGUL_L = 0x1100, TA_HANGUL_V = 0x1161, TA_HANGUL_T = 0x11A7,
+    TA_HANGUL_L_COUNT = 19, TA_HANGUL_V_COUNT = 21, TA_HANGUL_T_COUNT = 28,
+    TA_HANGUL_N_COUNT = TA_HANGUL_V_COUNT * TA_HANGUL_T_COUNT, TA_HANGUL_S_COUNT = TA_HANGUL_L_COUNT * TA_HANGUL_N_COUNT
+} ta_hangul;
+
+static const uint32_t ta_no_composite = UINT32_MAX;
+
+static uint32_t ta_combining_class(uint32_t point)
+{
+    if (point < 0x300) return 0;
+    size_t low = 0, high = sizeof ta_ucd_combining_classes / sizeof *ta_ucd_combining_classes;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if ((ta_ucd_combining_classes[middle] >> 8) <= point) low = middle + 1;
+        else high = middle;
+    }
+    return low ? ta_ucd_combining_classes[low - 1] & 0xFF : 0;
+}
+
+typedef struct { const uint32_t *runs; const uint16_t *pool; size_t count; } ta_decomposition_table;
+
+/* The UTF-16 units of point's full decomposition in table, or none. */
+static ta_bytes ta_decomposition_units(const ta_decomposition_table *table, uint32_t point)
+{
+    size_t low = 0, high = table->count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if ((table->runs[2 * middle] & 0x1FFFFF) <= point) low = middle + 1;
+        else high = middle;
+    }
+    if (!low) return (ta_bytes){NULL, 0};
+    uint32_t head = table->runs[2 * (low - 1)], place = table->runs[2 * (low - 1) + 1];
+    uint32_t start = head & 0x1FFFFF, units = (head >> 21) + 1;
+    if (point - start >= (place & 0xFFFF)) return (ta_bytes){NULL, 0};
+    const uint16_t *first = table->pool + (place >> 16) + (point - start) * units;
+    return (ta_bytes){(const uint8_t *)first, units * 2};
+}
+
+typedef struct { uint32_t *points; size_t count; bool compatibility; } ta_point_list;
+
+static void ta_append_point(ta_point_list *list, uint32_t point)
+{
+    if (list->points) list->points[list->count] = point;
+    ++list->count;
+}
+
+/* Appends point's full decomposition: Hangul syllables by arithmetic (Unicode 3.12), the rest from
+ * the tables, compatibility mappings first when the form asks for them. */
+static void ta_decompose_point(ta_point_list *list, uint32_t point)
+{
+    if (point >= TA_HANGUL_S && point < TA_HANGUL_S + TA_HANGUL_S_COUNT) {
+        uint32_t index = point - TA_HANGUL_S;
+        ta_append_point(list, TA_HANGUL_L + index / TA_HANGUL_N_COUNT);
+        ta_append_point(list, TA_HANGUL_V + index % TA_HANGUL_N_COUNT / TA_HANGUL_T_COUNT);
+        if (index % TA_HANGUL_T_COUNT) ta_append_point(list, TA_HANGUL_T + index % TA_HANGUL_T_COUNT);
+        return;
+    }
+    static const ta_decomposition_table canonical = {ta_ucd_canonical_runs, ta_ucd_canonical_pool,
+        sizeof ta_ucd_canonical_runs / sizeof *ta_ucd_canonical_runs / 2};
+    static const ta_decomposition_table compatible = {ta_ucd_compatibility_runs, ta_ucd_compatibility_pool,
+        sizeof ta_ucd_compatibility_runs / sizeof *ta_ucd_compatibility_runs / 2};
+    ta_bytes units = {NULL, 0};
+    if (point >= 0xA0) {
+        if (list->compatibility) units = ta_decomposition_units(&compatible, point);
+        if (!units.length) units = ta_decomposition_units(&canonical, point);
+    }
+    if (!units.length) {
+        ta_append_point(list, point);
+        return;
+    }
+    size_t width;
+    for (size_t index = 0; index < units.length / 2; index += width) ta_append_point(list, ta_point_at(units, index, &width));
+}
+
+/* Canonical ordering (Unicode 3.11, D109): each run of non-starters sorted by class, stably. */
+static void ta_order_marks(ta_point_list *list)
+{
+    for (size_t index = 1; index < list->count; ++index) {
+        uint32_t point = list->points[index], class = ta_combining_class(point);
+        size_t place = index;
+        for (; class && place > 0 && ta_combining_class(list->points[place - 1]) > class; --place)
+            list->points[place] = list->points[place - 1];
+        list->points[place] = point;
+    }
+}
+
+static uint32_t ta_composite(uint32_t first, uint32_t second)
+{
+    if (first >= TA_HANGUL_L && first < TA_HANGUL_L + TA_HANGUL_L_COUNT && second >= TA_HANGUL_V &&
+        second < TA_HANGUL_V + TA_HANGUL_V_COUNT)
+        return TA_HANGUL_S + ((first - TA_HANGUL_L) * TA_HANGUL_V_COUNT + second - TA_HANGUL_V) * TA_HANGUL_T_COUNT;
+    if (first >= TA_HANGUL_S && first < TA_HANGUL_S + TA_HANGUL_S_COUNT && (first - TA_HANGUL_S) % TA_HANGUL_T_COUNT == 0 &&
+        second > TA_HANGUL_T && second < TA_HANGUL_T + TA_HANGUL_T_COUNT)
+        return first + second - TA_HANGUL_T;
+    if (first >= 1u << 17) return ta_no_composite;
+    size_t low = 0, high = sizeof ta_ucd_composition_seconds / sizeof *ta_ucd_composition_seconds;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (ta_ucd_composition_seconds[middle] < second) low = middle + 1;
+        else high = middle;
+    }
+    if (low == sizeof ta_ucd_composition_seconds / sizeof *ta_ucd_composition_seconds || ta_ucd_composition_seconds[low] != second)
+        return ta_no_composite;
+    uint32_t key = (uint32_t)low << 17 | first;
+    low = 0, high = sizeof ta_ucd_composition_keys / sizeof *ta_ucd_composition_keys;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (ta_ucd_composition_keys[middle] < key) low = middle + 1;
+        else high = middle;
+    }
+    if (low == sizeof ta_ucd_composition_keys / sizeof *ta_ucd_composition_keys || ta_ucd_composition_keys[low] != key)
+        return ta_no_composite;
+    return (uint32_t)((int32_t)first + ta_ucd_composition_deltas[low]);
+}
+
+/* Canonical composition (Unicode 3.11, D117), in place: a character combines with the last starter
+ * when nothing between them blocks it. */
+static void ta_compose_points(ta_point_list *list)
+{
+    if (list->count < 2) return;
+    size_t starter = 0, written = 1;
+    uint32_t last = ta_combining_class(list->points[0]) ? 256 : 0;
+    for (size_t index = 1; index < list->count; ++index) {
+        uint32_t point = list->points[index], class = ta_combining_class(point);
+        uint32_t composite = last < class || last == 0 ? ta_composite(list->points[starter], point) : ta_no_composite;
+        if (composite != ta_no_composite && (last < class || last == 0)) {
+            list->points[starter] = composite;
+            continue;
+        }
+        if (class == 0) starter = written;
+        last = class;
+        list->points[written++] = point;
+    }
+    list->count = written;
+}
+
+typedef enum { TA_FORM_NFC, TA_FORM_NFD, TA_FORM_NFKC, TA_FORM_NFKD } ta_normal_form;
+
+/* Pushes nothing: fills list with text's code points in form, from scratch at the heap's end. */
+static bool ta_normal_points(ta_tinyscript_executor *state, ta_bytes text, ta_normal_form form, ta_point_list *list)
+{
+    *list = (ta_point_list){NULL, 0, form == TA_FORM_NFKC || form == TA_FORM_NFKD};
+    size_t width;
+    for (int pass = 0; pass < 2; ++pass) {
+        for (size_t index = 0; index < text.length / 2; index += width) ta_decompose_point(list, ta_point_at(text, index, &width));
+        if (pass) break;
+        if (list->count > SIZE_MAX / sizeof *list->points) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        list->points = list->count ? ta_allocate(ta_heap_arena(state), list->count * sizeof *list->points, _Alignof(uint32_t)) : NULL;
+        if (list->count && !list->points) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!list->count) return true;
+        list->count = 0;
+    }
+    ta_order_marks(list);
+    if (form == TA_FORM_NFC || form == TA_FORM_NFKC) ta_compose_points(list);
+    return true;
+}
+
+static const uint8_t ta_form_names[][8] = {
+    {'N', 0, 'F', 0, 'C', 0}, {'N', 0, 'F', 0, 'D', 0}, {'N', 0, 'F', 0, 'K', 0, 'C', 0}, {'N', 0, 'F', 0, 'K', 0, 'D', 0}};
+
+static bool ta_string_normalize(ta_tinyscript_executor *state, const ta_text_arguments *call)
+{
+    if (!ta_text_argument(state, call->receiver)) return false;
+    ta_normal_form form = TA_FORM_NFC;
+    if (ta_tag_kind(call->first.bits) != TA_VOID) {
+        if (!ta_text_argument(state, call->first)) return false;
+        ta_string_view name;
+        if (!ta_text_view(state, ta_pop(state), &name)) return false;
+        for (form = TA_FORM_NFC; form <= TA_FORM_NFKD; ++form) {
+            size_t length = form < TA_FORM_NFKC ? 6 : 8;
+            if (name.units.length == length && ta_text_matches(name.units, 0, (ta_bytes){ta_form_names[form], length})) break;
+        }
+        if (form > TA_FORM_NFKD)
+            return ta_language_error(state, TA_ERROR_RANGEERROR, "The normalization form should be one of NFC, NFD, NFKC, NFKD");
+    }
+    double text = ta_pop(state);
+    ta_string_view view;
+    if (!ta_text_view(state, text, &view)) return false;
+    size_t index = 0;
+    while (index < view.units.length / 2 && ta_text_unit(view.units, index) < 0xA0) ++index;
+    if (index == view.units.length / 2) return ta_push_slot(state, ta_pack_value(TA_STRING, text));
+    ta_point_list list;
+    if (!ta_normal_points(state, view.units, form, &list)) return false;
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do
+        for (size_t point = 0; point < list.count && !builder.writer.failed; ++point) ta_text_point(&builder.writer, list.points[point]);
+    while (ta_text_again(state, &builder));
+    return ta_end_text(state, &builder) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+static bool ta_string_locale_compare(ta_tinyscript_executor *state, const ta_text_arguments *call)
+{
+    if (!ta_text_argument(state, call->receiver) || !ta_text_argument(state, call->first)) return false;
+    double that = ta_pop(state), text = ta_pop(state);
+    ta_string_view views[2];
+    ta_point_list lists[2];
+    if (!ta_text_view(state, text, &views[0]) || !ta_text_view(state, that, &views[1])) return false;
+    if (!ta_normal_points(state, views[0].units, TA_FORM_NFD, &lists[0]) ||
+        !ta_normal_points(state, views[1].units, TA_FORM_NFD, &lists[1])) return false;
+    double order = 0;
+    for (size_t index = 0; order == 0; ++index) {
+        bool ended = index == lists[0].count, other = index == lists[1].count;
+        if (ended || other) {
+            order = ended == other ? 0 : ended ? -1 : 1;
+            break;
+        }
+        uint32_t left = lists[0].points[index], right = lists[1].points[index];
+        if (left != right) order = left < right ? -1 : 1;
+    }
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, order));
+}
+
 static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call)
 {
     switch (id) {
@@ -866,6 +1083,8 @@ static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, 
             return ta_string_case(state, call->receiver, false);
         case TA_NATIVE_PROTO_STRING_TOUPPERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALEUPPERCASE:
             return ta_string_case(state, call->receiver, true);
+        case TA_NATIVE_PROTO_STRING_LOCALECOMPARE: return ta_string_locale_compare(state, call);
+        case TA_NATIVE_PROTO_STRING_NORMALIZE: return ta_string_normalize(state, call);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

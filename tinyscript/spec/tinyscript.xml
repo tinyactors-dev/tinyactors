@@ -519,6 +519,8 @@
     <member path="String.toUpperCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">Maps each code point by Unicode's full uppercase mapping: UnicodeData's simple mapping and SpecialCasing's unconditional entries (ß becomes SS); unpaired surrogates are kept.</member>
     <member path="String.toLocaleLowerCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">toLowerCase in the root locale: with no Intl, its arguments are ignored.</member>
     <member path="String.toLocaleUpperCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">toUpperCase in the root locale: with no Intl, its arguments are ignored.</member>
+    <member path="String.localeCompare" prototype-length="1" status="implemented" evidence="tests/string-normalize.js">With no Intl, compares the code points of both strings' canonical decompositions (NFD), so canonically equivalent strings compare equal; its locales and options are ignored.</member>
+    <member path="String.normalize" prototype-length="0" status="implemented" evidence="tests/string-normalize.js">NFC, NFD, NFKC and NFKD from Unicode 17.0's decompositions, combining classes and composition exclusions, Hangul by arithmetic; another form is a RangeError.</member>
     <member path="String.raw" static-length="1" status="implemented" evidence="tests/string-patterns.js">Interleaves ToString of raw[i] with the substitutions, up to ToLength(raw.length) raw strings; data properties only.</member>
     <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
     <member path="String.charCodeAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce the UTF-16 unit or NaN.</member>
@@ -723,8 +725,8 @@
     <method name="trunc" implementation="unary" opcode="f64.trunc"/>
   </math-members>
   <modules>
-    <module path="spec/import-unicode.xq" layer="tool" uses="sxml">Extract Unicode 17.0 identifier, Space_Separator, Cased and Case_Ignorable boundaries, simple case mappings and SpecialCasing's unconditional entries from pinned Unicode Character Database files.</module>
-    <module path="grammar/unicode.xml" layer="tool" needs="spec/import-unicode.xq">Versioned Unicode properties and case mappings, sorted by code point.</module>
+    <module path="spec/import-unicode.xq" layer="tool" uses="sxml">Extract Unicode 17.0 identifier, Space_Separator, Cased and Case_Ignorable boundaries, simple case mappings, SpecialCasing's unconditional entries, canonical combining classes, full decompositions and primary composites from pinned Unicode Character Database files.</module>
+    <module path="grammar/unicode.xml" layer="tool" needs="spec/import-unicode.xq">Versioned Unicode properties, case mappings and normalization data, sorted by code point.</module>
     <module path="spec/unicode.xsl" layer="tool" needs="grammar/unicode.xml" uses="sxml">Generate identifier boundaries and the shared ECMAScript space-separator predicate.</module>
     <module path="build/unicode.inc" layer="generated" needs="spec/unicode.xsl grammar/unicode.xml">Unicode lexical predicates for runtime and compiler.</module>
     <module path="grammar/javascript.scm" layer="tool">JavaScript lexical and syntactic grammar derived from tinyparse std.javascript, with identifier-delimited keyword terminals over a UTF-8-position-preserving Unicode lexical view.</module>
@@ -1095,6 +1097,8 @@
     <entry id="200" name="PROTO_STRING_TOUPPERCASE"/>
     <entry id="201" name="PROTO_STRING_TOLOCALELOWERCASE"/>
     <entry id="202" name="PROTO_STRING_TOLOCALEUPPERCASE"/>
+    <entry id="203" name="PROTO_STRING_LOCALECOMPARE"/>
+    <entry id="204" name="PROTO_STRING_NORMALIZE"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
