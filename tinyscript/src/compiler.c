@@ -76,11 +76,12 @@ typedef struct {
     uint32_t binding_count;
     bool saw_return;
     bool widen_result;
+    ta_bytes initializing;
     ta_program *program;
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -756,6 +757,12 @@ static void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->scratch->used = mark->arena_used;
 }
 
+static void ta_emit_type_name(ta_writer *writer, unsigned name)
+{
+    ta_write_byte(writer, TA_OP_I32_CONST);
+    ta_write_signed(writer, TA_NAME_REFERENCE + (int32_t)name);
+}
+
 static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
@@ -811,6 +818,18 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
     uint32_t operands = operator.kind == TA_BINARY ? 2 : 1;
     uint8_t input = TA_NUMBER;
     if (expression->depth < operands) return ta_error(reader, "missing operand");
+    if (operator.kind == TA_TYPEOF) {
+        uint8_t *top = &expression->types[expression->depth - 1];
+        if (*top == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TYPEOF);
+        else {
+            unsigned name = ta_type_name(*top);
+            if (name == TA_NAME_COUNT) return ta_error(reader, "unsupported typeof operand");
+            if (*top != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+            ta_emit_type_name(&body->writer, name);
+        }
+        *top = TA_STRING;
+        return true;
+    }
     if (operator.kind == TA_VOID_EXPRESSION || operator.kind == TA_NUMERIC_PLUS) {
         uint8_t *top = &expression->types[expression->depth - 1];
         if (operator.kind == TA_VOID_EXPRESSION) {
@@ -1164,9 +1183,58 @@ static bool ta_emit_string(ta_reader *reader, ta_body *body, ta_bytes literal)
     return true;
 }
 
+/* typeof has a special rule for a bare, unresolvable reference. An
+ * operand with a call or property access still evaluates normally. */
+static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    ta_reader look = *reader;
+    uint32_t groups = 0;
+    while (ta_take(&look, "(")) ++groups;
+    ta_token name = ta_peek(&look);
+    if (name.kind != TA_WORD || ta_is(name, "true") || ta_is(name, "false") || ta_is(name, "null") ||
+        ta_is(name, "undefined") || ta_is(name, "NaN") || ta_is(name, "Infinity") || ta_is(name, "typeof") ||
+        ta_is(name, "new") || ta_is(name, "void") || ta_local(body, name.text) != NULL) return false;
+    ++look.position;
+    while (groups != 0) {
+        if (!ta_take(&look, ")")) return false;
+        --groups;
+    }
+    ta_token next = ta_peek(&look);
+    if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.")) return false;
+    unsigned atom = TA_NAME_UNDEFINED;
+    if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
+        ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
+        ta_is(name, "BigInt") || ta_is(name, "Date")) atom = TA_NAME_FUNCTION;
+    else if (ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
+    /* A later lexical declaration in this block or an enclosing block is
+     * already bound but uninitialized. Only trap if the path is executed. */
+    unsigned inner = 0;
+    if (ta_equal(name.text, body->initializing)) ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+    for (uint32_t at = look.position; at + 1 < body->function->end; ++at) {
+        ta_token token = look.source->tokens[at];
+        if (ta_is(token, "{")) ++inner;
+        else if (ta_is(token, "}")) { if (inner != 0) --inner; }
+        else if (inner == 0 && (ta_is(token, "let") || ta_is(token, "const")) &&
+                 !ta_is(look.source->tokens[at - 1], "(") && ta_equal(name.text, look.source->tokens[at + 1].text)) {
+            ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+            break;
+        }
+    }
+    reader->position = look.position;
+    ta_emit_type_name(&body->writer, atom);
+    expr->types[expr->depth++] = TA_STRING;
+    expr->wants_operand = false;
+    return true;
+}
+
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
+    if (ta_take(reader, "typeof")) {
+        if (ta_typeof_reference(reader, body, expression)) return true;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_TYPEOF, .precedence = 7};
+        return true;
+    }
     if (ta_take(reader, "new")) {
         ta_token name = ta_peek(reader);
         bool map = ta_is(name, "Map");
@@ -1842,7 +1910,9 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
         return ta_error(reader, "shadowing is outside the initial profile");
     uint8_t expected = ta_annotation(reader, 0, NULL);
     if (!ta_expect(reader, "=")) return false;
+    body->initializing = name;
     uint8_t type = ta_compile_expression(reader, body);
+    body->initializing = (ta_bytes){0};
     if (type == 0) return false;
     if (expected == TA_DYNAMIC) { ta_box_value(body, type); type = TA_DYNAMIC; }
     if (type != TA_DYNAMIC && type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL && type != TA_STRING && !ta_collection_type(type))

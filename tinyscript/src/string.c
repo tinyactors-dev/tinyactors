@@ -1,5 +1,18 @@
 #include "internal.h"
 
+#include "instructions.inc"
+
+unsigned ta_type_name(uint8_t kind)
+{
+    return ta_type_atoms[kind] ? ta_type_atoms[kind] - 1u : TA_NAME_COUNT;
+}
+
+ta_bytes ta_type_name_units(unsigned index)
+{
+    if (index >= TA_NAME_COUNT) return (ta_bytes){0};
+    return (ta_bytes){ta_name_atoms[index].units, ta_name_atoms[index].length};
+}
+
 /* Source text is UTF-8. JavaScript strings are sequences of UTF-16 code
  * units and may contain an unpaired surrogate, including in strict mode. */
 static bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point)

@@ -113,23 +113,24 @@ distinguishes partial implementation, planned work, and deliberate exclusions.
 `build/reference.md`.
 
 The executable profile includes scalar numbers and booleans, local bindings,
-numeric expressions, conditional expressions, statically typed nullish coalescing,
+numeric expressions, conditional expressions, nullish coalescing,
 direct function calls, named imports, if/else, while,
 do/while, classic for loops, single-statement bodies, break and continue, and host output. Conditions use JavaScript
-truth conversion for Number, boolean, BigInt, string, null and undefined.
+truth conversion for the supported primitives, Maps, and Sets.
 String literals retain their UTF-16 code units in the image. Internal functions
 can accept and return strings, concatenate them, compare them, and read their length.
 The charAt and charCodeAt methods index UTF-16 code units. A concatenation can
 extend existing storage while earlier string values keep their original length and contents. Passing a
 literal through a branch or function needs no heap allocation. Console output
-converts lone surrogates to the UTF-8 replacement character. Conditional branches
-and logical operands currently need matching representations. Only the selected
-branch runs and logical expressions preserve the selected operand. The compiler deliberately restricts argument and return
-representations, assignment, lexical shadowing, and decimal literals. The
+converts lone surrogates to the UTF-8 replacement character. Conditional branches and logical expressions evaluate only the selected path.
+A mixed result carries its JavaScript type. For example, `typeof map.get(key)`
+can distinguish a missing entry from a stored string. Untyped parameters default
+to Number in the current compiler. A TypeScript annotation can request a dynamic
+parameter. Assignment targets and lexical shadowing are still restricted. The
 effect API, WASM loader and interpreter are implemented in freestanding C.
 `-g` emits a standard function name section. Source maps and DWARF are
-planned. Generator objects and iteration protocols, general objects and
-collection iteration, general regex APIs, and an SCXML datamodel adapter are planned.
+planned. Open work includes generator objects, iteration protocols, general
+objects, the full RegExp API, and an SCXML datamodel adapter.
 The standard runtime scope includes BigInt and the ECMAScript built-in
 classes. The current executable profile implements only the entries marked
 implemented or partially implemented in the specification.

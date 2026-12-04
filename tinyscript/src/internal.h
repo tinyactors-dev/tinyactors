@@ -31,6 +31,17 @@ enum {
     TA_INPUT_ADDRESS = TA_PAGE_BYTES,
 };
 
+/* Small strings and single code points use references just above INT32_MIN.
+ * The following range names immutable UTF-16 strings shared by all images. */
+enum {
+    TA_NAME_REFERENCE = INT32_MIN + 0x110001,
+    TA_NAME_UNDEFINED = 0, TA_NAME_OBJECT, TA_NAME_BOOLEAN, TA_NAME_NUMBER,
+    TA_NAME_BIGINT, TA_NAME_STRING, TA_NAME_FUNCTION, TA_NAME_COUNT
+};
+
+unsigned ta_type_name(uint8_t kind);
+ta_bytes ta_type_name_units(unsigned index);
+
 static inline bool ta_collection_type(uint8_t kind)
 {
     return kind == TA_SET || kind == TA_MAP;

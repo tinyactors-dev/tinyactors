@@ -27,6 +27,16 @@
     <xsl:text>};&#10;enum ta_math_kind { TA_MATH_UNARY, TA_MATH_FOLD, TA_MATH_HOST };&#10;static const struct { const char *name; uint8_t kind; uint8_t opcode; } ta_math_methods[] = {&#10;</xsl:text>
     <xsl:for-each select="math-members/method[@implementation != 'planned']"><xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_MATH_' || upper-case(@implementation) || ', ' || (if (@opcode) then 'TA_OP_' || upper-case(translate(@opcode, '.', '_')) else '0') || ' },&#10;'"/></xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const struct { uint8_t length; uint8_t units[18]; } ta_name_atoms[TA_NAME_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="type-names/atom">
+      <xsl:value-of select="'    [TA_NAME_' || upper-case(@name) || '] = {' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}},&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;static const uint8_t ta_type_atoms[256] = {&#10;</xsl:text>
+    <xsl:for-each select="type-names/atom[@kinds]">
+      <xsl:variable name="atom" select="upper-case(@name)"/>
+      <xsl:for-each select="tokenize(@kinds, ' ')"><xsl:value-of select="'    [TA_' || upper-case(.) || '] = TA_NAME_' || $atom || ' + 1,&#10;'"/></xsl:for-each>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const uint8_t ta_export_carriers[256] = {&#10;</xsl:text>
     <xsl:for-each select="export-abi/type">
       <xsl:value-of select="'    [' || @tag || '] = ' || wasm:type(string(@wasm)) || ',&#10;'"/>
