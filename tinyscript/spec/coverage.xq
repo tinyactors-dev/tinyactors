@@ -26,7 +26,7 @@ else <coverage area="{$area}" source="{$catalog/@package}" version="{$catalog/@v
   let $state := if ($claim) then $claim/@status
                 else if ($feature) then $feature/@status
                 else if ($lowering/self::constant) then 'implemented'
-                else if ($lowering/@implementation = 'predicate') then 'implemented'
+                else if ($lowering/@implementation = ('predicate', 'global-alias')) then 'implemented'
                 else if ($lowering/@implementation = 'planned' or $lowering/self::prototype) then 'planned'
                 else if ($lowering) then 'partial'
                 else if ($family/@status = ('planned', 'excluded')) then $family/@status
@@ -39,7 +39,7 @@ else <coverage area="{$area}" source="{$catalog/@package}" version="{$catalog/@v
     if ($claim) then ($claim/@evidence, string($claim))
     else if ($feature) then ($feature/@evidence, string($feature))
     else if ($lowering and $state != 'planned') then
-      attribute evidence { if ($owner='Math') then 'tests/math.js' else 'tests/numbers.js' }
+      attribute evidence { if ($owner='Math') then 'tests/math.js' else if ($lowering/@implementation='global-alias') then 'tests/numeric-globals.js' else 'tests/numbers.js' }
     else ()
   }</item>
 }</coverage>

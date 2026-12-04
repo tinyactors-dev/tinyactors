@@ -3583,6 +3583,38 @@ static bool ta_same_value(ta_tinyscript_invocation *state, ta_binary64 left, ta_
     return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
 }
 
+static bool ta_text_number(ta_tinyscript_invocation *, ta_binary64, double *);
+static uint32_t ta_number_word(double);
+
+static bool ta_numeric_argument(ta_tinyscript_invocation *state, ta_binary64 value, double *out)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_SYMBOL || kind == TA_BIGINT)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert value to a Number");
+    return ta_text_number(state, value, out);
+}
+
+static bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 arg, ta_binary64 second)
+{
+    double number;
+    if (id == TA_NATIVE_GLOBAL_ISNAN || id == TA_NATIVE_GLOBAL_ISFINITE) {
+        if (!ta_numeric_argument(state, arg, &number)) return false;
+        bool result = id == TA_NATIVE_GLOBAL_ISNAN ? number != number :
+            number > -ta_binary64_infinity() && number < ta_binary64_infinity();
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, result));
+    }
+    if (ta_tag_kind(arg.bits) == TA_SYMBOL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+    if (!ta_value_string(state, arg)) return false;
+    ta_string_view text;
+    if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (id == TA_NATIVE_GLOBAL_PARSEINT) {
+        if (!ta_numeric_argument(state, second, &number)) return false;
+        number = ta_parse_integer(text.units, ta_number_word(number));
+    } else if (!ta_parse_number(text.units, TA_NUMBER_DECIMAL_PREFIX, &number)) number = ta_binary64_nan();
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, number));
+}
+
 static bool ta_invoke_text_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
 
 static bool ta_invoke_collection_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
@@ -3637,6 +3669,9 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     }
     if (id == TA_NATIVE_PROPERTYISENUMERABLE) return ta_property_enumerable(state, receiver, arg);
     if (id == TA_NATIVE_STATIC_OBJECT_IS) return ta_same_value(state, arg, second);
+    if (id == TA_NATIVE_GLOBAL_ISFINITE || id == TA_NATIVE_GLOBAL_ISNAN ||
+        id == TA_NATIVE_GLOBAL_PARSEFLOAT || id == TA_NATIVE_GLOBAL_PARSEINT)
+        return ta_numeric_global(state, id, arg, second);
     if (ta_native_methods[id].owner == TA_STRING) return ta_invoke_text_method(state, id, receiver, arg, second);
     if (ta_native_methods[id].intrinsic) return ta_invoke_collection_method(state, id, receiver, arg, second);
     if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
