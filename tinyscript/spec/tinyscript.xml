@@ -156,7 +156,7 @@
     <feature name="InternalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Intl" area="built-in" status="planned">Implement ECMA-402 with pinned locale data and an explicit locale and time zone policy.</feature>
     <feature name="Iterator" area="built-in" status="partial">Arrays, Sets and Maps create live built-in iterators. Explicit next calls produce fresh result records with readable done and value properties. Iterator helpers, user-defined iteration, prototype dispatch and closing remain in scope.</feature>
-    <feature name="JSON" area="built-in" status="partial">JSON.parse decodes UTF-16 text directly into guest records, arrays and primitive values. Revivers and serialization remain in scope.</feature>
+    <feature name="JSON" area="built-in" status="partial">JSON.parse decodes UTF-16 text directly into guest records, arrays and primitive values. JSON.stringify serializes data properties with well-formed UTF-16 escaping, property selection, and indentation. Callable hooks remain planned.</feature>
     <feature name="Map" area="built-in" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. Keys, values, and entries observe updates, deletions, reinsertions and clears. The constructor consumes built-in iterables. Custom iterator hooks, callbacks and subclass dispatch remain in scope.</feature>
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
@@ -362,6 +362,8 @@
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
     <member path="BigInt.asIntN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits and interpret them as a signed two’s-complement integer. Errors currently trap.</member>
     <member path="BigInt.asUintN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits as an unsigned integer. A negative input can require storage proportional to the requested width.</member>
+    <member path="JSON.stringify" status="partial" evidence="tests/json.ts">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Guest toJSON methods and callable replacers remain planned.</member>
+    <member path="JSON.stringify.well_formed_stringify" status="implemented" evidence="tests/json.ts">Escape unpaired surrogates and preserve paired UTF-16 code units.</member>
     <member path="JSON.parse" status="partial" evidence="tests/json.ts">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Callable revivers remain planned.</member>
     <member path="RegExp.test" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns.</member>
     <member path="Object.toString" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
@@ -855,6 +857,7 @@
     <intrinsic id="138" name="bigint_as_uint_n" type="values-to-test" extension="bigint"/>
     <intrinsic id="139" name="value_loose_equal" type="values-to-test" extension="value"/>
     <intrinsic id="140" name="json_parse" type="value-pair" extension="object"/>
+    <intrinsic id="141" name="json_stringify" type="three-values" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

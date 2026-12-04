@@ -316,7 +316,7 @@ make -C tinyscript callgrind
 The default comparison uses vendored QuickJS-ng. A separate
 `callgrind-upstream` target accepts the path to Bellard’s QuickJS release.
 Both peers are benchmark-only dependencies. Each comparison checks equal
-results on six workloads including a reconnect policy, a generator and
+results on fifteen workloads including a reconnect policy, a generator and
 string construction. The Callgrind targets count instructions inside
 prepared invocations. Set `VALGRIND` to select the profiler executable.
 
@@ -332,5 +332,4 @@ with `unknown`, `any`, or a union of supported primitive types, can carry its
 actual type through calls and suspension. For example, `return ready ? 200 :
 "pending"` returns a Number on one path and a string on the other. The C
 embedder uses `ta_tinyscript_invoke_values` and `ta_tinyscript_read_result` to
-pass and receive the concrete kinds. Arrays, Maps, and Sets retain their identity inside an
-invocation. The current public API exchanges primitives.
+pass and receive the concrete kinds. An embedder can open a realm and save results in slots. Passing a slot to another export preserves guest object identity across calls and collections.

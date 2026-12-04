@@ -23,4 +23,9 @@ ta_json_token ta_json_next(ta_json_reader *reader);
 /* Decode an already validated text token into exactly decoded_bytes. */
 void ta_json_unescape(const ta_json_token *token, uint8_t *output);
 
+typedef struct { ta_arena *arena; ta_buffer text; } ta_json_output;
+bool ta_json_units(ta_json_output *out, ta_bytes text);
+bool ta_json_ascii(ta_json_output *out, ta_bytes text);
+bool ta_json_quote(ta_json_output *out, ta_bytes text);
+
 #endif
