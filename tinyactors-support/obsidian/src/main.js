@@ -14,8 +14,8 @@
 //   updater.scxml      the plugin keeping itself up to date, and going back
 //
 // This file is the Obsidian wiring: commands, settings, notices, the news
-// panel (what ./panel.js makes of a note's post), the share preview, and
-// the few things only the app can do (read files, resolve links, make
+// panel (what ./panel.js makes of a note's post, with its share preview),
+// and the few things only the app can do (read files, resolve links, make
 // requests, keep secrets, open the browser).
 
 const obsidian = require("obsidian");
@@ -47,6 +47,9 @@ const DEFAULTS = {
   updates: { auto: true, skip: null }
 };
 
+// Views earlier versions registered, which a saved workspace may still hold.
+const RETIRED_VIEWS = ["tinyactors-news-share-preview"];
+
 // The charts and the module a release needs beside main.js.
 const RUNS_ON = ["tinyactors.wasm", "publication.scxml", "login.scxml", "updater.scxml", "release.json"];
 
@@ -70,6 +73,7 @@ class NewsPlugin extends obsidian.Plugin {
     });
 
     this.app.workspace.onLayoutReady(async () => {
+      this.forgetOldViews();
       try {
         if (await this.completeFromServer()) return; // reloading into the release it fetched
       } catch (error) {
@@ -98,7 +102,6 @@ class NewsPlugin extends obsidian.Plugin {
       ["import-posts", "Import posts from the site", { callback: () => this.importPosts() }],
       ["insert-image", "Insert image", { editorCallback: (editor, view) => this.insertImage(editor, view.file) }],
       ["set-share-image", "Set share image", { checkCallback: (checking) => this.withNote(checking, (file) => this.setShareImage(file)) }],
-      ["show-share-preview", "Show share preview", { callback: () => this.showSharePreview() }],
       ["sign-in", "Sign in", { callback: () => this.signIn() }],
       ["sign-out", "Sign out", { callback: () => this.logins().then((login) => login.signOut()) }],
       ["check-for-updates", "Check for a new version of this plugin", { callback: () => (this.updater ? this.updater.check() : new obsidian.Notice("The updater is not running.")) }],
@@ -106,7 +109,6 @@ class NewsPlugin extends obsidian.Plugin {
     ];
     for (const [id, name, how] of commands) this.addCommand({ id, name, ...how });
 
-    this.registerView(SHARE_PREVIEW, (leaf) => new SharePreviewView(leaf, this));
     this.registerView(NEWS_PANEL, (leaf) => new NewsPanelView(leaf, this));
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
@@ -114,6 +116,18 @@ class NewsPlugin extends obsidian.Plugin {
         menu.addItem((item) => item.setTitle("Publish to tinyactors news").setIcon("newspaper").onClick(() => this.publishNote(file)));
       })
     );
+  }
+
+  // A workspace saved with a view this plugin no longer has (the share
+  // preview pane, now the news panel's) restores it as a leaf nobody
+  // draws: closed here.
+  forgetOldViews() {
+    const leaves = [];
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      const type = (leaf.getViewState && leaf.getViewState().type) || (leaf.view && leaf.view.getViewType && leaf.view.getViewType());
+      if (RETIRED_VIEWS.includes(type)) leaves.push(leaf);
+    });
+    for (const leaf of leaves) leaf.detach();
   }
 
   onunload() {
@@ -558,40 +572,6 @@ class NewsPlugin extends obsidian.Plugin {
     new obsidian.Notice(`Share image set to ${file.name}.`);
   }
 
-  // -- the share preview -------------------------------------------------------------
-
-  // -- the news panel ----------------------------------------------------------------
-
-  // The panel in the right sidebar, opened if it is not; `file` is the note
-  // it shows until another is opened.
-  async showPanel(file) {
-    let leaf = this.app.workspace.getLeavesOfType(NEWS_PANEL)[0];
-    if (!leaf) {
-      leaf = this.app.workspace.getRightLeaf(false);
-      if (!leaf) return;
-      await leaf.setViewState({ type: NEWS_PANEL, active: false });
-    }
-    await this.app.workspace.revealLeaf(leaf); // a deferred view is loaded by its reveal
-    if (file && leaf.view instanceof NewsPanelView) leaf.view.follow(file);
-  }
-
-  // Something about a note changed (null: about every note): each open
-  // panel showing it draws again, asking the server and for the preview
-  // when `what` says so.
-  panelsChanged(path, what = {}) {
-    for (const leaf of this.app.workspace.getLeavesOfType(NEWS_PANEL))
-      if (leaf.view instanceof NewsPanelView) leaf.view.changed(path, what);
-  }
-
-  async showSharePreview() {
-    let leaf = this.app.workspace.getLeavesOfType(SHARE_PREVIEW)[0];
-    if (!leaf) {
-      leaf = this.app.workspace.getRightLeaf(false);
-      await leaf.setViewState({ type: SHARE_PREVIEW, active: true });
-    }
-    this.app.workspace.revealLeaf(leaf);
-  }
-
   // -- the plugin's own files ----------------------------------------------------------
 
   // A device that got the plugin through Obsidian Sync has main.js,
@@ -724,87 +704,8 @@ class NewsPlugin extends obsidian.Plugin {
   }
 }
 
-const SHARE_PREVIEW = "tinyactors-news-share-preview";
-
-// How the open news note's link will look when shared, by the server's own
-// rules (GET /api/news/:slug/preview). As you type, the draft is saved to
-// the server (PUT /api/news/:slug: never published, only saved) a moment
-// after the last keystroke, and its answer's preview shown.
-class SharePreviewView extends obsidian.ItemView {
-  constructor(leaf, plugin) {
-    super(leaf);
-    this.plugin = plugin;
-    this.schedule = obsidian.debounce(() => this.refresh(true), 1500, true);
-  }
-
-  getViewType() {
-    return SHARE_PREVIEW;
-  }
-
-  getDisplayText() {
-    return "Share preview";
-  }
-
-  getIcon() {
-    return "share-2";
-  }
-
-  async onOpen() {
-    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.refresh(false)));
-    this.registerEvent(this.app.workspace.on("file-open", () => this.refresh(false)));
-    this.registerEvent(this.app.metadataCache.on("changed", (file) => {
-      if (this.file && file.path === this.file.path) this.schedule();
-    }));
-    await this.refresh(false);
-  }
-
-  async refresh(save) {
-    const active = this.app.workspace.getActiveFile();
-    if (active && active.extension === "md") this.file = active;
-    const file = this.file;
-    const root = this.contentEl;
-    const render = (this.renders = (this.renders || 0) + 1);
-    const plugin = this.plugin;
-    const say = (text, cls = "tinyactors-news-muted") => {
-      root.empty();
-      root.createDiv({ cls, text });
-    };
-    if (!file || !plugin.isNews(file)) return say(`Open a note in ${plugin.folder()}/ to see how its link will look when shared.`);
-    if (!plugin.signedIn()) return say("Sign in to see the server's preview.");
-
-    let preview, problems = [];
-    try {
-      const api = await plugin.api();
-      if (save) {
-        const prepared = await plugin.prepareFresh(file);
-        const answer = await api.save(prepared.slug, prepared.markdown);
-        preview = answer && answer.preview;
-        problems = (answer && answer.problems) || [];
-      }
-      if (!preview) preview = await api.preview(plugin.slugFor(file));
-    } catch (error) {
-      if (render !== this.renders) return;
-      if (error.status === 404) return say("Not on the server yet: type a little, and the draft is saved and previewed.");
-      return say(error instanceof NewsError ? error.message : `Could not preview: ${error.message}`, "tinyactors-news-problems");
-    }
-    if (render !== this.renders) return; // a newer refresh started meanwhile
-    drawPreview(root, preview || {}, problems);
-  }
-}
-
-// The card a chat or a social site draws for the post's link, and what to fix.
-function drawPreview(root, preview, problems) {
-  root.empty();
-  root.addClass("tinyactors-news-share");
-  drawCard(root, preview);
-  const fix = [...(preview.fix || preview.warnings || []), ...problems.map((p) => (typeof p === "string" ? p : `${p.line ? `line ${p.line}: ` : ""}${p.message}`))];
-  if (fix.length) {
-    const list = root.createEl("ul", { cls: "tinyactors-news-share__warnings" });
-    for (const line of fix) list.createEl("li", { text: typeof line === "string" ? line : line.message || JSON.stringify(line) });
-  } else root.createDiv({ cls: "tinyactors-news-share__ok", text: "Ready to share." });
-}
-
-// The card alone, in `parent`.
+// The share preview's card: the one a chat or a social site draws for the
+// post's link.
 function drawCard(parent, preview) {
   const box = parent.createDiv({ cls: "tinyactors-news-share__card" });
   const image = preview.image && (preview.image.url || preview.image);
@@ -834,7 +735,11 @@ class NewsPanelView extends obsidian.ItemView {
     this.previewError = null;
     this.lines = null;
     this.poll = null;
+    this.draft = null; // the last save as you type that did not go through
     this.noteChanged = obsidian.debounce(() => this.load(), 1000, true);
+    // As you type, the draft is saved to the server (saved, never
+    // published) a moment after the last change, and its answer shown.
+    this.autosave = obsidian.debounce(() => this.saveDraft(), 1500, true);
   }
 
   getViewType() {
@@ -854,7 +759,9 @@ class NewsPanelView extends obsidian.ItemView {
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.followActive()));
     this.registerEvent(this.app.workspace.on("file-open", () => this.followActive()));
     this.registerEvent(this.app.metadataCache.on("changed", (file) => {
-      if (this.file && file.path === this.file.path) this.noteChanged();
+      if (!this.file || file.path !== this.file.path) return;
+      this.noteChanged();
+      this.autosave();
     }));
     this.registerEvent(this.app.vault.on("rename", (file, old) => {
       if (this.file && old === this.file.path) this.follow(file);
@@ -890,6 +797,7 @@ class NewsPanelView extends obsidian.ItemView {
 
   follow(file) {
     this.file = file;
+    this.draft = null;
     this.server = null;
     this.preview = null;
     this.previewError = null;
@@ -936,6 +844,38 @@ class NewsPanelView extends obsidian.ItemView {
     }
   }
 
+  // The note as it is now, saved as the server's draft: its revision, its
+  // problems and its share preview come back. Not while a publication of
+  // it is on its way or the server builds it: that draft is the one sent.
+  async saveDraft() {
+    const file = this.file;
+    const plugin = this.plugin;
+    const state = this.server && this.server.post && this.server.post.state;
+    if (!file || !plugin.isNews(file) || !plugin.signedIn() || plugin.inFlight.has(file.path)) return;
+    if (state === "publishing" || state === "unpublishing") return;
+    let prepared;
+    try {
+      prepared = await plugin.prepareFresh(file);
+    } catch (error) {
+      if (this.file !== file) return;
+      this.draft = error instanceof NewsError ? { problems: error.message.split("\n") } : { error: error.message };
+      return this.draw();
+    }
+    try {
+      const answer = await (await plugin.api()).save(prepared.slug, prepared.markdown);
+      if (this.file !== file) return;
+      this.server = { post: answer };
+      this.preview = (answer && answer.preview) || null;
+      this.previewError = null;
+      this.lines = prepared.lines;
+      this.draft = null;
+    } catch (error) {
+      if (this.file !== file) return;
+      this.draft = { error: error.message };
+    }
+    this.draw();
+  }
+
   async refreshPreview(draw = true) {
     const file = this.file;
     try {
@@ -965,7 +905,8 @@ class NewsPanelView extends obsidian.ItemView {
       local: (path && plugin.inFlight.get(path)) || null,
       last: (path && plugin.last.get(path)) || null,
       lines: this.lines,
-      preview: this.preview
+      preview: this.preview,
+      draft: this.draft
     });
   }
 
@@ -1025,6 +966,8 @@ class NewsPanelView extends obsidian.ItemView {
     row("Server:", model.server.label, `tinyactors-news-panel__server is-${model.server.state || "unknown"}${model.server.error ? " is-error" : ""}`);
     if (model.local) row("Here:", model.local.label, model.local.retrying ? "tinyactors-news-panel__retrying" : "");
     else if (model.outcome && model.outcome.outcome === "cancelled") row("Here:", "stopped; the post on the site is as it was", "");
+
+    if (model.saveError) row("Draft:", `not saved: ${model.saveError}`, "tinyactors-news-panel__server is-error");
 
     if (model.link) {
       const link = states.createDiv({ cls: "tinyactors-news-panel__state" });

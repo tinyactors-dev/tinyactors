@@ -158,3 +158,50 @@ test("the panel draws the model: tappable problem rows with their lines, the lin
   assert.equal(all.find((e) => e.attr["data-action"] === "open-site").attr["data-url"], "https://tinyactors.dev/news/x/");
   assert.match(textOf(view.contentEl), /the description is short/);
 });
+
+test("a save as you type that did not go through: the note's own problems as rows, or the error", () => {
+  const refused = panelModel({ ...base, server: post({}), draft: { problems: ["line 4: cannot find the embedded file \"x.png\"", "description: a post needs one"] } });
+  assert.deepEqual(refused.problems, [{ line: 4, message: "cannot find the embedded file \"x.png\"" }, { line: null, message: "description: a post needs one" }]);
+  assert.equal(refused.saveError, null);
+  assert.equal(panelModel({ ...base, server: post({}), draft: { error: "could not reach the server" } }).saveError, "could not reach the server");
+});
+
+test("as you type, the panel saves the draft and shows the answer; not while the note is on its way", async () => {
+  const { loadPlugin } = await import("./harness.mjs");
+  const { NewsPanelView } = loadPlugin();
+  const note = { path: "News/x.md", basename: "x", extension: "md" };
+  const saved = [];
+  const answer = { state: "draft", revision: "r2", publishedRevision: null, problems: [{ line: 7, message: "too long" }], preview: { title: "T", fix: [] } };
+  const plugin = {
+    isNews: () => true, folder: () => "News", signedIn: () => true, slugFor: () => "x",
+    settings: { site: "https://tinyactors.dev" }, inFlight: new Map(), last: new Map(),
+    prepareFresh: async () => ({ slug: "x", markdown: "md", lines: { markdown: 5, note: 8 } }),
+    api: async () => ({ save: async (slug, markdown) => (saved.push([slug, markdown]), answer) })
+  };
+  const view = new NewsPanelView({}, plugin);
+  Object.assign(view, { contentEl: element(), registerInterval: () => {} });
+  view.file = note;
+  await view.saveDraft();
+  assert.deepEqual(saved, [["x", "md"]]);
+  assert.equal(view.server.post, answer);
+  assert.equal(view.preview, answer.preview);
+  const row = walk(view.contentEl).find((e) => e.attr["data-action"] === "line");
+  assert.equal(row.attr["data-line"], "10", "the answer's line, in the note");
+
+  plugin.inFlight.set(note.path, { phase: "preparing" });
+  await view.saveDraft();
+  view.server = { post: { ...answer, state: "publishing" } };
+  plugin.inFlight.clear();
+  await view.saveDraft();
+  assert.equal(saved.length, 1, "nothing saved while a publication or a build is on its way");
+});
+
+test("a share preview pane restored from a saved workspace is closed on load", async () => {
+  const { loadPlugin } = await import("./harness.mjs");
+  const Plugin = loadPlugin();
+  const leaves = ["tinyactors-news-share-preview", "markdown", "tinyactors-news-panel"].map((type) => ({ type, getViewState: () => ({ type }), detach() { this.gone = true; } }));
+  const plugin = new Plugin();
+  plugin.app = { workspace: { iterateAllLeaves: (fn) => leaves.forEach(fn) } };
+  plugin.forgetOldViews();
+  assert.deepEqual(leaves.map((l) => !!l.gone), [true, false, false]);
+});

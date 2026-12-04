@@ -66,7 +66,6 @@ tokens.
 | Import posts from the site | Makes a note, and downloads the images, for every post on the server that the vault does not have. It never overwrites a note. |
 | Insert image | Inserts an image from the device or the vault, with the alt text it asks for, as `![[image|alt]]` on a line of its own. |
 | Set share image | Sets `share_image` in the front matter: the picture a shared link shows. |
-| Show share preview | Opens a side pane with the card a chat or a social site draws for the post's link, and what to fix. As you type, the draft is saved to the server (saved, never published) 1.5 s after the last change, and the server's preview is shown. |
 | Sign in, Sign out | Above. |
 | Check for a new version of this plugin, Go back to the previous version | The updater, below. |
 
@@ -88,8 +87,12 @@ open in the editor and shows, for a news note:
   the cursor on that line. The server counts lines in the Markdown it was
   sent; the panel turns them into the note's lines;
 - the link to the live post, once it is on the site;
-- the share preview, refreshed with its button and after the draft is
-  saved;
+- the share preview: the card a chat or a social site draws for the
+  post's link, and what to fix. While the panel shows the note, the draft
+  is saved to the server as you type (saved, never published) 1.5 s after
+  the last change, and the answer's problems and preview are shown; not
+  while the note is being published or the server builds it. The Refresh
+  button asks the server for the preview again;
 - Publish, Stop, Unpublish and Reload, or Sign in when signed out.
 
 Notices only point at it ("Publishing… see the news panel", "2 problems,

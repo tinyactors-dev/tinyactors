@@ -113,8 +113,11 @@ function localLabel(local) {
  *             "cancelled" or "refused" (the note's own problems)
  *   lines     prepare()'s map for the note as it is now, or null
  *   preview   the share preview last fetched, or null for the post's own
+ *   draft     the last save as you type that did not go through: { problems }
+ *             (the note's own, prepare()'s, naming the note's lines) or
+ *             { error }; null when it went through or none was made
  */
-function panelModel({ file, isNews, folder, signedIn, slug, site, server, local, last, lines, preview }) {
+function panelModel({ file, isNews, folder, signedIn, slug, site, server, local, last, lines, preview, draft }) {
   if (!file) return { kind: "empty", message: "Open a news note to see its post here." };
   if (!isNews) return { kind: "empty", message: `${file.name} is not a news note: news notes live in ${folder}/.` };
 
@@ -137,9 +140,11 @@ function panelModel({ file, isNews, folder, signedIn, slug, site, server, local,
 
   model.local = local ? { label: localLabel(local), retrying: local.event === "waiting" } : null;
 
-  // The last problems: this note's last publish from here, then what the
-  // server says of its draft and of its last build.
+  // The last problems: the note's own, as you type; this note's last
+  // publish from here; then what the server says of its draft and of its
+  // last build.
   const rows = [];
+  if (draft && draft.problems) rows.push(...problemRows(draft.problems));
   if (last && (last.outcome === "failed" || last.outcome === "refused")) {
     const toNote = last.outcome === "refused" ? (line) => line : (line) => noteLine(last.lines, line);
     rows.push(...problemRows(last.problems, toNote));
@@ -151,6 +156,7 @@ function panelModel({ file, isNews, folder, signedIn, slug, site, server, local,
     if (state === "failed" && post.failure) rows.push(...problemRows(post.failure.problems, toNote));
   }
   model.problems = unique(rows);
+  model.saveError = (draft && draft.error) || null;
   model.outcome = last ? { outcome: last.outcome, message: last.message || null, at: last.at || null } : null;
 
   const onSite = !!post && (post.publishedRevision !== null && post.publishedRevision !== undefined);
