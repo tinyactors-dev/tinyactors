@@ -112,10 +112,8 @@ Front matter `mood_image`, an image name of the post (`IMAGE.jpg`):
 `<mood src="../images/news/NAME/IMAGE.jpg"/>`, an image the writer chose
 to set the post's tone. The page draws it at half strength behind
 everything, filling the window, and lays the post on it as a sheet of
-see-through paper, so it shines gently through the whole page; each
-block of text (the hero, a heading, a paragraph, a list, code, an image)
-sits on a frosted panel, translucent with the image blurred behind it,
-so the text stays legible. A reader whose system asks for less
+see-through paper, frosted (translucent, the image blurred behind it),
+so it shines gently through the whole post and the text stays legible. A reader whose system asks for less
 transparency gets opaque paper. It is decoration, so it has no
 alt text (the page hides it from screen readers) and it is not in the
 page's Markdown. The post need not show it as an `<image>` block; it is
