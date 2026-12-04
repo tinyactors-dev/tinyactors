@@ -66,7 +66,57 @@
     <xsl:for-each-group select="$entries ! (tokenize(string(@lower)), tokenize(string(@upper)))" group-adjacent="(position() - 1) idiv 12">
       <xsl:value-of select="'    ' || string-join(current-group(), ', ') || ',&#10;'"/>
     </xsl:for-each-group>
-    <xsl:text>};&#10;#else&#10;</xsl:text>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:text>/* Canonical combining classes: start &lt;&lt; 8 | class, each up to the next start. */&#10;</xsl:text>
+    <xsl:text>static const uint32_t ta_ucd_combining_classes[] = {&#10;</xsl:text>
+    <xsl:for-each-group select="combining-classes/class" group-adjacent="(position() - 1) idiv 8">
+      <xsl:value-of select="'    ' || string-join(current-group() ! (string(xs:integer(@start) * 256 + xs:integer(@value)) || 'u'), ', ') || ',&#10;'"/>
+    </xsl:for-each-group>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:text>/* Full decompositions in runs of consecutive code points: start | (units - 1) &lt;&lt; 21, then
+ * offset &lt;&lt; 16 | count; a run's UTF-16 units follow one another in its pool. */&#10;</xsl:text>
+    <xsl:for-each select="decompositions">
+      <xsl:variable name="runs" select="run"/>
+      <xsl:variable name="name" select="@name"/>
+      <xsl:text>static const uint32_t ta_ucd_</xsl:text><xsl:value-of select="$name"/><xsl:text>_runs[] = {&#10;</xsl:text>
+      <xsl:for-each-group select="$runs" group-adjacent="(position() - 1) idiv 4">
+        <xsl:value-of select="'    ' || string-join(current-group() ! (
+          let $position := count(preceding-sibling::run) + 1,
+              $offset := sum($runs[position() lt $position] ! (xs:integer(@count) * xs:integer(@units)))
+          return if (xs:integer(@units) gt 32 or xs:integer(@count) gt 65535 or $offset gt 65535)
+            then error((), 'A decomposition run does not fit its packing: ' || @start)
+            else (string(xs:integer(@start) + (xs:integer(@units) - 1) * 2097152) || 'u, ' ||
+                  string($offset * 65536 + xs:integer(@count)) || 'u')), ', ') || ',&#10;'"/>
+      </xsl:for-each-group>
+      <xsl:text>};&#10;static const uint16_t ta_ucd_</xsl:text><xsl:value-of select="$name"/><xsl:text>_pool[] = {&#10;</xsl:text>
+      <xsl:for-each-group select="$runs ! (tokenize(@targets) ! xs:integer(.)) ! (
+          if (. ge 65536) then (55296 + (. - 65536) idiv 1024, 56320 + (. - 65536) mod 1024) else .)"
+          group-adjacent="(position() - 1) idiv 12">
+        <xsl:value-of select="'    ' || string-join(current-group() ! string(.), ', ') || ',&#10;'"/>
+      </xsl:for-each-group>
+      <xsl:text>};&#10;</xsl:text>
+    </xsl:for-each>
+    <xsl:variable name="seconds" select="distinct-values(compositions/compose/xs:integer(@second))"/>
+    <xsl:text>/* Primary composites (Unicode 3.11, D114): the second code points, then, sorted, each pair as
+ * index of its second &lt;&lt; 17 | first, and its composite less its first. */&#10;</xsl:text>
+    <xsl:text>static const uint32_t ta_ucd_composition_seconds[] = {&#10;</xsl:text>
+    <xsl:for-each-group select="$seconds" group-adjacent="(position() - 1) idiv 10">
+      <xsl:value-of select="'    ' || string-join(current-group() ! string(.), ', ') || ',&#10;'"/>
+    </xsl:for-each-group>
+    <xsl:text>};&#10;static const uint32_t ta_ucd_composition_keys[] = {&#10;</xsl:text>
+    <xsl:for-each-group select="compositions/compose" group-adjacent="(position() - 1) idiv 8">
+      <xsl:value-of select="'    ' || string-join(current-group() ! (
+        let $index := index-of($seconds, xs:integer(@second))
+        return if (xs:integer(@first) ge 131072 or $index gt 127 or abs(xs:integer(@composite) - xs:integer(@first)) gt 32767)
+          then error((), 'A composition does not fit its packing: ' || @composite)
+          else string(($index - 1) * 131072 + xs:integer(@first)) || 'u'), ', ') || ',&#10;'"/>
+    </xsl:for-each-group>
+    <xsl:text>};&#10;static const int16_t ta_ucd_composition_deltas[] = {&#10;</xsl:text>
+    <xsl:for-each-group select="compositions/compose" group-adjacent="(position() - 1) idiv 12">
+      <xsl:value-of select="'    ' || string-join(current-group() ! string(xs:integer(@composite) - xs:integer(@first)), ', ') || ',&#10;'"/>
+    </xsl:for-each-group>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:text>#else&#10;</xsl:text>
     <xsl:for-each select="property[@name != 'Space_Separator' and not(@use)]">
       <xsl:call-template name="bounds"><xsl:with-param name="property" select="."/></xsl:call-template>
     </xsl:for-each>
