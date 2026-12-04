@@ -17,7 +17,7 @@ PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
 spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc
 
-$(BUILD)/spec.valid: spec/tinyscript.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c) | $(BUILD)
+$(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c) | $(BUILD)
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
 	$(SXML) xquery --context-item=$< spec/validate.xq
 	touch $@

@@ -1,0 +1,15 @@
+#!/usr/bin/env ruby
+#MISE description="Run the census over the pinned corpus and write spec/tiers.xml"
+# vim:ft=ruby
+
+require 'fileutils'
+require_relative '../lib/tinyscript'
+
+build = Tinyscript.build_directory
+environment = { 'SXML' => Tinyscript.sxml, 'BUILD' => build }
+Dir.chdir(Tinyscript::ROOT) do
+  system(environment, 'census/fetch.sh') || exit(1)
+  system(environment, 'census/run.sh') || exit(1)
+  FileUtils.cp(File.join(build, 'census/tiers.xml'), 'spec/tiers.xml')
+end
+puts 'census: spec/tiers.xml'
