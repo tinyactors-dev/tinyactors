@@ -13,5 +13,12 @@ export function main() {
     const set = new Set();
     if (Number.isFinite(set.add(1), set.add(2)) || set.size !== 2) return 12;
     if (!Number.isInteger(4, set.add(3)) || set.size !== 3) return 13;
+    const finite = Number.isFinite;
+    const nan = Number.isNaN;
+    const integer = Number.isInteger;
+    const safe = Number.isSafeInteger;
+    if (finite === isFinite || nan === isNaN || finite.name !== "isFinite" || safe.length !== 1) return 14;
+    if (finite("1") || nan(undefined) || !nan(NaN) || !integer(Number.MAX_VALUE)) return 15;
+    if (safe(Number.MAX_VALUE) || !Reflect.apply(safe, null, [Number.MIN_SAFE_INTEGER])) return 16;
     return 0;
 }
