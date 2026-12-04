@@ -410,9 +410,11 @@ test('dashboard layout: no horizontal overflow, readable title, aligned charts (
       assert.equal(m.cardsOverflow, 0, `home at ${width}px: scenario cards stick out of the page`);
     }
   } finally {
+    // the bench first: a failure to close Chrome must not leave it running,
+    // which would keep the test runner waiting for ever
     cdp.close();
-    await chrome.close();
     b.p.kill('SIGTERM');
     await b.exited;
+    await chrome.close();
   }
 });
