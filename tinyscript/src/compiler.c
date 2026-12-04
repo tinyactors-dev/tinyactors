@@ -197,6 +197,7 @@ typedef struct {
     size_t code_start;
     size_t branch_end;
     union { ta_emission_mark *fallback; ta_regex_table *matcher; };
+    uint8_t accessor;
     bool has_object; /* Object literal under construction on the operand stack. */
 } ta_operator;
 
@@ -4313,15 +4314,38 @@ static bool ta_needs_key_name(const ta_reader *reader, const ta_body *body)
     return false;
 }
 
+/* get and set are also ordinary method and shorthand property names.
+ * The parser accepts an accessor prefix only before a second property name. */
+static uint8_t ta_accessor_prefix(ta_reader *r)
+{
+    ta_token prefix = ta_peek(r);
+    if ((!ta_is(prefix, "get") && !ta_is(prefix, "set")) || r->position + 1 >= r->source->count) return 0;
+    ta_token key = r->source->tokens[r->position + 1];
+    if (key.kind != TA_WORD && key.kind != TA_LITERAL_NUMBER && key.kind != TA_LITERAL_STRING && !ta_is(key, "[")) return 0;
+    ++r->position;
+    return ta_is(prefix, "get") ? TA_METHOD_GET : TA_METHOD_SET;
+}
+
+static bool ta_check_accessor(ta_reader *r, const ta_body *body, uint8_t accessor)
+{
+    if (!accessor) return true;
+    ta_token fn = ta_peek(r);
+    if (fn.form != TA_FORM_METHOD || !fn.closure) return ta_error(r, "expected accessor declaration");
+    uint32_t parameters = body->program->closures[fn.closure - 1]->source.parameter_count;
+    if (accessor == TA_METHOD_GET && parameters != 0) return ta_error(r, "getter must have no parameters");
+    if (accessor == TA_METHOD_SET && parameters != 1) return ta_error(r, "setter must have one parameter");
+    return true;
+}
+
 /* The object and key stay on the WASM stack while the value is evaluated.
  * Reusing an expression marker for each member bounds workspace by nesting. */
 static bool ta_class_method(ta_reader *r, ta_body *body, ta_operator *marker)
 {
     ta_token head = ta_peek(r);
     if (head.form != TA_FORM_METHOD || !head.closure)
-        return ta_error(r, "class fields, accessors and generator methods require their own initialization semantics");
-    if (!ta_emit_closure(r, body, head.closure)) return false;
-    ta_integer(&body->writer, marker->has_object);
+        return ta_error(r, "expected a supported class method");
+    if (!ta_check_accessor(r, body, marker->accessor) || !ta_emit_closure(r, body, head.closure)) return false;
+    ta_integer(&body->writer, (marker->has_object ? TA_METHOD_STATIC : 0u) | marker->accessor);
     ta_call_intrinsic(body, TA_INTRINSIC_CLASS_METHOD);
     marker->opcode = TA_LITERAL_NAME;
     return true;
@@ -4356,6 +4380,9 @@ static bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr)
     marker->has_object = ta_is(ta_peek(r), "static") && r->position + 1 < r->source->count &&
                          r->source->tokens[r->position + 1].form != TA_FORM_METHOD;
     if (marker->has_object) ++r->position;
+    marker->accessor = ta_accessor_prefix(r);
+    if (marker->accessor && ta_class_named_key(ta_peek(r), marker->has_object ? "prototype" : "constructor"))
+        return ta_error(r, "reserved class accessor name");
     if (ta_take(r, "[")) { marker->opcode = TA_COMPUTED_NAME; return true; }
     ta_token key = ta_peek(r);
     if (key.kind == TA_WORD || key.kind == TA_LITERAL_STRING) {
@@ -4386,8 +4413,9 @@ static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *exp
         expr->wants_operand = false;
         return true;
     }
+    marker->accessor = ta_accessor_prefix(reader);
     ta_token name = ta_peek(reader);
-    if (!marker->has_object && name.kind != TA_WORD && name.kind != TA_LITERAL_STRING) {
+    if (!marker->has_object && (marker->accessor || (name.kind != TA_WORD && name.kind != TA_LITERAL_STRING))) {
         ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
         marker->has_object = true;
     }
@@ -4416,6 +4444,7 @@ static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *exp
         ta_box_value(body, TA_NUMBER);
     } else return ta_error(reader, "expected object property name");
     ++reader->position;
+    if (!ta_check_accessor(reader, body, marker->accessor)) return false;
     if (ta_peek(reader).form == TA_FORM_METHOD) proto = false;
     else if (!ta_take(reader, ":")) {
         if (name.kind != TA_WORD || (!ta_is(ta_peek(reader), ",") && !ta_is(ta_peek(reader), "}")))
@@ -4434,9 +4463,11 @@ static bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression
     ta_operator *marker = &expr->operators[expr->count - 1];
     if (expr->wants_operand || expr->depth != marker->base + 1) return ta_error(reader, "missing object key or value");
     uint8_t type = expr->types[--expr->depth];
-    ta_box_value(body, type);
+    bool accessor_value = marker->accessor && marker->opcode != TA_COMPUTED_NAME;
+    if (!accessor_value) ta_box_value(body, type);
     if (marker->opcode == TA_COMPUTED_NAME) {
         if (!ta_expect(reader, "]") || (ta_peek(reader).form != TA_FORM_METHOD && !ta_expect(reader, ":"))) return false;
+        if (!ta_check_accessor(reader, body, marker->accessor)) return false;
         if (ta_object_type(type) || type == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_NAME);
         marker->opcode = ta_needs_key_name(reader, body) ? TA_LITERAL_NAMED_VALUE : TA_LITERAL_VALUE;
     } else {
@@ -4444,6 +4475,10 @@ static bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression
             marker->opcode == TA_LITERAL_PROTO ? TA_INTRINSIC_OBJECT_LITERAL_PROTO : TA_INTRINSIC_OBJECT_DEFINE;
         if (marker->opcode == TA_LITERAL_NAMED_VALUE) init = TA_INTRINSIC_OBJECT_DEFINE_NAMED;
         if (marker->opcode == TA_LITERAL_SPREAD) init = TA_INTRINSIC_OBJECT_SPREAD;
+        if (accessor_value) {
+            ta_integer(&body->writer, TA_METHOD_LITERAL | marker->accessor);
+            init = TA_INTRINSIC_CLASS_METHOD;
+        }
         ta_call_intrinsic(body, init);
         marker->has_object = true;
         if (ta_take(reader, "}")) {

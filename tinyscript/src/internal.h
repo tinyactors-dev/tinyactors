@@ -136,6 +136,9 @@ enum { TA_HAS_CATCH = 1, TA_HAS_FINALLY = 2 };
 
 enum { TA_LEXICAL_NONE, TA_LEXICAL_LET, TA_LEXICAL_CONST };
 
+/* class_method accepts raw constructor or literal record handles at its
+ * boundary. Existing images use zero/one for an ordinary instance/static method. */
+enum { TA_METHOD_STATIC = 1, TA_METHOD_GET = 2, TA_METHOD_SET = 4, TA_METHOD_LITERAL = 8 };
 enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD, TA_FORM_CLASS_CTOR, TA_FORM_DERIVED_CTOR };
 
 enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION, TA_TEMPLATE_CHUNK, TA_TEMPLATE_BEGIN,
