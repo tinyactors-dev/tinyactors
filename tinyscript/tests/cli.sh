@@ -95,6 +95,7 @@ test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
 test "$("$binary" run "$scratch/build/array-methods.wasm")" = 0
 test "$("$binary" run tests/array-constructor.js)" = 0
 test "$("$binary" run tests/array-iterator-dispatch.js)" = 0
+test "$("$binary" run tests/set-prefix.js)" = 0
 test "$("$binary" run tests/record-layouts.js)" = 0
 test "$("$binary" run tests/array-copy.js)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0

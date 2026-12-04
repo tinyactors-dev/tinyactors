@@ -56,6 +56,7 @@ bool ta_set_copy(ta_ordered_table *empty, const ta_ordered_table *source, ta_are
 {
     if (source->dense) {
         empty->dense = true;
+        if (!empty->mapped) { empty->used = empty->size = source->size; return true; }
         if (source->size == 0) return true;
         size_t bytes = (size_t)source->size * sizeof *source->values;
         empty->values = ta_allocate(arena, bytes, _Alignof(uint64_t));
@@ -116,11 +117,6 @@ static uint32_t ta_key_slot(ta_ordered_table *set, const ta_key *key, ta_arena *
     return set->used;
 }
 
-bool ta_set_add(ta_ordered_table *set, const ta_key *key, ta_arena *arena)
-{
-    return ta_key_slot(set, key, arena) != 0;
-}
-
 /* A dense Map has the same iteration order as an array of its values.
  * Materialize the hash index once a key breaks that invariant. */
 static uint32_t ta_dense_index(const ta_key *key, uint32_t limit)
@@ -130,9 +126,9 @@ static uint32_t ta_dense_index(const ta_key *key, uint32_t limit)
     return (double)index == key->value ? index : UINT32_MAX;
 }
 
-static bool ta_map_materialize(ta_ordered_table *map, ta_arena *arena)
+static bool ta_materialize(ta_ordered_table *map, ta_arena *arena)
 {
-    ta_ordered_table next = {.mapped = true};
+    ta_ordered_table next = {.mapped = map->mapped};
     uint32_t capacity = 8;
     while (capacity < map->size) {
         if (capacity > UINT32_MAX / 2) return false;
@@ -142,16 +138,32 @@ static bool ta_map_materialize(ta_ordered_table *map, ta_arena *arena)
     for (uint32_t i = 0; i < map->size; ++i) {
         ta_key key = {.type = TA_NUMBER, .value = i, .bits = (ta_binary64){.number = i}.bits};
         ta_link_key(&next, (ta_key_entry){.key = key, .hash = ta_key_hash(&key)});
-        next.values[i] = map->values[i];
+        if (next.mapped) next.values[i] = map->values[i];
     }
     *map = next;
     return true;
 }
 
+/* A prefix of consecutive numeric Set keys needs only its length. The
+ * first nonconsecutive key or observing iterator builds the ordered table. */
+bool ta_set_add(ta_ordered_table *set, const ta_key *key, ta_arena *arena)
+{
+    if (set->dense) {
+        uint32_t index = ta_dense_index(key, set->size);
+        if (index < set->size) return true;
+        if (index == set->size && set->size < UINT32_MAX) {
+            set->used = ++set->size;
+            return true;
+        }
+        if (!ta_materialize(set, arena)) return false;
+    }
+    return ta_key_slot(set, key, arena) != 0;
+}
+
 bool ta_table_observe(ta_ordered_table *table, ta_arena *arena)
 {
     if (table->ordinals) return true;
-    if (table->dense && !ta_map_materialize(table, arena)) return false;
+    if (table->dense && !ta_materialize(table, arena)) return false;
     if (!table->capacity && !ta_set_allocate(table, 8, arena)) return false;
     if (table->capacity > (arena->capacity - arena->used) / sizeof *table->ordinals) return false;
     table->ordinals = ta_allocate(arena, (size_t)table->capacity * sizeof *table->ordinals, _Alignof(uint64_t));
@@ -206,7 +218,7 @@ bool ta_map_put(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena)
         uint32_t index = ta_dense_index(&pair->key, map->size);
         if (index < map->size) { map->values[index] = pair->value; return true; }
         if (index == map->size) return ta_dense_append(map, pair->value, arena);
-        if (!ta_map_materialize(map, arena)) return false;
+        if (!ta_materialize(map, arena)) return false;
     }
     uint32_t slot = ta_key_slot(map, &pair->key, arena);
     if (slot == 0) return false;
@@ -264,7 +276,7 @@ int ta_map_delete(ta_ordered_table *map, const ta_key *key, ta_arena *arena)
             map->used = --map->size;
             return 1;
         }
-        if (!ta_map_materialize(map, arena)) return -1;
+        if (!ta_materialize(map, arena)) return -1;
     }
     return ta_set_delete(map, key);
 }
