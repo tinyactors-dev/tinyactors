@@ -108,13 +108,17 @@ static bool ta_string_concat(ta_tinyscript_executor *invocation, ta_string_view 
         ta_arena *arena = ta_heap_arena(invocation);
         storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
         if (storage == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        /* Room to append doubles the string while the gap holds it; past the gap, a block from the
-         * overflow path, kept whole, takes it. */
+        /* Room to append doubles the string: in the gap while it holds the string, else from the
+         * overflow path, sized to the doubled string rather than the path's opening block. */
         ta_buffer room = {arena->data + arena->used, arena->capacity - arena->used, 0};
-        while (length > room.capacity)
-            if (!ta_heap_room_grow(arena, &room)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        room.length = room.data != arena->data + arena->used ? room.capacity : length <= room.capacity / 2 ? length * 2 : length;
-        ta_heap_room_keep(arena, &room);
+        if (__builtin_expect(length > room.capacity, 0)) {
+            room.length = length <= SIZE_MAX / 2 ? length * 2 : length;
+            room.data = ta_allocate(arena, room.length, 1);
+            if (room.data == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+        } else {
+            room.length = length <= room.capacity / 2 ? length * 2 : length;
+            arena->used += room.length;
+        }
         *storage = (ta_buffer){room.data, room.length, left.units.length};
         ta_copy(room.data, left.units.data, left.units.length);
     }
