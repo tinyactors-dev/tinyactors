@@ -1610,7 +1610,7 @@
           <check kind="query">validate.xq reports no public function with more than three parameters.</check>
         </done-when>
       </packet>
-      <packet id="p0-plan" status="doing" decisions="d-in-repo">
+      <packet id="p0-plan" status="done" landed="c1f3d9b2" decisions="d-in-repo">
         <title>The plan is part of the checked specification</title>
         <now>The work ahead was described in conversation only.</now>
         <then>spec/tinyscript.xml holds the goals, decisions, gates, corpus and packets; tinyscript.xsd describes them; validate.xq checks every reference between them and the rest of the specification; reference.md renders them; spec/plan.xq prints the plan's status, the packets that can start, and one packet's brief.</then>

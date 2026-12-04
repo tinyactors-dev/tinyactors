@@ -33,6 +33,8 @@ let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tin
 let $plan := $root/plan
 let $packets := $plan//packet
 let $packet-ids := $packets/@id ! string(.)
+let $readme-rows := analyze-string(unparsed-text('README.md'), '\| (p[0-9]-[a-z0-9-]+) \| ([a-z]+)( \(([0-9a-f]+)\))? \|')/*:match ! string-join((*:group[@nr=1], *:group[@nr=2], string(*:group[@nr=4])), ' ')
+let $plan-rows := $packets ! string-join((@id, @status, string(@landed)), ' ')
 let $cases := $root/architecture-cases/case/@name ! string(.)
 return
   if (count($keys) != count(distinct-values($keys))) then error((), 'Duplicate feature')
@@ -165,4 +167,6 @@ return
   else if (count($plan/corpus/project/@href) != count(distinct-values($plan/corpus/project/@href)) or
            not(unparsed-text-available(string($plan/corpus/@census))))
     then error((), 'A corpus project is listed twice, or the census query is missing')
+  else if (not(deep-equal($readme-rows, $plan-rows)))
+    then error((), 'The progress table in README.md differs from the plan')
   else 'Tinyscript specification valid'
