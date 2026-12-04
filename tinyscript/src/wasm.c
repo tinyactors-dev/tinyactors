@@ -32,7 +32,7 @@ typedef struct {
     uint32_t argument;
     uint32_t target;
     union { double number; uint64_t bits; };
-    uint32_t block_end;
+    union { uint32_t block_end; uint32_t table_index; };
     uint8_t opcode;
     bool starts_empty;
     bool block_entry;
@@ -76,7 +76,12 @@ typedef struct {
     uint8_t local_types[TA_MAX_LOCALS];
 } ta_prepared_function;
 
+/* Tables in an image contain only immutable function references. A zero slot is null. */
+typedef struct { uint32_t *slots; uint32_t length; } ta_funcref_table;
+
 struct ta_tinyscript_module {
+    ta_funcref_table *tables;
+    uint32_t table_count;
     ta_type types[TA_MAX_TYPES];
     ta_prepared_function functions[TA_MAX_TYPES];
     ta_bytes data;
@@ -350,6 +355,63 @@ static bool ta_decode_functions(ta_input *input, ta_tinyscript_module *module)
     return true;
 }
 
+static bool ta_decode_tables(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
+{
+    uint32_t count = ta_unsigned(input);
+    if (count > (input->bytes.length - input->position) / 3u ||
+        count > (arena->capacity - arena->used) / sizeof(ta_funcref_table)) return false;
+    module->table_count = count;
+    if (!count) return true;
+    module->tables = ta_allocate(arena, count * sizeof(ta_funcref_table), _Alignof(ta_funcref_table));
+    if (module->tables == NULL) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (ta_byte(input) != 0x70) return false;
+        uint32_t limits = ta_unsigned(input);
+        uint32_t size = ta_unsigned(input);
+        if (limits > 1 || (limits == 1 && ta_unsigned(input) < size) || input->failed ||
+            size > (arena->capacity - arena->used) / sizeof(uint32_t)) return false;
+        ta_funcref_table *table = &module->tables[i];
+        table->length = size;
+        table->slots = NULL;
+        if (size) {
+            table->slots = ta_allocate(arena, (size_t)size * sizeof(uint32_t), _Alignof(uint32_t));
+            if (table->slots == NULL) return false;
+            ta_zero(table->slots, (size_t)size * sizeof(uint32_t));
+        }
+    }
+    return true;
+}
+
+static bool ta_decode_elements(ta_input *input, ta_tinyscript_module *module)
+{
+    uint32_t segments = ta_unsigned(input);
+    for (uint32_t i = 0; i < segments; ++i) {
+        uint32_t flags = ta_unsigned(input);
+        if (flags != 0 && flags != 2 && flags != 4 && flags != 6) return false;
+        uint32_t index = flags & 2 ? ta_unsigned(input) : 0;
+        if (index >= module->table_count || ta_byte(input) != TA_OP_I32_CONST) return false;
+        uint32_t offset = (uint32_t)ta_signed(input);
+        if (ta_byte(input) != TA_OP_END) return false;
+        if ((flags & 2) && ta_byte(input) != (flags == 2 ? 0 : 0x70)) return false;
+        uint32_t count = ta_unsigned(input);
+        ta_funcref_table *table = &module->tables[index];
+        if (offset > table->length || count > table->length - offset) return false;
+        for (uint32_t j = 0; j < count; ++j) {
+            uint8_t opcode = flags & 4 ? ta_byte(input) : 0xd2;
+            uint32_t slot = 0;
+            if (opcode == 0xd2) { /* ref.func or a function-index element */
+                uint32_t function = ta_unsigned(input);
+                if (function >= module->function_count) return false;
+                slot = function + 1;
+            } else if (opcode != 0xd0 || ta_byte(input) != 0x70) return false;
+            if ((flags & 4) && ta_byte(input) != TA_OP_END) return false;
+            if (input->failed) return false;
+            table->slots[offset + j] = slot;
+        }
+    }
+    return !input->failed;
+}
+
 static bool ta_decode_exports(ta_input *input, ta_tinyscript_module *module)
 {
     uint32_t count = ta_unsigned(input);
@@ -461,6 +523,14 @@ static bool ta_control_instruction(ta_validation *state, ta_instruction *instruc
     return true;
 }
 
+static bool ta_validate_call(ta_validation *state, const ta_type *type)
+{
+    uint32_t count = type->count;
+    while (count != 0)
+        if (!ta_pop_type(state, type->arguments[--count])) return false;
+    return type->result == TA_VOID || ta_push_type(state, type->result);
+}
+
 static bool ta_validate_instruction(ta_validation *state, ta_instruction *instruction)
 {
     uint32_t argument = instruction->argument;
@@ -490,12 +560,11 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
                     default: break;
                 }
             }
-            const ta_type *type = state->module->functions[argument].type;
-            uint32_t count = type->count;
-            while (count != 0)
-                if (!ta_pop_type(state, type->arguments[--count])) return false;
-            return type->result == TA_VOID || ta_push_type(state, type->result);
+            return ta_validate_call(state, state->module->functions[argument].type);
         }
+        case TA_OP_CALL_INDIRECT:
+            return argument < state->module->type_count && instruction->table_index < state->module->table_count &&
+                ta_pop_type(state, TA_BOOLEAN) && ta_validate_call(state, &state->module->types[argument]);
         case TA_OP_DROP: return ta_pop_type(state, TA_VOID);
         case TA_OP_LOCAL_GET: case TA_OP_LOCAL_SET: case TA_OP_LOCAL_TEE:
             if (argument >= state->function->local_count) return false;
@@ -544,6 +613,10 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state)
     ta_instruction instruction = {.opcode = opcode, .target = TA_NO_TARGET,
                                   .starts_empty = state->value_count == 0};
     switch (ta_instructions[opcode].operand) {
+        case TA_INDIRECT:
+            instruction.argument = ta_unsigned(input);
+            instruction.table_index = ta_unsigned(input);
+            break;
         case TA_INDEX: instruction.argument = ta_unsigned(input); break;
         case TA_SIGNED64: instruction.bits = ta_signed64(input); break;
         case TA_SIGNED: instruction.number = (double)ta_signed(input); break;
@@ -922,6 +995,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
             case 1: if (!ta_decode_types(&section, module)) return false; break;
             case 2: if (!ta_decode_imports(&section, module)) return false; break;
             case 3: if (!ta_decode_functions(&section, module)) return false; break;
+            case 4: if (!ta_decode_tables(&section, module, arena)) return false; break;
             case 5: {
                 uint32_t memories = ta_unsigned(&section);
                 if (memories > 1) return false;
@@ -935,6 +1009,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
                 break;
             }
             case 7: if (!ta_decode_exports(&section, module)) return false; break;
+            case 9: if (!ta_decode_elements(&section, module)) return false; break;
             case 10:
                 if (!ta_decode_code(&section, module, arena)) return false;
                 code = true;
@@ -3280,9 +3355,23 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             if (frame->position == frame->function->count) return ta_leave_frame(invocation);
             break;
         case TA_OP_RETURN: return ta_leave_frame(invocation);
-        case TA_OP_CALL:
-            if (operation->argument < invocation->module->import_count) {
-                uint32_t intrinsic = invocation->module->imports[operation->argument];
+        case TA_OP_CALL: case TA_OP_CALL_INDIRECT: {
+            uint32_t callee = operation->argument;
+            if (operation->opcode == TA_OP_CALL_INDIRECT) {
+                const ta_funcref_table *table = &invocation->module->tables[operation->table_index];
+                uint32_t slot = (uint32_t)(int32_t)ta_pop(invocation);
+                if (slot >= table->length || table->slots[slot] == 0)
+                    return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                callee = table->slots[slot] - 1;
+                const ta_type *actual = invocation->module->functions[callee].type;
+                const ta_type *expected = &invocation->module->types[operation->argument];
+                if (actual != expected && (actual->result != expected->result ||
+                    !ta_equal((ta_bytes){actual->arguments, actual->count},
+                              (ta_bytes){expected->arguments, expected->count})))
+                    return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+            }
+            if (callee < invocation->module->import_count) {
+                uint32_t intrinsic = invocation->module->imports[callee];
                 if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
                     intrinsic == TA_INTRINSIC_BIGINT_NONZERO || intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ||
                     intrinsic == TA_INTRINSIC_BIGINT_REMAINDER)
@@ -3367,11 +3456,12 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 return ta_effect(invocation, intrinsic);
             }
-            if (!ta_start_frame(invocation, &invocation->module->functions[operation->argument])) {
+            if (!ta_start_frame(invocation, &invocation->module->functions[callee])) {
                 invocation->status = TA_TINYSCRIPT_LIMIT;
                 return false;
             }
             break;
+        }
         default:
             invocation->status = TA_TINYSCRIPT_TRAP;
             return false;
@@ -3576,7 +3666,12 @@ static void ta_disassemble_function(ta_writer *writer, const ta_prepared_functio
         ta_write_text(writer, "  ");
         ta_write_text(writer, ta_instructions[instruction->opcode].name);
         uint8_t operand = ta_instructions[instruction->opcode].operand;
-        if (operand == TA_INDEX || operand == TA_MEMORY) {
+        if (operand == TA_INDIRECT) {
+            ta_write_text(writer, " type=");
+            ta_write_decimal(writer, instruction->argument);
+            ta_write_text(writer, " table=");
+            ta_write_decimal(writer, instruction->table_index);
+        } else if (operand == TA_INDEX || operand == TA_MEMORY) {
             ta_write_text(writer, " ");
             ta_write_decimal(writer, instruction->argument);
         } else if (operand == TA_SIGNED) {
