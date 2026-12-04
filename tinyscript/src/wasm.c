@@ -42,6 +42,7 @@ typedef struct {
     bool block_entry;
     bool trims_stack;
     bool carries_value;
+    bool packs_word;
     uint8_t register_opcode; /* A value operation supplied by an image import. */
 } ta_instruction;
 
@@ -1454,6 +1455,11 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
         ta_prepared_function *fn = &module->functions[i];
         for (uint32_t j = 0; j < fn->count; ++j) {
             ta_instruction *op = &fn->instructions[j];
+            /* This common NaN-boxing expression has one input and no effects.
+             * Keep the four decoded instructions addressable for fuel yields. */
+            if (fn->count - j >= 4 && (op->opcode == TA_OP_LOCAL_GET || op->opcode == TA_OP_I32_CONST) &&
+                op[1].opcode == TA_OP_I64_EXTEND_I32_U && op[2].opcode == TA_OP_I64_CONST &&
+                op[3].opcode == TA_OP_I64_OR) op->packs_word = true;
             if (op->opcode == TA_OP_CALL && module->functions[op->argument].return_table) {
                 op->register_opcode = TA_REG_LOOKUP_RETURN;
                 op->block_end = module->functions[op->argument].return_table + 3;
@@ -9307,6 +9313,14 @@ ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uin
                 if (spent == fuel) break;
             }
             const ta_instruction *operation = &frame->function->instructions[frame->position++];
+            if (operation->packs_word && fuel - spent >= 4 && invocation->value_count <= TA_VALUE_DEPTH - 2) {
+                double source = operation->opcode == TA_OP_LOCAL_GET ?
+                    frame->locals[operation->argument].number : operation->number;
+                invocation->values[invocation->value_count++].bits = ta_integer_bits(source) | operation[2].bits;
+                frame->position += 3;
+                spent += 4;
+                continue;
+            }
             ++spent;
             if (!ta_step(invocation, frame, operation) &&
                 (!invocation->pending_error || !ta_dispatch_error(invocation))) break;
