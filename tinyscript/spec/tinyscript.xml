@@ -154,7 +154,7 @@
     <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
-    <feature name="Number" area="built-in" status="partial">Finite decimal literals in the documented exact input range and IEEE-754 arithmetic. The Number constructor and static methods are pending.</feature>
+    <feature name="Number" area="built-in" status="partial">Finite decimal literals in the documented exact input range and IEEE-754 arithmetic. All standard numeric constants and the four noncoercing Number predicates are implemented. The Number constructor, parsing and prototype methods remain open.</feature>
     <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Promise" area="built-in" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
     <feature name="Proxy" area="built-in" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
@@ -333,6 +333,28 @@
     <feature name="TSX" area="TypeScript" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
     <feature name="tsconfig and project type checking" area="TypeScript" status="excluded">The standalone compiler consumes an explicit source graph and checks the facts it needs to emit executable code. Project-wide diagnostics belong to a separate TypeScript tool.</feature>
   </features>
+  <number-members>
+    <constant name="EPSILON" bits="3cb0000000000000"/>
+    <constant name="MAX_SAFE_INTEGER" bits="433fffffffffffff"/>
+    <constant name="MAX_VALUE" bits="7fefffffffffffff"/>
+    <constant name="MIN_SAFE_INTEGER" bits="c33fffffffffffff"/>
+    <constant name="MIN_VALUE" bits="0000000000000001"/>
+    <constant name="NaN" bits="7ff8000000000000"/>
+    <constant name="NEGATIVE_INFINITY" bits="fff0000000000000"/>
+    <constant name="POSITIVE_INFINITY" bits="7ff0000000000000"/>
+    <method name="isFinite" implementation="predicate"/>
+    <method name="isNaN" implementation="predicate"/>
+    <method name="isInteger" implementation="predicate"/>
+    <method name="isSafeInteger" implementation="predicate"/>
+    <method name="parseFloat" implementation="planned"/>
+    <method name="parseInt" implementation="planned"/>
+    <prototype name="toExponential"/>
+    <prototype name="toFixed"/>
+    <prototype name="toLocaleString"/>
+    <prototype name="toPrecision"/>
+    <prototype name="toString"/>
+    <prototype name="valueOf"/>
+  </number-members>
   <math-members>
     <constant name="E" value="0x1.5bf0a8b145769p+1"/>
     <constant name="LN10" value="0x1.26bb1bbb55516p+1"/>

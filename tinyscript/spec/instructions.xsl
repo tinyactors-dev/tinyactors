@@ -15,6 +15,13 @@
       <xsl:value-of select="'    [' || @code || '] = { &quot;' || @name || '&quot;, TA_' || upper-case(@operand) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const struct { const char *name; uint64_t bits; } ta_number_constants[] = {&#10;</xsl:text>
+    <xsl:for-each select="number-members/constant"><xsl:value-of select="'    { &quot;' || @name || '&quot;, UINT64_C(0x' || @bits || ') },&#10;'"/></xsl:for-each>
+    <xsl:text>};&#10;enum ta_number_predicate {&#10;</xsl:text>
+    <xsl:for-each select="number-members/method[@implementation='predicate']"><xsl:value-of select="'    TA_NUMBER_' || upper-case(@name) || ',&#10;'"/></xsl:for-each>
+    <xsl:text>};&#10;static const char *const ta_number_predicates[] = {&#10;</xsl:text>
+    <xsl:for-each select="number-members/method[@implementation='predicate']"><xsl:value-of select="'    [TA_NUMBER_' || upper-case(@name) || '] = &quot;' || @name || '&quot;,&#10;'"/></xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { const char *name; double value; } ta_math_constants[] = {&#10;</xsl:text>
     <xsl:for-each select="math-members/constant"><xsl:value-of select="'    { &quot;' || @name || '&quot;, ' || @value || ' },&#10;'"/></xsl:for-each>
     <xsl:text>};&#10;enum ta_math_kind { TA_MATH_UNARY, TA_MATH_FOLD, TA_MATH_HOST };&#10;static const struct { const char *name; uint8_t kind; uint8_t opcode; } ta_math_methods[] = {&#10;</xsl:text>

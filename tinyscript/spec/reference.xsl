@@ -16,6 +16,8 @@
       <xsl:value-of select="'&#10;### ' || current-grouping-key() || '&#10;&#10;'"/>
       <xsl:for-each select="current-group()"><xsl:value-of select="'- `' || @name || '` **' || @status || '**. ' || . || '&#10;'"/></xsl:for-each>
     </xsl:for-each-group>
+    <xsl:text>&#10;## Number members&#10;&#10;</xsl:text>
+    <xsl:for-each select="number-members/*"><xsl:value-of select="'- `Number.' || (if (self::prototype) then 'prototype.' else '') || @name || '` — ' || (@bits, @implementation, 'planned')[1] || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;### Math members&#10;&#10;</xsl:text>
     <xsl:for-each select="math-members/*"><xsl:value-of select="'- `Math.' || @name || '` — ' || (@value, @opcode, @implementation)[1] || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## Source tree&#10;&#10;</xsl:text>
