@@ -78,7 +78,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_STRING_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_STRING_CALL, TA_SET_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -167,6 +167,16 @@ static uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *argument
     if (!ta_take(reader, ":")) return fallback;
     if (ta_take(reader, "number")) return TA_NUMBER;
     if (ta_take(reader, "bigint")) return TA_BIGINT;
+    if (ta_take(reader, "Set")) {
+        if (ta_take(reader, "<")) {
+            if (!(ta_take(reader, "number") || ta_take(reader, "boolean") || ta_take(reader, "bigint") ||
+                  ta_take(reader, "string") || ta_take(reader, "unknown")) || !ta_expect(reader, ">")) {
+                ta_error(reader, "unsupported Set type annotation");
+                return TA_VOID;
+            }
+        }
+        return TA_SET;
+    }
     if (ta_take(reader, "boolean")) return TA_BOOLEAN;
     if (ta_take(reader, "null")) return TA_NULL;
     if (ta_take(reader, "void")) return TA_VOID;
@@ -569,7 +579,7 @@ static void ta_load(ta_writer *writer, uint8_t opcode)
 static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
 {
     switch (input) {
-        case TA_NULL: case TA_BOOLEAN: return true;
+        case TA_NULL: case TA_BOOLEAN: case TA_SET: return true; /* Set handles are nonzero. */
         case TA_STRING:
             ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
             return true;
@@ -604,8 +614,8 @@ static void ta_logical_left(ta_body *body, const ta_operator *operator)
 static bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *operator)
 {
     uint8_t type = operator->value_type;
-    if (type == TA_BIGINT || type == TA_NUMBER || type == TA_STRING) {
-        uint32_t *saved = &body->logical_slots[type == TA_STRING ? 2 : type == TA_BIGINT ? 1 : 0];
+    if (type == TA_BIGINT || type == TA_NUMBER || type == TA_STRING || type == TA_SET) {
+        uint32_t *saved = &body->logical_slots[type == TA_STRING ? 2 : type == TA_NUMBER ? 0 : 1];
         if (*saved == 0) {
             ta_function *function = body->function;
             uint32_t slot = function->parameter_count + function->local_count;
@@ -708,7 +718,8 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             if (*top == TA_STRING) return ta_error(reader, "string ToNumber is not implemented");
             if (*top == TA_BIGINT) return ta_error(reader, "unary plus cannot convert a BigInt");
             if (*top == TA_BOOLEAN || *top == TA_NULL) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
-            if (*top == TA_VOID) {
+            if (*top == TA_VOID || *top == TA_SET) {
+                if (*top == TA_SET) ta_write_byte(&body->writer, TA_OP_DROP);
                 ta_write_byte(&body->writer, TA_OP_F64_CONST);
                 ta_write_double(&body->writer, ta_binary64_nan());
             }
@@ -739,7 +750,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             expression->types[expression->depth - 1] = TA_BOOLEAN;
             return true;
         }
-        if (left != right || left == TA_BOOLEAN || left == TA_NULL || left == TA_VOID) {
+        if (left != right || left == TA_BOOLEAN || left == TA_NULL || left == TA_SET || left == TA_VOID) {
             bool equal = operator.opcode == TA_OP_F64_EQ;
             if (left != right || left == TA_VOID) {
                 if (right != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
@@ -974,6 +985,18 @@ static bool ta_emit_string(ta_reader *reader, ta_body *body, ta_bytes literal)
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
+    if (ta_take(reader, "new")) {
+        ta_token name = ta_peek(reader);
+        if (!ta_is(name, "Set") || ta_local(body, name.text) != NULL ||
+            ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX)
+            return ta_error(reader, "unsupported constructor");
+        ++reader->position;
+        if (!ta_expect(reader, "(") || !ta_expect(reader, ")")) return false;
+        ta_call_intrinsic(body, TA_INTRINSIC_SET_NEW);
+        expression->types[expression->depth++] = TA_SET;
+        expression->wants_operand = false;
+        return true;
+    }
     if (token.kind == TA_LITERAL_STRING) {
         if (!ta_emit_string(reader, body, token.text)) return false;
         expression->types[expression->depth++] = TA_STRING;
@@ -1226,6 +1249,42 @@ static bool ta_string_argument(ta_reader *reader, ta_writer *writer, ta_expressi
     return true;
 }
 
+static bool ta_set_member(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    if (ta_take(reader, "size")) {
+        ta_call_intrinsic(body, TA_INTRINSIC_SET_SIZE);
+        ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
+        expression->types[expression->depth - 1] = TA_NUMBER;
+        return true;
+    }
+    uint8_t method, result = TA_BOOLEAN;
+    if (ta_take(reader, "add")) { method = TA_INTRINSIC_SET_ADD; result = TA_SET; }
+    else if (ta_take(reader, "has")) method = TA_INTRINSIC_SET_HAS;
+    else if (ta_take(reader, "delete")) method = TA_INTRINSIC_SET_DELETE;
+    else if (ta_take(reader, "clear")) { method = TA_INTRINSIC_SET_CLEAR; result = TA_VOID; }
+    else return ta_error(reader, "unsupported Set member");
+    if (!ta_expect(reader, "(")) return false;
+    expression->operators[expression->count++] = (ta_operator){
+        .kind = TA_SET_CALL, .base = expression->depth, .function = method, .value_type = result};
+    expression->wants_operand = true;
+    return true;
+}
+
+static bool ta_set_argument(ta_reader *reader, ta_writer *writer, ta_expression *expression)
+{
+    const ta_operator *call = &expression->operators[expression->count - 1];
+    if (expression->depth != call->base + 1) return ta_error(reader, "expected Set method argument");
+    uint8_t type = expression->types[--expression->depth];
+    if (call->commas != 0 || call->function == TA_INTRINSIC_SET_CLEAR) {
+        if (type != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
+    } else {
+        if (type == TA_VOID) ta_number_constant(writer, 0);
+        else if (type != TA_NUMBER) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+        ta_integer(writer, type);
+    }
+    return true;
+}
+
 static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
@@ -1236,10 +1295,19 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         !ta_math_argument(reader, &body->writer, expression)) return false;
     if (marker.kind == TA_STRING_CALL && !expression->wants_operand &&
         !ta_string_argument(reader, &body->writer, expression)) return false;
+    if (marker.kind == TA_SET_CALL && !expression->wants_operand &&
+        !ta_set_argument(reader, &body->writer, expression)) return false;
     --expression->count;
     if (marker.kind == TA_GROUP) {
         if (expression->wants_operand || expression->depth != marker.base + 1)
             return ta_error(reader, "parentheses must hold one expression");
+    } else if (marker.kind == TA_SET_CALL) {
+        if (expression->wants_operand && marker.commas == 0 && marker.function != TA_INTRINSIC_SET_CLEAR) {
+            ta_number_constant(&body->writer, 0);
+            ta_integer(&body->writer, TA_VOID);
+        }
+        ta_call_intrinsic(body, (uint8_t)marker.function);
+        expression->types[marker.base - 1] = marker.value_type;
     } else if (marker.kind == TA_STRING_CALL) {
         if (expression->wants_operand && marker.commas == 0) ta_number_constant(&body->writer, 0);
         ta_call_intrinsic(body, (uint8_t)marker.function);
@@ -1281,7 +1349,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
 static bool ta_has_group(const ta_expression *expression)
 {
     for (uint32_t index = 0; index < expression->count; ++index)
-        if (expression->operators[index].kind <= TA_STRING_CALL) return true;
+        if (expression->operators[index].kind <= TA_SET_CALL) return true;
     return false;
 }
 
@@ -1332,6 +1400,10 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else if (expression.wants_operand) {
             if (!ta_operand(reader, body, &expression)) return 0;
         } else if (ta_take(reader, ".")) {
+            if (expression.depth != 0 && expression.types[expression.depth - 1] == TA_SET) {
+                if (!ta_set_member(reader, body, &expression)) return 0;
+                continue;
+            }
             if (expression.depth == 0 || expression.types[expression.depth - 1] != TA_STRING) {
                 ta_error(reader, "unsupported member receiver");
                 return 0;
@@ -1354,7 +1426,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else if (ta_is(token, ",") && has_group) {
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
-            if (marker->kind == TA_STRING_CALL) {
+            if (marker->kind == TA_SET_CALL) {
+                if (!ta_set_argument(reader, &body->writer, &expression)) return 0;
+            } else if (marker->kind == TA_STRING_CALL) {
                 if (!ta_string_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_MATH_CALL) {
                 if (!ta_math_argument(reader, &body->writer, &expression)) return 0;
@@ -1430,7 +1504,7 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     uint8_t expected = ta_annotation(reader, 0, NULL);
     if (!ta_expect(reader, "=")) return false;
     uint8_t type = ta_compile_expression(reader, body);
-    if (type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL && type != TA_STRING)
+    if (type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL && type != TA_STRING && type != TA_SET)
         return ta_error(reader, "local must hold a Number, BigInt, boolean, string or null");
     if (expected != 0 && expected != type) return ta_error(reader, "local initializer type mismatch");
     ta_function *function = body->function;
@@ -1932,6 +2006,11 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
             if (function->generator && ta_wasm_type(function->result_type) != function->result_type)
                 return ta_error(&reader, "generator completion currently requires a scalar result");
             if (!ta_compile_body(&reader, &body)) return false;
+            if (function->exported && function->source == compilation->request->entry_source) {
+                if (function->result_type == TA_SET) return ta_error(&reader, "Set objects currently remain inside the invocation");
+                for (uint32_t i = 0; i < function->parameter_count; ++i)
+                    if (function->parameter_types[i] == TA_SET) return ta_error(&reader, "Set objects currently remain inside the invocation");
+            }
             uint8_t assumed = program->assumed_results[entry->index];
             if (assumed != 0 && assumed != function->result_type)
                 return ta_error(&reader, "recursive returns require a consistent representation");

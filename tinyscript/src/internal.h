@@ -19,6 +19,7 @@ enum {
     TA_CONTINUE_LOOP,
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
+    TA_SET = 4, /* Invocation-owned identity. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_MAX_PARAMETERS = 16,
     TA_MAX_LOCALS = 128,
@@ -29,7 +30,7 @@ enum {
 
 static inline uint8_t ta_wasm_type(uint8_t type)
 {
-    return type == TA_BIGINT || type == TA_NULL || type == TA_STRING ? TA_BOOLEAN : type;
+    return type == TA_BIGINT || type == TA_NULL || type == TA_STRING || type == TA_SET ? TA_BOOLEAN : type;
 }
 
 typedef struct {

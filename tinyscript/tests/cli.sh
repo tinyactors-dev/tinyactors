@@ -28,6 +28,9 @@ test "$("$binary" run "$scratch/build/forward.wasm")" = 'linked
 "$binary" compile --out "$scratch/build/" bench/deadline.js
 "$binary" disassemble "$scratch/build/deadline.wasm" > "$scratch/pure"
 test "$(grep '^func ' "$scratch/pure")" = 'func 0 main'
+test "$("$binary" run tests/sets.js)" = 0
+"$binary" compile --out "$scratch/build/" tests/sets.js
+test "$("$binary" run "$scratch/build/sets.wasm")" = 0
 test "$("$binary" run examples/retry)" = 16
 test "$("$binary" run examples/retry/index.js)" = 16
 cat > "$scratch/expected-bigint" <<'OUTPUT'

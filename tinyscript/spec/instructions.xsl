@@ -32,10 +32,10 @@
     <xsl:for-each select="wasm-signatures/signature">
       <xsl:value-of select="'    TA_INTRINSIC_' || upper-case(translate(@name, '-', '_')) || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:text>};&#10;static const struct { uint8_t arguments[2]; uint8_t count; uint8_t result; } ta_signatures[] = {&#10;</xsl:text>
+    <xsl:text>};&#10;static const struct { uint8_t arguments[3]; uint8_t count; uint8_t result; } ta_signatures[] = {&#10;</xsl:text>
     <xsl:for-each select="wasm-signatures/signature">
       <xsl:variable name="arguments" select="tokenize(@arguments, ' ')"/>
-      <xsl:value-of select="'    { { ' || string-join(($arguments ! wasm:type(.), '0', '0')[position() le 2], ', ') ||
+      <xsl:value-of select="'    { { ' || string-join(($arguments ! wasm:type(.), '0', '0', '0')[position() le 3], ', ') ||
                             ' }, ' || count($arguments) || ', ' || wasm:type(@result) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
