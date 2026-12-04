@@ -475,6 +475,12 @@ the plan, so update both in one commit):
 | p3-datamodel | todo | The SCXML adapter becomes a datamodel |
 | p4-release | later | Release artifacts and a release repository |
 
+`mise run census` fetches the pinned corpus, runs the census over it and
+writes `spec/tiers.xml`: each feature's and member's share of files, the
+projects using it, and its tier (everyday when at least 2 % of files use it
+in at least four projects). `build/reference.md` shows them beside each
+feature, and `validate.xq` refuses a tier written by hand or a stale file.
+
 A packet is done when its checks pass; it then names the commit that
 landed it, and `validate.xq` refuses a done packet without one or one that
 waits for an unfinished packet.

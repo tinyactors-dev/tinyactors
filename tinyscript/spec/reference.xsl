@@ -1,4 +1,4 @@
-<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" exclude-result-prefixes="xs">
   <xsl:output method="text"/>
   <xsl:template match="/tinyscript">
     <xsl:text># Tinyscript reference&#10;</xsl:text>
@@ -14,7 +14,7 @@
     <xsl:text>&#10;## Feature inventory&#10;&#10;</xsl:text>
     <xsl:for-each-group select="features/feature" group-by="@area">
       <xsl:value-of select="'&#10;### ' || current-grouping-key() || '&#10;&#10;'"/>
-      <xsl:for-each select="current-group()"><xsl:value-of select="'- `' || @name || '` **' || @status || '**. ' || . || '&#10;'"/></xsl:for-each>
+      <xsl:for-each select="current-group()"><xsl:variable name="tier" select="doc('tiers.xml')/tiers/feature[@key = current()/@area || ':' || current()/@name]"/><xsl:value-of select="'- `' || @name || '` **' || @status || '**' || (if ($tier) then ', ' || $tier/@tier || ' (' || format-number(xs:decimal($tier/@frequency) * 100, '0.0') || ' % of files, ' || $tier/@projects || ' projects)' else '') || '. ' || . || '&#10;'"/></xsl:for-each>
     </xsl:for-each-group>
     <xsl:text>&#10;## Number members&#10;&#10;</xsl:text>
     <xsl:for-each select="number-members/*"><xsl:value-of select="'- `Number.' || (if (self::prototype) then 'prototype.' else '') || @name || '` — ' || (@bits, @implementation, 'planned')[1] || '&#10;'"/></xsl:for-each>

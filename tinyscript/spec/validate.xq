@@ -37,6 +37,8 @@ let $packets := $plan//packet
 let $packet-ids := $packets/@id ! string(.)
 let $readme-rows := analyze-string(unparsed-text('README.md'), '\| (p[0-9]-[a-z0-9-]+) \| ([a-z]+)( \(([0-9a-f]+)\))? \|')/*:match ! string-join((*:group[@nr=1], *:group[@nr=2], string(.//*:group[@nr=4])), ' ')
 let $plan-rows := $packets ! string-join((@id, @status, string(@landed)), ' ')
+let $tiers := doc('spec/tiers.xml')/tiers
+let $tier-keys := $tiers/feature/@key ! string(.)
 let $cases := $root/architecture-cases/case/@name ! string(.)
 return
   if (count($keys) != count(distinct-values($keys))) then error((), 'Duplicate feature')
@@ -173,4 +175,8 @@ return
     then error((), 'The progress table in README.md differs from the plan')
   else if (exists($wide-functions))
     then error((), 'A public function takes more than three parameters: ' || string-join($wide-functions, ', '))
+  else if (exists($keys[not(. = $tier-keys)]) or exists($tier-keys[not(. = $keys)]))
+    then error((), 'spec/tiers.xml is stale: run mise run census (features differ: ' || string-join(($keys[not(. = $tier-keys)], $tier-keys[not(. = $keys)]), ', ') || ')')
+  else if (exists($tiers/(feature | member)[@tier != (if (xs:integer(@everyday-projects) ge xs:integer($tiers/@everyday-projects)) then 'everyday' else 'complete')]))
+    then error((), 'A tier in spec/tiers.xml differs from the census rule')
   else 'Tinyscript specification valid'
