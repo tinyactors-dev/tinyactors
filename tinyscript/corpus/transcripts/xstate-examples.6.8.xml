@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-examples.6.8">
   <description>c-xstate: packages/core/test/examples.6.8.test.ts</description>
   <program root="../programs/" entry="xstate-examples.6.8.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ Example 6.8 &gt; should go from A to "A.C" on 1
 ✓ Example 6.8 &gt; should go from A to "F" on 6

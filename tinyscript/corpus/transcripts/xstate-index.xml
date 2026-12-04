@@ -1,6 +1,5 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-index">
   <description>c-xstate: packages/core/src/index.ts</description>
-  <program root="../upstream/c-xstate/packages/core/src/" entry="index.ts">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  <program root="../vendor/xstate@6.0.0-beta.8/dist/" entry="xstate.development.esm.js">
   </program>
 </transcript>

@@ -42,13 +42,14 @@ declare function graph:file($uri as xs:string) as xs:string? {
 };
 
 (: The file a specifier names, or the empty sequence. $imports maps a bare
-   specifier to a URI. tinyscript:host imported by host.js is the engine's. :)
+   specifier, or a file's URI (a path redirected), to a URI. tinyscript:host imported by host.js is the engine's. :)
 declare function graph:resolve($specifier as xs:string, $from as xs:string, $imports as map(*))
     as xs:string? {
   if ($specifier = 'tinyscript:host' and ends-with($from, '/tests/lib/host.js')) then $from
   else if (map:contains($imports, $specifier)) then graph:file($imports($specifier))
   else if (starts-with($specifier, './') or starts-with($specifier, '../')) then
-    graph:file(resolve-uri($specifier, $from))
+    let $file := graph:file(resolve-uri($specifier, $from))
+    return if (exists($file) and map:contains($imports, $file)) then graph:file($imports($file)) else $file
   else ()
 };
 

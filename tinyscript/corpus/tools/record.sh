@@ -31,7 +31,7 @@ for name in "$@"; do
         continue
     fi
     if ! "$sxml" xquery --allow-file-access --param=transcript="$draft" --param=output="$out/$name.cbor" \
-            ${COMPILE:-corpus/tools/compile.xq} >/dev/null 2>"$out/$name.err"; then
+            ${COMPILE:-tests/transcripts/compile.xq} >/dev/null 2>"$out/$name.err"; then
         echo "COMPILE $name: $(tail -n 3 "$out/$name.err")"
         status=1
         continue

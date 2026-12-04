@@ -1,8 +1,8 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-childCompletionEvents.types">
   <description>c-xstate: packages/core/test/childCompletionEvents.types.test.ts</description>
   <program root="../programs/" entry="xstate-childCompletionEvents.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
     <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ inferred named invoke children &gt; types a literal child id from its registered source
 ✓ inferred named invoke children &gt; types a nested inline invoke in an array

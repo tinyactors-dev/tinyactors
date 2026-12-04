@@ -9,7 +9,7 @@
 # replay drivers the Makefile builds (make BUILD=$BUILD transcripts, or
 # $BUILD/replay and $BUILD/replay-quickjs); $SXML names sxml. Each
 # transcript of corpus/transcripts/ and corpus/shims/ (or each TRANSCRIPT) is compiled to
-# replay data with $COMPILE (default corpus/tools/compile.xq, which erases
+# replay data with $COMPILE (default tests/transcripts/compile.xq, which erases
 # the TypeScript the corpus's programs use; see its header) into
 # $BUILD/corpus-replay, then replayed on QuickJS-ng, which must pass every
 # one, and on Tinyscript, which is counted and never fails the run. The
@@ -20,7 +20,7 @@
 set -u
 sxml=${SXML:-sxml}
 build=${BUILD:-build/corpus}
-compile=${COMPILE:-corpus/tools/compile.xq}
+compile=${COMPILE:-tests/transcripts/compile.xq}
 out=$build/corpus-replay
 replay=$build/replay
 quickjs=$build/replay-quickjs

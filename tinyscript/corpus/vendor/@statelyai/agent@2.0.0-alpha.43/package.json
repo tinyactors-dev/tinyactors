@@ -1,0 +1,246 @@
+{
+  "name": "@statelyai/agent",
+  "version": "2.0.0-alpha.43",
+  "description": "Make invalid agent actions impossible. Agent logic as state machines: deterministic, inspectable, resumable, runs anywhere.",
+  "keywords": [
+    "agent",
+    "ai",
+    "state machine",
+    "statechart"
+  ],
+  "homepage": "https://github.com/statelyai/agent#readme",
+  "bugs": {
+    "url": "https://github.com/statelyai/agent/issues"
+  },
+  "license": "MIT",
+  "author": "David Khourshid <david@stately.ai>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statelyai/agent.git"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "docs",
+    "!docs/snippet-globals.ts",
+    "llms.txt",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.mts",
+  "typesVersions": {
+    "*": {
+      "ai-sdk": [
+        "./dist/ai-sdk.d.mts"
+      ],
+      "evals": [
+        "./dist/evals.d.mts"
+      ],
+      "log": [
+        "./dist/log.d.mts"
+      ],
+      "openai": [
+        "./dist/openai.d.mts"
+      ],
+      "otel": [
+        "./dist/otel.d.mts"
+      ],
+      "tanstack-ai": [
+        "./dist/tanstack-ai.d.mts"
+      ],
+      "testing": [
+        "./dist/testing.d.mts"
+      ],
+      "validate": [
+        "./dist/validate.d.mts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./ai-sdk": {
+      "import": {
+        "types": "./dist/ai-sdk.d.mts",
+        "default": "./dist/ai-sdk.mjs"
+      },
+      "require": {
+        "types": "./dist/ai-sdk.d.cts",
+        "default": "./dist/ai-sdk.cjs"
+      }
+    },
+    "./evals": {
+      "import": {
+        "types": "./dist/evals.d.mts",
+        "default": "./dist/evals.mjs"
+      },
+      "require": {
+        "types": "./dist/evals.d.cts",
+        "default": "./dist/evals.cjs"
+      }
+    },
+    "./log": {
+      "import": {
+        "types": "./dist/log.d.mts",
+        "default": "./dist/log.mjs"
+      },
+      "require": {
+        "types": "./dist/log.d.cts",
+        "default": "./dist/log.cjs"
+      }
+    },
+    "./openai": {
+      "import": {
+        "types": "./dist/openai.d.mts",
+        "default": "./dist/openai.mjs"
+      },
+      "require": {
+        "types": "./dist/openai.d.cts",
+        "default": "./dist/openai.cjs"
+      }
+    },
+    "./otel": {
+      "import": {
+        "types": "./dist/otel.d.mts",
+        "default": "./dist/otel.mjs"
+      },
+      "require": {
+        "types": "./dist/otel.d.cts",
+        "default": "./dist/otel.cjs"
+      }
+    },
+    "./tanstack-ai": {
+      "import": {
+        "types": "./dist/tanstack-ai.d.mts",
+        "default": "./dist/tanstack-ai.mjs"
+      },
+      "require": {
+        "types": "./dist/tanstack-ai.d.cts",
+        "default": "./dist/tanstack-ai.cjs"
+      }
+    },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "require": {
+        "types": "./dist/testing.d.cts",
+        "default": "./dist/testing.cjs"
+      }
+    },
+    "./validate": {
+      "import": {
+        "types": "./dist/validate.d.mts",
+        "default": "./dist/validate.mjs"
+      },
+      "require": {
+        "types": "./dist/validate.d.cts",
+        "default": "./dist/validate.cjs"
+      }
+    },
+    "./agent-workflow.json": "./schemas/agent-workflow.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@ai-sdk/openai": "^4.0.121",
+    "@ai-sdk/typesafe-ai": "3.0.41",
+    "@anthropic-ai/sdk": "^1.11.0",
+    "@changesets/changelog-github": "^1.0.1",
+    "@changesets/cli": "^3.0.3",
+    "@langchain/core": "^1.4.2",
+    "@langchain/openai": "^1.8.4",
+    "@mastra/core": "^1.85.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/context-async-hooks": "^3.1.1",
+    "@opentelemetry/sdk-trace-base": "^2.12.0",
+    "@statelyai/sdk": "0.49.3",
+    "@tanstack/ai": "^1.7.0",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0",
+    "@typescript/typescript6": "^6.0.2",
+    "ai": "^7.0.177",
+    "ajv": "^8.20.0",
+    "braintrust": "^3.44.0",
+    "dotenv": "^18.0.10",
+    "knip": "6.46.1",
+    "langchain": "^1.6.7",
+    "openai": "^7.61.0",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.94.0",
+    "tsdown": "^0.23.7",
+    "tsx": "^4.23.15",
+    "twoslash": "^0.3.9",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1",
+    "xstate": "6.0.0-beta.8",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": "^1",
+    "@tanstack/ai": "*",
+    "ai": "*",
+    "ajv": "*",
+    "openai": "*",
+    "xstate": "^6.0.0-beta.8"
+  },
+  "peerDependenciesMeta": {
+    "@opentelemetry/api": {
+      "optional": true
+    },
+    "@tanstack/ai": {
+      "optional": true
+    },
+    "ai": {
+      "optional": true
+    },
+    "ajv": {
+      "optional": true
+    },
+    "openai": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "acorn": "^8.19.0"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "demo": "pnpm --filter @statelyai/agent-demo dev",
+    "proto:prefabs": "tsx .scratch/prefabs/demo.ts",
+    "docs:check": "tsx scripts/check-docs-snippets.ts",
+    "typecheck": "pnpm run typecheck:src && pnpm run typecheck:examples && pnpm run typecheck:example-packages",
+    "typecheck:src": "tsc --noEmit && tsc -p tsconfig.exact-optional.json",
+    "typecheck:examples": "tsc -p examples/tsconfig.json --noEmit",
+    "typecheck:example-packages": "pnpm run build && tsc -p examples/next-host --noEmit && tsc -p examples/tanstack-ai-stream --noEmit && tsc -p examples/cloudflare-agent-host --noEmit && tsc -p examples/cloudflare-workers-ai-host --noEmit && tsc -p demo --noEmit",
+    "test:cloudflare": "pnpm --filter @statelyai/example-cloudflare-agent-host test && pnpm --filter @statelyai/example-cloudflare-workers-ai-host test",
+    "lint": "oxlint",
+    "format": "oxfmt src examples",
+    "format:check": "oxfmt --check src examples",
+    "knip": "knip",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run knip",
+    "check:dts": "tsc -p fixtures/dts-consumer/tsconfig.json",
+    "test": "vitest",
+    "test:live": "LIVE_TESTS=1 vitest --run",
+    "test:ci": "vitest --run && pnpm run build && pnpm run test:cloudflare && pnpm --filter @statelyai/agent-demo test",
+    "changeset": "changeset",
+    "release": "changeset publish",
+    "version": "changeset version"
+  }
+}

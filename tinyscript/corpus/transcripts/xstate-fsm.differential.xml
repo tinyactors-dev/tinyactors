@@ -2,6 +2,7 @@
   <description>c-xstate: packages/core/test/fsm.differential.test.ts</description>
   <program root="../programs/" entry="xstate-fsm.differential.js" runner="vitest">
     <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/fsm.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate-fsm.development.esm.js"/>
   </program>
   <stdout>✓ createFSM differential behavior &gt; matches equivalent flat createMachine transitions
 ✓ createFSM differential behavior &gt; matches pure context updates

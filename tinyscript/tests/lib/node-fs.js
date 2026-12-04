@@ -62,3 +62,7 @@ export function unlinkSync(path) {
 export function mkdtempSync(prefix) {
     return request("fs.mkdtemp", [String(prefix)]);
 }
+
+// The module whole, for programs that import it as a default.
+export default {readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync, statSync,
+    appendFileSync, rmSync, unlinkSync, mkdtempSync};

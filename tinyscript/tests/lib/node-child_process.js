@@ -37,3 +37,6 @@ export function spawnSync(command, args, options) {
     return request("child_process.spawnSync", [String(command), argumentsOf(args), optionsOf(options)]);
 }
 
+
+// The module whole, for programs that import it as a default.
+export default {execSync, execFileSync, spawnSync};

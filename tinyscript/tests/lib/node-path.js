@@ -114,3 +114,11 @@ export function format(parts) {
     if (dir.length === 0) return base;
     return dir === parts.root ? dir + base : dir + "/" + base;
 }
+
+// The module whole, for programs that import it as a default; posix is the
+// same functions, as on a POSIX host.
+const path = {sep, delimiter, normalize, join, isAbsolute, resolve, dirname, basename, extname,
+    relative, parse, format};
+path.posix = path;
+export const posix = path;
+export default path;

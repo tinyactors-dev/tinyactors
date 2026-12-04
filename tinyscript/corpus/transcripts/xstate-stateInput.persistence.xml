@@ -1,8 +1,9 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-stateInput.persistence">
   <description>c-xstate: packages/core/test/stateInput.persistence.test.ts</description>
   <program root="../programs/" entry="xstate-stateInput.persistence.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
     <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/persist/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate-persist.development.esm.js"/>
   </program>
   <stdout>✓ persisting state input &gt; getPersistedSnapshot() output shape &gt; emits a flat `stateInputs` map keyed by node id across a deep hierarchy, omitting input-less nodes
 ✓ persisting state input &gt; round-trip (persist -&gt; restore) &gt; drops restored inputs of states that are not active

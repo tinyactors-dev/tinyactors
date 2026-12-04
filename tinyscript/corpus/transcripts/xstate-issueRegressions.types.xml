@@ -1,8 +1,9 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-issueRegressions.types">
   <description>c-xstate: packages/core/test/issueRegressions.types.test.ts</description>
   <program root="../programs/" entry="xstate-issueRegressions.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
     <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/persist/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate-persist.development.esm.js"/>
   </program>
   <stdout>✓ types &gt; #4915 createActor does not require input when restoring a snapshot
 ✓ types &gt; #4855 generic actor stubs in setup keep invoke inference

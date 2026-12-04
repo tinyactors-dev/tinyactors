@@ -1,8 +1,8 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-asyncErrorSchema.types">
   <description>c-xstate: packages/core/test/asyncErrorSchema.types.test.ts</description>
   <program root="../programs/" entry="xstate-asyncErrorSchema.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
     <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ async logic `schemas.error` &gt; types `event.error` in the invoking `onError`
 ✓ async logic `schemas.error` &gt; types the error snapshot field

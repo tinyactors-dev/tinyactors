@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-delayNames.types">
   <description>c-xstate: packages/core/test/delayNames.types.test.ts</description>
   <program root="../programs/" entry="xstate-delayNames.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ delay names in `after` &gt; rejects undeclared delay names when delays are declared
 ✓ delay names in `after` &gt; accepts declared names, numbers and duration strings

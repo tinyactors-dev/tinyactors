@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-strictTargets.types">
   <description>c-xstate: packages/core/test/strictTargets.types.test.ts</description>
   <program root="../programs/" entry="xstate-strictTargets.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ strict authored targets &gt; requires defaults for authored history states
 ✓ strict authored targets &gt; rejects empty history default target sets

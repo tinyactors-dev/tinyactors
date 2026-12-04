@@ -1,8 +1,8 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-sourceTyping.types">
   <description>c-xstate: packages/core/test/sourceTyping.types.test.ts</description>
   <program root="../programs/" entry="xstate-sourceTyping.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
     <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ setup() source typing &gt; requires machine-level source overrides to satisfy setup contracts
 ✓ setup() source typing &gt; checks schema-only source contracts on createMachine and extend

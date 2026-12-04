@@ -1,8 +1,9 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-runtimeValidation.types">
   <description>c-xstate: packages/core/test/runtimeValidation.types.test.ts</description>
   <program root="../programs/" entry="xstate-runtimeValidation.types.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
     <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/validation/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate-validation.development.esm.js"/>
   </program>
   <stdout>✓ runtime validation types &gt; rejects type-changing schemas only when validation is installed
 ✓ runtime validation types &gt; checks validated schema maps and nested state schemas

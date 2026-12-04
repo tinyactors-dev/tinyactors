@@ -49,3 +49,7 @@ export function userInfo() {
     return request("os.userInfo", []);
 }
 
+
+// The module whole, for programs that import it as a default.
+export default {EOL, homedir, tmpdir, hostname, platform, type, arch, release, cpus, totalmem,
+    freemem, userInfo};
