@@ -62,13 +62,22 @@
     <xsl:for-each select="object-prototype/method">
       <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:text>    TA_NATIVE_ERROR_TOSTRING, TA_NATIVE_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
-    <xsl:value-of select="2 * max(object-prototype/method/@name ! string-length(.))"/>
-    <xsl:text>]; } ta_native_methods[TA_NATIVE_COUNT] = {&#10;</xsl:text>
-    <xsl:for-each select="object-prototype/method">
-      <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}},&#10;'"/>
+    <xsl:variable name="text-methods" select="wasm-intrinsics/intrinsic[@function-length]"/>
+    <xsl:text>    TA_NATIVE_ERROR_TOSTRING,&#10;</xsl:text>
+    <xsl:for-each select="$text-methods">
+      <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}},&#10;};&#10;</xsl:text>
+    <xsl:text>    TA_NATIVE_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
+    <xsl:value-of select="2 * max((object-prototype/method/@name ! string-length(.), $text-methods/@member ! string-length(substring-after(., '.'))))"/>
+    <xsl:text>]; uint8_t arity, intrinsic, result; } ta_native_methods[TA_NATIVE_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="object-prototype/method">
+      <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}, ' || (if (@name=('hasOwnProperty','isPrototypeOf')) then '1' else '0') || ', 0, 0 },&#10;'"/>
+    </xsl:for-each>
+    <xsl:for-each select="$text-methods">
+      <xsl:variable name="name" select="substring-after(@member, '.')"/>
+      <xsl:value-of select="'    [TA_NATIVE_' || upper-case(@name) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @function-length || ', ' || @id || ', TA_' || upper-case(@result-kind) || ' },&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0 },&#10;};&#10;</xsl:text>
     <xsl:text>enum ta_well_known_id {&#10;</xsl:text>
     <xsl:for-each select="well-known-symbols/symbol">
       <xsl:value-of select="'    TA_WELL_KNOWN_' || upper-case(@name) || ' = -' || @id || ',&#10;'"/>
@@ -94,10 +103,10 @@
     <xsl:for-each select="wasm-signatures/signature">
       <xsl:value-of select="'    TA_INTRINSIC_' || upper-case(translate(@name, '-', '_')) || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:text>};&#10;static const struct { uint8_t arguments[3]; uint8_t count; uint8_t result; } ta_signatures[] = {&#10;</xsl:text>
+    <xsl:text>};&#10;static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(wasm-signatures/signature/@arguments ! count(tokenize(., ' ')))"/><xsl:text>]; uint8_t count; uint8_t result; } ta_signatures[] = {&#10;</xsl:text>
     <xsl:for-each select="wasm-signatures/signature">
       <xsl:variable name="arguments" select="tokenize(@arguments, ' ')"/>
-      <xsl:value-of select="'    { { ' || string-join(($arguments ! wasm:type(.), '0', '0', '0')[position() le 3], ', ') ||
+      <xsl:value-of select="'    { { ' || (if (exists($arguments)) then string-join($arguments ! wasm:type(.), ', ') else '0') ||
                             ' }, ' || count($arguments) || ', ' || wasm:type(@result) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>

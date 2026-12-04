@@ -16,7 +16,7 @@
     <section title="Standard runtime">Use ECMA-262 algorithms and published implementations as references for arithmetic and object behavior. Keep the low-level WASM artifact format separate from the JavaScript realm and object model. A standard built-in may require scheduling, locale data, or entropy. The embedder supplies those policies or inputs through an explicit boundary.</section>
     <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
     <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
-    <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from the largest declared arity. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. When a module uses closures the generic frame also receives the callee. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construct calls remain pending.</section>
+    <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from its declarations and the argument positions observed by callable built-ins. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. The generic frame receives the callee. One table entry invokes all supported native methods, and each user closure receives its own environment. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construct calls remain pending.</section>
     <section title="Array callback methods">The compiler generates private traversal bodies from the iteration policy of each method and links them on demand. The callback and traversal both run on resumable WASM frames. A proven scalar reducer can execute in the traversal frame over bounded spans of numbers. A hole or mixed value resumes the ordinary callback at the same index.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
     <section title="Target">The runtime target includes JavaScript standard built-in functions and classes, including BigInt, and SCXML interoperability. The first executable profile is scalar and command-line oriented. Planned status is work in scope. Excluded status denotes a source feature outside the chosen profile.</section>
@@ -172,7 +172,7 @@
     <feature name="RegExp" area="built-in" global-type="function" status="partial">Literal test calls lower to compact WASM automata for UTF-16 input and JavaScript coercion, with search, anchors, ASCII atoms, alternation and ASCII case folding. General RegExp objects, captures, backreferences, Unicode and stateful flags remain to implement.</feature>
     <feature name="Set" area="built-in" global-type="function" status="partial">Construction accepts null, undefined, another built-in Set, or a string iterated by Unicode code point. Membership uses SameValueZero in add, has and delete. Size and clear track live entries. Set objects have invocation-local identity. Keys, values and entries are live through compaction. User-defined iterables, set algebra and subclasses remain open.</feature>
     <feature name="SharedArrayBuffer" area="built-in" global-type="function" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
-    <feature name="String" area="built-in" global-type="function" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Two strings concatenate through + and +=. Earlier values preserve their UTF-16 contents after append. charAt and charCodeAt read individual UTF-16 code units. Single-unit and empty results require no allocation. Callable String converts all currently executable primitive types and built-in collections. Decimal Number conversion produces the shortest round-tripping decimal under ECMAScript formatting rules. Arrays join nested members in order and skip ancestor cycles. Boxed strings, user-defined primitive conversion and other prototype methods remain in scope.</feature>
+    <feature name="String" area="built-in" global-type="function" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Two strings concatenate through + and +=. Earlier values preserve their UTF-16 contents after append. charAt and charCodeAt read individual UTF-16 code units. Single-unit and empty results require no allocation. Callable String converts all currently executable primitive types and built-in collections. Decimal Number conversion produces the shortest round-tripping decimal under ECMAScript formatting rules. Arrays join nested members in order and skip ancestor cycles. Dynamic and computed property access supports UTF-16 indices, length, and the implemented String methods. Extracted methods retain native identity, name and arity; generic calls and Reflect.apply use the supplied receiver. Boxed strings, mutable String.prototype, user-defined primitive conversion and other prototype methods remain in scope.</feature>
     <feature name="SuppressedError" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Symbol" area="built-in" global-type="function" status="partial">Fresh and registered identity, the fifteen standard well-known symbols, description, explicit string conversion, valueOf, typeof, truth and collection keys execute. Each invocation has an isolated agent registry. Ordinary object properties, protocol hooks, cross-realm agents, boxed symbols and public identity handles remain in scope.</feature>
     <feature name="SyntaxError" area="built-in" global-type="function" error-kind="5" status="partial">Call or construct with an optional message and cause. Instances inherit a realm-specific prototype and carry the Error internal brand. Constructor objects as first-class values and stack capture remain open.</feature>
@@ -745,6 +745,7 @@
     <signature name="text-at" arguments="i32 i64" result="i64" extension="string"/>
     <signature name="text-range" arguments="i32 i64 i64" result="i32" extension="string"/>
     <signature name="text-search" arguments="i32 i64 i64" result="f64" extension="string"/>
+    <signature name="four-values" arguments="i64 i64 i64 i64" result="i64" extension="object"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -768,8 +769,8 @@
     <intrinsic id="18" name="string_log" method="console.write" type="i32-to-void" extension="string"/>
     <intrinsic id="19" name="string_concat" type="pair-to-i32" extension="string"/>
     <intrinsic id="20" name="string_length" type="i32-to-i32" extension="string"/>
-    <intrinsic id="21" name="string_char_code_at" type="string-index-to-number" extension="string"/>
-    <intrinsic id="22" name="string_char_at" type="string-index-to-unit" extension="string"/>
+    <intrinsic id="21" name="string_char_code_at" member="String.charCodeAt" function-length="1" result-kind="number" type="string-index-to-number" extension="string"/>
+    <intrinsic id="22" name="string_char_at" member="String.charAt" function-length="1" result-kind="string" type="string-index-to-unit" extension="string"/>
     <intrinsic id="23" name="set_new" type="void-to-i32" extension="set"/>
     <intrinsic id="24" name="set_size" member="Set.size" result-kind="number" type="i32-to-i32" extension="set"/>
     <intrinsic id="25" name="set_add" member="Set.add" result-kind="set" type="set-key-to-i32" extension="set"/>
@@ -889,20 +890,20 @@
     <intrinsic id="139" name="value_loose_equal" type="values-to-test" extension="value"/>
     <intrinsic id="140" name="json_parse" type="value-pair" extension="object"/>
     <intrinsic id="141" name="json_stringify" type="three-values" extension="object"/>
-    <intrinsic id="142" name="string_at" member="String.at" result-kind="dynamic" type="text-at" extension="string"/>
-    <intrinsic id="143" name="string_code_point_at" member="String.codePointAt" result-kind="dynamic" type="text-at" extension="string"/>
-    <intrinsic id="144" name="string_slice" member="String.slice" result-kind="string" type="text-range" extension="string"/>
-    <intrinsic id="145" name="string_substring" member="String.substring" result-kind="string" type="text-range" extension="string"/>
-    <intrinsic id="146" name="string_index_of" member="String.indexOf" result-kind="number" type="text-search" extension="string"/>
-    <intrinsic id="147" name="string_last_index_of" member="String.lastIndexOf" result-kind="number" type="text-search" extension="string"/>
-    <intrinsic id="148" name="string_includes" member="String.includes" result-kind="boolean" type="text-range" extension="string"/>
-    <intrinsic id="149" name="string_starts_with" member="String.startsWith" result-kind="boolean" type="text-range" extension="string"/>
-    <intrinsic id="150" name="string_ends_with" member="String.endsWith" result-kind="boolean" type="text-range" extension="string"/>
-    <intrinsic id="151" name="string_trim" member="String.trim" result-kind="string" type="i32-to-i32" extension="string"/>
-    <intrinsic id="152" name="string_trim_start" member="String.trimStart" result-kind="string" type="i32-to-i32" extension="string"/>
-    <intrinsic id="153" name="string_trim_end" member="String.trimEnd" result-kind="string" type="i32-to-i32" extension="string"/>
-    <intrinsic id="154" name="string_is_well_formed" member="String.isWellFormed" result-kind="boolean" type="i32-to-i32" extension="string"/>
-    <intrinsic id="155" name="string_to_well_formed" member="String.toWellFormed" result-kind="string" type="i32-to-i32" extension="string"/>
+    <intrinsic id="142" name="string_at" member="String.at" function-length="1" result-kind="dynamic" type="text-at" extension="string"/>
+    <intrinsic id="143" name="string_code_point_at" member="String.codePointAt" function-length="1" result-kind="dynamic" type="text-at" extension="string"/>
+    <intrinsic id="144" name="string_slice" member="String.slice" function-length="2" result-kind="string" type="text-range" extension="string"/>
+    <intrinsic id="145" name="string_substring" member="String.substring" function-length="2" result-kind="string" type="text-range" extension="string"/>
+    <intrinsic id="146" name="string_index_of" member="String.indexOf" function-length="1" result-kind="number" type="text-search" extension="string"/>
+    <intrinsic id="147" name="string_last_index_of" member="String.lastIndexOf" function-length="1" result-kind="number" type="text-search" extension="string"/>
+    <intrinsic id="148" name="string_includes" member="String.includes" function-length="1" result-kind="boolean" type="text-range" extension="string"/>
+    <intrinsic id="149" name="string_starts_with" member="String.startsWith" function-length="1" result-kind="boolean" type="text-range" extension="string"/>
+    <intrinsic id="150" name="string_ends_with" member="String.endsWith" function-length="1" result-kind="boolean" type="text-range" extension="string"/>
+    <intrinsic id="151" name="string_trim" member="String.trim" function-length="0" result-kind="string" type="i32-to-i32" extension="string"/>
+    <intrinsic id="152" name="string_trim_start" member="String.trimStart" function-length="0" result-kind="string" type="i32-to-i32" extension="string"/>
+    <intrinsic id="153" name="string_trim_end" member="String.trimEnd" function-length="0" result-kind="string" type="i32-to-i32" extension="string"/>
+    <intrinsic id="154" name="string_is_well_formed" member="String.isWellFormed" function-length="0" result-kind="boolean" type="i32-to-i32" extension="string"/>
+    <intrinsic id="155" name="string_to_well_formed" member="String.toWellFormed" function-length="0" result-kind="string" type="i32-to-i32" extension="string"/>
     <intrinsic id="156" name="number_int32" type="number-to-handle" extension="conversion"/>
     <intrinsic id="157" name="value_bit_not" type="tagged-to-tagged" extension="arithmetic"/>
     <intrinsic id="158" name="error_new" type="record-init" extension="error"/>
@@ -910,6 +911,8 @@
     <intrinsic id="160" name="error_is_error" type="value-to-test" extension="error"/>
     <intrinsic id="161" name="array_concat_item" type="set-value" extension="array"/>
     <intrinsic id="162" name="array_concat_finish" type="i32-to-i32" extension="array"/>
+    <intrinsic id="163" name="call_native_pair" type="four-values" extension="object"/>
+    <intrinsic id="164" name="dispatch_slot" type="value-to-test" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
