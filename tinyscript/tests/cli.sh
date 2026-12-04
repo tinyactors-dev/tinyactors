@@ -93,6 +93,7 @@ test ! -s "$scratch/output"
 grep -q trap "$scratch/error"
 test "$("$binary" run tests/var.js)" = 0
 test "$("$binary" run tests/bits.js)" = 0
+test "$("$binary" run tests/mutable-locals.js)" = 0
 for expr in '1n | later()' 'Symbol() & later()' '2n >>> BigInt(later())' '~Symbol(later())'; do
     printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/bit-error.js"
     if "$binary" run "$scratch/bit-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

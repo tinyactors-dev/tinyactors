@@ -86,7 +86,7 @@ typedef struct {
     bool writable;
     ta_targets targets;
     bool cell;
-    uint32_t declaration; /* Token index plus one for a predeclared lexical cell. */
+    uint32_t declaration; /* One-based lexical declaration token, or UINT32_MAX for var. */
     uint16_t worker; /* One-based factory id when the environment stays in this frame. */
 } ta_binding;
 
@@ -121,7 +121,7 @@ typedef struct {
     ta_binding bindings[TA_MAX_LOCALS];
     uint32_t binding_count;
     bool saw_return;
-    bool widen_result;
+    bool widen_result, widen_local;
     bool private_disabled, retry_private, has_vars;
     bool library;
     uint32_t reducer; /* One-based proven scalar callback for the linked library body. */
@@ -1763,12 +1763,25 @@ static bool ta_update_token(ta_token token)
     return ta_is(token, "++") || ta_is(token, "--");
 }
 
+static bool ta_widen_binding(ta_reader *reader, ta_body *body, const ta_binding *binding, const char *reason)
+{
+    if (binding && binding->writable && !binding->cell && binding->declaration && binding->declaration != UINT32_MAX) {
+        ta_token *declaration = &reader->source->tokens[binding->declaration - 1];
+        if (!declaration->widened) {
+            declaration->widened = true;
+            body->widen_local = true;
+            return false;
+        }
+    }
+    return ta_error(reader, reason);
+}
+
 static bool ta_update_local(ta_reader *reader, ta_body *body, const ta_binding *binding, uint8_t opcode,
                             ta_update_result result)
 {
     if (!binding || !binding->writable || (binding->type != TA_NUMBER &&
         binding->type != TA_DYNAMIC && binding->type != TA_BIGINT))
-        return ta_error(reader, "update needs a writable numeric or dynamically typed local");
+        return ta_widen_binding(reader, body, binding, "update needs a writable numeric or dynamically typed local");
     uint32_t saved = 0;
     if (result != TA_DISCARD_UPDATE) {
         saved = ta_scratch_slot(body, binding->type);
@@ -3632,7 +3645,10 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
         ta_equal(name, ta_text("console")) ||
         (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
         return ta_error(reader, "shadowing is outside the initial profile");
+    uint32_t declaration = reader->position - 1; /* let or const keyword */
     uint8_t expected = ta_annotation(reader, 0, NULL);
+    bool inferred_local = writable && !expected;
+    if (inferred_local && reader->source->tokens[declaration - 1].widened) expected = TA_DYNAMIC;
     bool initialized = ta_take(reader, "=");
     if (!initialized && !writable) return ta_error(reader, "const requires an initializer");
     uint32_t start = reader->position;
@@ -3672,7 +3688,7 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     ta_targets targets = {0};
     if (!writable && type == TA_FUNCTION) targets = ta_initializer_targets(reader, body, start);
     if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
-    body->bindings[body->binding_count++] = (ta_binding){name, slot, type, writable, targets, false, 0, 0};
+    body->bindings[body->binding_count++] = (ta_binding){name, slot, type, writable, targets, false, inferred_local ? declaration : 0, 0};
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
     return ta_end_statement(reader);
 }
@@ -3774,13 +3790,13 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
     }
     if (ta_bitwise_operator(opcode)) {
         if (ta_emit_bits(body, opcode, binding->type, type, right_start) != binding->type)
-            return ta_error(reader, "bitwise assignment type mismatch");
+            return ta_widen_binding(reader, body, binding, "bitwise assignment type mismatch");
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, binding->slot);
         return ta_end_statement(reader);
     }
     if (type != binding->type || (opcode != 0 && type != TA_NUMBER && type != TA_BIGINT &&
         !(type == TA_STRING && opcode == TA_OP_F64_ADD)))
-        return ta_error(reader, "assignment type mismatch");
+        return ta_widen_binding(reader, body, binding, "assignment type mismatch");
     if (opcode != 0 && type == TA_BIGINT) {
         if (ta_bigint_operation_code(body, opcode) == 0)
             return ta_error(reader, "BigInt compound assignment operator is not implemented");
@@ -4479,11 +4495,27 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
 
 static bool ta_compile_body(ta_reader *reader, ta_body *body)
 {
-    ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
-    bool ok = ta_compile_scopes(reader, body, scopes);
-    body->cleanup = NULL;
-    body->loop = NULL;
-    return ok;
+    const ta_body entry = *body;
+    const ta_reader first = *reader;
+    ta_program *program = body->program;
+    ta_emission_mark mark = ta_mark_emission(body);
+    uint8_t result_type = body->function->result_type;
+    uint8_t assumptions[TA_MAX_FUNCTIONS];
+    ta_copy(assumptions, program->assumed_results, sizeof assumptions);
+    for (;;) {
+        ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
+        bool ok = ta_compile_scopes(reader, body, scopes);
+        body->cleanup = NULL;
+        body->loop = NULL;
+        if (ok || !body->widen_local) return ok;
+        /* Discard the speculative body. The declaration keeps its new fact,
+         * so each mutable binding can cause at most one retry. */
+        ta_restore_emission(body, &mark);
+        ta_copy(program->assumed_results, assumptions, sizeof assumptions);
+        body->function->result_type = result_type;
+        *reader = first;
+        *body = entry;
+    }
 }
 
 /* Recognize factories which only bind scalar inputs and return one closure.
