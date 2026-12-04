@@ -100,7 +100,9 @@ static bool ta_regexp_alloc(ta_tinyscript_executor *state, ta_binary64 prototype
     uint32_t handle = (uint32_t)ta_pop(state);
     ta_record *obj = ta_new_record_at(state, handle);
     obj->prototype = prototype;
-    ta_object_at(state, handle, TA_OBJECT_RECORD)->value.ordinary.regexp = regexp;
+    ta_object *object = ta_object_at(state, handle, TA_OBJECT_RECORD);
+    object->value.ordinary.regexp = regexp;
+    if (regexp & TA_REGEXP_RUNTIME) object->value.ordinary.brand = TA_BRAND_REGEXP;
     ta_key last = ta_fixed_key(TA_FIELD_LAST_INDEX);
     last.permanent = true;
     return ta_hidden_field(state, obj, last, ta_pack_value(TA_NUMBER, 0)) && ta_push(state, handle);
@@ -406,7 +408,9 @@ static bool ta_regexp_compile_method(ta_tinyscript_executor *state, const ta_reg
             !ta_push_slot(state, (ta_binary64){.bits = ta_regexp_fact(state, original, TA_REGEXP_FACT_FLAGS)})) return false;
     } else if (!ta_push_slot(state, call->argument) || !ta_push_slot(state, call->second)) return false;
     if (!ta_regexp_initialize(state, &regexp)) return false;
-    ta_object_at(state, ta_unpack_scalar(call->receiver), TA_OBJECT_RECORD)->value.ordinary.regexp = regexp;
+    ta_object *object = ta_object_at(state, ta_unpack_scalar(call->receiver), TA_OBJECT_RECORD);
+    object->value.ordinary.regexp = regexp;
+    object->value.ordinary.brand = TA_BRAND_REGEXP;
     return ta_regexp_set_index(state, call->receiver, 0) && ta_push_slot(state, call->receiver);
 }
 

@@ -157,7 +157,9 @@ typedef struct {
 enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_EXECUTING, TA_GENERATOR_COMPLETED };
 
 /* An ordinary object's brand (its builtinTag or its internal slots). */
-enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR };
+/* TA_BRAND_REGEXP marks a RegExp made at run time, whose regexp field names its entry. The brands
+ * from TA_BRAND_GENERATOR on hold references the collector traces. */
+enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP };
 
 /* Index properties are views into the original UTF-16 backing. Image and
  * managed strings borrow it. Immediate characters retain up to two units. */
@@ -199,7 +201,7 @@ typedef struct {
         ta_iterator *iterator;
         ta_symbol symbol;
         /* raw_json is the [[IsRawJSON]] internal slot; brand marks an arguments object (its
-         * builtinTag) or a generator, whose record is a ta_generator_record. Hibernation and
+         * builtinTag), a generator, whose record is a ta_generator_record, or a RegExp made at run time. Hibernation and
          * snapshots must carry both. */
         struct { ta_record *record; uint32_t regexp; bool error, boxed, raw_json; uint8_t brand; } ordinary;
         ta_closure *closure;
