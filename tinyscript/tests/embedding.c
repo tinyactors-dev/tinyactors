@@ -317,6 +317,52 @@ static ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, const ch
     return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, 100000, out) : status;
 }
 
+static int script_units(regions memory)
+{
+    ta_tinyscript_source sources[] = {
+        {ta_text("entry.js"), ta_text("export function inspect(){return typeof items==='undefined' ? 0 : Number(items[0]);}")},
+        {ta_text("begin.js"), ta_text("var items=[step()]; function step(){return 4;} "
+            "var read=()=>items[0]; if(false){var declared;} var owner=()=>this;")},
+        {ta_text("work.js"), ta_text("var items; items[0]=read()+5; for(var i=0;i<2;++i){items[0]=items[0]+1;} "
+            "if(owner()!==this || !Object.hasOwn(this,'declared') || typeof i!=='number'){throw 12;}")},
+    };
+    ta_tinyscript_script scripts[] = {{1, ta_text("begin")}, {2, ta_text("work")}};
+    ta_tinyscript_compile_request request = {
+        .sources = sources, .source_count = 3, .scripts = scripts, .script_count = 2,
+        .workspace = {memory.compilation, COMPILE_BYTES, 0}
+    };
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK,
+               "compile independent script entry points")) return 0;
+    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(module.module, (ta_buffer){memory.frames, RUN_BYTES, 0}, 0, &realm) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "inspect", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        run_export(realm, "begin", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        run_export(realm, "work", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        run_export(realm, "inspect", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 11 &&
+        run_export(realm, "begin", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        run_export(realm, "inspect", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
+        "script declarations appear on evaluation, share globals and can execute again")) return 0;
+
+    scripts[1].export_name = ta_text("inspect");
+    if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
+               "a script export cannot mask a module export")) return 0;
+    scripts[1].export_name = (ta_bytes){(const uint8_t *)"\xff", 1};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "reject invalid UTF-8 before emitting a WASM export")) return 0;
+    scripts[1].export_name = ta_text("work");
+    sources[2].text = ta_text("return 3;");
+    if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
+               "a script cannot return a value to the embedding function")) return 0;
+    sources[2].text = ta_text("let hidden=3;");
+    return check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
+                 "diagnose script lexical declarations until realm lexical bindings are implemented");
+}
+
 static int global_environment(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/global-object.js");
@@ -1125,7 +1171,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !global_environment(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !global_environment(memory) || !script_units(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

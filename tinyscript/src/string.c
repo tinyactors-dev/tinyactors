@@ -37,6 +37,15 @@ static bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point)
     return true;
 }
 
+bool ta_valid_utf8(ta_bytes text)
+{
+    for (size_t offset = 0; offset < text.length;) {
+        uint32_t point;
+        if (!ta_source_point(text, &offset, &point)) return false;
+    }
+    return true;
+}
+
 static uint32_t ta_hex_digit(uint8_t byte)
 {
     if (byte >= '0' && byte <= '9') return byte - (uint32_t)'0';

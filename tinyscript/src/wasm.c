@@ -281,7 +281,9 @@ static ta_bytes ta_slice(ta_input *input, size_t count)
 static ta_bytes ta_read_name(ta_input *input)
 {
     uint32_t length = ta_unsigned(input);
-    return ta_slice(input, length);
+    ta_bytes name = ta_slice(input, length);
+    if (!ta_valid_utf8(name)) input->failed = true;
+    return name;
 }
 
 static bool ta_value_type(uint8_t kind)
@@ -1213,7 +1215,8 @@ static bool ta_decode_data(ta_input *section, ta_tinyscript_module *module, ta_a
         if (ta_byte(section) != TA_OP_I32_CONST) return false;
         uint32_t offset = (uint32_t)ta_signed(section);
         if (ta_byte(section) != TA_OP_END) return false;
-        ta_bytes bytes = ta_read_name(section);
+        uint32_t length = ta_unsigned(section);
+        ta_bytes bytes = ta_slice(section, length);
         uint64_t limit = (uint64_t)module->pages * TA_PAGE_BYTES;
         if (section->failed || offset > limit || bytes.length > limit - offset) return false;
         segments[i] = (ta_data_segment){offset, bytes};
@@ -3589,6 +3592,27 @@ static bool ta_global_object(ta_tinyscript_invocation *state)
     return ta_push(state, global->identity);
 }
 
+static bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    ta_binary64 name = ta_pack_value(TA_STRING, ta_pop(state));
+    if (!ta_global_object(state)) return false;
+    uint32_t handle = (uint32_t)ta_pop(state);
+    if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE) {
+        ta_record *global = ta_record_at(state, handle);
+        ta_map_pair field = {.value = ta_tag_prefix(TA_VOID)};
+        if (!ta_property_key(state, name, &field.key)) return false;
+        if (ta_record_own(global, &field.key, &(uint64_t){0})) return true;
+        if (!ta_record_put(global, &field, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_invalidate_fields(state);
+        return true;
+    }
+    ta_binary64 value = state->values[--state->value_count];
+    if (!ta_push_slot(state, ta_pack_value(TA_RECORD, handle)) || !ta_push_slot(state, name) ||
+        !ta_push_slot(state, value) || !ta_property_access(state, TA_INTRINSIC_PROPERTY_WRITE)) return false;
+    --state->value_count;
+    return true;
+}
+
 static bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind)
 {
     if (!ta_ensure_root(state)) return false;
@@ -5903,6 +5927,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
                     ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
+                if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE || intrinsic == TA_INTRINSIC_GLOBAL_PUT)
+                    return ta_global_binding(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);

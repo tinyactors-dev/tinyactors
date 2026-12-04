@@ -76,11 +76,16 @@ static void ta_imports(ta_writer *writer, const ta_image *image, const ta_import
     }
 }
 
+static bool ta_visible_export(const ta_image *image, const ta_function *fn)
+{
+    return fn->exported && (fn->script || fn->source == image->entry_source);
+}
+
 static void ta_exports(ta_writer *writer, const ta_image *image)
 {
     uint32_t count = 0;
     for (uint32_t index = 0; index < image->count; ++index)
-        if (image->functions[index].exported && image->functions[index].source == image->entry_source)
+        if (ta_visible_export(image, &image->functions[index]))
             ++count;
     ta_write_unsigned(writer, count + image->export_memory + image->exception_tag);
     if (image->exception_tag) {
@@ -95,7 +100,7 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
     }
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
-        if (!function->exported || function->source != image->entry_source) continue;
+        if (!ta_visible_export(image, function)) continue;
         ta_name(writer, function->name);
         ta_write_byte(writer, 0);
         ta_write_unsigned(writer, image->import_count + index);
@@ -160,7 +165,7 @@ static void ta_export_abi(ta_writer *body, const ta_image *image)
     uint32_t count = 0;
     for (uint32_t i = 0; i < image->count; ++i) {
         const ta_function *fn = &image->functions[i];
-        if (fn->exported && fn->source == image->entry_source && ta_has_managed_abi(fn)) ++count;
+        if (ta_visible_export(image, fn) && ta_has_managed_abi(fn)) ++count;
     }
     ta_name(body, ta_text("tinyscript.abi"));
     ta_write_byte(body, count == 0 ? 1 : 2);
@@ -169,7 +174,7 @@ static void ta_export_abi(ta_writer *body, const ta_image *image)
     ta_write_unsigned(body, count);
     for (uint32_t i = 0; i < image->count; ++i) {
         const ta_function *fn = &image->functions[i];
-        if (!fn->exported || fn->source != image->entry_source || !ta_has_managed_abi(fn)) continue;
+        if (!ta_visible_export(image, fn) || !ta_has_managed_abi(fn)) continue;
         ta_write_unsigned(body, image->import_count + i);
         ta_write_byte(body, fn->result_type);
         ta_write(body, (ta_bytes){fn->parameter_types, fn->parameter_count});
