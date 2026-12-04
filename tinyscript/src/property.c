@@ -561,11 +561,9 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
         if (found && !ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;
         if (intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) {
             uint32_t id = (uint32_t)value.bits;
-            if (found && ta_tag_kind(value.bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_visitor_modes[id] &&
-                ta_is_native_name(&pair.key, id))
+            if (found && ta_tag_kind(value.bits) == TA_NATIVE && id < TA_NATIVE_COUNT &&
+                (ta_visitor_modes[id] || id == TA_NATIVE_PROTO_ARRAY_CONCAT) && ta_is_native_name(&pair.key, id))
                 value.bits = ta_tag_prefix(0);
-            else if (!found && pair.key.type == TA_STRING && ta_equals_ascii(pair.key.tail, ta_text("concat")) &&
-                ta_ancestor(state, ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]), receiver)) value.bits = ta_tag_prefix(0);
         }
     }
     return ta_push_slot(state, value);
