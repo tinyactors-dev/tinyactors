@@ -200,6 +200,24 @@ static bool ta_text_matches(ta_bytes haystack, size_t position, ta_bytes needle)
     return ta_equal((ta_bytes){haystack.data + position * 2, needle.length}, needle);
 }
 
+/* IsRegExp (7.2.6): an object's defined Symbol.match by its truth, else whether it is a RegExp. */
+static bool ta_is_regexp(ta_tinyscript_executor *state, ta_binary64 value, bool *regexp)
+{
+    *regexp = false;
+    if (!ta_object_type(ta_tag_kind(value.bits))) return true;
+    ta_key key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
+    uint64_t match = ta_tag_prefix(TA_VOID);
+    if (ta_chain_lookup(state, value, &key, &match, NULL) && ta_tag_kind(match) != TA_VOID) {
+        if (ta_tag_kind(match) == TA_ACCESSOR) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        if (!ta_push_slot(state, (ta_binary64){.bits = match}) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+        *regexp = ta_pop(state) != 0;
+        return true;
+    }
+    const ta_object *entry = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD) : NULL;
+    *regexp = entry && entry->kind == TA_OBJECT_RECORD && entry->value.ordinary.regexp;
+    return true;
+}
+
 static bool ta_string_search(ta_tinyscript_executor *state, uint32_t method)
 {
     ta_binary64 offset = ta_pop_slot(state);
@@ -207,23 +225,9 @@ static bool ta_string_search(ta_tinyscript_executor *state, uint32_t method)
     ta_string_view haystack, search;
     if (!ta_string_view_at(state, ta_pop(state), &haystack)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     bool numeric = method == TA_INTRINSIC_STRING_INDEX_OF || method == TA_INTRINSIC_STRING_LAST_INDEX_OF;
-    if (!numeric && ta_tag_kind(needle.bits) == TA_RECORD) {
-        const ta_record *record = ta_record_at(state, ta_unpack_scalar(needle));
-        if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        ta_key key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
-        /* IsRegExp (7.2.6): a defined Symbol.match by its truth, else whether it is a RegExp. */
-        uint64_t match = ta_tag_prefix(TA_VOID);
-        bool regexp;
-        if (ta_record_lookup(state, record, &key, &match) && ta_tag_kind(match) != TA_VOID) {
-            if (!ta_push_slot(state, (ta_binary64){.bits = match}) ||
-                !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
-            regexp = ta_pop(state) != 0;
-        } else {
-            const ta_object *entry = ta_object_at(state, ta_unpack_scalar(needle), TA_OBJECT_RECORD);
-            regexp = entry && entry->kind == TA_OBJECT_RECORD && entry->value.ordinary.regexp;
-        }
-        if (regexp) return ta_language_error(state, TA_ERROR_TYPEERROR, "The search string must not be a regular expression");
-    }
+    bool regexp = false;
+    if (!numeric && !ta_is_regexp(state, needle, &regexp)) return false;
+    if (regexp) return ta_language_error(state, TA_ERROR_TYPEERROR, "The search string must not be a regular expression");
     if (ta_tag_kind(needle.bits) == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_value_string(state, needle)) return false;
     if (!ta_string_view_at(state, ta_pop(state), &search)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -626,7 +630,13 @@ static void ta_replace_into(const ta_replace_plan *plan, ta_writer *out)
  * pattern and a string replacement. */
 static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
 {
-    if (all && !ta_pattern_protocol(state, &(ta_pattern_method){call->first, TA_WELL_KNOWN_MATCH, 0, false})) return false;
+    bool regexp = false;
+    uint32_t flags = 0;
+    if (all && (!ta_is_regexp(state, call->first, &regexp) || (regexp && !ta_regexp_flags(state, call->first, &flags)))) return false;
+    if (regexp && (flags & TA_REGEX_FLAGS_NULLISH))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.replaceAll requires the RegExp's flags");
+    if (regexp && !(flags & TA_REGEXP_GLOBAL))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.replaceAll requires a global RegExp");
     if (!ta_pattern_protocol(state, &(ta_pattern_method){call->first, TA_WELL_KNOWN_REPLACE, 0, false})) return false;
     if (!ta_text_argument(state, call->receiver) || !ta_text_argument(state, call->first)) return false;
     if (ta_callable(call->second)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);

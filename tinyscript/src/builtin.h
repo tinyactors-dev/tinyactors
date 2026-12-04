@@ -272,6 +272,8 @@ typedef struct { uint8_t owner; const ta_key *key; } ta_property_reference;
 /* The raw getters of RegExp.prototype: source, flags, then one per flag, by its bit (ta_regexp_flag). */
 enum { TA_REGEX_SOURCE_GETTER = 1, TA_REGEX_FLAGS_GETTER, TA_REGEX_FLAG_GETTER, TA_REGEX_FLAG_GETTERS = 8,
        TA_REGEX_DESCRIPTOR_FLAGS = 28 };
+/* Beside the flag bits, what ta_regexp_flags found in the flags string. */
+enum { TA_REGEX_FLAGS_IRREGULAR = 1 << TA_REGEX_FLAG_GETTERS, TA_REGEX_FLAGS_NULLISH = 2 << TA_REGEX_FLAG_GETTERS };
 
 /* Return through the compiler's ordinary WASM dispatcher. The receiver and
  * the assignment result survive suspension and collection in live VM lanes. */
@@ -551,6 +553,8 @@ bool ta_regexp_object(ta_tinyscript_executor *state);
 /* A RegExp method by native id, and String.prototype.search; second is a method's second argument. */
 typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_regexp_call;
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);
+/* ToString(Get(R, "flags")) read as flag bits (ta_regexp_flag) and TA_REGEX_FLAGS_*. */
+bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags);
 
 /* builtin-symbol.c */
 bool ta_read_symbol(const ta_tinyscript_executor *state, double ref, ta_symbol *out);
