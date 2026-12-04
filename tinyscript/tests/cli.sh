@@ -78,6 +78,8 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
+"$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
+test "$("$binary" run "$scratch/build/index.wasm")" = 0
 for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors language-errors reference-errors concat string-dispatch concise-methods object-spread; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0

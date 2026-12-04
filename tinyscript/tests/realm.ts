@@ -31,3 +31,7 @@ export function inspectError(e: any) {
     return Error.isError(e) && Object.getPrototypeOf(e) === TypeError.prototype &&
         e.toString() === "TypeError: disconnected";
 }
+let latest;
+export function remember() { latest = {name: 'controller', values: [42]}; }
+export function recall() { return latest === undefined ? -1 : Number(latest.values[0]); }
+export function forget() { latest = undefined; }
