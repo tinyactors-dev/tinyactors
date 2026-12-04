@@ -222,6 +222,7 @@ typedef struct {
     ta_parameter_form *parameter_forms; /* Lazily allocated: patterns and initializers. */
     uint32_t parameter_head; /* The first token of the parameter list. */
     uint8_t rest_parameter; /* One-based index of a rest parameter, 0 for none. */
+    bool names_arguments; /* Reads its arguments object: its own code or its arrows' names arguments. */
     uint8_t local_types[TA_MAX_LOCALS];
     uint32_t parameter_count;
     uint32_t inferred_parameters; /* Unannotated formals initially specialized as Numbers. */

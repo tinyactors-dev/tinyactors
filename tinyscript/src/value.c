@@ -165,7 +165,8 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
             const ta_object *object = ta_object_at(state, ref, TA_OBJECT_RECORD);
             if (!object) return false;
             ta_record_lookup(state, object->value.ordinary.record, &key, &custom);
-            name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" : "Object";
+            name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" :
+                object->value.ordinary.arguments ? "Arguments" : "Object";
             if (object->value.ordinary.boxed) {
                 uint8_t primitive = ta_tag_kind(((const ta_boxed_record *)object->value.ordinary.record)->primitive.bits);
                 if (primitive == TA_BOOLEAN) name = "Boolean";

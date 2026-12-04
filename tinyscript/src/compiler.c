@@ -447,7 +447,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         if (!ta_intern_string(&at, &literals, b->literal, &offset, NULL)) return compilation.status;
         b->bits |= offset;
     }
-    if (!ta_inventory_closures(&compilation, program) || !ta_size_definitions(program) ||
+    if (!ta_inventory_closures(&compilation, program) || !ta_mark_arguments(program) || !ta_size_definitions(program) ||
         !ta_compile_program(&compilation, program) ||
         !ta_compile_initializers(&compilation, program) || !ta_build_dispatch(&compilation, program) ||
         (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_reserve_sources(&compilation, program, compilation.source_count + 1) ||

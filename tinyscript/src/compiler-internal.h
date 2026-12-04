@@ -517,6 +517,7 @@ bool ta_parameter_initializer(ta_reader *reader, ta_function *function, uint32_t
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);
 bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *source);
+bool ta_mark_arguments(ta_program *program);
 void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t method);
 void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint64_t key);
 void ta_transfer_completion(ta_body *body);
