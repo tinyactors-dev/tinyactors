@@ -4,7 +4,7 @@
 Linux (x64 and arm64). `@tinyactors/wasm` is the same API compiled to
 WebAssembly, for browsers and for platforms with no prebuilt addon
 (Windows); its guide is `docs/guide/browser.md` in `@tinyactors/node`.
-This page is written against **0.4.0**, the release on npm; `main` can be
+This page is written against **0.5.0**, the release on npm; `main` can be
 ahead of it, and each release's notes say what changed.
 
 ## Install

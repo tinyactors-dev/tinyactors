@@ -28,8 +28,7 @@
      and ends. Its reporters are not told. A delete the ledger refuses
      answers failed and puts it back where it was (a deep history). -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="issue" initial="issue">
-  <script src="issue.js"/>
+       datamodel="node" name="issue" initial="issue">
   <datamodel>
     <data id="repoID"/>  <data id="slug"/>  <data id="n"/>   <!-- given at spawn: answers name the issue by
                                                                its identifier; the gateway adds the repository's current name -->
@@ -59,9 +58,9 @@
     <!-- a maintainer's delete (the project checked who): written first -->
     <transition event="issue.delete" target="deleting">
       <send type="catalog" event="ledger.append" idlocation="lsid">
-        <content expr="record('deleted', repoID, slug, n, { by: _event.data.caller.login, reason: _event.data.reason || null, title: title })"/>
+        <content expr="issueLib.record('deleted', repoID, slug, n, { by: _event.data.caller.login, reason: _event.data.reason || null, title: title })"/>
       </send>
-      <assign location="deletion" expr="({ sid: lsid, to: replyTo(_event), by: _event.data.caller.login })"/>
+      <assign location="deletion" expr="({ sid: lsid, to: issueLib.replyTo(_event), by: _event.data.caller.login })"/>
     </transition>
     <!-- a new issue, or one a rebuild restores where the catalog says it is -->
     <state id="boot">
@@ -95,10 +94,10 @@
         <assign location="count" expr="1"/>
         <assign location="reporters" expr="report.reporter ? [report.reporter.githubID] : []"/>
         <send type="catalog" event="ledger.append" idlocation="lsid">
-          <content expr="record('filed', repoID, slug, n, Object.assign({}, report, { possibleDuplicateOf: possible }))"/>
+          <content expr="issueLib.record('filed', repoID, slug, n, Object.assign({}, report, { possibleDuplicateOf: possible }))"/>
         </send>
-        <assign location="answers" expr="put(answers, lsid, { to: asker, event: 'filed',
-                 data: { id: issueID(slug, n), n: n, similar: similar, possibleDuplicateOf: possible } })"/>
+        <assign location="answers" expr="issueLib.put(answers, lsid, { to: asker, event: 'filed',
+                 data: { id: issueLib.issueID(slug, n), n: n, similar: similar, possibleDuplicateOf: possible } })"/>
         <assign location="report" expr="null"/>
         <assign location="similar" expr="null"/>
       </onentry>
@@ -111,9 +110,9 @@
         <transition event="triage" target="triaged">
           <assign location="title" expr="_event.data.title || title"/>
           <send type="catalog" event="ledger.append" idlocation="lsid">
-            <content expr="record('triaged', repoID, slug, n, _event.data)"/>
+            <content expr="issueLib.record('triaged', repoID, slug, n, _event.data)"/>
           </send>
-          <assign location="answers" expr="put(answers, lsid, answer(_event, 'triaged', { id: issueID(slug, n) }))"/>
+          <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'triaged', { id: issueLib.issueID(slug, n) }))"/>
         </transition>
       </state>
       <state id="triaged"><onentry><assign location="state" expr="'triaged'"/><raise event="changed"/></onentry></state>
@@ -122,34 +121,34 @@
       <!-- the answer's workaround is the catalog's: the gateway reads it, after the write -->
       <transition event="report">
         <assign location="count" expr="count + 1"/>
-        <assign location="reporters" expr="withReporter(reporters, _event.data)"/>
+        <assign location="reporters" expr="issueLib.withReporter(reporters, _event.data)"/>
         <send type="catalog" event="ledger.append" idlocation="lsid">
-          <content expr="record('counted', repoID, slug, n, occurrence(_event.data))"/>
+          <content expr="issueLib.record('counted', repoID, slug, n, issueLib.occurrence(_event.data))"/>
         </send>
-        <assign location="answers" expr="put(answers, lsid, answer(_event, 'counted',
-                 { id: issueID(slug, n), n: n, count: count, workaround: null, matchedBy: _event.data.matchedBy || null }))"/>
+        <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'counted',
+                 { id: issueLib.issueID(slug, n), n: n, count: count, workaround: null, matchedBy: _event.data.matchedBy || null }))"/>
       </transition>
       <!-- a commit fixes it: its trailer, or a maintainer's mark_fixed (which is answered, once written) -->
       <transition event="fixed" target="fixed">
-        <assign location="fix" expr="fixFrom(_event.data)"/>
+        <assign location="fix" expr="issueLib.fixFrom(_event.data)"/>
         <send type="catalog" event="ledger.append" idlocation="lsid">
-          <content expr="record('fixed', repoID, slug, n, fixRecord(fix, _event.data, null))"/>
+          <content expr="issueLib.record('fixed', repoID, slug, n, issueLib.fixRecord(fix, _event.data, null))"/>
         </send>
         <if cond="_event.data.replyTo">
-          <assign location="answers" expr="put(answers, lsid, answer(_event, 'fixed', fixAnswer(slug, n, fix, null)))"/>
+          <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'fixed', issueLib.fixAnswer(slug, n, fix, null)))"/>
         </if>
         <foreach array="reporters" item="item">
-          <send targetexpr="addr('user.' + item)" event="user.update">
-            <content expr="({ id: issueID(slug, n), n: n, title: title, state: 'fixed', sha: fix.sha })"/>
+          <send targetexpr="issueLib.addr('user.' + item)" event="user.update">
+            <content expr="({ id: issueLib.issueID(slug, n), n: n, title: title, state: 'fixed', sha: fix.sha })"/>
           </send>
         </foreach>
       </transition>
       <transition event="wontfix" target="wontfix">
         <assign location="reason" expr="_event.data.reason"/>
         <send type="catalog" event="ledger.append" idlocation="lsid">
-          <content expr="record('wontfix', repoID, slug, n, _event.data)"/>
+          <content expr="issueLib.record('wontfix', repoID, slug, n, _event.data)"/>
         </send>
-        <assign location="answers" expr="put(answers, lsid, answer(_event, 'wontfix', { id: issueID(slug, n) }))"/>
+        <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'wontfix', { id: issueLib.issueID(slug, n) }))"/>
       </transition>
     </state>
 
@@ -162,7 +161,7 @@
         <onexit><cancel sendid="autoclose"/></onexit>
         <transition event="report" cond="_event.data.commit" target="checking">
           <assign location="pending" expr="_event.data"/>
-          <assign location="pending" expr="Object.assign({}, pending, { replyTo: replyTo(_event) })"/>
+          <assign location="pending" expr="Object.assign({}, pending, { replyTo: issueLib.replyTo(_event) })"/>
           <send type="github" event="compare" id="compare">
             <param name="repoID" expr="fix.repoID"/>
             <param name="base" expr="fix.sha"/>
@@ -170,13 +169,13 @@
           </send>
         </transition>
         <transition event="report">
-          <send targetexpr="replyTo(_event)" event="fixed">
-            <param name="id" expr="issueID(slug, n)"/><param name="n" expr="n"/>
+          <send targetexpr="issueLib.replyTo(_event)" event="fixed">
+            <param name="id" expr="issueLib.issueID(slug, n)"/><param name="n" expr="n"/>
             <param name="sha" expr="fix.sha"/><param name="checked" expr="false"/>
           </send>
         </transition>
         <transition event="autoclose" target="closed">
-          <send type="catalog" event="ledger.append"><content expr="record('closed', repoID, slug, n, { by: 'autoclose' })"/></send>
+          <send type="catalog" event="ledger.append"><content expr="issueLib.record('closed', repoID, slug, n, { by: 'autoclose' })"/></send>
         </transition>
       </state>
       <state id="checking">
@@ -185,47 +184,47 @@
         <!-- the reporter's commit contains the fix: it came back -->
         <transition event="compared" cond="_event.data.status === 'ahead' || _event.data.status === 'identical'" target="regressed">
           <assign location="count" expr="count + 1"/>
-          <assign location="reporters" expr="withReporter(reporters, pending)"/>
+          <assign location="reporters" expr="issueLib.withReporter(reporters, pending)"/>
           <send type="catalog" event="ledger.append" idlocation="lsid">
-            <content expr="record('regressed', repoID, slug, n, occurrence(pending))"/>
+            <content expr="issueLib.record('regressed', repoID, slug, n, issueLib.occurrence(pending))"/>
           </send>
-          <assign location="answers" expr="put(answers, lsid, { to: pending.replyTo, event: 'regressed',
-                   data: { id: issueID(slug, n), n: n, fix: fix.sha, commit: pending.commit } })"/>
+          <assign location="answers" expr="issueLib.put(answers, lsid, { to: pending.replyTo, event: 'regressed',
+                   data: { id: issueLib.issueID(slug, n), n: n, fix: fix.sha, commit: pending.commit } })"/>
           <foreach array="reporters" item="item">
-            <send targetexpr="addr('user.' + item)" event="user.update">
-              <content expr="({ id: issueID(slug, n), n: n, title: title, state: 'regressed', sha: pending.commit })"/>
+            <send targetexpr="issueLib.addr('user.' + item)" event="user.update">
+              <content expr="({ id: issueLib.issueID(slug, n), n: n, title: title, state: 'regressed', sha: pending.commit })"/>
             </send>
           </foreach>
         </transition>
         <!-- an older commit: the fix is not in it yet -->
         <transition event="compared" target="settled">
           <send targetexpr="pending.replyTo" event="fixed">
-            <param name="id" expr="issueID(slug, n)"/><param name="n" expr="n"/>
+            <param name="id" expr="issueLib.issueID(slug, n)"/><param name="n" expr="n"/>
             <param name="sha" expr="fix.sha"/><param name="checked" expr="true"/>
             <param name="advice" expr="'your commit ' + pending.commit + ' predates the fix: update your checkout'"/>
           </send>
         </transition>
         <transition event="compare.timeout github.unavailable error.communication" target="settled">
           <send targetexpr="pending.replyTo" event="fixed">
-            <param name="id" expr="issueID(slug, n)"/><param name="n" expr="n"/>
+            <param name="id" expr="issueLib.issueID(slug, n)"/><param name="n" expr="n"/>
             <param name="sha" expr="fix.sha"/><param name="checked" expr="false"/>
           </send>
         </transition>
       </state>
       <transition event="fixed">  <!-- a second commit mentioning it, or a maintainer's link: the newest fix counts -->
         <send type="catalog" event="ledger.append" idlocation="lsid">
-          <content expr="record('fixed', repoID, slug, n, fixRecord(fixFrom(_event.data), _event.data, fix.sha))"/>
+          <content expr="issueLib.record('fixed', repoID, slug, n, issueLib.fixRecord(issueLib.fixFrom(_event.data), _event.data, fix.sha))"/>
         </send>
         <if cond="_event.data.replyTo">
-          <assign location="answers" expr="put(answers, lsid, answer(_event, 'fixed', fixAnswer(slug, n, fixFrom(_event.data), fix.sha)))"/>
+          <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'fixed', issueLib.fixAnswer(slug, n, issueLib.fixFrom(_event.data), fix.sha)))"/>
         </if>
-        <assign location="fix" expr="fixFrom(_event.data)"/>
+        <assign location="fix" expr="issueLib.fixFrom(_event.data)"/>
       </transition>
       <transition event="close" target="closed">
         <send type="catalog" event="ledger.append" idlocation="lsid">
-          <content expr="record('closed', repoID, slug, n, _event.data)"/>
+          <content expr="issueLib.record('closed', repoID, slug, n, _event.data)"/>
         </send>
-        <assign location="answers" expr="put(answers, lsid, answer(_event, 'closed', { id: issueID(slug, n) }))"/>
+        <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'closed', { id: issueLib.issueID(slug, n) }))"/>
       </transition>
     </state>
 
@@ -237,9 +236,9 @@
       <onexit><cancel sendid="purge"/></onexit>
       <transition event="report">
         <assign location="count" expr="count + 1"/>
-        <send type="catalog" event="ledger.append"><content expr="record('counted', repoID, slug, n, occurrence(_event.data))"/></send>
-        <send targetexpr="replyTo(_event)" event="counted">
-          <param name="id" expr="issueID(slug, n)"/><param name="n" expr="n"/><param name="count" expr="count"/>
+        <send type="catalog" event="ledger.append"><content expr="issueLib.record('counted', repoID, slug, n, issueLib.occurrence(_event.data))"/></send>
+        <send targetexpr="issueLib.replyTo(_event)" event="counted">
+          <param name="id" expr="issueLib.issueID(slug, n)"/><param name="n" expr="n"/><param name="count" expr="count"/>
           <param name="state" expr="'closed'"/><param name="fix" expr="fix"/>
         </send>
       </transition>
@@ -252,9 +251,9 @@
       <onexit><cancel sendid="purge"/></onexit>
       <transition event="report">
         <assign location="count" expr="count + 1"/>
-        <send type="catalog" event="ledger.append"><content expr="record('counted', repoID, slug, n, occurrence(_event.data))"/></send>
-        <send targetexpr="replyTo(_event)" event="counted">
-          <param name="id" expr="issueID(slug, n)"/><param name="n" expr="n"/><param name="count" expr="count"/>
+        <send type="catalog" event="ledger.append"><content expr="issueLib.record('counted', repoID, slug, n, issueLib.occurrence(_event.data))"/></send>
+        <send targetexpr="issueLib.replyTo(_event)" event="counted">
+          <param name="id" expr="issueLib.issueID(slug, n)"/><param name="n" expr="n"/><param name="count" expr="count"/>
           <param name="state" expr="'wontfix'"/><param name="reason" expr="reason"/>
         </send>
       </transition>
@@ -263,29 +262,29 @@
     <!-- in every state -->
     <transition event="workaround">
       <send type="catalog" event="ledger.append" idlocation="lsid">
-        <content expr="record('workaround', repoID, slug, n, { text: _event.data.text, by: _event.data.caller.login })"/>
+        <content expr="issueLib.record('workaround', repoID, slug, n, { text: _event.data.text, by: _event.data.caller.login })"/>
       </send>
-      <assign location="answers" expr="put(answers, lsid, answer(_event, 'noted', { id: issueID(slug, n) }))"/>
+      <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'noted', { id: issueLib.issueID(slug, n) }))"/>
       <foreach array="reporters" item="item">
-        <send targetexpr="addr('user.' + item)" event="user.update">
-          <content expr="({ id: issueID(slug, n), n: n, title: title, state: 'workaround', text: _event.data.text })"/>
+        <send targetexpr="issueLib.addr('user.' + item)" event="user.update">
+          <content expr="({ id: issueLib.issueID(slug, n), n: n, title: title, state: 'workaround', text: _event.data.text })"/>
         </send>
       </foreach>
     </transition>
     <!-- a maintainer's action in a state that does not take it: refused, never left unanswered -->
     <transition event="triage">
-      <send targetexpr="replyTo(_event)" event="refused">
-        <param name="reason" expr="issueID(slug, n) + ' is ' + state + ': only a new issue is triaged'"/>
+      <send targetexpr="issueLib.replyTo(_event)" event="refused">
+        <param name="reason" expr="issueLib.issueID(slug, n) + ' is ' + state + ': only a new issue is triaged'"/>
       </send>
     </transition>
     <transition event="close">
-      <send targetexpr="replyTo(_event)" event="refused">
-        <param name="reason" expr="issueID(slug, n) + ' is ' + state + ': only a fixed issue is closed; decline an open one with wontfix'"/>
+      <send targetexpr="issueLib.replyTo(_event)" event="refused">
+        <param name="reason" expr="issueLib.issueID(slug, n) + ' is ' + state + ': only a fixed issue is closed; decline an open one with wontfix'"/>
       </send>
     </transition>
     <transition event="wontfix">
-      <send targetexpr="replyTo(_event)" event="refused">
-        <param name="reason" expr="issueID(slug, n) + ' is ' + state + ': only an open issue is declined'"/>
+      <send targetexpr="issueLib.replyTo(_event)" event="refused">
+        <param name="reason" expr="issueLib.issueID(slug, n) + ' is ' + state + ': only an open issue is declined'"/>
       </send>
     </transition>
     <!-- a maintainer links the commit that fixed it, when the commit has no trailer: GitHub says
@@ -295,121 +294,121 @@
         <param name="repoID" expr="_event.data.commitRepoID || repoID"/>
         <param name="sha" expr="_event.data.commit"/>
       </send>
-      <assign location="linking" expr="put(linking, lsid, { to: replyTo(_event), repoID: _event.data.commitRepoID || repoID,
+      <assign location="linking" expr="issueLib.put(linking, lsid, { to: issueLib.replyTo(_event), repoID: _event.data.commitRepoID || repoID,
                by: _event.data.caller.login, note: _event.data.note || null })"/>
       <send event="link.timeout" delay="15s"><param name="sid" expr="lsid"/></send>
     </transition>
     <transition event="mark_fixed">
-      <send targetexpr="replyTo(_event)" event="refused">
-        <param name="reason" expr="issueID(slug, n) + ' is ' + state + ': only an open or fixed issue is marked fixed'"/>
+      <send targetexpr="issueLib.replyTo(_event)" event="refused">
+        <param name="reason" expr="issueLib.issueID(slug, n) + ' is ' + state + ': only an open or fixed issue is marked fixed'"/>
       </send>
     </transition>
-    <transition event="commit.found" cond="has(linking, _event.sendid)">
+    <transition event="commit.found" cond="issueLib.has(linking, _event.sendid)">
       <send target="#_internal" event="fixed">
         <content expr="({ sha: _event.data.sha, url: _event.data.url, repoID: linking[_event.sendid].repoID, link: 'manual',
                           by: linking[_event.sendid].by, note: linking[_event.sendid].note, replyTo: linking[_event.sendid].to })"/>
       </send>
-      <assign location="linking" expr="drop(linking, _event.sendid)"/>
+      <assign location="linking" expr="issueLib.drop(linking, _event.sendid)"/>
     </transition>
-    <transition event="commit.unknown" cond="has(linking, _event.sendid)">
+    <transition event="commit.unknown" cond="issueLib.has(linking, _event.sendid)">
       <send targetexpr="linking[_event.sendid].to" event="refused">
         <param name="reason" expr="'no commit ' + _event.data.sha + ' in ' + _event.data.repo"/>
       </send>
-      <assign location="linking" expr="drop(linking, _event.sendid)"/>
+      <assign location="linking" expr="issueLib.drop(linking, _event.sendid)"/>
     </transition>
-    <transition event="github.unavailable error.communication" cond="has(linking, _event.sendid)">
+    <transition event="github.unavailable error.communication" cond="issueLib.has(linking, _event.sendid)">
       <send targetexpr="linking[_event.sendid].to" event="failed">
         <param name="reason" expr="'GitHub could not be asked about the commit: try again'"/>
       </send>
-      <assign location="linking" expr="drop(linking, _event.sendid)"/>
+      <assign location="linking" expr="issueLib.drop(linking, _event.sendid)"/>
     </transition>
-    <transition event="link.timeout" cond="has(linking, _event.data.sid)">
+    <transition event="link.timeout" cond="issueLib.has(linking, _event.data.sid)">
       <send targetexpr="linking[_event.data.sid].to" event="failed">
         <param name="reason" expr="'GitHub did not answer about the commit: try again'"/>
       </send>
-      <assign location="linking" expr="drop(linking, _event.data.sid)"/>
+      <assign location="linking" expr="issueLib.drop(linking, _event.data.sid)"/>
     </transition>
     <!-- a link that came back after the issue was closed or declined -->
     <transition event="fixed" cond="_event.data.replyTo">
-      <send targetexpr="replyTo(_event)" event="refused">
-        <param name="reason" expr="issueID(slug, n) + ' is ' + state + ': only an open or fixed issue is marked fixed'"/>
+      <send targetexpr="issueLib.replyTo(_event)" event="refused">
+        <param name="reason" expr="issueLib.issueID(slug, n) + ' is ' + state + ': only an open or fixed issue is marked fixed'"/>
       </send>
     </transition>
     <!-- attachments: a slot for anyone signed in, the bytes by the gateway, the check by the upload.
          Someone who does not maintain its repository attaches at most 1 MiB a file, 10 files to an
          issue, within the day's quota, and the file goes after 7 days; a maintainer, without limits
          but the per-type maximums, for good. -->
-    <transition event="attach.open" cond="!maintains(_event.data.caller, repoID) &amp;&amp; Object.keys(files).length + Object.keys(uploading).length >= 10">
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'an issue holds at most 10 attachments from people who do not maintain its repository'"/></send>
+    <transition event="attach.open" cond="!issueLib.maintains(_event.data.caller, repoID) &amp;&amp; Object.keys(files).length + Object.keys(uploading).length >= 10">
+      <send targetexpr="issueLib.replyTo(_event)" event="refused"><param name="reason" expr="'an issue holds at most 10 attachments from people who do not maintain its repository'"/></send>
     </transition>
-    <transition event="attach.open" cond="!maintains(_event.data.caller, repoID) &amp;&amp; _event.data.size > guestLimits().maxFileBytes">
-      <send targetexpr="replyTo(_event)" event="refused">
-        <param name="reason" expr="'larger than 1 MiB (' + guestLimits().maxFileBytes + ' bytes), the limit for a file from someone who does not maintain its repository'"/>
+    <transition event="attach.open" cond="!issueLib.maintains(_event.data.caller, repoID) &amp;&amp; _event.data.size > issueLib.guestLimits().maxFileBytes">
+      <send targetexpr="issueLib.replyTo(_event)" event="refused">
+        <param name="reason" expr="'larger than 1 MiB (' + issueLib.guestLimits().maxFileBytes + ' bytes), the limit for a file from someone who does not maintain its repository'"/>
       </send>
     </transition>
-    <transition event="attach.open" cond="!maintains(_event.data.caller, repoID) &amp;&amp; (_event.data.caller.quota.files &lt;= 0 || _event.data.size > _event.data.caller.quota.bytes)">
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'over your quota for today'"/></send>
+    <transition event="attach.open" cond="!issueLib.maintains(_event.data.caller, repoID) &amp;&amp; (_event.data.caller.quota.files &lt;= 0 || _event.data.size > _event.data.caller.quota.bytes)">
+      <send targetexpr="issueLib.replyTo(_event)" event="refused"><param name="reason" expr="'over your quota for today'"/></send>
     </transition>
     <transition event="attach.open">
       <assign location="uploads" expr="uploads + 1"/>
       <send type="spawn" event="upload" idlocation="lsid">
         <content expr="({ chart: 'upload', name: 'upload.' + repoID + '.' + n + '.' + uploads,
-                          params: { uploadID: repoID + '.' + n + '.' + uploads, issue: addr('issue.' + repoID + '.' + n),
-                                    issueKey: slug + '/' + n, issueRef: issueID(slug, n), asker: replyTo(_event),
+                          params: { uploadID: repoID + '.' + n + '.' + uploads, issue: issueLib.addr('issue.' + repoID + '.' + n),
+                                    issueKey: slug + '/' + n, issueRef: issueLib.issueID(slug, n), asker: issueLib.replyTo(_event),
                                     file: { name: _event.data.name, type: _event.data.type, size: _event.data.size, sha256: _event.data.sha256 },
                                     uploader: { githubID: _event.data.caller.githubID, login: _event.data.caller.login },
-                                    keep: maintains(_event.data.caller, repoID) } })"/>
+                                    keep: issueLib.maintains(_event.data.caller, repoID) } })"/>
       </send>
-      <assign location="uploading" expr="put(uploading, repoID + '.' + n + '.' + uploads, true)"/>
-      <assign location="answers" expr="put(answers, lsid, answer(_event, 'refused', { reason: 'the upload could not start' }))"/>
+      <assign location="uploading" expr="issueLib.put(uploading, repoID + '.' + n + '.' + uploads, true)"/>
+      <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'refused', { reason: 'the upload could not start' }))"/>
     </transition>
-    <transition event="spawned" cond="has(answers, _event.sendid)">
-      <assign location="answers" expr="drop(answers, _event.sendid)"/>  <!-- the upload answers for itself -->
+    <transition event="spawned" cond="issueLib.has(answers, _event.sendid)">
+      <assign location="answers" expr="issueLib.drop(answers, _event.sendid)"/>  <!-- the upload answers for itself -->
     </transition>
     <transition event="attachment.added">
-      <assign location="files" expr="put(files, _event.data.upload, _event.data.key)"/>
-      <assign location="uploading" expr="drop(uploading, _event.data.upload)"/>
-      <send type="catalog" event="ledger.append"><content expr="record('attached', repoID, slug, n, _event.data)"/></send>
+      <assign location="files" expr="issueLib.put(files, _event.data.upload, _event.data.key)"/>
+      <assign location="uploading" expr="issueLib.drop(uploading, _event.data.upload)"/>
+      <send type="catalog" event="ledger.append"><content expr="issueLib.record('attached', repoID, slug, n, _event.data)"/></send>
       <!-- a file from someone who does not maintain the repository goes after its retention -->
       <if cond="_event.data.retention !== null">
         <send event="attachment.expire" delayexpr="_event.data.retention + 's'"><param name="upload" expr="_event.data.upload"/></send>
       </if>
       <foreach array="reporters" item="item">
         <if cond="item !== _event.data.byID">
-          <send targetexpr="addr('user.' + item)" event="user.update">
-            <content expr="({ id: issueID(slug, n), title: title, state: 'attachment', file: _event.data.name, by: _event.data.by })"/>
+          <send targetexpr="issueLib.addr('user.' + item)" event="user.update">
+            <content expr="({ id: issueLib.issueID(slug, n), title: title, state: 'attachment', file: _event.data.name, by: _event.data.by })"/>
           </send>
         </if>
       </foreach>
     </transition>
     <transition event="upload.ended">
-      <assign location="uploading" expr="drop(uploading, _event.data.uploadID)"/>
+      <assign location="uploading" expr="issueLib.drop(uploading, _event.data.uploadID)"/>
     </transition>
     <!-- a download: a signed link, for whoever may read them -->
-    <transition event="attachment.get" cond="!mayRead(_event.data.caller, reporters, repoID)">
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'only its reporters and maintainers read its attachments'"/></send>
+    <transition event="attachment.get" cond="!issueLib.mayRead(_event.data.caller, reporters, repoID)">
+      <send targetexpr="issueLib.replyTo(_event)" event="refused"><param name="reason" expr="'only its reporters and maintainers read its attachments'"/></send>
     </transition>
-    <transition event="attachment.get" cond="purged || !has(files, _event.data.upload)">
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="purged ? 'its attachments were deleted 90 days after it closed' : 'no such attachment'"/></send>
+    <transition event="attachment.get" cond="purged || !issueLib.has(files, _event.data.upload)">
+      <send targetexpr="issueLib.replyTo(_event)" event="refused"><param name="reason" expr="purged ? 'its attachments were deleted 90 days after it closed' : 'no such attachment'"/></send>
     </transition>
     <!-- the link; the file's description is the catalog's, which the gateway adds -->
     <transition event="attachment.get">
       <send type="blobs" event="blob.sign" idlocation="lsid">
         <param name="key" expr="files[_event.data.upload]"/>
       </send>
-      <assign location="answers" expr="put(answers, lsid, answer(_event, 'attachment', { upload: _event.data.upload }))"/>
+      <assign location="answers" expr="issueLib.put(answers, lsid, issueLib.answer(_event, 'attachment', { upload: _event.data.upload }))"/>
     </transition>
-    <transition event="blob.signed" cond="has(answers, _event.sendid)">
+    <transition event="blob.signed" cond="issueLib.has(answers, _event.sendid)">
       <send targetexpr="answers[_event.sendid].to" event="attachment">
         <content expr="Object.assign({}, answers[_event.sendid].data, { url: _event.data.url, expiresIn: _event.data.expiresIn })"/>
       </send>
-      <assign location="answers" expr="drop(answers, _event.sendid)"/>
+      <assign location="answers" expr="issueLib.drop(answers, _event.sendid)"/>
     </transition>
     <!-- a file's retention is over: its bytes and its entry go -->
-    <transition event="attachment.expire" cond="has(files, _event.data.upload)">
+    <transition event="attachment.expire" cond="issueLib.has(files, _event.data.upload)">
       <send type="blobs" event="blob.delete"><param name="key" expr="files[_event.data.upload]"/></send>
-      <send type="catalog" event="ledger.append"><content expr="record('expired', repoID, slug, n, { upload: _event.data.upload })"/></send>
-      <assign location="files" expr="drop(files, _event.data.upload)"/>
+      <send type="catalog" event="ledger.append"><content expr="issueLib.record('expired', repoID, slug, n, { upload: _event.data.upload })"/></send>
+      <assign location="files" expr="issueLib.drop(files, _event.data.upload)"/>
     </transition>
     <!-- 90 days after closing: the bytes go, the descriptions stay -->
     <transition event="purge">
@@ -417,26 +416,26 @@
         <send type="blobs" event="blob.delete"><param name="key" expr="files[item]"/></send>
       </foreach>
       <assign location="purged" expr="true"/>
-      <send type="catalog" event="ledger.append"><content expr="record('purged', repoID, slug, n, { files: Object.keys(files).length })"/></send>
+      <send type="catalog" event="ledger.append"><content expr="issueLib.record('purged', repoID, slug, n, { files: Object.keys(files).length })"/></send>
     </transition>
 
     <!-- the change is written: its answer goes now (when it was filed and last
          changed are the catalog's, from the ledger's times) -->
-    <transition event="ledger.written" cond="has(answers, _event.sendid)">
+    <transition event="ledger.written" cond="issueLib.has(answers, _event.sendid)">
       <send targetexpr="answers[_event.sendid].to" eventexpr="answers[_event.sendid].event">
         <content expr="answers[_event.sendid].data"/>
       </send>
-      <assign location="answers" expr="drop(answers, _event.sendid)"/>
+      <assign location="answers" expr="issueLib.drop(answers, _event.sendid)"/>
     </transition>
-    <transition event="error.communication" cond="has(answers, _event.sendid)">
+    <transition event="error.communication" cond="issueLib.has(answers, _event.sendid)">
       <send targetexpr="answers[_event.sendid].to" event="failed">
         <param name="reason" expr="'the change could not be written'"/>
       </send>
-      <assign location="answers" expr="drop(answers, _event.sendid)"/>
+      <assign location="answers" expr="issueLib.drop(answers, _event.sendid)"/>
     </transition>
     <!-- after a change of state, the project's index follows -->
     <transition event="changed">
-      <send targetexpr="addr('project.' + repoID)" event="issue.changed">
+      <send targetexpr="issueLib.addr('project.' + repoID)" event="issue.changed">
         <param name="n" expr="n"/><param name="state" expr="state"/>
       </send>
     </transition>
@@ -445,26 +444,26 @@
   <!-- the delete, written: answered, its files and uploads gone, its project told; then it ends -->
   <state id="deleting">
     <transition event="ledger.written" cond="_event.sendid === deletion.sid" target="deleted">
-      <send targetexpr="deletion.to" event="deleted"><param name="id" expr="issueID(slug, n)"/></send>
+      <send targetexpr="deletion.to" event="deleted"><param name="id" expr="issueLib.issueID(slug, n)"/></send>
       <foreach array="Object.keys(files)" item="item">
         <send type="blobs" event="blob.delete"><param name="key" expr="files[item]"/></send>
       </foreach>
       <foreach array="Object.keys(uploading)" item="item">
-        <send targetexpr="addr('upload.' + item)" event="issue.deleted"/>
+        <send targetexpr="issueLib.addr('upload.' + item)" event="issue.deleted"/>
       </foreach>
-      <send targetexpr="addr('project.' + repoID)" event="issue.deleted"><param name="n" expr="n"/></send>
+      <send targetexpr="issueLib.addr('project.' + repoID)" event="issue.deleted"><param name="n" expr="n"/></send>
     </transition>
     <transition event="error.communication" cond="_event.sendid === deletion.sid" target="was">
       <send targetexpr="deletion.to" event="failed"><param name="reason" expr="'the delete could not be written'"/></send>
-      <send targetexpr="addr('project.' + repoID)" event="issue.undeleted"><param name="n" expr="n"/></send>
+      <send targetexpr="issueLib.addr('project.' + repoID)" event="issue.undeleted"><param name="n" expr="n"/></send>
       <assign location="deletion" expr="null"/>
     </transition>
     <!-- what was already on its way to it: refused, never answered by an issue that is going -->
     <transition event="report workaround triage close wontfix attach.open attachment.get issue.delete">
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="issueID(slug, n) + ' is being deleted'"/></send>
+      <send targetexpr="issueLib.replyTo(_event)" event="refused"><param name="reason" expr="issueLib.issueID(slug, n) + ' is being deleted'"/></send>
     </transition>
   </state>
   <final id="deleted">
-    <donedata><content expr="({ deleted: issueID(slug, n), by: deletion.by })"/></donedata>
+    <donedata><content expr="({ deleted: issueLib.issueID(slug, n), by: deletion.by })"/></donedata>
   </final>
 </scxml>

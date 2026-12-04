@@ -7,8 +7,7 @@
      the hash of the authorization code the gateway issued; it compares
      hashes, never secrets. A login ends: its donedata says how. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="login" initial="login">
-  <script src="lib.js"/>
+       datamodel="node" name="login" initial="login">
   <datamodel>
     <data id="state"/>  <data id="client"/>  <data id="asker"/>  <!-- given at spawn -->
     <data id="codeHash" expr="null"/>
@@ -23,17 +22,17 @@
       </onentry>
       <transition event="callback" target="verifying">
         <assign location="codeHash" expr="_event.data.codeHash"/>
-        <assign location="callbackReply" expr="replyTo(_event)"/>
+        <assign location="callbackReply" expr="lib.replyTo(_event)"/>
         <send type="github" event="user.exchange" id="exchange"><param name="code" expr="_event.data.code"/></send>
       </transition>
     </state>
     <state id="verifying">
       <transition event="user.identified" target="ensuring">
         <assign location="who" expr="({ githubID: _event.data.id, login: _event.data.login })"/>
-        <send targetexpr="addr('auth')" event="user.ensure">
+        <send targetexpr="lib.addr('auth')" event="user.ensure">
           <param name="githubID" expr="who.githubID"/>
           <param name="login" expr="who.login"/>
-          <param name="replyTo" expr="addr('login.' + state)"/>
+          <param name="replyTo" expr="lib.addr('login.' + state)"/>
         </send>
       </transition>
       <transition event="github.unavailable error.communication" target="failed">
@@ -60,15 +59,15 @@
       <!-- the client's token request: the code and its PKCE verifier, hashed by the gateway -->
       <transition event="token" cond="_event.data.codeHash === codeHash &amp;&amp; _event.data.challenge === client.challenge
                                       &amp;&amp; _event.data.redirectURI === client.redirectURI" target="exchanged">
-        <send targetexpr="addr('user.' + who.githubID)" event="grant.create">
+        <send targetexpr="lib.addr('user.' + who.githubID)" event="grant.create">
           <param name="grant" expr="_event.data.grant"/>
           <param name="clientID" expr="client.clientID"/>
-          <param name="replyTo" expr="replyTo(_event)"/>
+          <param name="replyTo" expr="lib.replyTo(_event)"/>
         </send>
       </transition>
       <!-- a wrong verifier or code ends the login: a code is tried once -->
       <transition event="token" target="failed">
-        <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'invalid_grant'"/></send>
+        <send targetexpr="lib.replyTo(_event)" event="refused"><param name="reason" expr="'invalid_grant'"/></send>
       </transition>
     </state>
     <transition event="expire" target="expired"/>

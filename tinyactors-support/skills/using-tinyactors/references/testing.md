@@ -13,12 +13,16 @@ timeouts:
 - **`await host.idle()`** (Python: `run_until_idle()`, or `await
   host.idle()` under asyncio) returns when nothing is left to do, so the
   test then looks at a settled host.
-- **Both datamodels**, on Node.js: run the same test with
-  `datamodel: 'native'` and `'quickjs'`; they differ at the edges
+- **Both datamodels**, on Node.js, for a chart meant to run on either:
+  run the same test with the chart declaring `datamodel="ecmascript"`
+  (QuickJS) and `"node"` (your engine); they differ at the edges
   ([choices.md](choices.md)).
 - **Warnings as errors**: compile the test's charts with
-  `{ warningsAsErrors: true }`, so a syntax error in an expression fails
-  the test instead of becoming an `error.execution` at run time.
+  `{ warningsAsErrors: true }`, so core's warnings (a transition that
+  can never be taken, an unknown attribute) fail the test. A syntax
+  error in an expression is not a warning: it is that evaluation's
+  `error.execution`, so give the chart a transition on `error.execution`
+  that the test can see, or assert the state after each step.
 
 ## A test
 
@@ -47,18 +51,20 @@ const chart = `
   <final id="failed"><donedata><param name="attempts" expr="attempts"/></donedata></final>
 </scxml>`;
 
-// A host on a simulated clock, with a stand-in that records each charge.
+// A host on a simulated clock, with a stand-in that records each charge;
+// the chart declares the datamodel, and the host registers it.
 function setup(datamodel) {
-  const compiled = compileCharts([{ name: 'payment.scxml', text: chart }], { warningsAsErrors: true });
+  const text = chart.replace('datamodel="ecmascript"', `datamodel="${datamodel}"`);
+  const compiled = compileCharts([{ name: 'payment.scxml', text }], { warningsAsErrors: true });
   const clock = new SimulatedClock();
   const charges = [];
   const payments = { receive: (send) => charges.push({ at: clock.now, send }) };
-  const host = new Host(compiled, { system: 'test', clock, datamodel, ioProcessors: { payments } });
+  const host = new Host(compiled, { system: 'test', clock, datamodels: { [datamodel]: {} }, ioProcessors: { payments } });
   compiled.close();
   return { host, clock, charges };
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript', 'node']) {
   // No answer: it retries every 30 seconds and gives up after three attempts.
   {
     const { host, clock, charges } = setup(datamodel);
@@ -94,8 +100,8 @@ for (const datamodel of ['native', 'quickjs']) {
 ```
 
 ```output
-ok on native
-ok on quickjs
+ok on ecmascript
+ok on node
 ```
 
 ## What to assert

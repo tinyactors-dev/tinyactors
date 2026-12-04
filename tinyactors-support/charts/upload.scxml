@@ -17,8 +17,7 @@
      after 15 minutes with no upload. It ends: its donedata is the
      attachment, or why there is none. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="upload" initial="upload">
-  <script src="upload.js"/>
+       datamodel="node" name="upload" initial="upload">
   <datamodel>
     <data id="uploadID"/>  <data id="issue"/>  <data id="issueKey"/>  <data id="issueRef"/>  <!-- given at spawn -->
     <data id="file"/>      <data id="uploader"/>  <data id="asker"/>   <!-- given at spawn -->
@@ -33,11 +32,11 @@
     <transition event="issue.deleted" target="cancelled"/>
     <!-- the declared file, against the kinds the tracker takes -->
     <state id="checking">
-      <transition cond="refusal(file) !== null" target="refused">
-        <send targetexpr="asker" event="refused"><param name="reason" expr="refusal(file)"/></send>
+      <transition cond="uploadLib.refusal(file) !== null" target="refused">
+        <send targetexpr="asker" event="refused"><param name="reason" expr="uploadLib.refusal(file)"/></send>
       </transition>
       <transition target="opened">
-        <assign location="key" expr="'issues/' + issueKey + '/' + uploadID + '/' + safeName(file.name)"/>
+        <assign location="key" expr="'issues/' + issueKey + '/' + uploadID + '/' + uploadLib.safeName(file.name)"/>
         <send targetexpr="asker" event="upload.opened">
           <param name="uploadID" expr="uploadID"/>
           <param name="path" expr="'/uploads/' + uploadID"/>
@@ -53,13 +52,13 @@
       <onexit><cancel sendid="expire"/></onexit>
       <!-- the gateway, before it streams, with what the signed URL declares: this slot's size and hash, and only once -->
       <transition event="upload.begin" cond="_event.data.size === file.size &amp;&amp; _event.data.sha256 === file.sha256" target="receiving">
-        <send targetexpr="replyTo(_event)" event="upload.go">
+        <send targetexpr="uploadLib.replyTo(_event)" event="upload.go">
           <param name="key" expr="key"/>
           <param name="maxBytes" expr="file.size"/>
         </send>
       </transition>
       <transition event="upload.begin">
-        <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'this upload link is for another file'"/></send>
+        <send targetexpr="uploadLib.replyTo(_event)" event="refused"><param name="reason" expr="'this upload link is for another file'"/></send>
       </transition>
       <transition event="expire" target="expired"/>
     </state>
@@ -68,7 +67,7 @@
       <onentry><send event="expire" id="expire" delay="900s"/></onentry>
       <onexit><cancel sendid="expire"/></onexit>
       <transition event="upload.begin">
-        <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'already uploading'"/></send>
+        <send targetexpr="uploadLib.replyTo(_event)" event="refused"><param name="reason" expr="'already uploading'"/></send>
       </transition>
       <!-- what arrived: the gateway counted and hashed it while it streamed -->
       <transition event="received" cond="_event.data.size !== file.size || _event.data.sha256 !== file.sha256" target="rejected">
@@ -88,7 +87,7 @@
         <send type="scan" event="scan" id="scan">
           <param name="key" expr="key"/>
           <param name="type" expr="file.type"/>
-          <param name="kind" expr="kindOf(file.type)"/>
+          <param name="kind" expr="uploadLib.kindOf(file.type)"/>
         </send>
         <send event="scan.timeout" id="scan-timeout" delay="60s"/>
       </onentry>
@@ -113,9 +112,9 @@
 
   <final id="attached">
     <onentry>
-      <send targetexpr="issue" event="attachment.added"><content expr="attachment(uploadID, file, key, scan, uploader, keep)"/></send>
+      <send targetexpr="issue" event="attachment.added"><content expr="uploadLib.attachment(uploadID, file, key, scan, uploader, keep)"/></send>
       <if cond="!keep">
-        <send targetexpr="addr('user.' + uploader.githubID)" event="quota.used"><param name="bytes" expr="file.size"/></send>
+        <send targetexpr="uploadLib.addr('user.' + uploader.githubID)" event="quota.used"><param name="bytes" expr="file.size"/></send>
       </if>
     </onentry>
     <donedata><content expr="({ upload: uploadID, outcome: 'attached' })"/></donedata>
@@ -126,7 +125,7 @@
         <send type="blobs" event="blob.delete"><param name="key" expr="key"/></send>
       </if>
       <send targetexpr="issue" event="upload.ended"><param name="uploadID" expr="uploadID"/></send>
-      <send targetexpr="addr('user.' + uploader.githubID)" event="user.update">
+      <send targetexpr="uploadLib.addr('user.' + uploader.githubID)" event="user.update">
         <content expr="({ id: issueRef, state: 'attachment rejected',
                           file: file.name, reason: reason })"/>
       </send>
@@ -136,7 +135,7 @@
   <!-- refused before any byte: the answer said why, nothing to clean -->
   <final id="refused">
     <onentry><send targetexpr="issue" event="upload.ended"><param name="uploadID" expr="uploadID"/></send></onentry>
-    <donedata><content expr="({ upload: uploadID, outcome: 'refused', reason: refusal(file) })"/></donedata>
+    <donedata><content expr="({ upload: uploadID, outcome: 'refused', reason: uploadLib.refusal(file) })"/></donedata>
   </final>
   <final id="cancelled">
     <onentry>

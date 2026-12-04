@@ -6,14 +6,18 @@ mcp.tinyactors.dev has an issue for it, its identifier is given: call
 fix, and `report_issue` with the same identifier if it costs you time,
 so the costliest are fixed first.
 
-Checked against `@tinyactors/node` 0.4.0 unless it says otherwise.
+Checked against `@tinyactors/node` 0.5.0 unless it says otherwise.
 
 ## A chart that does nothing
 
 - **No `datamodel` attribute.** The chart gets SCXML's null datamodel,
   which evaluates no expression and says nothing: its `<log>`s, `<data>`
   and conditions do nothing. Write `datamodel="ecmascript"` (or
-  `"python"`) on every chart.
+  `"node"`, `"python"`) on every chart.
+- **A chart of a kind the host does not register.** `addImage` (and
+  `new Host`) refuses it, naming both: a `"node"` chart needs
+  `datamodels: { node: {} }`, and a host that names no datamodels
+  registers `ecmascript` alone.
 - **A delay without its unit.** `delay="30"` or `delayexpr="seconds"` is
   refused: a static one is a compile error, a computed one raises
   `error.execution` and nothing is sent. Write `30s`, `1.5s`, `500ms`;
@@ -54,31 +58,33 @@ the join transition took join.refused
 
 ## Scripts and helpers
 
-- **A helper and a `<data>` of the same name**
-  (`tinyactors:tinyactors:1`). On **quickjs** the chart-level
-  `function label()` silently replaces the variable `label`: the
-  variable reads as the function, its value is gone, and nothing warns.
-  On **native** the variable shadows the helper, and calling it is
-  `error.execution` (`TypeError: label is not a function`). Give helpers
-  and variables different names (helpers as verbs, `formatLabel`).
-- **A helper cannot call a helper from another chart-level `<script>`
-  on native** (`tinyactors:tinyactors:2`): `ReferenceError` at run
-  time; quickjs allows it. Keep a chart's helpers in one `<script>` (or
-  one `src` file), or pass the other helper's result in.
-- **Top-level `let`, `const` and `class` in a `<script>` are refused on
-  native**: the script raises `error.execution` each time it runs, and
-  `compileCharts` warns at its line. A top-level `var` is a variable of
-  the session (prefer a `<data>`). Inside a function or a block they are
-  fine. In a helper file, write constants as functions that return them.
-- **A helper sees no session variable by name on native.** Pass it what
-  it reads: `price(items)`, not `price()` reading `items`.
-- **`Date` in a chart on native reads the process's clock, not the
+- **Helpers live in modules.** A portable chart (`"ecmascript"`)
+  declares `.mjs` modules with `<script src="lib/pricing.mjs"/>` and
+  calls `pricing.add(...)`; a runtime chart (`"node"`) calls the host's
+  `modules` the same way. A function a `"node"` chart's `<script>`
+  declares is that run's own: an expression cannot call it.
+- **A module named like a `<data>`** (or a system variable, `In`, a
+  global such as `Math`) refuses the chart at `addImage`, naming both.
+  Name modules for what they hold (`pricing`, `orderRules`), variables
+  for what they are.
+- **A module function's arguments and result are copies.** A function
+  that changes the array it was given changes nothing in the chart:
+  return the new value and `<assign>` it. A host module's `this` is the
+  session while it runs; prefer arguments, which a test can call with.
+- **On QuickJS, a module's top-level `let` is shared by every actor of
+  the image and never stored**: hibernation, migration and a snapshot
+  keep `<data>` only. State belongs in `<data>`.
+- **`Date` in a `"node"` chart reads the process's clock, not the
   host's** (`tinyactors:tinyactors:3`), so a `SimulatedClock` does not
   move it. A chart cannot read the host's clock: give it times as event
   data, or ask your program for the time through an I/O processor.
+- **A runaway evaluation on QuickJS** ends after about 10^8 operations
+  with `error.execution` (`_event.data.reason` `'fuel'`); raise
+  `maxOps` in `datamodels.ecmascript` for a chart whose real work needs
+  more.
 - **`<send>` has no `cond`.** The attribute is ignored and the send
-  always goes out (core's `tinyactors check` warns of it;
-  `compileCharts` in 0.4.0 does not). Wrap the send in `<if cond="...">`.
+  always goes out (core's `tinyactors check` warns of it). Wrap the send
+  in `<if cond="...">`.
 
 ## Values
 
@@ -87,9 +93,9 @@ the join transition took join.refused
   params is refused (`UnsupportedError`). A chart never holds your
   object; changing it after a send changes nothing in the chart.
 - **A variable outside the value table keeps its actor in memory** on
-  native (and on Python): hibernation and snapshots refuse it, and the
-  error names the variable. A DOM from XML data counts too. quickjs
-  stores its own values (`Date`, `Map`, `Set`).
+  a `"node"` chart (and on Python): hibernation and snapshots refuse it,
+  and the error names the variable. A DOM from XML data counts too.
+  QuickJS stores its own values (`Date`, `Map`, `Set`).
 - **Sessions are `bigint`s in the API and numbers in typed methods'
   results.** Compare with `Number(actor.id) === listed`; key a `Map` by
   `String(actor.id)`.

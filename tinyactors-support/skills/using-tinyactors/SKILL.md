@@ -203,7 +203,7 @@ stand-in in tests, and is the one place a row is written.
 
 Good: `<send type="mail" event="send"><content expr="({ to: email, template: 'receipt' })"/></send>`
 Bad: `<script>fetch('https://api.example.com/charge', ...)</script>`, or
-`Date.now()` in a chart (on the native datamodel it reads the process's
+`Date.now()` in a chart (on the `"node"` datamodel it reads the process's
 clock, not the host's): give times as event data.
 
 ### 10. Every wait has a timeout
@@ -268,9 +268,11 @@ job is due.
 
 ### 14. Write the datamodel, and compile with warnings as errors
 
-Without `datamodel="ecmascript"` (or `"python"`) a chart gets SCXML's
-null datamodel, which evaluates nothing and says nothing. A syntax error
-or a top-level `let` in a script is only a warning until it runs.
+Without `datamodel="ecmascript"` (or `"node"`, `"python"`) a chart gets
+SCXML's null datamodel, which evaluates nothing and says nothing.
+Warnings as errors turn core's warnings (a transition that can never be
+taken) into a refusal; a syntax error in an expression is its
+evaluation's `error.execution`, which a test sees.
 
 Good: `<scxml ... datamodel="ecmascript">`, `compileCharts(sources, { warningsAsErrors: true })`,
 and `tinyactors lint charts/*.scxml` for transitions that can never be taken.
@@ -305,8 +307,8 @@ Bad: restoring last week's snapshot into a new package version.
 The processor boundary is the test boundary. A stand-in records what the
 chart sent and answers as the test decides (now, later, a failure,
 never); a `SimulatedClock` makes a 30-day timeout take no time; `await
-host.idle()` settles the host. On Node.js, run each test on both
-datamodels. [testing.md](references/testing.md).
+host.idle()` settles the host. On Node.js, run a chart meant for
+either datamodel on both. [testing.md](references/testing.md).
 
 Good: `clock.increment(30_000); await host.idle(); assert.equal(charges.length, 2);`
 Bad: a test against the real payment API that sleeps 30 seconds.

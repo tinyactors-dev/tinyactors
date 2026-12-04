@@ -8,8 +8,7 @@
      refresh secret used twice revokes the grant. It never ends: revoked
      is a state, and every request to it is refused. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="grant" initial="active">
-  <script src="lib.js"/>
+       datamodel="node" name="grant" initial="active">
   <datamodel>
     <data id="grantID"/>  <data id="githubID"/>  <data id="clientID"/>  <!-- given at spawn -->
     <data id="accessHash"/>  <data id="refreshHash"/>                   <!-- given at spawn -->
@@ -19,13 +18,13 @@
     <onentry><send event="access.expired" id="access-expiry" delay="3600s"/></onentry>
     <transition event="access.expired"><assign location="fresh" expr="false"/></transition>
     <transition event="authorize" cond="_event.data.accessHash === accessHash &amp;&amp; fresh">
-      <send targetexpr="addr('user.' + githubID)" event="whoami"><content expr="forwarded(_event)"/></send>
+      <send targetexpr="lib.addr('user.' + githubID)" event="whoami"><content expr="lib.forwarded(_event)"/></send>
     </transition>
     <transition event="authorize" cond="_event.data.accessHash === accessHash">
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'token expired'"/></send>
+      <send targetexpr="lib.replyTo(_event)" event="refused"><param name="reason" expr="'token expired'"/></send>
     </transition>
     <transition event="authorize">
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'invalid token'"/></send>
+      <send targetexpr="lib.replyTo(_event)" event="refused"><param name="reason" expr="'invalid token'"/></send>
     </transition>
     <transition event="refresh" cond="_event.data.refreshHash === refreshHash">
       <assign location="accessHash" expr="_event.data.newAccessHash"/>
@@ -33,16 +32,16 @@
       <assign location="fresh" expr="true"/>
       <cancel sendid="access-expiry"/>
       <send event="access.expired" id="access-expiry" delay="3600s"/>
-      <send targetexpr="replyTo(_event)" event="refreshed"><param name="grantID" expr="grantID"/></send>
+      <send targetexpr="lib.replyTo(_event)" event="refreshed"><param name="grantID" expr="grantID"/></send>
     </transition>
     <transition event="refresh" target="revoked">   <!-- a refresh secret used twice: stolen -->
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'invalid_grant'"/></send>
+      <send targetexpr="lib.replyTo(_event)" event="refused"><param name="reason" expr="'invalid_grant'"/></send>
     </transition>
     <transition event="revoke" target="revoked"/>
   </state>
   <state id="revoked">
     <transition event="authorize refresh">
-      <send targetexpr="replyTo(_event)" event="refused"><param name="reason" expr="'revoked'"/></send>
+      <send targetexpr="lib.replyTo(_event)" event="refused"><param name="reason" expr="'revoked'"/></send>
     </transition>
   </state>
 </scxml>

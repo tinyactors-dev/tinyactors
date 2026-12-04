@@ -14,7 +14,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Host, SQLiteStore, Spawner, StaleError, StateError } from '@tinyactors/node';
-import { compile } from './charts.mjs';
+import { compile, modules } from './charts.mjs';
 import { processor } from './processors/index.mjs';
 
 export const SYSTEM = 'support';
@@ -52,6 +52,7 @@ export class Support {
     this.compiled = compile();
     const options = {
       system: SYSTEM, clock, store: this.store, resident,
+      datamodels: { node: {} }, modules,
       ioProcessors: {
         spawn: new Spawner(),
         ...Object.fromEntries(Object.entries(processors).map(([type, handle]) => [type, processor(handle)])),

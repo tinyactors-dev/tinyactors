@@ -1,7 +1,10 @@
+import { guestLimits } from './lib.mjs';
+export * from './lib.mjs';
+
 // The upload's helpers: the kinds of file the tracker takes, and their limits.
 
 // The types it takes (a function: a top-level var would be a variable of every session).
-function types() {
+export function types() {
   var MB = 1024 * 1024;
   return {
   'image/png': { kind: 'screenshot', max: 25 * MB },
@@ -17,10 +20,10 @@ function types() {
   };
 }
 
-function kindOf(type) { var t = types()[type]; return t ? t.kind : null; }
+export function kindOf(type) { var t = types()[type]; return t ? t.kind : null; }
 
 // Why the declared file is refused before any byte is sent, or null.
-function refusal(file) {
+export function refusal(file) {
   var TYPES = types(), MB = 1024 * 1024;
   if (!TYPES[file.type]) return 'not a type the tracker takes: ' + file.type + ' (it takes ' + Object.keys(TYPES).join(', ') + ')';
   if (!(file.size > 0)) return 'an empty file';
@@ -30,10 +33,10 @@ function refusal(file) {
 }
 
 // A name for the store's key: no directories, nothing a shell or a URL reads.
-function safeName(name) { return String(name).split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 100) || 'file'; }
+export function safeName(name) { return String(name).split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 100) || 'file'; }
 
 // retention: seconds until the file goes, null for a maintainer's (kept for good)
-function attachment(uploadID, file, key, scan, uploader, keep) {
+export function attachment(uploadID, file, key, scan, uploader, keep) {
   return { upload: uploadID, name: file.name, type: file.type, kind: kindOf(file.type), size: file.size,
            sha256: file.sha256, key: key, by: uploader.login, byID: uploader.githubID,
            retention: keep ? null : guestLimits().retentionSeconds,

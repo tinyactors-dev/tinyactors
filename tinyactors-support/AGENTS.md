@@ -218,12 +218,14 @@ The maintainer's rules (2026-11-27), and what they rest on:
   `grant.<id>`. A collection actor alone spawns its children's names,
   through the Spawner, and records its spawns in flight. Long-lived actors
   never end; `login` and `upload` do.
-- **Charts on the native datamodel**, compiled with `warningsAsErrors`
-  (`lib/charts.mjs`): a chart reads at most one helper file, and the
-  compile puts `lib.js` in front of it (a helper sees only its own
-  script's helpers). No top-level `var` in a helper file (a function
-  returning the table instead), no helper named like a `<data>`, no
-  `Date` (the native datamodel's is the process's clock, not the host's).
+- **Charts on the `"node"` datamodel** (`@tinyactors/node` 0.5.0), compiled
+  with `warningsAsErrors` (`lib/charts.mjs`): their logic is the host's
+  modules (`charts/modules/`, plain functions of their arguments): auth,
+  grant and login call `lib.f(...)`, every other chart `<chart>Lib.f(...)`,
+  its own helpers and lib's. A module's arguments and result are copies,
+  so a helper returns what changed and the chart assigns it; no module is
+  named like a `<data>` (the chart is refused at `addImage`); no `Date`
+  (the `"node"` datamodel's is the process's clock, not the host's).
 - **Identifiers:** an issue is `tinyactors:<project>:<n>`, `<project>`
   the slug the tracker gave the repository when it first saw it, for good.
   A commit fixes one with the trailer `Fixes-issue: <identifier>`; a

@@ -26,10 +26,11 @@ job, reached through an I/O processor.
   named by its `name` attribute; you spawn actors by that name, not by
   the file's.
 - **Datamodel.** The language of a chart's expressions and data:
-  `ecmascript` (JavaScript) or `python` (with the Python package). With
-  `@tinyactors/node`, `ecmascript` runs either *native* (your own engine,
-  for trusted charts, the default) or on *quickjs* (a sandbox, for charts
-  you do not trust).
+  `ecmascript` (JavaScript on QuickJS, a sandbox: a *portable* chart, the
+  same in every package), `node` (JavaScript in your own engine, with
+  `@tinyactors/node`: a *runtime* chart, trusted code) or `python` (with
+  the Python package). A host registers the datamodels its charts
+  declare.
 - **Image.** The compiled form of one or more charts. `compileCharts`,
   `compileDir` (Python: `compile_charts`, `compile_dir`) make one; a host
   runs it.

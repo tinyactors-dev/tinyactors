@@ -35,8 +35,7 @@
      commits fix the release repositories' issues). It never ends; an archived
      repository refuses new reports and still answers reads. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="project" initial="running">
-  <script src="project.js"/>
+       datamodel="node" name="project" initial="running">
   <datamodel>
     <data id="repoID"/>                   <!-- given at spawn -->
     <data id="name"/>                     <!-- given at spawn: owner/name -->
@@ -72,19 +71,19 @@
           <assign location="next" expr="_event.data.next"/>
           <foreach array="_event.data.issues" item="item">
             <if cond="item.deleted">
-              <assign location="deleted" expr="put(deleted, item.n, true)"/>
+              <assign location="deleted" expr="projectLib.put(deleted, item.n, true)"/>
             <else/>
-              <assign location="index" expr="put(index, item.n, { state: item.state })"/>
-              <assign location="fingerprints" expr="put(fingerprints, fingerprint(item.component, item.title), item.n)"/>
+              <assign location="index" expr="projectLib.put(index, item.n, { state: item.state })"/>
+              <assign location="fingerprints" expr="projectLib.put(fingerprints, projectLib.fingerprint(item.component, item.title), item.n)"/>
               <send type="spawn" event="issue" idlocation="sid">
                 <content expr="({ chart: 'issue', name: 'issue.' + repoID + '.' + item.n,
                                   params: { repoID: repoID, slug: slug, n: item.n, restored: item } })"/>
               </send>
-              <assign location="creating" expr="put(creating, sid, { n: item.n, replyTo: null, waiting: [] })"/>
+              <assign location="creating" expr="projectLib.put(creating, sid, { n: item.n, replyTo: null, waiting: [] })"/>
             </if>
           </foreach>
           <foreach array="queue" item="item">
-            <send targetexpr="addr('project.' + repoID)" event="report"><content expr="item"/></send>
+            <send targetexpr="projectLib.addr('project.' + repoID)" event="report"><content expr="item"/></send>
           </foreach>
           <assign location="queue" expr="[]"/>
         </transition>
@@ -93,33 +92,33 @@
         </transition>
         <transition event="load.retry" target="loading"/>
         <transition event="report">
-          <assign location="queue" expr="push(queue, forwarded(_event))"/>
+          <assign location="queue" expr="projectLib.push(queue, projectLib.forwarded(_event))"/>
         </transition>
       </state>
       <state id="open">
         <transition event="report" cond="!components.includes(_event.data.component)">
-          <send targetexpr="replyTo(_event)" event="refused">
+          <send targetexpr="projectLib.replyTo(_event)" event="refused">
             <param name="reason" expr="'unknown component ' + _event.data.component"/>
             <param name="valid" expr="components"/>
           </send>
         </transition>
         <!-- a report naming an issue, or matching one: an occurrence of it -->
-        <transition event="report" cond="target(fingerprints, index, _event) !== null &amp;&amp; inFlight(creating, target(fingerprints, index, _event)) !== null">
-          <assign location="creating" expr="waitFor(creating, inFlight(creating, target(fingerprints, index, _event)), _event)"/>
+        <transition event="report" cond="projectLib.target(fingerprints, index, _event) !== null &amp;&amp; projectLib.inFlight(creating, projectLib.target(fingerprints, index, _event)) !== null">
+          <assign location="creating" expr="projectLib.waitFor(creating, projectLib.inFlight(creating, projectLib.target(fingerprints, index, _event)), _event)"/>
         </transition>
-        <transition event="report" cond="target(fingerprints, index, _event) !== null">
-          <send targetexpr="addr('issue.' + repoID + '.' + target(fingerprints, index, _event))" event="report">
-            <content expr="forwarded(_event)"/>
+        <transition event="report" cond="projectLib.target(fingerprints, index, _event) !== null">
+          <send targetexpr="projectLib.addr('issue.' + repoID + '.' + projectLib.target(fingerprints, index, _event))" event="report">
+            <content expr="projectLib.forwarded(_event)"/>
           </send>
         </transition>
         <transition event="report" cond="_event.data.n !== undefined">
-          <send targetexpr="replyTo(_event)" event="refused">
-            <param name="reason" expr="gone(deleted, deleting, slug, _event.data.n, name)"/>
+          <send targetexpr="projectLib.replyTo(_event)" event="refused">
+            <param name="reason" expr="projectLib.gone(deleted, deleting, slug, _event.data.n, name)"/>
           </send>
         </transition>
         <!-- no exact match: one decision at a time, the others wait -->
         <transition event="report" cond="deciding !== null">
-          <assign location="queue" expr="push(queue, forwarded(_event))"/>
+          <assign location="queue" expr="projectLib.push(queue, projectLib.forwarded(_event))"/>
         </transition>
         <!-- the open issues it could be: the catalog's full text search, then the model -->
         <transition event="report">
@@ -129,23 +128,23 @@
             <param name="title" expr="_event.data.title"/>
             <param name="body" expr="_event.data.body || ''"/>
           </send>
-          <assign location="deciding" expr="({ stage: 'candidates', sid: dsid, report: forwarded(_event) })"/>
+          <assign location="deciding" expr="({ stage: 'candidates', sid: dsid, report: projectLib.forwarded(_event) })"/>
         </transition>
         <!-- nothing open it could be, and its kind given: a new issue, without asking -->
         <transition event="candidates" cond="deciding !== null &amp;&amp; _event.sendid === deciding.sid &amp;&amp;
-                    pool(_event.data.issues, fresh, index, deciding.report).length === 0 &amp;&amp; deciding.report.kind">
+                    projectLib.pool(_event.data.issues, fresh, index, deciding.report).length === 0 &amp;&amp; deciding.report.kind">
           <send target="#_internal" event="file.new">
             <content expr="({ report: deciding.report, kind: deciding.report.kind, possible: null, similar: [] })"/>
           </send>
           <raise event="decision.done"/>
         </transition>
         <transition event="candidates" cond="deciding !== null &amp;&amp; _event.sendid === deciding.sid">
-          <assign location="verdict" expr="pool(_event.data.issues, fresh, index, deciding.report)"/>
+          <assign location="verdict" expr="projectLib.pool(_event.data.issues, fresh, index, deciding.report)"/>
           <send type="decide" event="decide" idlocation="dsid">
-            <content expr="question(deciding.report, verdict)"/>
+            <content expr="projectLib.question(deciding.report, verdict)"/>
           </send>
           <assign location="deciding" expr="({ stage: 'model', sid: dsid, report: deciding.report,
-                   candidates: verdict.map(function (c) { return c.n; }), similar: similar(verdict, deciding.report, slug) })"/>
+                   candidates: verdict.map(function (c) { return c.n; }), similar: projectLib.similar(verdict, deciding.report, slug) })"/>
           <send event="decide.timeout" id="decide-timeout" delay="5s"/>
         </transition>
         <!-- the catalog did not answer: a new issue, never lost -->
@@ -159,9 +158,9 @@
         <!-- the model's answer, and what the chart makes of it -->
         <transition event="decided" cond="deciding !== null &amp;&amp; deciding.stage === 'model' &amp;&amp; _event.sendid === deciding.sid">
           <cancel sendid="decide-timeout"/>
-          <assign location="verdict" expr="judge(_event.data.answers, deciding, { accept: accept, escalate: escalate, slug: slug })"/>
+          <assign location="verdict" expr="projectLib.judge(_event.data.answers, deciding, { accept: accept, escalate: escalate, slug: slug })"/>
           <send type="catalog" event="ledger.append">
-            <content expr="decision(slug, deciding, _event.data, verdict)"/>
+            <content expr="projectLib.decision(slug, deciding, _event.data, verdict)"/>
           </send>
           <if cond="verdict.match !== null">
             <send target="#_internal" event="file.occurrence">
@@ -191,23 +190,23 @@
         <transition event="decision.done">
           <assign location="deciding" expr="null"/>
           <foreach array="queue" item="item">
-            <send targetexpr="addr('project.' + repoID)" event="report"><content expr="item"/></send>
+            <send targetexpr="projectLib.addr('project.' + repoID)" event="report"><content expr="item"/></send>
           </foreach>
           <assign location="queue" expr="[]"/>
         </transition>
 
         <!-- an occurrence of issue n, as the model matched it -->
         <!-- the model matched an issue that was deleted meanwhile: the report is a new issue, not lost -->
-        <transition event="file.occurrence" cond="!has(index, _event.data.n) &amp;&amp; inFlight(creating, _event.data.n) === null">
+        <transition event="file.occurrence" cond="!projectLib.has(index, _event.data.n) &amp;&amp; projectLib.inFlight(creating, _event.data.n) === null">
           <send target="#_internal" event="file.new">
             <content expr="({ report: _event.data, kind: _event.data.kind || 'tooling', possible: null, similar: [] })"/>
           </send>
         </transition>
-        <transition event="file.occurrence" cond="inFlight(creating, _event.data.n) !== null">
-          <assign location="creating" expr="waitFor(creating, inFlight(creating, _event.data.n), { name: 'report', data: _event.data })"/>
+        <transition event="file.occurrence" cond="projectLib.inFlight(creating, _event.data.n) !== null">
+          <assign location="creating" expr="projectLib.waitFor(creating, projectLib.inFlight(creating, _event.data.n), { name: 'report', data: _event.data })"/>
         </transition>
         <transition event="file.occurrence">
-          <send targetexpr="addr('issue.' + repoID + '.' + _event.data.n)" event="report">
+          <send targetexpr="projectLib.addr('issue.' + repoID + '.' + _event.data.n)" event="report">
             <content expr="_event.data"/>
           </send>
         </transition>
@@ -216,21 +215,21 @@
           <send type="spawn" event="issue" idlocation="sid">
             <content expr="({ chart: 'issue', name: 'issue.' + repoID + '.' + next,
                               params: { repoID: repoID, slug: slug, n: next,
-                                        report: report(_event.data.report, _event.data.kind),
+                                        report: projectLib.report(_event.data.report, _event.data.kind),
                                         asker: _event.data.report.replyTo, similar: _event.data.similar,
                                         possible: _event.data.possible } })"/>
           </send>
-          <assign location="creating" expr="put(creating, sid, { n: next, replyTo: _event.data.report.replyTo, waiting: [] })"/>
-          <assign location="fingerprints" expr="put(fingerprints, fingerprint(_event.data.report.component, _event.data.report.title), next)"/>
-          <assign location="index" expr="put(index, next, { state: 'new' })"/>
-          <assign location="fresh" expr="recent(fresh, next, _event.data.report, _event.data.kind)"/>
+          <assign location="creating" expr="projectLib.put(creating, sid, { n: next, replyTo: _event.data.report.replyTo, waiting: [] })"/>
+          <assign location="fingerprints" expr="projectLib.put(fingerprints, projectLib.fingerprint(_event.data.report.component, _event.data.report.title), next)"/>
+          <assign location="index" expr="projectLib.put(index, next, { state: 'new' })"/>
+          <assign location="fresh" expr="projectLib.recent(fresh, next, _event.data.report, _event.data.kind)"/>
           <assign location="next" expr="next + 1"/>
         </transition>
         <transition event="project.archived" target="archived"/>
       </state>
       <state id="archived">
         <transition event="report">
-          <send targetexpr="replyTo(_event)" event="refused">
+          <send targetexpr="projectLib.replyTo(_event)" event="refused">
             <param name="reason" expr="name + ' is archived'"/>
           </send>
         </transition>
@@ -238,7 +237,7 @@
 
       <!-- in both states: reads, a maintainer's actions, the issues' news -->
       <transition event="project.get">
-        <send targetexpr="replyTo(_event)" event="project">
+        <send targetexpr="projectLib.replyTo(_event)" event="project">
           <param name="repoID" expr="String(repoID)"/>
           <param name="repo" expr="name"/>
           <param name="slug" expr="slug"/>
@@ -246,90 +245,90 @@
           <param name="archived" expr="In('archived')"/>
         </send>
       </transition>
-      <transition event="triage close wontfix mark_fixed issue.delete" cond="!maintains(_event.data.caller, repoID)">
-        <send targetexpr="replyTo(_event)" event="refused">
+      <transition event="triage close wontfix mark_fixed issue.delete" cond="!projectLib.maintains(_event.data.caller, repoID)">
+        <send targetexpr="projectLib.replyTo(_event)" event="refused">
           <param name="reason" expr="'only a maintainer of ' + name + ' may ' + _event.name"/>
         </send>
       </transition>
       <!-- a maintainer's delete: out of the index and the fingerprints at once, so no report finds it;
            refused while its spawn is in flight, so the reports waiting for that spawn are delivered -->
-      <transition event="issue.delete" cond="has(index, _event.data.n) &amp;&amp; inFlight(creating, _event.data.n) !== null">
-        <send targetexpr="replyTo(_event)" event="refused">
-          <param name="reason" expr="issueID(slug, _event.data.n) + ' is still being filed: try again'"/>
+      <transition event="issue.delete" cond="projectLib.has(index, _event.data.n) &amp;&amp; projectLib.inFlight(creating, _event.data.n) !== null">
+        <send targetexpr="projectLib.replyTo(_event)" event="refused">
+          <param name="reason" expr="projectLib.issueID(slug, _event.data.n) + ' is still being filed: try again'"/>
         </send>
       </transition>
-      <transition event="issue.delete" cond="has(index, _event.data.n)">
-        <assign location="deleting" expr="put(deleting, _event.data.n, { entry: index[_event.data.n], fingerprint: fingerprintOf(fingerprints, _event.data.n) })"/>
-        <assign location="index" expr="drop(index, _event.data.n)"/>
-        <assign location="fingerprints" expr="withoutNumber(fingerprints, _event.data.n)"/>
-        <send targetexpr="addr('issue.' + repoID + '.' + _event.data.n)" event="issue.delete">
-          <content expr="forwarded(_event)"/>
+      <transition event="issue.delete" cond="projectLib.has(index, _event.data.n)">
+        <assign location="deleting" expr="projectLib.put(deleting, _event.data.n, { entry: index[_event.data.n], fingerprint: projectLib.fingerprintOf(fingerprints, _event.data.n) })"/>
+        <assign location="index" expr="projectLib.drop(index, _event.data.n)"/>
+        <assign location="fingerprints" expr="projectLib.withoutNumber(fingerprints, _event.data.n)"/>
+        <send targetexpr="projectLib.addr('issue.' + repoID + '.' + _event.data.n)" event="issue.delete">
+          <content expr="projectLib.forwarded(_event)"/>
         </send>
       </transition>
       <transition event="issue.deleted">
-        <assign location="deleted" expr="put(deleted, _event.data.n, true)"/>
-        <assign location="deleting" expr="drop(deleting, _event.data.n)"/>
+        <assign location="deleted" expr="projectLib.put(deleted, _event.data.n, true)"/>
+        <assign location="deleting" expr="projectLib.drop(deleting, _event.data.n)"/>
       </transition>
-      <transition event="issue.undeleted" cond="has(deleting, _event.data.n)">
-        <assign location="index" expr="put(index, _event.data.n, deleting[_event.data.n].entry)"/>
+      <transition event="issue.undeleted" cond="projectLib.has(deleting, _event.data.n)">
+        <assign location="index" expr="projectLib.put(index, _event.data.n, deleting[_event.data.n].entry)"/>
         <if cond="deleting[_event.data.n].fingerprint !== null">
-          <assign location="fingerprints" expr="put(fingerprints, deleting[_event.data.n].fingerprint, Number(_event.data.n))"/>
+          <assign location="fingerprints" expr="projectLib.put(fingerprints, deleting[_event.data.n].fingerprint, Number(_event.data.n))"/>
         </if>
-        <assign location="deleting" expr="drop(deleting, _event.data.n)"/>
+        <assign location="deleting" expr="projectLib.drop(deleting, _event.data.n)"/>
       </transition>
-      <transition event="workaround triage close wontfix mark_fixed attach.open attachment.get issue.delete" cond="!has(index, _event.data.n)">
-        <send targetexpr="replyTo(_event)" event="refused">
-          <param name="reason" expr="gone(deleted, deleting, slug, _event.data.n, name)"/>
+      <transition event="workaround triage close wontfix mark_fixed attach.open attachment.get issue.delete" cond="!projectLib.has(index, _event.data.n)">
+        <send targetexpr="projectLib.replyTo(_event)" event="refused">
+          <param name="reason" expr="projectLib.gone(deleted, deleting, slug, _event.data.n, name)"/>
         </send>
       </transition>
       <transition event="workaround triage close wontfix mark_fixed attach.open attachment.get">
-        <send targetexpr="addr('issue.' + repoID + '.' + _event.data.n)" eventexpr="_event.name">
-          <content expr="forwarded(_event)"/>
+        <send targetexpr="projectLib.addr('issue.' + repoID + '.' + _event.data.n)" eventexpr="_event.name">
+          <content expr="projectLib.forwarded(_event)"/>
         </send>
       </transition>
-      <transition event="fixed.mention" cond="has(index, _event.data.n)">
-        <send targetexpr="addr('issue.' + repoID + '.' + _event.data.n)" event="fixed">
+      <transition event="fixed.mention" cond="projectLib.has(index, _event.data.n)">
+        <send targetexpr="projectLib.addr('issue.' + repoID + '.' + _event.data.n)" event="fixed">
           <param name="sha" expr="_event.data.sha"/>
           <param name="url" expr="_event.data.url"/>
           <param name="repoID" expr="_event.data.repoID"/>
         </send>
       </transition>
       <transition event="fixed.mention">
-        <log label="project" expr="'a commit fixes ' + issueID(slug, _event.data.n) + ', which is not filed'"/>
+        <log label="project" expr="'a commit fixes ' + projectLib.issueID(slug, _event.data.n) + ', which is not filed'"/>
       </transition>
-      <transition event="issue.changed" cond="has(deleting, _event.data.n) || has(deleted, _event.data.n)"/>
+      <transition event="issue.changed" cond="projectLib.has(deleting, _event.data.n) || projectLib.has(deleted, _event.data.n)"/>
       <transition event="issue.changed">
-        <assign location="index" expr="put(index, _event.data.n, { state: _event.data.state })"/>
+        <assign location="index" expr="projectLib.put(index, _event.data.n, { state: _event.data.state })"/>
       </transition>
       <transition event="project.renamed">
         <assign location="name" expr="_event.data.name"/>
       </transition>
 
       <!-- the Spawner's answer: the reports that waited go to the new issue (none waits for a rebuilt one) -->
-      <transition event="spawned" cond="has(creating, _event.sendid)">
+      <transition event="spawned" cond="projectLib.has(creating, _event.sendid)">
         <foreach array="creating[_event.sendid].waiting" item="item">
-          <send targetexpr="addr('issue.' + repoID + '.' + creating[_event.sendid].n)" eventexpr="item.event">
+          <send targetexpr="projectLib.addr('issue.' + repoID + '.' + creating[_event.sendid].n)" eventexpr="item.event">
             <content expr="item.data"/>
           </send>
         </foreach>
-        <assign location="creating" expr="drop(creating, _event.sendid)"/>
+        <assign location="creating" expr="projectLib.drop(creating, _event.sendid)"/>
       </transition>
-      <transition event="error.communication" cond="has(creating, _event.sendid)">
+      <transition event="error.communication" cond="projectLib.has(creating, _event.sendid)">
         <if cond="creating[_event.sendid].replyTo">
           <send targetexpr="creating[_event.sendid].replyTo" event="failed">
             <param name="reason" expr="'the issue could not be filed'"/>
           </send>
         <else/>
-          <log label="project" expr="'could not spawn ' + issueID(slug, creating[_event.sendid].n) + ' again'"/>
+          <log label="project" expr="'could not spawn ' + projectLib.issueID(slug, creating[_event.sendid].n) + ' again'"/>
         </if>
         <foreach array="creating[_event.sendid].waiting" item="item">
           <send targetexpr="item.data.replyTo" event="failed">
             <param name="reason" expr="'the issue could not be filed'"/>
           </send>
         </foreach>
-        <assign location="fingerprints" expr="withoutNumber(fingerprints, creating[_event.sendid].n)"/>
-        <assign location="index" expr="drop(index, creating[_event.sendid].n)"/>
-        <assign location="creating" expr="drop(creating, _event.sendid)"/>
+        <assign location="fingerprints" expr="projectLib.withoutNumber(fingerprints, creating[_event.sendid].n)"/>
+        <assign location="index" expr="projectLib.drop(index, creating[_event.sendid].n)"/>
+        <assign location="creating" expr="projectLib.drop(creating, _event.sendid)"/>
       </transition>
     </state>
 
@@ -349,14 +348,14 @@
         <onexit><cancel sendid="sync-timeout"/></onexit>
         <!-- each "Fixes-issue: tinyactors:<project>:<n>" trailer: this project's, or the tracker's to route -->
         <transition event="commits" target="idle">
-          <foreach array="mentions(_event.data.commits, repoID)" item="item">
+          <foreach array="projectLib.mentions(_event.data.commits, repoID)" item="item">
             <if cond="item.slug === slug">
-              <send targetexpr="addr('project.' + repoID)" event="fixed.mention"><content expr="item"/></send>
+              <send targetexpr="projectLib.addr('project.' + repoID)" event="fixed.mention"><content expr="item"/></send>
             <else/>
-              <send targetexpr="addr('tracker')" event="fixed.mention"><content expr="item"/></send>
+              <send targetexpr="projectLib.addr('tracker')" event="fixed.mention"><content expr="item"/></send>
             </if>
           </foreach>
-          <assign location="lastSha" expr="newest(_event.data.commits, lastSha)"/>
+          <assign location="lastSha" expr="projectLib.newest(_event.data.commits, lastSha)"/>
           <!-- main's newest ten, every pull (a restart included): the app's choices for "Mark fixed" -->
           <if cond="_event.data.recent">
             <send type="catalog" event="catalog.commits">

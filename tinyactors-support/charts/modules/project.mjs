@@ -1,7 +1,10 @@
+import { forwarded, issueID, fixedIssues, put, push, has, words, fingerprint } from './lib.mjs';
+export * from './lib.mjs';
+
 // The project's helpers.
 
 // The issue a report is about: the one it names, or the one it matches; or null.
-function target(fingerprints, index, ev) {
+export function target(fingerprints, index, ev) {
   var data = ev.data;
   if (data.n !== undefined) return has(index, data.n) ? data.n : null;
   var key = fingerprint(data.component, data.title);
@@ -9,25 +12,25 @@ function target(fingerprints, index, ev) {
 }
 
 // The spawn sendid of issue n while its spawn is in flight, or null.
-function inFlight(creating, n) {
+export function inFlight(creating, n) {
   var found = null;
   Object.keys(creating).forEach(function (sid) { if (creating[sid].n === n) found = sid; });
   return found;
 }
 
-function waitFor(creating, sid, ev) {
+export function waitFor(creating, sid, ev) {
   var entry = creating[sid];
   return put(creating, sid, Object.assign({}, entry, { waiting: push(entry.waiting, { event: ev.name, data: forwarded(ev) }) }));
 }
 
-function withoutNumber(fingerprints, n) {
+export function withoutNumber(fingerprints, n) {
   var next = {};
   Object.keys(fingerprints).forEach(function (k) { if (fingerprints[k] !== n) next[k] = fingerprints[k]; });
   return next;
 }
 
 // What an issue is given of its first report: no routing fields.
-function report(d, kind) {
+export function report(d, kind) {
   return { component: d.component, title: d.title, kind: kind, body: d.body || '',
            session: d.session || null, commit: d.commit || null, minutes: d.minutes || 0,
            reporter: d.caller ? { githubID: d.caller.githubID, login: d.caller.login } : null };
@@ -35,11 +38,11 @@ function report(d, kind) {
 
 // The last ten issues filed, for the candidates of the reports that come
 // before the catalog has them (its write is the issue's, a moment later).
-function recent(list, n, d, kind) {
+export function recent(list, n, d, kind) {
   return list.concat([{ n: n, title: d.title, component: d.component, kind: kind, state: 'new', excerpt: excerpt(d.body) }]).slice(-10);
 }
 
-function excerpt(body) { return String(body || '').slice(0, 280); }
+export function excerpt(body) { return String(body || '').slice(0, 280); }
 
 // --- the decision model ------------------------------------------------------
 
@@ -47,7 +50,7 @@ function excerpt(body) { return String(body || '').slice(0, 280); }
 // best first) and the ones filed since that it may not have, of the same
 // component or sharing two words; the closest twenty, so the question
 // stays small. An issue routed away meanwhile (deleted) is left out.
-function pool(found, fresh, index, d) {
+export function pool(found, fresh, index, d) {
   var mine = words(d.title + ' ' + (d.body || '')), seen = {}, out = [];
   found.concat(fresh.filter(function (p) {
     var theirs = words(p.title + ' ' + (p.excerpt || ''));
@@ -62,7 +65,7 @@ function pool(found, fresh, index, d) {
 
 // The kinds of issue the model picks from (a function: a top-level var
 // would be a variable of every session).
-function kinds() { return {
+export function kinds() { return {
   docs: 'the documentation is wrong, missing or hard to find',
   error: 'an error message or failure is unclear or misleading',
   tooling: 'a task, build, test or command is missing, slow, flaky or fails',
@@ -73,7 +76,7 @@ function kinds() { return {
 // The decision request: the report and its candidates as state, two
 // questions answered in parallel. The reporter's text is state, never
 // instructions, and its options are ours: at worst the model picks wrong.
-function question(d, cands) {
+export function question(d, cands) {
   var criteria = { 'new': 'none of them: a different problem, which another fix would resolve' };
   cands.forEach(function (c) { criteria['p' + c.n] = 'issue #' + c.n + ': ' + c.title; });
   return {
@@ -98,7 +101,7 @@ function question(d, cands) {
 // issue, with its closest candidate flagged when it is above `escalate`.
 // The reporter's own kind wins over the model's; a kind the model is
 // unsure of falls back to tooling.
-function judge(answers, deciding, policy) {
+export function judge(answers, deciding, policy) {
   var dup = answers.duplicate, best = null, accept = policy.accept, escalate = policy.escalate;
   if (dup.choice !== 'new' && dup.confidence >= accept) {
     return { match: Number(dup.choice.slice(1)), matchedBy: { model: 'jev', confidence: dup.confidence },
@@ -114,13 +117,13 @@ function judge(answers, deciding, policy) {
 
 // Every decision in the ledger, with its probabilities: the labeled sample
 // the thresholds are tuned on, once maintainers have triaged.
-function decision(slug, deciding, result, verdict) {
+export function decision(slug, deciding, result, verdict) {
   return { kind: 'decided', key: slug + ': ' + deciding.report.title,
            record: { model: result.model, candidates: deciding.candidates, answers: result.answers, verdict: verdict } };
 }
 
 // The candidates of the same component whose titles share two words with the report's.
-function similar(list, d, slug) {
+export function similar(list, d, slug) {
   var mine = words(d.title);
   return list.filter(function (p) {
     return p.component === d.component && words(p.title).filter(function (w) { return mine.indexOf(w) >= 0; }).length >= 2;
@@ -130,7 +133,7 @@ function similar(list, d, slug) {
 
 // The issues these commits fix, any project's, with the commit (and the
 // repository it is in: a fix's compare runs there).
-function mentions(commits, repoID) {
+export function mentions(commits, repoID) {
   var found = [];
   commits.forEach(function (c) {
     fixedIssues(c.message).forEach(function (id) {
@@ -140,17 +143,17 @@ function mentions(commits, repoID) {
   return found;
 }
 
-function newest(commits, lastSha) { return commits.length ? commits[commits.length - 1].sha : lastSha; }
+export function newest(commits, lastSha) { return commits.length ? commits[commits.length - 1].sha : lastSha; }
 
 // Why an issue a request names is not there: deleted, being deleted, or never filed.
-function gone(deleted, deleting, slug, n, name) {
+export function gone(deleted, deleting, slug, n, name) {
   if (has(deleted, n)) return issueID(slug, n) + ' was deleted';
   if (has(deleting, n)) return issueID(slug, n) + ' is being deleted';
   return 'no issue #' + n + ' in ' + name;
 }
 
 // The fingerprint that names issue n, or null.
-function fingerprintOf(fingerprints, n) {
+export function fingerprintOf(fingerprints, n) {
   var found = null;
   Object.keys(fingerprints).forEach(function (key) { if (fingerprints[key] === Number(n)) found = key; });
   return found;

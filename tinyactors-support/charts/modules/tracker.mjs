@@ -1,7 +1,10 @@
+import { forwarded, put, push, has } from './lib.mjs';
+export * from './lib.mjs';
+
 // The tracker's helpers.
 
 // What a pulled list changes: a new repository (with its slug), a renamed one, one archived.
-function plan(repos, pulled) {
+export function plan(repos, pulled) {
   var actions = [], taken = {};
   Object.keys(repos).forEach(function (id) { taken[repos[id].slug] = true; });
   pulled.forEach(function (repo) {
@@ -22,7 +25,7 @@ function plan(repos, pulled) {
 
 // The inventory after a pull: every repository listed, archived ones kept
 // (their issues stay readable), ones never spawned left out.
-function inventory(repos, pulled, actions) {
+export function inventory(repos, pulled, actions) {
   var next = Object.assign({}, repos), slugs = {};
   actions.forEach(function (a) { if (a.kind === 'new') slugs[a.repo.id] = a.slug; });
   pulled.forEach(function (repo) {
@@ -36,7 +39,7 @@ function inventory(repos, pulled, actions) {
 }
 
 // Every name a repository had, and its slug, reaches it.
-function names(repos) {
+export function names(repos) {
   var byName = {};
   Object.keys(repos).forEach(function (id) {
     repos[id].names.forEach(function (name) { byName[name] = id; });
@@ -45,12 +48,12 @@ function names(repos) {
   return byName;
 }
 
-function validNames(repos) {
+export function validNames(repos) {
   return Object.keys(repos).filter(function (id) { return !repos[id].archived; })
     .map(function (id) { return repos[id].name; }).sort();
 }
 
-function projectList(repos) {
+export function projectList(repos) {
   return Object.keys(repos).map(function (id) {
     return { repoID: id, name: repos[id].name, slug: repos[id].slug, archived: repos[id].archived, names: repos[id].names };
   });
@@ -58,14 +61,14 @@ function projectList(repos) {
 
 // Why a request cannot be routed, or null. Reads of an archived
 // repository's issues are routed; the project refuses new reports.
-function refusal(repos, byName, ev) {
+export function refusal(repos, byName, ev) {
   var data = ev.data || {};
   if (typeof data.repo !== 'string') return 'no repository named';
   if (!has(byName, data.repo)) return 'unknown repository ' + data.repo;
   return null;
 }
 
-function waitFor(creating, sid, ev) {
+export function waitFor(creating, sid, ev) {
   var entry = creating[sid];
   return put(creating, sid, { repoID: entry.repoID, waiting: push(entry.waiting, { event: ev.name, data: forwarded(ev) }) });
 }
