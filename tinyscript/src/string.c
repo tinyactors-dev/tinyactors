@@ -84,6 +84,24 @@ static void ta_write_point(ta_writer *out, uint32_t point)
     ta_write_unit(out, point);
 }
 
+/* Text at the embedding boundary is literal, including backslashes and
+ * embedded NULs. Source escapes are handled only by the compiler. */
+ta_tinyscript_status ta_tinyscript_decode_utf8(ta_bytes text, ta_buffer *output)
+{
+    if (!output || (output->capacity && !output->data) || (text.length && !text.data))
+        return TA_TINYSCRIPT_INVALID;
+    ta_buffer result = {output->data, output->capacity, 0};
+    ta_writer writer = {&result, false};
+    for (size_t position = 0; position < text.length;) {
+        uint32_t point;
+        if (!ta_source_point(text, &position, &point)) return TA_TINYSCRIPT_INVALID;
+        ta_write_point(&writer, point);
+        if (writer.failed) return TA_TINYSCRIPT_LIMIT;
+    }
+    output->length = result.length;
+    return TA_TINYSCRIPT_OK;
+}
+
 bool ta_identifier_string(ta_bytes text, ta_buffer *units)
 {
     ta_writer writer = {units, false};
@@ -169,4 +187,14 @@ bool ta_string_utf8(ta_bytes units, ta_buffer *output)
         if (out.failed) return false;
     }
     return true;
+}
+
+ta_tinyscript_status ta_tinyscript_encode_utf8(ta_bytes units, ta_buffer *output)
+{
+    if (!output || (output->capacity && !output->data) || (units.length && !units.data) || (units.length & 1u))
+        return TA_TINYSCRIPT_INVALID;
+    ta_buffer result = {output->data, output->capacity, 0};
+    if (!ta_string_utf8(units, &result)) return TA_TINYSCRIPT_LIMIT;
+    output->length = result.length;
+    return TA_TINYSCRIPT_OK;
 }

@@ -593,6 +593,8 @@
     <dependency name="tinyparse">Lexical and syntactic grammar, native parser generation, and syntax tree runtime</dependency>
   </dependencies>
   <api>
+    <function name="ta_tinyscript_decode_utf8">Decode literal UTF-8 into caller-owned UTF-16LE bytes. Reject malformed, overlong and surrogate encodings.</function>
+    <function name="ta_tinyscript_encode_utf8">Encode UTF-16LE into caller-owned UTF-8, replacing isolated surrogate code units with U+FFFD.</function>
     <function name="ta_tinyscript_compiler_init">Initialize retained compiler memory. Load each generated grammar on first use and share it across compilations.</function>
     <function name="ta_tinyscript_compile_with">Compile with a reusable compiler and separate operation scratch.</function>
     <function name="ta_tinyscript_compile">Compile source modules into caller-owned WebAssembly bytes. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns.</function>

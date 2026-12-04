@@ -48,6 +48,13 @@ typedef struct {
     ta_tinyscript_diagnostic diagnostic;
 } ta_tinyscript_compile_result;
 
+/* Convert UTF-8 to/from little-endian UTF-16 bytes. Lengths count bytes.
+ * Malformed UTF-8 is invalid. Encoding replaces each unpaired surrogate
+ * with U+FFFD. Input and output must use disjoint storage. On success
+ * output->length is the byte count; failure leaves the length intact. */
+ta_tinyscript_status ta_tinyscript_decode_utf8(ta_tinyscript_bytes text, ta_tinyscript_buffer *output);
+ta_tinyscript_status ta_tinyscript_encode_utf8(ta_tinyscript_bytes units, ta_tinyscript_buffer *output);
+
 typedef struct ta_tinyscript_module ta_tinyscript_module;
 typedef struct ta_tinyscript_invocation ta_tinyscript_invocation;
 

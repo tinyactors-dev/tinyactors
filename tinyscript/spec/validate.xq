@@ -16,7 +16,7 @@ let $features := $root/features/feature
 let $keys := $features ! concat(@area, ':', @name)
 let $api := $root/api/function/@name ! string(.)
 let $header := unparsed-text('include/tinyscript.h')
-let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tinyscript_[a-z_]+)\s*\(')/*:match/*:group ! string(.)
+let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tinyscript_[a-z0-9_]+)\s*\(')/*:match/*:group ! string(.)
 return
   if (count($keys) != count(distinct-values($keys))) then error((), 'Duplicate feature')
   else if (empty($paths) or
