@@ -2313,7 +2313,7 @@ while (true) {
           <check kind="suite">test262's destructuring, spread, rest and default-parameter tests pass in strict mode, except listed failures.</check>
         </done-when>
       </packet>
-      <packet id="p2-generators" status="todo" after="p1-heap-api" gates="g-test262 g-instructions g-corpus" decisions="d-generators-early d-native-reentry"><title>Generators complete</title><covers feature="built-in:Generator"/><covers feature="language:generators"/><covers case="generators-and-coroutines"/><now>A yield parks the whole invocation for the host, with numeric completions only; a generator function called from guest code, a generator object, yield*, and generator methods of classes and object literals are refused.</now><then>Generator functions, expressions and methods return generator objects whose next, return and throw resume one suspended frame inside the running invocation; yield anywhere in an expression, yield* delegation with iterator closing, any value as a completion, and generators consumed by for-of, spread and destructuring.</then><work><step>Spike: detach a generator's frame and its value-stack slice into a heap object at a yield and restore it at next, with two generators interleaved, a yield inside a finally, a collection between steps and a hibernation between steps; report the frame record's cost per suspended generator.</step><step>Generator objects and %GeneratorPrototype% (next, return, throw, @@iterator, @@toStringTag), and the generator methods of classes and object literals.</step><step>yield in every expression position, any completion value, and yield* with the iterator protocol's return and throw forwarding.</step><step>Keep the host-driven numeric generators as the case of a generator the embedder drives, on the same machinery.</step><step>Generator function expressions (function* ()  as an expression), which the try, destructuring and fn-name tests use.</step><step>IteratorClose when return or throw leaves a for-of inside a generator: the cleanup region has to survive a suspension (p2-bindings closes on break only there).</step></work><done-when><check kind="suite">test262's generators, Generator and GeneratorPrototype tests, and the generator forms of the destructuring tests, pass in strict mode, except listed failures.</check><check kind="measure">No Callgrind workload retires more than 0.1 % more instructions, each increase recorded with its cause (d-executor-cost; the spike measured +0.02 to +0.06 % for the generator brand checks in the collector and the native-call interception); a session at rest with no suspended generator keeps no more bytes.</check></done-when></packet><packet id="p2-async" status="todo" after="p2-bindings p1-heap-api p2-generators" gates="g-test262 g-instructions" decisions="d-strict d-generators-early">
+      <packet id="p2-generators" status="done" after="p1-heap-api" gates="g-test262 g-instructions g-corpus" decisions="d-generators-early d-native-reentry" landed="907a65c4"><title>Generators complete</title><covers feature="built-in:Generator"/><covers feature="language:generators"/><covers case="generators-and-coroutines"/><now>A yield parks the whole invocation for the host, with numeric completions only; a generator function called from guest code, a generator object, yield*, and generator methods of classes and object literals are refused.</now><then>Generator functions, expressions and methods return generator objects whose next, return and throw resume one suspended frame inside the running invocation; yield anywhere in an expression, yield* delegation with iterator closing, any value as a completion, and generators consumed by for-of, spread and destructuring.</then><work><step>Spike: detach a generator's frame and its value-stack slice into a heap object at a yield and restore it at next, with two generators interleaved, a yield inside a finally, a collection between steps and a hibernation between steps; report the frame record's cost per suspended generator.</step><step>Generator objects and %GeneratorPrototype% (next, return, throw, @@iterator, @@toStringTag), and the generator methods of classes and object literals.</step><step>yield in every expression position, any completion value, and yield* with the iterator protocol's return and throw forwarding.</step><step>Keep the host-driven numeric generators as the case of a generator the embedder drives, on the same machinery.</step><step>Generator function expressions (function* ()  as an expression), which the try, destructuring and fn-name tests use.</step><step>IteratorClose when return or throw leaves a for-of inside a generator: the cleanup region has to survive a suspension (p2-bindings closes on break only there).</step></work><done-when><check kind="suite">test262's generators, Generator and GeneratorPrototype tests, and the generator forms of the destructuring tests, pass in strict mode, except listed failures.</check><check kind="measure">No Callgrind workload retires more than 0.1 % more instructions, each increase recorded with its cause (d-executor-cost; the spike measured +0.02 to +0.06 % for the generator brand checks in the collector and the native-call interception); a session at rest with no suspended generator keeps no more bytes.</check></done-when></packet><packet id="p2-async" status="todo" after="p2-bindings p1-heap-api p2-generators" gates="g-test262 g-instructions" decisions="d-strict d-generators-early">
         <title>Promises, async functions and the job queue</title>
         <covers feature="language:async"/>
         <covers feature="built-in:Promise"/>
@@ -2327,7 +2327,7 @@ while (true) {
         <work>
           <step>Implement promise records and reaction jobs on the resumable frames.</step>
           <step>Lower async functions to the generator machinery.</step>
-                  <step>Make tinyscript:test asynchronous: async tests, it.each and describe.each, describe with options, expect.any, assert and expectTypeOf, so the corpus programs excluded for want of them can be selected.</step></work>
+                  <step>Make tinyscript:test asynchronous: async tests, it.each and describe.each, describe with options, expect.any, assert and expectTypeOf, so the corpus programs excluded for want of them can be selected.</step><step>Async generators and async generator methods, on the generator machinery (p2-generators refuses them).</step></work>
         <done-when>
           <check kind="suite">test262's Promise and async-functions tests pass in strict mode, except listed failures.</check>
           <check kind="corpus">The first corpus programs that await a transcript-answered request pass.</check>
@@ -2394,7 +2394,7 @@ while (true) {
         <work>
           <step>Implement iterator acquisition with the cached next method and IteratorClose's precedence.</step>
           <step>Implement for...in over the prototype chain.</step>
-        <step>Labelled statements with break and continue to a label.</step><step>Chained assignment, an assignment expression as the value of another (a = b = 3).</step><step>Spread arguments into calls of native library functions.</step></work>
+        <step>Labelled statements with break and continue to a label.</step><step>Chained assignment, an assignment expression as the value of another (a = b = 3).</step><step>Spread arguments into calls of native library functions.</step><step>A bare yield followed by a line break and a binary operator other than * ends the statement by automatic semicolon insertion.</step><step>test262's generated property-escapes tests (449): after the harness's chained member assignment compiles, the execution resource limit their buildString reaches and the parser workspace 13 of them exhaust.</step></work>
         <done-when>
           <check kind="suite">test262's for-of, for-in and try tests pass in strict mode, except listed failures.</check>
         </done-when>
@@ -2417,7 +2417,7 @@ while (true) {
           <check kind="suite">test262's tests for these built-ins pass in strict mode, except listed failures.</check>
         </done-when>
       </packet>
-      <packet id="p2-regexp" status="todo" after="p2-strings" gates="g-test262 g-instructions g-corpus" decisions="d-regexp-engine d-native-fuel d-native-reentry d-image-sections">
+      <packet id="p2-regexp" status="done" after="p2-strings" gates="g-test262 g-instructions g-corpus" decisions="d-regexp-engine d-native-fuel d-native-reentry d-image-sections" landed="7a729a08">
         <title>Regular expressions complete</title>
         <covers feature="built-in:RegExp"/>
         <covers feature="language:regular-expression backreferences"/>
@@ -2459,7 +2459,7 @@ while (true) {
         <work>
           <step>Keep the variables of a function that contains a direct eval in environment records.</step>
           <step>Write tinyscript:compiler over the run-time compiler and tinyparse's tree.</step>
-        <step>Give test262's runner a minimal $262 (evalScript, createRealm, detachArrayBuffer, gc) once eval and realms allow it.</step></work>
+        <step>Give test262's runner a minimal $262 (evalScript, createRealm, detachArrayBuffer, gc) once eval and realms allow it.</step><step>The %GeneratorFunction% constructor, which compiles source at run time (g.constructor is Function until then).</step></work>
         <done-when>
           <check kind="suite">test262's eval and Function tests pass in strict mode, except listed failures.</check>
           <check kind="test">tinyscript:compiler's syntax tree of every test262 parse test matches its ESTree shape.</check>
@@ -2487,7 +2487,7 @@ while (true) {
         <then>Each is complete, in the order the census ranks them.</then>
         <work>
           <step>Split into one packet per built-in when this packet starts.</step>
-        <step>Add Annex B's String methods with the member tables' alias for trimLeft and trimRight (d-annex-b).</step><step>Annex B.3.4: a var in a catch block that names a simple catch parameter assigns to the catch binding (d-annex-b-catch-var).</step></work>
+        <step>Add Annex B's String methods with the member tables' alias for trimLeft and trimRight (d-annex-b).</step><step>Annex B.3.4: a var in a catch block that names a simple catch parameter assigns to the catch binding (d-annex-b-catch-var).</step><step>Properties of strings in v-mode regular expressions (RGI_Emoji and the others of UTS #51), which report UNSUPPORTED.</step></work>
         <done-when>
           <check kind="suite">test262's tests of each pass in strict mode, except listed failures.</check>
         </done-when>
