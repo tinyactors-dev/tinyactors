@@ -2363,18 +2363,31 @@ static uint64_t ta_array_element(const ta_tinyscript_invocation *state, const ta
     return word;
 }
 
+static bool ta_array_index(const ta_key *key)
+{
+    return key->type == TA_NUMBER && key->value >= 0 && key->value < UINT32_MAX &&
+        (uint32_t)key->value == key->value;
+}
+
 static bool ta_array_put(ta_tinyscript_invocation *state, ta_array *array, const ta_map_pair *pair)
 {
+    if (array->length_read_only && ta_array_index(&pair->key) && pair->key.value >= array->length)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot extend an array with read-only length");
     if (array->nonextensible && !ta_set_has(&array->elements, &pair->key))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible array");
+    if (!array->elements.dense) {
+        const ta_key *stored = ta_stored_key(&array->elements, &pair->key);
+        if (stored && stored->read_only)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only array property");
+    }
     return ta_map_put(&array->elements, pair, &state->managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
-static bool ta_array_set_length(ta_tinyscript_invocation *state, ta_array *array, double value)
+/* ArraySetLength deletes from the highest index down. The highest permanent
+ * index determines the final length when a shrink can only partly succeed. */
+static bool ta_array_resize(ta_array *array, uint32_t requested)
 {
-    if (!(value >= 0 && value <= UINT32_MAX) || (uint32_t)value != value)
-        return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
-    uint32_t length = (uint32_t)value;
+    uint32_t length = requested;
     ta_ordered_table *elements = &array->elements;
     if (length < array->length) {
         if (elements->dense) {
@@ -2382,13 +2395,30 @@ static bool ta_array_set_length(ta_tinyscript_invocation *state, ta_array *array
         } else {
             for (uint32_t i = 0; i < elements->used; ++i) {
                 const ta_key *key = &elements->entries[i].key;
-                double n = key->value;
-                if (key->type == TA_NUMBER && n >= length && n < UINT32_MAX && (uint32_t)n == n)
-                    ta_set_delete(elements, key);
+                if (key->permanent && ta_array_index(key) && key->value >= length)
+                    length = (uint32_t)key->value + 1;
+            }
+            for (uint32_t i = 0; i < elements->used; ++i) {
+                const ta_key *key = &elements->entries[i].key;
+                if (ta_array_index(key) && key->value >= length) ta_set_delete(elements, key);
             }
         }
     }
     array->length = length;
+    return length == requested;
+}
+
+static bool ta_array_length_number(double value)
+{
+    return value >= 0 && value <= UINT32_MAX && (uint32_t)value == value;
+}
+
+static bool ta_array_set_length(ta_tinyscript_invocation *state, ta_array *array, double value)
+{
+    if (array->length_read_only) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array length is read-only");
+    if (!ta_array_length_number(value)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+    if (!ta_array_resize(array, (uint32_t)value))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a permanent array element");
     return ta_push(state, value);
 }
 
@@ -2411,6 +2441,8 @@ static bool ta_array_number_span(ta_tinyscript_invocation *state)
     while (n < limit && ta_tag_kind(array->elements.values[backward ? first - n : first + n]) == TA_NUMBER) ++n;
     return ta_push(state, n);
 }
+
+static bool ta_readonly_property(const ta_tinyscript_invocation *, ta_binary64, const ta_key *);
 
 static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
@@ -2443,10 +2475,14 @@ static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intri
         if (array->length) {
             ta_key key = ta_index_key(array->length - 1);
             ta_array_lookup(state, array, &key, &value);
+            const ta_key *attributes = ta_stored_key(&array->elements, &key);
+            if (attributes && attributes->permanent)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a permanent array element");
             if (ta_map_delete(&array->elements, &key, &state->managed) < 0)
                 return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            --array->length;
         }
+        if (array->length_read_only) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array length is read-only");
+        if (array->length) --array->length;
         return ta_push_slot(state, (ta_binary64){.bits = value});
     }
     if (intrinsic == TA_INTRINSIC_ARRAY_SINGLE) {
@@ -2466,6 +2502,9 @@ static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intri
     }
     if (intrinsic == TA_INTRINSIC_ARRAY_WRITE) {
         pair.key = ta_index_key(index);
+        if (state->has_read_only_fields && !ta_set_has(&array->elements, &pair.key) &&
+            ta_readonly_property(state, ta_pack_value(TA_ARRAY, ref), &pair.key))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only array property");
         if (!ta_array_put(state, array, &pair)) return false;
         if (index >= array->length && index < UINT32_MAX && (uint32_t)index == index)
             array->length = (uint32_t)index + 1;
@@ -3775,8 +3814,14 @@ static bool ta_readonly_property(const ta_tinyscript_invocation *state, ta_binar
     if (!state->host_globals && !state->has_read_only_fields) return false;
     ta_binary64 holder;
     uint64_t value;
-    if (!ta_chain_lookup(state, receiver, key, &value, &holder) || (!ta_callable(holder) && ta_tag_kind(holder.bits) != TA_RECORD) || !(uint32_t)holder.bits)
-        return false;
+    if (!ta_chain_lookup(state, receiver, key, &value, &holder) || !(uint32_t)holder.bits) return false;
+    if (ta_tag_kind(holder.bits) == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, (uint32_t)holder.bits);
+        if (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("length"))) return array->length_read_only;
+        const ta_key *stored = ta_stored_key(&array->elements, key);
+        return stored && stored->read_only;
+    }
+    if (!ta_callable(holder) && ta_tag_kind(holder.bits) != TA_RECORD) return false;
     const ta_key *stored = ta_own_key(ta_callable(holder) ? ta_cached_function_record(state, holder) : ta_record_at(state, (uint32_t)holder.bits), key);
     return stored && (stored->host_owned || stored->read_only);
 }
@@ -4261,6 +4306,7 @@ static ta_own_attributes ta_own_attributes_of(const ta_tinyscript_invocation *st
         if (!array) return TA_PROPERTY_INVALID;
         if (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("length"))) {
             flags->permanent = true;
+            flags->read_only = array->length_read_only;
             return TA_PROPERTY_HIDDEN;
         }
         if (array->elements.dense) return ta_set_has(&array->elements, key) ? TA_PROPERTY_ENUMERABLE : TA_PROPERTY_ABSENT;
@@ -4842,6 +4888,8 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
             }
             ++length;
         }
+        if (array && array->length_read_only)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Array length is read-only");
         if (array && length > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
         result = ta_pack_value(TA_NUMBER, length);
     } else if (array) {
@@ -5701,19 +5749,32 @@ static bool ta_define_property(ta_tinyscript_invocation *state, unsigned method,
         !ta_to_descriptor(state, args.count > 2 ? args.values[2] : undef, &input)) return false;
     ta_binary64 object = target;
     if (!ta_function_properties(state, &object)) return false;
-    if (ta_tag_kind(object.bits) != TA_RECORD) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    ta_record *record = ta_record_at(state, (uint32_t)object.bits);
-    const ta_key *stored = ta_own_key(record, &key);
+    uint8_t kind = ta_tag_kind(object.bits);
+    ta_record *record = kind == TA_RECORD ? ta_record_at(state, (uint32_t)object.bits) : NULL;
+    ta_array *array = kind == TA_ARRAY ? ta_array_at(state, (uint32_t)object.bits) : NULL;
+    if (!record && !array) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    bool length = array && key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"));
+    if (length && ta_desc_has(&input, TA_DESC_VALUE)) {
+        if (!ta_push_slot(state, input.values[TA_DESC_VALUE]) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+        double n = ta_pop(state);
+        if (!ta_array_length_number(n)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+        input.values[TA_DESC_VALUE] = ta_pack_value(TA_NUMBER, (uint32_t)n);
+    }
+    ta_property_flags flags = {0};
+    ta_own_attributes attributes = ta_own_attributes_of(state, object, &key, &flags);
+    bool present = attributes != TA_PROPERTY_ABSENT;
+    bool enumerable = attributes == TA_PROPERTY_ENUMERABLE;
     ta_binary64 prior = undef;
-    if (stored) {
-        if (!ta_record_own(record, &key, &prior.bits)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (stored->permanent || stored->host_owned) {
+    if (present) {
+        bool found = record ? ta_record_own(record, &key, &prior.bits) : ta_array_own(array, &key, &prior.bits);
+        if (!found) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (flags.permanent) {
             bool enumeration_changed = ta_desc_has(&input, TA_DESC_ENUMERABLE) &&
-                ta_desc_bool(&input, TA_DESC_ENUMERABLE, false) == stored->hidden;
+                ta_desc_bool(&input, TA_DESC_ENUMERABLE, false) != enumerable;
             if (ta_desc_bool(&input, TA_DESC_CONFIGURABLE, false) || enumeration_changed ||
                 ((ta_desc_has(&input, TA_DESC_GET) || ta_desc_has(&input, TA_DESC_SET)) && ta_tag_kind(prior.bits) != 0))
                 return ta_definition_result(state, method, target, false);
-            if (stored->read_only || stored->host_owned) {
+            if (flags.read_only) {
                 if (ta_desc_bool(&input, TA_DESC_WRITABLE, false)) return ta_definition_result(state, method, target, false);
                 if (ta_desc_has(&input, TA_DESC_VALUE)) {
                     if (!ta_same_value(state, prior, input.values[TA_DESC_VALUE])) return false;
@@ -5724,19 +5785,30 @@ static bool ta_define_property(ta_tinyscript_invocation *state, unsigned method,
                 return ta_definition_result(state, method, target, true);
             }
         }
-    } else if (record->nonextensible) return ta_definition_result(state, method, target, false);
+    } else if (record ? record->nonextensible : array->nonextensible)
+        return ta_definition_result(state, method, target, false);
     if (ta_desc_has(&input, TA_DESC_GET) || ta_desc_has(&input, TA_DESC_SET))
         return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    bool writable = stored && !stored->read_only;
-    if (stored && ta_tag_kind(prior.bits) == 0 && (ta_desc_has(&input, TA_DESC_WRITABLE) || ta_desc_has(&input, TA_DESC_VALUE))) {
+    bool writable = present && !flags.read_only;
+    if (present && ta_tag_kind(prior.bits) == 0 && (ta_desc_has(&input, TA_DESC_WRITABLE) || ta_desc_has(&input, TA_DESC_VALUE))) {
         prior = undef;
         writable = false;
     }
-    key.hidden = !ta_desc_bool(&input, TA_DESC_ENUMERABLE, stored && !stored->hidden);
-    key.permanent = !ta_desc_bool(&input, TA_DESC_CONFIGURABLE, stored && !stored->permanent);
+    key.hidden = !ta_desc_bool(&input, TA_DESC_ENUMERABLE, enumerable);
+    key.permanent = !ta_desc_bool(&input, TA_DESC_CONFIGURABLE, present && !flags.permanent);
     key.read_only = !ta_desc_bool(&input, TA_DESC_WRITABLE, writable);
     ta_map_pair pair = {.key = key, .value = ta_desc_has(&input, TA_DESC_VALUE) ? input.values[TA_DESC_VALUE].bits : prior.bits};
-    if (!ta_record_store(record, &pair, &state->managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (length) {
+        bool success = ta_array_resize(array, (uint32_t)(ta_binary64){.bits = pair.value}.number);
+        if (key.read_only) array->length_read_only = state->has_read_only_fields = true;
+        return ta_definition_result(state, method, target, success);
+    }
+    if (array) {
+        bool extend = ta_array_index(&key) && key.value >= array->length;
+        if (extend && array->length_read_only) return ta_definition_result(state, method, target, false);
+        if (!ta_map_define(&array->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (extend) array->length = (uint32_t)key.value + 1;
+    } else if (!ta_record_store(record, &pair, &state->managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (key.read_only) state->has_read_only_fields = true;
     ta_invalidate_fields(state);
     return ta_definition_result(state, method, target, true);
