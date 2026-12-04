@@ -206,3 +206,6 @@ sessionId      experiments/corpo-oauth/lab/**/*                          # @tiny
 activeStateIds experiments/corpo-oauth/lab/**/*                          # @tinyactors/scxmljs session method
 baseUri        experiments/corpo-oauth/verify/**/*                       # @tinyactors/sxml compileQuery option
 activeStateIds experiments/corpo-oauth/lab-browser-test.mjs                  # @tinyactors/scxmljs session method
+
+# Obsidian's plugin API names its HTTP call `requestUrl`.
+requestUrl     tinyactors-support/obsidian/**/*                            # Obsidian plugin API function
