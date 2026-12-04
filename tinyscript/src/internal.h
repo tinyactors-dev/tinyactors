@@ -38,6 +38,7 @@ enum {
     TA_MAP = 6, /* Invocation-owned identity. */
     TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
+    TA_REGEXP = 250, /* Method owner. RegExp instances carry the ordinary object value tag. */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
     TA_SOURCE_PARAMETERS = 16,
     TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 3, /* Receiver, callee and actual count. */
@@ -243,8 +244,13 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
 
 typedef struct {
     uint32_t classes, transitions, accepting, width;
-    bool end_only;
+    bool end_only, reverse;
 } ta_regex_table;
+
+typedef struct {
+    ta_bytes pattern;
+    bool ignore_case, reverse;
+} ta_regex_request;
 bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_valid_utf8(ta_bytes text);
 bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point);
@@ -271,6 +277,6 @@ typedef enum { TA_URI_ENCODE, TA_URI_DECODE, TA_URI_ENCODE_COMPONENT, TA_URI_DEC
 ta_tinyscript_status ta_string_uri(ta_escape_operation operation, ta_bytes input, ta_buffer *output);
 ta_tinyscript_status ta_string_legacy_escape(ta_escape_operation operation, ta_bytes input, ta_buffer *output);
 bool ta_string_utf8(ta_bytes units, ta_buffer *output);
-bool ta_compile_regex(ta_bytes pattern, bool ignore_case, ta_buffer *data, ta_regex_table *table);
+bool ta_compile_regex(ta_regex_request request, ta_buffer *data, ta_regex_table *table);
 
 #endif

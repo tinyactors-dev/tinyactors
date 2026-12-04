@@ -61,11 +61,19 @@ typedef struct {
     ta_dependency *dependency, *last_dependency;
 } ta_module_plan;
 
+typedef struct ta_compiled_pattern {
+    struct ta_compiled_pattern *next;
+    ta_bytes source; /* UTF-8 bytes for compilation and duplicate detection. */
+    uint32_t spelling, descriptor;
+    bool fold, string_argument;
+} ta_compiled_pattern;
+
 typedef struct {
     ta_module_binding *bindings, *last_binding;
     ta_module_plan *plans;
     uint32_t binding_count, flag_count, start_function;
-    bool evaluate_modules, script_entries;
+    bool evaluate_modules, script_entries, regex_objects;
+    ta_compiled_pattern *patterns;
     ta_function functions[TA_MAX_FUNCTIONS];
     uint8_t assumed_results[TA_MAX_FUNCTIONS];
     ta_import imports[TA_MAX_FUNCTIONS];
@@ -1896,13 +1904,37 @@ static bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *ex
 static void ta_empty_block(ta_writer *writer, uint8_t opcode);
 
 
+/* A literal .test can bake each address into WASM. The protocol wrapper
+ * accepts an image descriptor in a local and runs the same transition loop
+ * for any compiled pattern. A real automaton has at least one column. */
+static void ta_match_field(ta_writer *writer, const ta_regex_table *table, unsigned field)
+{
+    if (table->width) {
+        uint32_t values[] = {table->classes, table->transitions, table->accepting, table->width, table->end_only};
+        ta_integer(writer, values[field]);
+    } else {
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, table->classes);
+        ta_write_byte(writer, TA_OP_I32_LOAD);
+        ta_write_byte(writer, 0);
+        ta_write_unsigned(writer, (field + 2u) * 4u); /* source, flags, then five DFA fields */
+    }
+}
+
+static void ta_match_accept(ta_writer *writer, const ta_regex_table *table, uint32_t state)
+{
+    ta_match_field(writer, table, 2);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
+    ta_write_byte(writer, TA_OP_I32_ADD);
+    ta_load(writer, TA_OP_I32_LOAD8_U);
+}
+
 static bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_table *table, bool cli)
 {
     ta_function *function = body->function;
     uint32_t position = function->parameter_count + function->local_count;
     uint32_t state = position + 1, length = position + 2, string = position + 3;
-    uint32_t unit = position + 4;
-    unsigned slots = cli ? 3u : 5u;
+    uint32_t unit = position + 4, best = position + 5;
+    unsigned slots = cli ? 3u : (table->reverse ? 6u : 5u);
     if (position > TA_MAX_LOCALS - slots) return ta_error(reader, "regexp exceeds local workspace");
     for (unsigned i = 0; i < slots; ++i) function->local_types[function->local_count++] = TA_BOOLEAN;
     ta_writer *writer = &body->writer;
@@ -1914,25 +1946,53 @@ static bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_tab
         ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
     }
     ta_index_instruction(writer, TA_OP_LOCAL_SET, length);
-    ta_integer(writer, 0);
+    if (table->reverse) {
+        ta_integer(writer, UINT32_MAX);
+        ta_index_instruction(writer, TA_OP_LOCAL_SET, best);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, length);
+    } else ta_integer(writer, 0);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, position);
     ta_integer(writer, 0);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state);
     ta_empty_block(writer, TA_OP_BLOCK);
     ta_empty_block(writer, TA_OP_LOOP);
-    if (!table->end_only) {
-        ta_integer(writer, table->accepting);
-        ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
-        ta_write_byte(writer, TA_OP_I32_ADD);
-        ta_load(writer, TA_OP_I32_LOAD8_U);
+    if (table->reverse) {
+        /* Each acceptance is the start of a complete forward match. Retain
+         * it and continue towards the beginning to find the leftmost start. */
+        ta_match_accept(writer, table, state);
+        if (table->end_only || !table->width) {
+            ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+            ta_write_byte(writer, TA_OP_I32_EQZ);
+            if (!table->width) {
+                ta_match_field(writer, table, 4);
+                ta_write_byte(writer, TA_OP_I32_EQZ);
+                ta_write_byte(writer, TA_OP_I32_OR);
+            }
+            ta_write_byte(writer, TA_OP_I32_AND);
+        }
+        ta_empty_block(writer, TA_OP_IF);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+        ta_index_instruction(writer, TA_OP_LOCAL_SET, best);
+        ta_write_byte(writer, TA_OP_END);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+        ta_write_byte(writer, TA_OP_I32_EQZ);
+        ta_index_instruction(writer, TA_OP_BR_IF, 1);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+        ta_integer(writer, 1);
+        ta_write_byte(writer, TA_OP_I32_SUB);
+        ta_index_instruction(writer, TA_OP_LOCAL_SET, position);
+    } else {
+        if (!table->end_only) {
+            ta_match_accept(writer, table, state);
+            ta_index_instruction(writer, TA_OP_BR_IF, 1);
+        }
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, length);
+        ta_write_byte(writer, TA_OP_I32_GE_U);
         ta_index_instruction(writer, TA_OP_BR_IF, 1);
     }
-    ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
-    ta_index_instruction(writer, TA_OP_LOCAL_GET, length);
-    ta_write_byte(writer, TA_OP_I32_GE_U);
-    ta_index_instruction(writer, TA_OP_BR_IF, 1);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
-    ta_integer(writer, table->width);
+    ta_match_field(writer, table, 3);
     ta_write_byte(writer, TA_OP_I32_MUL);
     if (cli) {
         ta_integer(writer, TA_INPUT_ADDRESS + 4);
@@ -1954,25 +2014,27 @@ static bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_tab
         ta_integer(writer, 128);
         ta_write_byte(writer, TA_OP_END);
     }
-    ta_integer(writer, table->classes);
+    ta_match_field(writer, table, 0);
     ta_write_byte(writer, TA_OP_I32_ADD);
     ta_load(writer, TA_OP_I32_LOAD8_U);
     ta_write_byte(writer, TA_OP_I32_ADD);
-    ta_integer(writer, table->transitions);
+    ta_match_field(writer, table, 1);
     ta_write_byte(writer, TA_OP_I32_ADD);
     ta_load(writer, TA_OP_I32_LOAD8_U);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state);
-    ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
-    ta_integer(writer, 1);
-    ta_write_byte(writer, TA_OP_I32_ADD);
-    ta_index_instruction(writer, TA_OP_LOCAL_SET, position);
+    if (!table->reverse) {
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+        ta_integer(writer, 1);
+        ta_write_byte(writer, TA_OP_I32_ADD);
+        ta_index_instruction(writer, TA_OP_LOCAL_SET, position);
+    }
     ta_index_instruction(writer, TA_OP_BR, 0);
     ta_write_byte(writer, TA_OP_END);
     ta_write_byte(writer, TA_OP_END);
-    ta_integer(writer, table->accepting);
-    ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
-    ta_write_byte(writer, TA_OP_I32_ADD);
-    ta_load(writer, TA_OP_I32_LOAD8_U);
+    if (table->reverse) {
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, best);
+        ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+    } else ta_match_accept(writer, table, state);
     return !writer->failed;
 }
 
@@ -1987,7 +2049,7 @@ static bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *e
     ++reader->position;
     if (!ta_expect(reader, ".") || !ta_expect(reader, "test") || !ta_expect(reader, "(")) return false;
     ta_regex_table table;
-    if (!ta_compile_regex(pattern, fold, &body->program->data, &table)) return ta_error(reader, "unsupported regexp pattern or automaton limit");
+    if (!ta_compile_regex((ta_regex_request){pattern, fold, false}, &body->program->data, &table)) return ta_error(reader, "unsupported regexp pattern or automaton limit");
     body->program->export_memory = true;
     ta_reader look = *reader;
     if (body->function->arguments_main && ta_equal(ta_peek(&look).text, body->function->parameters[0])) {
@@ -2034,8 +2096,14 @@ static bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal,
     size_t start = data->length;
     if (data->capacity - start < 4) return ta_error(reader, "literal data workspace exhausted");
     data->length += 4;
-    bool decoded = literal.kind == TA_WORD ? ta_identifier_string(literal.text, data) :
+    bool decoded = literal.kind == TA_LITERAL_REGEX ?
+        true : literal.kind == TA_WORD ? ta_identifier_string(literal.text, data) :
         literal.kind == TA_TEMPLATE_CHUNK ? ta_template_decode(literal.text, data) : ta_string_decode(literal.text, data);
+    if (literal.kind == TA_LITERAL_REGEX) {
+        ta_buffer raw = {data->data + data->length, data->capacity - data->length, 0};
+        decoded = ta_tinyscript_decode_utf8(literal.text, &raw) == TA_TINYSCRIPT_OK;
+        data->length += raw.length;
+    }
     if (!decoded) return ta_error(reader, "invalid string or literal data workspace exhausted");
     uint32_t units = (uint32_t)((data->length - start - 4) / 2);
     for (unsigned index = 0; index < 4; ++index)
@@ -2054,6 +2122,95 @@ static bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal,
     }
     if (decoded_units) *decoded_units = (ta_bytes){data->data + start + 4, entry.length - 4};
     *offset = (uint32_t)start;
+    return true;
+}
+
+static bool ta_regex_literal(ta_bytes literal, ta_regex_request *request)
+{
+    size_t slash = literal.length;
+    while (slash > 1 && literal.data[slash - 1] != '/') --slash;
+    if (slash < 2) return false;
+    ta_bytes flags = {literal.data + slash, literal.length - slash};
+    if (flags.length && !ta_equal(flags, ta_text("i"))) return false;
+    *request = (ta_regex_request){{literal.data + 1, slash - 2}, flags.length != 0, true};
+    return true;
+}
+
+static ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request)
+{
+    for (ta_compiled_pattern *p = program->patterns; p; p = p->next)
+        if (p->fold == request.ignore_case && ta_equal(p->source, request.pattern)) return p;
+    return NULL;
+}
+
+static bool ta_collect_pattern(ta_reader *reader, ta_body *body, ta_token literal)
+{
+    bool text = literal.kind != TA_LITERAL_REGEX;
+    uint32_t spelling;
+    ta_regex_request request = {.reverse = true};
+    if (text) {
+        ta_bytes units;
+        if (!ta_intern_string(reader, body, literal, &spelling, &units)) return false;
+        uint8_t *bytes = ta_allocate(body->program->scratch, literal.text.length, 1);
+        ta_buffer raw = {bytes, literal.text.length, 0};
+        if (!bytes || !ta_string_utf8(units, &raw)) return false;
+        request.pattern = (ta_bytes){raw.data, raw.length};
+    } else {
+        if (!ta_regex_literal(literal.text, &request)) return ta_error(reader, "unsupported regexp flags");
+        if (!ta_intern_string(reader, body, (ta_token){.kind = TA_LITERAL_REGEX, .text = request.pattern}, &spelling, NULL)) return false;
+    }
+    ta_compiled_pattern *known = ta_pattern_at(body->program, request);
+    if (known) { known->string_argument |= text; return true; }
+    ta_regex_table table;
+    if (!ta_compile_regex(request, &body->program->data, &table)) {
+        /* An ordinary object can accept arbitrary text in its own search()
+         * method. Defer unsupported string patterns to the built-in call. */
+        return text || ta_error(reader, "unsupported regexp pattern or automaton limit");
+    }
+    uint32_t flags;
+    ta_token flag_text = {.kind = TA_LITERAL_REGEX, .text = ta_text(request.ignore_case ? "i" : "")};
+    if (!ta_intern_string(reader, body, flag_text, &flags, NULL)) return false;
+    ta_compiled_pattern *item = ta_allocate(body->program->scratch, sizeof *item, _Alignof(ta_compiled_pattern));
+    if (!item) return false;
+    ta_buffer *data = &body->program->data;
+    *item = (ta_compiled_pattern){body->program->patterns, request.pattern, spelling, (uint32_t)data->length, request.ignore_case, text};
+    body->program->patterns = item;
+    uint32_t fields[] = {spelling, flags, table.classes, table.transitions, table.accepting, table.width, table.end_only};
+    ta_writer writer = {data, false};
+    for (unsigned i = 0; i < sizeof fields / sizeof fields[0]; ++i)
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            ta_write_byte(&writer, (uint8_t)(fields[i] >> shift));
+    return !writer.failed && data->length <= TA_INPUT_ADDRESS;
+}
+
+static bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
+{
+    bool search = false;
+    for (unsigned i = 0; i < compilation->source_count; ++i) {
+        ta_tokens *source = &program->sources[i];
+        for (unsigned j = 0; j < source->count; ++j) {
+            ta_token token = source->tokens[j];
+            if (ta_is(token, "search") || ta_is(token, "'search'") || ta_is(token, "\"search\"")) search = true;
+            if (ta_is(token, "RegExp")) program->regex_objects = true;
+            if (token.kind == TA_LITERAL_REGEX && !(j + 3 < source->count && ta_is(source->tokens[j + 1], ".") &&
+                    ta_is(source->tokens[j + 2], "test") && ta_is(source->tokens[j + 3], "("))) program->regex_objects = true;
+        }
+    }
+    program->regex_objects |= search;
+    if (!program->regex_objects) return true;
+    if (!program->arity) program->arity = 1;
+    ta_body literals = {.program = program};
+    for (unsigned i = 0; i < compilation->source_count; ++i) {
+        ta_tokens *source = &program->sources[i];
+        ta_reader reader = {compilation, source, i, 0};
+        if (i == 0 && !ta_collect_pattern(&reader, &literals, (ta_token){.kind = TA_LITERAL_STRING, .text = ta_text("''")})) return false;
+        for (; reader.position < source->count; ++reader.position) {
+            ta_token token = ta_peek(&reader);
+            bool static_argument = reader.position >= 2 && token.kind == TA_LITERAL_STRING &&
+                ta_is(source->tokens[reader.position - 1], "(") && ta_is(source->tokens[reader.position - 2], "search");
+            if ((token.kind == TA_LITERAL_REGEX || static_argument) && !ta_collect_pattern(&reader, &literals, token)) return false;
+        }
+    }
     return true;
 }
 
@@ -2526,6 +2683,16 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .function = method, .opcode = arity, .value_type = result};
         return true;
     }
+    if (ta_is(constructor, "RegExp") && !ta_local(body, constructor.text) &&
+        ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX &&
+        reader->position + 2 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], ".") &&
+        ta_is(reader->source->tokens[reader->position + 2], "prototype")) {
+        reader->position += 3;
+        ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_PROTOTYPE);
+        expression->types[expression->depth++] = TA_RECORD;
+        expression->wants_operand = false;
+        return true;
+    }
     if (body->library && ta_is(constructor, "Array") && !ta_local(body, constructor.text) &&
         ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX)
         return ta_array_factory(reader, body, expression);
@@ -2618,6 +2785,18 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .precedence = 11, .base = expression->depth,
         };
     } else if (token.kind == TA_LITERAL_REGEX) {
+        if (body->program->regex_objects) {
+            ta_regex_request request;
+            if (!ta_regex_literal(token.text, &request)) return ta_error(reader, "unsupported regexp flags");
+            ta_compiled_pattern *pattern = ta_pattern_at(body->program, request);
+            if (!pattern) return ta_error(reader, "missing compiled regexp");
+            ++reader->position;
+            ta_integer(&body->writer, pattern->descriptor);
+            ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_NEW);
+            expression->types[expression->depth++] = TA_RECORD;
+            expression->wants_operand = false;
+            return true;
+        }
         return ta_match_argument(reader, body, expression);
     } else if ((ta_is(token, "Date") || ta_is(token, "JSON") || ta_is(token, "Math") || ta_is(token, "Number") ||
                 ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "Reflect") || ta_is(token, "Object") || ta_is(token, "Symbol") || ta_is(token, "String")) &&
@@ -5881,6 +6060,281 @@ static bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_func
                             &entry->name_offset, NULL);
 }
 
+static uint32_t ta_frame_local(ta_function *fn, uint8_t type)
+{
+    uint32_t slot = fn->parameter_count + fn->local_count;
+    if (slot >= TA_MAX_LOCALS) return UINT32_MAX;
+    fn->local_types[fn->local_count++] = type;
+    return slot;
+}
+
+typedef struct { uint32_t receiver, method, argument; uint8_t type; } ta_protocol_call;
+
+static void ta_dispatch_one(ta_body *body, ta_protocol_call call)
+{
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_GET, call.receiver);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, call.method);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, call.argument);
+    ta_box_value(body, call.type);
+    for (unsigned i = 1; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
+    ta_integer(w, 1);
+    ta_call_definition(body, TA_MAX_FUNCTIONS);
+}
+
+static void ta_search_method(ta_body *body, uint32_t pattern)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, pattern);
+    ta_write_byte(&body->writer, TA_OP_I32_CONST);
+    ta_write_signed(&body->writer, TA_WELL_KNOWN_SEARCH);
+    ta_box_value(body, TA_SYMBOL);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+}
+
+static void ta_value_is_native(ta_body *body, unsigned id)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 1);
+    ta_write_byte(&body->writer, TA_OP_I64_CONST);
+    ta_write_signed64(&body->writer, ta_tag_prefix(TA_NATIVE) | id);
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+}
+
+static void ta_nullish_local(ta_body *body, uint32_t slot)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    ta_write_byte(&body->writer, TA_OP_I64_CONST);
+    ta_write_signed64(&body->writer, ta_tag_prefix(TA_NULL));
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    ta_write_byte(&body->writer, TA_OP_I64_CONST);
+    ta_write_signed64(&body->writer, ta_tag_prefix(TA_VOID));
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+    ta_write_byte(&body->writer, TA_OP_I32_OR);
+}
+
+/* This code executes inside the guest dispatcher. Ordinary GetMethod and a
+ * user-defined @@search can suspend or throw through the same guest frames
+ * as a normal method call. Native execution never calls back into the VM. */
+static void ta_search_type(ta_body *body, uint32_t slot, unsigned type)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TYPEOF);
+    ta_emit_type_name(&body->writer, type);
+    ta_write_byte(&body->writer, TA_OP_I32_EQ);
+}
+
+static void ta_search_get(ta_body *body, unsigned receiver, uint32_t field)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
+    ta_integer(&body->writer, field);
+    ta_box_value(body, TA_STRING);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+}
+
+typedef struct { uint32_t key, previous; } ta_last_index;
+
+/* Search restores lastIndex only if the property actually changed. The
+ * shared SameValue implementation handles NaN, signed zero, and equal text
+ * represented by different guest string handles. */
+static void ta_restore_search_index(ta_body *body, ta_last_index index)
+{
+    ta_writer *w = &body->writer;
+    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_SEARCH);
+    ta_empty_block(w, TA_OP_IF);
+    ta_box_value(body, TA_VOID);
+    ta_integer(w, TA_NATIVE_STATIC_OBJECT_IS);
+    ta_box_value(body, TA_NATIVE);
+    ta_search_get(body, 0, index.key);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, index.previous);
+    ta_call_intrinsic(body, TA_INTRINSIC_CALL_NATIVE_PAIR);
+    ta_write_byte(w, TA_OP_I32_WRAP_I64);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_integer(w, index.key);
+    ta_box_value(body, TA_STRING);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, index.previous);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_WRITE);
+    ta_write_byte(w, TA_OP_DROP);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+}
+
+static bool ta_emit_regexp_methods(ta_reader *reader, ta_body *body)
+{
+    ta_writer *w = &body->writer;
+    uint32_t text = ta_frame_local(body->function, TA_STRING);
+    uint32_t method = ta_frame_local(body->function, TA_DYNAMIC);
+    uint32_t result = ta_frame_local(body->function, TA_DYNAMIC);
+    uint32_t previous = ta_frame_local(body->function, TA_DYNAMIC);
+    uint32_t descriptor = ta_frame_local(body->function, TA_BOOLEAN);
+    uint32_t answer = ta_frame_local(body->function, TA_NUMBER);
+    uint32_t index_key, exec_key, last_key;
+    if (answer == UINT32_MAX ||
+        !ta_intern_string(reader, body, (ta_token){.kind=TA_WORD, .text=ta_text("index")}, &index_key, NULL) ||
+        !ta_intern_string(reader, body, (ta_token){.kind=TA_WORD, .text=ta_text("exec")}, &exec_key, NULL) ||
+        !ta_intern_string(reader, body, (ta_token){.kind=TA_WORD, .text=ta_text("lastIndex")}, &last_key, NULL)) return false;
+    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_SEARCH);
+    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
+    ta_write_byte(w, TA_OP_I32_OR);
+    ta_empty_block(w, TA_OP_IF);
+    ta_search_type(body, 0, TA_NAME_OBJECT);
+    ta_search_type(body, 0, TA_NAME_FUNCTION);
+    ta_write_byte(w, TA_OP_I32_OR);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_nullish_local(body, 0);
+    ta_write_byte(w, TA_OP_I32_OR);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("RegExp method requires an object"))) return false;
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, text);
+
+    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_SEARCH);
+    ta_empty_block(w, TA_OP_IF);
+    ta_search_get(body, 0, last_key);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, previous);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, 0);
+    ta_write_byte(w, TA_OP_I64_NE);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_integer(w, last_key);
+    ta_box_value(body, TA_STRING);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, 0);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_WRITE);
+    ta_write_byte(w, TA_OP_DROP);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+
+    ta_search_get(body, 0, exec_key);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_search_type(body, method, TA_NAME_FUNCTION);
+    ta_empty_block(w, TA_OP_IF);
+    ta_dispatch_one(body, (ta_protocol_call){0, method, text, TA_STRING});
+    ta_index_instruction(w, TA_OP_LOCAL_SET, result);
+    ta_search_type(body, result, TA_NAME_OBJECT); /* includes null */
+    ta_search_type(body, result, TA_NAME_FUNCTION);
+    ta_write_byte(w, TA_OP_I32_OR);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("RegExp exec must return an object or null"))) return false;
+    ta_write_byte(w, TA_OP_END);
+    ta_restore_search_index(body, (ta_last_index){last_key, previous});
+    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
+    ta_empty_block(w, TA_OP_IF);
+    ta_nullish_local(body, result);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_box_value(body, TA_BOOLEAN);
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+    ta_nullish_local(body, result);
+    ta_empty_block(w, TA_OP_IF);
+    ta_number_constant(w, -1);
+    ta_box_value(body, TA_NUMBER);
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+    ta_search_get(body, result, index_key);
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_DESCRIPTOR);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, descriptor);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, text);
+    ta_regex_table dynamic = {.classes = descriptor, .reverse = true};
+    if (!ta_emit_matcher(reader, body, &dynamic, false)) return false;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, answer);
+    ta_restore_search_index(body, (ta_last_index){last_key, previous});
+    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, answer);
+    ta_number_constant(w, 0);
+    ta_write_byte(w, TA_OP_F64_GE);
+    ta_box_value(body, TA_BOOLEAN);
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, answer);
+    ta_box_value(body, TA_NUMBER);
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+    return !w->failed;
+}
+
+static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
+{
+    ta_program *p = body->program;
+    ta_writer *w = &body->writer;
+    uint32_t method = ta_frame_local(body->function, TA_DYNAMIC), text = ta_frame_local(body->function, TA_STRING);
+    uint32_t descriptor = ta_frame_local(body->function, TA_BOOLEAN);
+    if (descriptor == UINT32_MAX) return false;
+    ta_reader reader = {compilation, p->sources, 0, 0};
+    ta_value_is_native(body, TA_NATIVE_PROTO_STRING_SEARCH);
+    ta_empty_block(w, TA_OP_IF);
+    ta_nullish_local(body, 0);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_throw_error(&reader, body, TA_ERROR_TYPEERROR, ta_text("String.search requires a receiver"))) return false;
+    ta_write_byte(w, TA_OP_END);
+    ta_nullish_local(body, 2);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_search_method(body, 2);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_nullish_local(body, method);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_dispatch_one(body, (ta_protocol_call){2, method, 0, TA_DYNAMIC});
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, text);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_VOID));
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_BOOLEAN);
+    ta_compiled_pattern *empty = ta_pattern_at(p, (ta_regex_request){.pattern = ta_text("")});
+    if (!empty) return false;
+    ta_integer(w, empty->spelling);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
+    ta_write_byte(w, TA_OP_END);
+    uint32_t source = ta_frame_local(body->function, TA_STRING);
+    if (source == UINT32_MAX) return false;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, source);
+    ta_empty_block(w, TA_OP_BLOCK);
+    for (ta_compiled_pattern *item = p->patterns; item; item = item->next) {
+        if (!item->string_argument) continue;
+        ta_integer(w, item->descriptor);
+        ta_index_instruction(w, TA_OP_LOCAL_SET, descriptor);
+        ta_integer(w, item->spelling);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, source);
+        ta_call_intrinsic(body, TA_INTRINSIC_STRING_EQUAL);
+        ta_index_instruction(w, TA_OP_BR_IF, 0);
+    }
+    ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_UNCOMPILED);
+    ta_write_byte(w, TA_OP_DROP);
+    ta_write_byte(w, TA_OP_END);
+    uint32_t pattern = ta_frame_local(body->function, TA_DYNAMIC);
+    if (pattern == UINT32_MAX) return false;
+    ta_index_instruction(w, TA_OP_LOCAL_GET, descriptor);
+    ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_NEW);
+    ta_box_value(body, TA_RECORD);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, pattern);
+    ta_search_method(body, pattern);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_dispatch_one(body, (ta_protocol_call){pattern, method, text, TA_STRING});
+    ta_write_byte(w, TA_OP_RETURN);
+    ta_write_byte(w, TA_OP_END);
+    return ta_emit_regexp_methods(&reader, body);
+}
+
 static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
 {
     uint32_t definitions = program->function_count;
@@ -5948,6 +6402,8 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     ta_function *dispatch = ta_generic_entry(program, program->arity + 3u);
     if (!dispatch) return false;
     size_t start = program->code.length;
+    body.function = dispatch;
+    if (program->regex_objects && !ta_emit_search_protocol(compilation, &body)) return false;
     ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 0);
     if (program->table_count) {
         for (uint32_t i = 0; i < program->arity; ++i)
@@ -6108,6 +6564,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
     if (!program->data.data) return TA_TINYSCRIPT_LIMIT;
+    if (!ta_collect_regexes(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     for (ta_module_binding *b = program->bindings; b; b = b->next) {
         if (program->evaluate_modules || b->literal.kind != TA_LITERAL_STRING) continue;
         ta_reader at = {&compilation, &program->sources[b->source], b->source, 0};

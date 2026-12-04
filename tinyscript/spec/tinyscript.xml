@@ -407,7 +407,11 @@
     <member path="JSON.stringify" status="partial" evidence="tests/json.ts">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Cycles and BigInts throw TypeError. Guest toJSON methods and callable replacers remain planned.</member>
     <member path="JSON.stringify.well_formed_stringify" status="implemented" evidence="tests/json.ts">Escape unpaired surrogates and preserve paired UTF-16 code units.</member>
     <member path="JSON.parse" status="partial" evidence="tests/json.ts">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Invalid syntax throws a catchable SyntaxError. Callable revivers remain planned.</member>
-    <member path="RegExp.test" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns.</member>
+    <member path="RegExp.source" status="partial" evidence="tests/regexp-search.js">Compiled regexp instances inherit a source getter that reads the immutable pattern spelling in their image. The prototype returns (?:).</member>
+    <member path="RegExp.flags" status="partial" evidence="tests/regexp-search.js">The inherited getter reports the supported empty and i flag sets. Other flags and generic flag accessors remain pending.</member>
+    <member path="RegExp.@@search" prototype-length="1" status="partial" evidence="tests/regexp-search.js">A compiled regexp scans UTF-16 backwards to find the leftmost accepted start. Captures and stateful flags remain pending.</member>
+    <member path="String.search" prototype-length="1" status="partial" evidence="tests/regexp-search.js">Ordinary method lookup and the Symbol.search protocol dispatch guest methods. String patterns known during compilation use the same WASM matcher as regexp literals. A new pattern arriving at execution requires a runtime compiler.</member>
+    <member path="RegExp.test" prototype-length="1" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns.</member>
     <member path="Object.toString" status="implemented" evidence="tests/object-prototype-exotics.js">Borrowed and directly inherited calls classify primitives, functions, arrays, collections, iterator results and Error objects, and honor string-valued Symbol.toStringTag fields on the represented prototype chain.</member>
     <member path="Object.valueOf" status="partial" evidence="tests/object-prototype-exotics.js">Object receivers retain their identity and nullish receivers throw TypeError. Primitive receivers require wrapper objects.</member>
     <member path="Object.hasOwnProperty" status="partial" evidence="tests/own-properties.js">Owned and inherited fields are distinguished on ordinary and exotic receivers by the same descriptor lookup as Object.hasOwn. Guest function constructor properties await constructible functions.</member>
@@ -1057,6 +1061,10 @@
     <intrinsic id="192" name="ordinary_instance" type="values-to-test" extension="object"/>
     <intrinsic id="193" name="construct_receiver" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="194" name="construct_result" type="value-pair" extension="object"/>
+    <intrinsic id="195" name="regexp_new" type="i32-to-i32" extension="string"/>
+    <intrinsic id="196" name="regexp_prototype" type="void-to-i32" extension="string"/>
+    <intrinsic id="197" name="regexp_descriptor" type="value-to-test" extension="string"/>
+    <intrinsic id="198" name="regexp_uncompiled" type="void-to-i32" extension="string"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

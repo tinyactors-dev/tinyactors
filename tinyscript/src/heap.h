@@ -72,7 +72,7 @@ typedef struct {
         ta_iterator *iterator;
         ta_iteration_result result;
         ta_symbol symbol;
-        struct { ta_record *record; bool error, boxed; } ordinary;
+        struct { ta_record *record; uint32_t regexp; bool error, boxed; } ordinary;
         ta_closure *closure;
         uint64_t cell;
         uint64_t weak_target;

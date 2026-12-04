@@ -73,11 +73,11 @@
     </xsl:for-each>
     <xsl:variable name="static-functions" select="member-coverage/member[@static-length]"/>
     <xsl:for-each select="$static-functions">
-      <xsl:value-of select="'    TA_NATIVE_STATIC_' || upper-case(translate(@path, '.', '_')) || ',&#10;'"/>
+      <xsl:value-of select="'    TA_NATIVE_STATIC_' || upper-case(translate(@path, '.@', '_')) || ',&#10;'"/>
     </xsl:for-each>
     <xsl:variable name="prototype-functions" select="member-coverage/member[@prototype-length]"/>
     <xsl:for-each select="$prototype-functions">
-      <xsl:value-of select="'    TA_NATIVE_PROTO_' || upper-case(translate(@path, '.', '_')) || ',&#10;'"/>
+      <xsl:value-of select="'    TA_NATIVE_PROTO_' || upper-case(translate(@path, '.@', '_')) || ',&#10;'"/>
     </xsl:for-each>
     <xsl:for-each select="native-methods/iterator">
       <xsl:value-of select="'    TA_NATIVE_' || upper-case(@source) || '_ITERATOR_NEXT,&#10;'"/>
@@ -97,11 +97,11 @@
     </xsl:for-each>
     <xsl:for-each select="$static-functions">
       <xsl:variable name="name" select="substring-after(@path, '.')"/>
-      <xsl:value-of select="'    [TA_NATIVE_STATIC_' || upper-case(translate(@path, '.', '_')) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @static-length || ', 0, 0, 0 },&#10;'"/>
+      <xsl:value-of select="'    [TA_NATIVE_STATIC_' || upper-case(translate(@path, '.@', '_')) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @static-length || ', 0, 0, 0 },&#10;'"/>
     </xsl:for-each>
     <xsl:for-each select="$prototype-functions">
       <xsl:variable name="name" select="substring-after(@path, '.')"/>
-      <xsl:value-of select="'    [TA_NATIVE_PROTO_' || upper-case(translate(@path, '.', '_')) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @prototype-length || ', 0, 0, TA_' || upper-case(substring-before(@path, '.')) || ' },&#10;'"/>
+      <xsl:value-of select="'    [TA_NATIVE_PROTO_' || upper-case(translate(@path, '.@', '_')) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @prototype-length || ', 0, 0, TA_' || upper-case(substring-before(@path, '.')) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:for-each select="native-methods/iterator">
       <xsl:value-of select="'    [TA_NATIVE_' || upper-case(@source) || '_ITERATOR_NEXT] = { &quot;next&quot;, 8, {110,0,101,0,120,0,116,0}, 0, 0, TA_DYNAMIC, TA_ITERATOR },&#10;'"/>
