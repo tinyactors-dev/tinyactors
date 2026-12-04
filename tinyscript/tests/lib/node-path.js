@@ -87,3 +87,30 @@ export function extname(path) {
     const dot = name.lastIndexOf(".");
     return dot <= 0 ? "" : name.substring(dot);
 }
+
+export function relative(from, to) {
+    const source = segments(resolve(from));
+    const target = segments(resolve(to));
+    let common = 0;
+    while (common < source.length && common < target.length && source[common] === target[common]) common++;
+    let result = "";
+    for (let index = common; index < source.length; index++)
+        if (source[index] !== "") result += (result.length > 0 ? "/" : "") + "..";
+    for (let index = common; index < target.length; index++)
+        if (target[index] !== "") result += (result.length > 0 ? "/" : "") + target[index];
+    return result;
+}
+
+export function parse(path) {
+    const base = basename(path);
+    const ext = extname(path);
+    const dir = path.lastIndexOf("/") < 0 ? "" : dirname(path);
+    return {root: isAbsolute(path) ? "/" : "", dir, base, ext, name: base.substring(0, base.length - ext.length)};
+}
+
+export function format(parts) {
+    const base = parts.base !== undefined ? parts.base : (parts.name || "") + (parts.ext || "");
+    const dir = parts.dir !== undefined ? parts.dir : parts.root || "";
+    if (dir.length === 0) return base;
+    return dir === parts.root ? dir + base : dir + "/" + base;
+}
