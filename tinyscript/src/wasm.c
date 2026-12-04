@@ -749,6 +749,13 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         module->array_visitor = index + 1;
         return !section->failed && section->position == section->bytes.length;
     }
+    if (ta_equal(name, ta_text("tinyscript.promise"))) {
+        if (module->promise_driver || ta_byte(section) != 1) return false;
+        uint32_t index = ta_unsigned(section);
+        if (index == UINT32_MAX) return false;
+        module->promise_driver = index + 1;
+        return !section->failed && section->position == section->bytes.length;
+    }
     if (ta_equal(name, ta_text("tinyscript.sources"))) {
         if (module->source_records.data || ta_byte(section) != 1) return false;
         module->source_records = ta_slice(section, section->bytes.length - section->position);

@@ -82,6 +82,10 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
         ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
         return;
     }
+    if (object->value.ordinary.brand == TA_BRAND_PROMISE) {
+        ta_mark_id(trace, ((const ta_promise_record *)object->value.ordinary.record)->slots);
+        return;
+    }
     const ta_generator_frame *frame = ((const ta_generator_record *)object->value.ordinary.record)->frame;
     if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
 }
@@ -215,7 +219,8 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
         case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record,
                 obj->value.ordinary.record->string_indices ? sizeof(ta_string_box) :
                 obj->value.ordinary.boxed ? sizeof(ta_boxed_record) :
-                obj->value.ordinary.brand == TA_BRAND_GENERATOR ? sizeof(ta_generator_record) : sizeof(ta_record),
+                obj->value.ordinary.brand == TA_BRAND_GENERATOR ? sizeof(ta_generator_record) :
+                obj->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record),
                 obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) :
                 obj->value.ordinary.brand == TA_BRAND_GENERATOR ? _Alignof(ta_generator_record) : _Alignof(ta_record), false) &&
             (obj->value.ordinary.brand != TA_BRAND_GENERATOR || ta_generator_spans(p, (const ta_generator_record *)obj->value.ordinary.record)) &&

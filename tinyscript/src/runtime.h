@@ -180,6 +180,7 @@ struct ta_tinyscript_module {
     uint32_t layout_count;
     uint32_t array_visitor;
     uint8_t array_visitor_version; /* 1: five parameters; 2: the wide form's six. */
+    uint32_t promise_driver; /* One-based WASM function index of the promise driver (tinyscript.promise), or zero. */
     ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
     bool explicit_abi;
@@ -249,6 +250,9 @@ struct ta_tinyscript_executor {
     uint32_t resume_kind;
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */
+    uint32_t promise_jobs; /* An array handle: the queued promise jobs from promise_head on; zero when none is queued. */
+    uint32_t promise_head;
+    bool promise_draining; /* The promise driver runs below the export's kept outcome. */
     bool has_layouts; /* The session's heap holds layouts it made (ta_extend_shape). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
     ta_heap_overflow overflow;

@@ -958,6 +958,8 @@ bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
         const char *code = reducer ? ta_array_visitors[method].numeric : ta_array_visitors[method].source;
         if (!ta_compile_visitor(compilation, p, scanner, source, code, ta_array_visitors[method].result, reducer)) return false;
     }
+    for (uint32_t i = 0; p->promise_source && i < p->definitions; ++i) /* The promise driver's module has one function. */
+        if (p->functions[i].source + 1 == p->promise_source) p->promise_driver = i + 1;
     if (p->dispatch && p->dynamic_visitors) {
         p->array_visitor = p->function_count + 1;
         /* The wider visitor only where the program names one of its members: elsewhere

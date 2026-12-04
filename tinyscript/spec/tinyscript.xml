@@ -10,6 +10,7 @@
     <section title="Heap and identity">An invocation owns an arena. Object handles grow down from its upper end and typed payloads grow up from its lower end. A tracing collector keeps stable identities while it compacts payloads and recycles dead handle slots. It traces guest frames, the operand stack, closures, registered symbols, collections and the realm prototype. Shared string backing buffers move once. Collection can run at a host boundary or under allocation pressure before an image import. The pending effect message remains borrowed until reply. For a live WeakMap, values wait on their keys during tracing. Discovery of a reachable key releases its waiting values into the same mark queue. Sweep removes dead keys before reusing handles. WeakRef targets stay alive through the current JavaScript job. The embedder can end a job after a yield or completion. Finalization callbacks still require cleanup jobs.</section>
     <section title="Ordinary records">An ordinary object stores its prototype independently of its own-property layout. The first two properties stay inline. Records with the same sequence of three to 32 image-backed string keys share a hidden layout in a realm. Each instance holds its first six slot values inline. Wider layouts use a contiguous overflow vector. Computed keys with other representations and later additions can promote the instance to an ordered dictionary. Own keys retain insertion order, and a missing own property follows the object's current prototype. Nested declared fields and nested object literals can suggest successive slots along a member chain. Each receiver is guarded independently. A shape_read or shape_write prediction verifies the live own key at the suggested slot. A write also verifies an ordinary writable data property. A miss takes ordinary JavaScript lookup or assignment, including inherited properties and primitive receivers. Compaction traces the slots and their shared layout. Survivors rebuild the weak layout-transition index, so later instances can keep using a live layout after collection. Layouts are private to the engine.</section>
     <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. Within numeric generators, return, throw, break and continue pass through the enclosing finalizers. A pair of WASM locals preserves the pending completion for each protected region. A throw enters the nearest matching catch. Iterator objects, iterator closing and delegation remain planned. Suspension is represented separately from a host effect reply.</section>
+    <section title="Promise jobs">A program that names Promise links one guest library body, the promise driver, and its image records the body's index in a tinyscript.promise custom section of version 1. A promise is an ordinary record whose brand marks it and whose internal slots (state, result, whether a handler was attached, and the pending reactions) are a guest array. Settling a promise queues a reaction job for each reaction, and a thenable's resolution queues a job that calls its then; the queue is a guest array the session's executor holds while it is not empty. When the export an invocation called returns or throws with jobs queued, the run loop keeps its outcome on the value stack and runs the driver, which takes and runs jobs until the queue is empty; then the outcome is the export's. A job that makes a host request parks the invocation, queue included, as any other frame does, so a session at rest never holds a job.</section>
     <section title="Debug source text">With -g, tinyscript.sources version 1 stores each source file that contributes a guest callable once. Each length-prefixed UTF-8 source is followed by a positive unsigned LEB128 count and triples of guest table slot, inclusive start byte, and exclusive end byte. The loader validates slot identity, range, uniqueness and UTF-8 boundaries. The guest sees its exact source span when it asks for Function.prototype.toString. The section is optional and ordinary execution needs no source text.</section>
     <section title="Throw-site positions">Every image carries tinyscript.positions version 1: an unsigned LEB128 count of source names, each length-prefixed UTF-8, then an unsigned count of entries in function and instruction order, each the delta of its WASM function index, its instruction ordinal (a delta within the function, absolute when the function changes), its source index, and its one-based line and byte column. An entry covers its instruction and those after it in the function, to the next entry. The compiler writes one at each call and throw whose token differs from the previous one. When an exception unwinds, the executor records the top frame's instruction once per thrown value, so a rethrow from a catch or finally keeps the first site. ta_tinyscript_read_exception reports it with the error's name and message; the CLI prints them.</section>
     <section title="Static record construction">A JavaScript or TypeScript literal with one to 32 distinct ordinary named data fields emits one shape_literal call. Its WASM type is (i32 layout, i64 value...) to i32 with one tagged lane per field. Each right-hand side runs in source order before construction, with pending values on the guest operand stack across a throw, yield or host request. The tinyscript.layouts custom section starts with version byte 1 and an unsigned LEB128 descriptor count. Layouts follow in reverse ordinal order. Each gives its unsigned field count and its ordered unsigned references to length-prefixed UTF-16 strings in image data. Preparation verifies the complete table, unique keys, bounds and spelling. Prepared layouts are immutable across all realms using the image. A dynamically supplied invalid ordinal or a disagreement between descriptor size and import arity traps. Numeric-looking names, computed keys, spreads, methods, repeated names and literal prototype setters use normal incremental definitions.</section>
@@ -172,7 +173,7 @@
     <feature name="NaN" area="built-in" global-type="number" status="partial">Global reads produce a binary64 NaN and respect local bindings. The matching own global property is non-enumerable and read-only. General descriptor APIs remain planned.</feature>
     <feature name="Number" area="built-in" global-type="function" native-length="1" prototype-kind="number" constructible="true" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Number.parseInt and Number.parseFloat share the original global function identities. Primitive Number property reads inherit a mutable realm prototype. Exact toFixed, toPrecision, toExponential, toString and valueOf support detached calls with a valid receiver. new Number creates an ordinary object with private Number data. Locale-aware formatting remains open.</feature>
     <feature name="Object" area="built-in" global-type="function" native-length="1" prototype-kind="record" constructible="true" status="partial">Object.create, getPrototypeOf, setPrototypeOf and the legacy prototype accessor support mixed ordinary-object and Array chains, including null prototypes. Cyclic reparenting throws TypeError. Object literals share an invocation-local Object.prototype with native toString, valueOf, hasOwnProperty, isPrototypeOf and the legacy prototype accessor. Descriptor objects, additional intrinsic prototypes and exotic receivers remain in scope.</feature>
-    <feature name="Promise" area="built-in" global-type="function" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
+    <feature name="Promise" area="built-in" global-type="function" native-length="1" prototype-kind="record" constructible="true" evidence="tests/promises.js" status="partial">Promise records keep their state, result and reactions in a guest array the collector traces. Settling a promise queues its reaction jobs on the session; an invocation runs the queued jobs after its export returns or throws, until the queue is empty, and a job that makes a host request parks the invocation with the queue. The constructor, then, catch, finally and the static methods run as one guest library body, so thenables, species constructors and capability executors are ordinary guest calls. A program reaches Promise only by naming it: one that reads it through globalThis by a computed name alone refuses it.</feature>
     <feature name="Proxy" area="built-in" global-type="function" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
     <feature name="RangeError" area="built-in" global-type="function" error-kind="3" native-length="1" prototype-kind="record" constructible="true" status="partial">First-class realm constructor with the standard prototype chain and an internal Error brand. Supports ordinary calls, new, bound construction, subclassing and alternate newTarget. Stack capture and general guest message coercion remain open.</feature>
     <feature name="ReferenceError" area="built-in" global-type="function" error-kind="4" native-length="1" prototype-kind="record" constructible="true" status="partial">First-class realm constructor with the standard prototype chain and an internal Error brand. Supports ordinary calls, new, bound construction, subclassing and alternate newTarget. Stack capture and general guest message coercion remain open.</feature>
@@ -671,6 +672,18 @@
     <member path="Generator.next" status="partial" evidence="tests/generators.js"/>
     <member path="Generator.return" status="partial" evidence="tests/generators.js"/>
     <member path="Generator.throw" status="partial" evidence="tests/generators.js"/>
+    <member path="Promise.then" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.catch" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.finally" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.resolve" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.reject" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.all" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.allSettled" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.any" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.race" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.withResolvers" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.try" status="partial" evidence="tests/promises.js"/>
+    <member path="Promise.@@species" getter-name="get [Symbol.species]" status="implemented" evidence="tests/promises.js">A configurable own accessor on the intrinsic Promise constructor returns its receiver.</member>
   </member-coverage>
   <array-visitors>
     <species>function makeResult(list:any, length:number):any {
@@ -1024,6 +1037,214 @@ return list.localeCompare(`${callback}`);</body></method>
     <method name="stringNormalize" path="String.normalize" native="PROTO_STRING_NORMALIZE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.normalize called on null or undefined");
 list = `${list}`;
 return list.normalize(callback === undefined ? undefined : `${callback}`);</body></method>
+    <method name="promiseJob" path="Promise.then" lowered="true" result="dynamic" direct="false"><body>const intrinsic = promiseOperation(5, undefined, undefined);
+const append = (list, value) =&gt; {
+  Object.defineProperty(list, list.length, {value: value, writable: true, enumerable: true, configurable: true});
+  return undefined;
+};
+const settle = (p, value, state) =&gt; {
+  const slots = promiseOperation(3, p, undefined);
+  slots[0] = state; slots[1] = value;
+  for (let k = 3; k &lt; slots.length; k++) promiseOperation(2, [0, slots[k], value, state === 2], undefined);
+  slots.length = 3;
+  return undefined;
+};
+const resolveWith = (p, x) =&gt; {
+  if (x === p) { settle(p, new TypeError("A promise cannot be resolved with itself"), 2); return undefined; }
+  if ((typeof x !== "object" || x === null) &amp;&amp; typeof x !== "function") { settle(p, x, 1); return undefined; }
+  let then = undefined;
+  try { then = x.then; } catch (error) { settle(p, error, 2); return undefined; }
+  if (typeof then !== "function") { settle(p, x, 1); return undefined; }
+  promiseOperation(2, [1, p, x, then], undefined);
+  return undefined;
+};
+const resolving = (p) =&gt; {
+  const done = [false];
+  return [(resolution) =&gt; {
+    if (done[0]) return undefined;
+    done[0] = true;
+    resolveWith(p, resolution);
+    return undefined;
+  }, (reason) =&gt; {
+    if (done[0]) return undefined;
+    done[0] = true;
+    settle(p, reason, 2);
+    return undefined;
+  }];
+};
+const capability = (C) =&gt; {
+  if (C === intrinsic) {
+    const p = promiseOperation(4, C, undefined);
+    const functions = resolving(p);
+    return [p, functions[0], functions[1]];
+  }
+  if (!promiseOperation(6, C, undefined)) throw new TypeError("Promise capability requires a constructor");
+  const record = [undefined, undefined, undefined];
+  record[0] = new C((resolve, reject) =&gt; {
+    if (record[1] !== undefined || record[2] !== undefined) throw new TypeError("Promise executor already called");
+    record[1] = resolve; record[2] = reject;
+    return undefined;
+  });
+  if (typeof record[1] !== "function" || typeof record[2] !== "function") throw new TypeError("Promise resolve or reject function is not callable");
+  return record;
+};
+const species = (o) =&gt; {
+  const C = o.constructor;
+  if (C === undefined) return intrinsic;
+  if ((typeof C !== "object" || C === null) &amp;&amp; typeof C !== "function") throw new TypeError("object.constructor is not an object");
+  const S = C[speciesKey];
+  if (S === undefined || S === null) return intrinsic;
+  if (promiseOperation(6, S, undefined)) return S;
+  throw new TypeError("object.constructor[Symbol.species] is not a constructor");
+};
+const perform = (p, fulfilled, rejected, record) =&gt; {
+  const slots = promiseOperation(3, p, undefined);
+  const reaction = [record, typeof fulfilled === "function" ? fulfilled : undefined, typeof rejected === "function" ? rejected : undefined];
+  if (slots[0] === 0) append(slots, reaction);
+  else promiseOperation(2, [0, reaction, slots[1], slots[0] === 2], undefined);
+  slots[2] = true;
+  return record === undefined ? undefined : record[0];
+};
+const coerce = (C, x) =&gt; {
+  if (promiseOperation(3, x, undefined) !== undefined &amp;&amp; x.constructor === C) return x;
+  const record = capability(C);
+  invokeCallback(undefined, record[1], x);
+  return record[0];
+};
+const requireObject = (C) =&gt; {
+  if ((typeof C !== "object" || C === null) &amp;&amp; typeof C !== "function") throw new TypeError("Promise method called on a non-object");
+  return C;
+};
+if (option === 0) {
+  while (true) {
+    const job = promiseOperation(1, undefined, undefined);
+    if (job === undefined) return undefined;
+    if (job[0] === 1) {
+      const functions = resolving(job[1]);
+      try { invokeCallback(job[2], job[3], functions[0], functions[1]); }
+      catch (error) { try { invokeCallback(undefined, functions[1], error); } catch (ignored) {} }
+      continue;
+    }
+    const reaction = job[1];
+    const handler = job[3] ? reaction[2] : reaction[1];
+    let result = job[2];
+    let failed = job[3];
+    if (handler !== undefined) {
+      try { result = invokeCallback(undefined, handler, job[2]); failed = false; }
+      catch (error) { result = error; failed = true; }
+    }
+    const record = reaction[0];
+    if (record !== undefined) {
+      try { invokeCallback(undefined, failed ? record[2] : record[1], result); } catch (ignored) {}
+    }
+  }
+}
+if (option === 1) {
+  const executor = callback[0];
+  if (typeof executor !== "function") throw new TypeError("Promise resolver is not a function");
+  const p = promiseOperation(4, list, undefined);
+  const functions = resolving(p);
+  try { invokeCallback(undefined, executor, functions[0], functions[1]); }
+  catch (error) { invokeCallback(undefined, functions[1], error); }
+  return p;
+}
+if (option === 2) {
+  if (promiseOperation(3, list, undefined) === undefined) throw new TypeError("Promise.prototype.then called on an incompatible receiver");
+  return perform(list, callback[0], callback[1], capability(species(list)));
+}
+if (option === 3) return invokeCallback(list, list.then, undefined, callback[0]);
+if (option === 4) {
+  requireObject(list);
+  const C = species(list);
+  const onFinally = callback[0];
+  if (typeof onFinally !== "function") return invokeCallback(list, list.then, onFinally, onFinally);
+  const handlers = [(value) =&gt; {
+    const result = invokeCallback(undefined, onFinally);
+    const p = coerce(C, result);
+    return invokeCallback(p, p.then, () =&gt; value);
+  }, (reason) =&gt; {
+    const result = invokeCallback(undefined, onFinally);
+    const p = coerce(C, result);
+    return invokeCallback(p, p.then, () =&gt; { throw reason; });
+  }];
+  return invokeCallback(list, list.then, handlers[0], handlers[1]);
+}
+if (option === 5) return coerce(requireObject(list), callback[0]);
+if (option === 6) {
+  const record = capability(list);
+  invokeCallback(undefined, record[2], callback[0]);
+  return record[0];
+}
+if (option === 7) {
+  const record = capability(list);
+  return {promise: record[0], resolve: record[1], reject: record[2]};
+}
+if (option === 8) {
+  requireObject(list);
+  let result = undefined;
+  try { result = Reflect.apply(callback[0], undefined, callback.slice(1)); }
+  catch (error) {
+    const record = capability(list);
+    invokeCallback(undefined, record[2], error);
+    return record[0];
+  }
+  return coerce(list, result);
+}
+const record = capability(list);
+try {
+  const resolveFunction = list.resolve;
+  if (typeof resolveFunction !== "function") throw new TypeError("Promise resolve is not a function");
+  if (option === 12) {
+    for (const value of callback[0]) {
+      const next = invokeCallback(list, resolveFunction, value);
+      invokeCallback(next, next.then, record[1], record[2]);
+    }
+    return record[0];
+  }
+  const values = [];
+  const remaining = [1];
+  const finish = () =&gt; {
+    if (option === 11) {
+      const error = new AggregateError([]);
+      Object.defineProperty(error, "errors", {value: values, writable: true, enumerable: false, configurable: true});
+      invokeCallback(undefined, record[2], error);
+    } else invokeCallback(undefined, record[1], values);
+    return undefined;
+  };
+  let index = 0;
+  for (const value of callback[0]) {
+    append(values, undefined);
+    const next = invokeCallback(list, resolveFunction, value);
+    const at = index;
+    const called = [false];
+    const handlers = [(x) =&gt; {
+      if (called[0]) return undefined;
+      called[0] = true;
+      if (option === 11) { invokeCallback(undefined, record[1], x); return undefined; }
+      values[at] = option === 10 ? {status: "fulfilled", value: x} : x;
+      remaining[0] = remaining[0] - 1;
+      if (remaining[0] === 0) finish();
+      return undefined;
+    }, (x) =&gt; {
+      if (called[0]) return undefined;
+      called[0] = true;
+      if (option === 9) { invokeCallback(undefined, record[2], x); return undefined; }
+      values[at] = option === 10 ? {status: "rejected", reason: x} : x;
+      remaining[0] = remaining[0] - 1;
+      if (remaining[0] === 0) finish();
+      return undefined;
+    }];
+    remaining[0] = remaining[0] + 1;
+    index = index + 1;
+    if (option === 9) invokeCallback(next, next.then, handlers[0], record[2]);
+    else if (option === 11) invokeCallback(next, next.then, record[1], handlers[1]);
+    else invokeCallback(next, next.then, handlers[0], handlers[1]);
+  }
+  remaining[0] = remaining[0] - 1;
+  if (remaining[0] === 0) finish();
+} catch (error) { invokeCallback(undefined, record[2], error); }
+return record[0];
+</body></method>
   </array-visitors>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>
@@ -1157,6 +1378,7 @@ return list.normalize(callback === undefined ? undefined : `${callback}`);</body
     <module path="src/own-property.c" layer="runtime" needs="src/runtime.h src/builtin-array.c src/builtin-collection.c src/builtin-function.c src/builtin-iterator.c src/builtin-symbol.c src/collection.c src/common.c src/interpreter.c src/object.c src/string.c src/value.c">Own properties: enumeration order, spread and concatenation, own-key visits, attributes and deletion.</module>
     <module path="src/value.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-bigint.c src/builtin-collection.c src/builtin-function.c src/builtin-iterator.c src/builtin-string.c src/builtin-symbol.c src/common.c src/interpreter.c src/number.c src/object.c src/power.c src/string.c">Value semantics: type tests, string and numeric conversion, equality, relational, arithmetic and bitwise operators on dynamic values.</module>
     <module path="src/native.c" layer="runtime" needs="src/runtime.h src/builtin-array.c src/builtin-bigint.c src/builtin-collection.c src/builtin-error.c src/builtin-function.c src/builtin-global.c src/builtin-iterator.c src/builtin-number.c src/builtin-object.c src/builtin-string.c src/builtin-symbol.c src/interpreter.c src/own-property.c src/property.c src/value.c">Native calls: argument counts and the dispatch of built-in functions and methods.</module>
+    <module path="src/promise.c" layer="runtime" needs="src/runtime.h src/builtin-array.c src/builtin-function.c src/interpreter.c src/object.c">Promises: promise records and their internal slots, the job queue, the promise natives that start the promise driver, and the drain that runs the queued jobs when an export ends.</module>
     <module path="src/builtin-function.c" layer="runtime" needs="src/builtin.h src/builtin-array.c src/builtin-error.c src/builtin-iterator.c src/builtin-number.c src/builtin-object.c src/builtin-string.c src/builtin-symbol.c src/common.c src/object.c src/prepare.c src/property.c src/scalar.c src/string.c src/value.c">Built-in functions and classes: closures and cells, bound functions, function objects' properties, constructors and receivers, class linking, fields and methods.</module>
     <module path="src/builtin-array.c" layer="runtime" needs="src/builtin.h src/builtin-function.c src/builtin-iterator.c src/builtin-string.c src/collection.c src/common.c src/object.c src/own-property.c src/property.c src/value.c">Built-in Array: element instructions, array-likes, copying, searching and mutation, species results.</module>
     <module path="src/builtin-string.c" layer="runtime" needs="src/builtin.h src/regexp.h build/unicode.inc src/common.c src/number.c src/object.c src/realm.c src/value.c">Built-in String: concatenation, positions and searches, trimming, well-formedness, padding and repetition, code units and text methods.</module>
@@ -1266,6 +1488,17 @@ return list.normalize(callback === undefined ? undefined : `${callback}`);</body
     <method name="generator_next" member="Generator.next" function-length="1" result-kind="dynamic"/>
     <method name="generator_return" member="Generator.return" function-length="1" result-kind="dynamic"/>
     <method name="generator_throw" member="Generator.throw" function-length="1" result-kind="dynamic"/>
+    <method name="promise_then" member="Promise.then" function-length="2" result-kind="dynamic"/>
+    <method name="promise_catch" member="Promise.catch" function-length="1" result-kind="dynamic"/>
+    <method name="promise_finally" member="Promise.finally" function-length="1" result-kind="dynamic"/>
+    <method name="promise_resolve" member="Promise.resolve" function-length="1" result-kind="dynamic"/>
+    <method name="promise_reject" member="Promise.reject" function-length="1" result-kind="dynamic"/>
+    <method name="promise_all" member="Promise.all" function-length="1" result-kind="dynamic"/>
+    <method name="promise_all_settled" member="Promise.allSettled" function-length="1" result-kind="dynamic"/>
+    <method name="promise_any" member="Promise.any" function-length="1" result-kind="dynamic"/>
+    <method name="promise_race" member="Promise.race" function-length="1" result-kind="dynamic"/>
+    <method name="promise_with_resolvers" member="Promise.withResolvers" function-length="0" result-kind="dynamic"/>
+    <method name="promise_try" member="Promise.try" function-length="1" result-kind="dynamic"/>
     <iterator source="Array" spec="https://tc39.es/ecma262/#sec-%25arrayiteratorprototype%25.next"/>
     <iterator source="Map" spec="https://tc39.es/ecma262/#sec-%25mapiteratorprototype%25.next"/>
     <iterator source="Set" spec="https://tc39.es/ecma262/#sec-%25setiteratorprototype%25.next"/>
@@ -1535,6 +1768,19 @@ return list.normalize(callback === undefined ? undefined : `${callback}`);</body
     <entry id="553" name="GENERATOR_NEXT"/>
     <entry id="554" name="GENERATOR_RETURN"/>
     <entry id="555" name="GENERATOR_THROW"/>
+    <entry id="577" name="GLOBAL_PROMISE"/>
+    <entry id="578" name="PROMISE_THEN"/>
+    <entry id="579" name="PROMISE_CATCH"/>
+    <entry id="580" name="PROMISE_FINALLY"/>
+    <entry id="581" name="PROMISE_RESOLVE"/>
+    <entry id="582" name="PROMISE_REJECT"/>
+    <entry id="583" name="PROMISE_ALL"/>
+    <entry id="584" name="PROMISE_ALL_SETTLED"/>
+    <entry id="585" name="PROMISE_ANY"/>
+    <entry id="586" name="PROMISE_RACE"/>
+    <entry id="587" name="PROMISE_WITH_RESOLVERS"/>
+    <entry id="588" name="PROMISE_TRY"/>
+    <entry id="589" name="GET_PROMISE_SPECIES"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
@@ -1877,6 +2123,7 @@ return list.normalize(callback === undefined ? undefined : `${callback}`);</body
     <intrinsic id="237" name="generator_return" type="map-value-result" extension="completion"/>
     <intrinsic id="238" name="namespace_new" type="handle-to-value" extension="object"/>
     <intrinsic id="239" name="generator_delegate" type="map-value-result" extension="completion"/>
+    <intrinsic id="240" name="promise_operation" type="three-values" extension="completion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none"/>

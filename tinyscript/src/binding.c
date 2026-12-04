@@ -141,6 +141,41 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
     return true;
 }
 
+/* A program that names Promise reads its own module of the promise driver, the guest library body
+ * the promise natives start (d-library-bodies): a module, so its closures are inventoried as any.
+ * It is read as JavaScript, whose parse takes about half the parser workspace TypeScript's does:
+ * the generated text's TypeScript first line is replaced by this one, whose initializers keep the
+ * parameters dynamic, as the any of the TypeScript line did. */
+static const char ta_promise_header[] = "function promiseJob(list = undefined, callback = undefined, option = undefined) {";
+
+static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
+{
+    for (uint32_t index = 0; index < compilation->source_count && !program->uses_promise; ++index) {
+        if (!program->wanted[index]) continue;
+        const ta_tokens *source = program->sources[index];
+        for (uint32_t j = 0; j < source->count && !program->uses_promise; ++j)
+            if (source->tokens[j].identifier && ta_is(source->tokens[j], "Promise")) program->uses_promise = true;
+    }
+    if (!program->uses_promise) return true;
+    if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return false;
+    uint32_t index = compilation->source_count++;
+    ta_bytes generated = ta_text(ta_lowered_visitors[TA_LOWERED_PROMISEJOB].source);
+    size_t line = 0;
+    while (line < generated.length && generated.data[line] != '\n') ++line;
+    size_t header = sizeof ta_promise_header - 1, length = header + generated.length - line;
+    uint8_t *text = ta_allocate(&compilation->arena, length, 1);
+    if (!text) {
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"compilation workspace exhausted", 0, 0});
+        return false;
+    }
+    ta_copy(text, ta_promise_header, header);
+    ta_copy(text + header, generated.data + line, generated.length - line);
+    compilation->sources[index] = (ta_tinyscript_source){ta_text("tinyscript:promise.js"), {text, length}};
+    program->promise_source = index + 1;
+    ta_include_module(program, index);
+    return ta_inventory_module(compilation, program, scanner, index);
+}
+
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner)
 {
@@ -190,6 +225,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
         program->functions[program->function_count++] = (ta_function){.source = unit.source, .exported = true,
             .script = true, .name = unit.export_name, .end = at.source->count, .result_type = TA_VOID};
     }
+    if (!ta_link_promise(compilation, program, scanner)) return false;
     if (!ta_template_sites(compilation, program)) return false;
     if (program->evaluate_modules) {
         if (!ta_reserve_functions(program, program->function_count + 1)) return false;

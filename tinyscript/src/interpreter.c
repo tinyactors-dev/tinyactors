@@ -29,6 +29,8 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
  * run only after the start function has returned successfully. */
 bool ta_enter_export(ta_tinyscript_executor *state, const ta_prepared_function *fn)
 {
+    state->promise_jobs = state->promise_head = 0; /* A run that stopped short drops the jobs it left. */
+    state->promise_draining = false;
     if (fn && !ta_start_frame(state, fn)) return false;
     if (state->module->start_function && !state->started) {
         state->started = true;
@@ -373,6 +375,9 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         return intrinsic == TA_INTRINSIC_GENERATOR_START ? ta_generator_start(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_RETURN ? ta_generator_return(invocation) : ta_generator_delegate(invocation);
+    } else if (intrinsic == TA_INTRINSIC_PROMISE_OPERATION) {
+        --invocation->next_request;
+        return ta_promise_operation(invocation);
     }
     /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
      * packed session's heap always needs (d-heap-sizing-small). */
@@ -411,6 +416,15 @@ static bool ta_leave_frame(ta_tinyscript_executor *invocation)
     if (frame->return_saved) value = invocation->hot.values[--invocation->hot.value_count];
     if (invocation->frame_count + 1 == invocation->initializing) invocation->initializing = 0;
     if (invocation->frame_count == 0) {
+        if (__builtin_expect(invocation->promise_jobs || invocation->promise_draining, 0)) {
+            ta_promise_outcome outcome = {value, has_result, false, invocation->result_type};
+            if (!invocation->promise_draining) return ta_promise_drain(invocation, &outcome);
+            ta_promise_drained(invocation, &outcome);
+            if (outcome.thrown) return ta_unwind(invocation, 0, outcome.lane, outcome.has_result, outcome.value);
+            value = outcome.value;
+            has_result = outcome.has_result;
+            invocation->result_type = outcome.lane;
+        }
         invocation->result_bits = value.bits;
         if (has_result && invocation->result_type == TA_DYNAMIC && ta_tag_kind(value.bits) == TA_NUMBER)
             invocation->result_type = TA_NUMBER;
@@ -779,6 +793,11 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane,
         frame->position = best->target;
         if (best->tag != TA_NO_TARGET && carries) return ta_push_slot(state, payload);
         return true;
+    }
+    if (__builtin_expect(state->promise_jobs || state->promise_draining, 0)) {
+        if (!state->promise_draining) return ta_promise_drain(state, &(ta_promise_outcome){payload, carries, true, lane});
+        state->promise_draining = false; /* The driver itself threw: the queued jobs go with the outcome it kept. */
+        state->promise_jobs = state->promise_head = 0;
     }
     state->frame_count = 0;
     state->hot.value_count = 0;

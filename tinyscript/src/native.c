@@ -105,7 +105,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
             return ta_push_slot(state, arg) &&
                    ta_symbol_operation(state, id == TA_NATIVE_GLOBAL_SYMBOL ? TA_INTRINSIC_SYMBOL_NEW : TA_INTRINSIC_SYMBOL_FOR) &&
                    ta_push_slot(state, ta_pack_value(TA_SYMBOL, ta_pop(state)));
-        case TA_NATIVE_GET_ARRAY_SPECIES: case TA_NATIVE_GET_REGEXP_SPECIES: return ta_push_slot(state, receiver);
+        case TA_NATIVE_GET_ARRAY_SPECIES: case TA_NATIVE_GET_REGEXP_SPECIES: case TA_NATIVE_GET_PROMISE_SPECIES:
+            return ta_push_slot(state, receiver);
+        case TA_NATIVE_GLOBAL_PROMISE: return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise constructor requires new");
         case TA_NATIVE_GLOBAL_REGEXP:
             return ta_regexp_construct(state, &(ta_regexp_construction){ta_pack_value(TA_VOID, 0), arg, second});
         case TA_NATIVE_STATIC_SYMBOL_KEYFOR:
@@ -382,8 +384,11 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
         state->frames[state->frame_count - 1].truth_result = truth_result;
         return true;
     }
-    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner == TA_GENERATOR) {
-        /* Resuming a generator switches frames: the run loop runs its body (d-native-reentry). */
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner >= TA_GENERATOR) {
+        /* A promise native starts the promise driver, and resuming a generator switches frames: the run
+         * loop runs the guest code (d-native-reentry). */
+        if (ta_native_methods[id].owner == TA_PROMISE)
+            return ta_promise_native(state, &(ta_promise_native_call){id, frame[0], {frame + 2, count}, base, truth_result});
         ta_generator_call call = {.receiver = frame[0], .value = count ? frame[2] : ta_pack_value(TA_VOID, 0), .method = id,
                                   .truth_result = truth_result};
         state->hot.value_count = base;
@@ -442,6 +447,8 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
         state->frames[state->frame_count - 1].truth_result = truth_result;
         return true;
     }
+    if (construct && id == TA_NATIVE_GLOBAL_PROMISE)
+        return ta_promise_native(state, &(ta_promise_native_call){id, frame[0], args, base, truth_result});
     bool ok = !construct && (id == TA_NATIVE_STATIC_REFLECT_GET || id == TA_NATIVE_STATIC_REFLECT_SET) ?
                   ta_reflect_property(state, id, args, &access) :
               construct ? ta_invoke_native_constructor(state, frame[0], frame[1], args) :
