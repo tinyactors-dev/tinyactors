@@ -78,7 +78,7 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
@@ -91,6 +91,12 @@ JS
 if "$binary" run "$scratch/template-symbol.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 test ! -s "$scratch/output"
 grep -q trap "$scratch/error"
+for expr in 'Math.max(1n, later())' 'Math.floor(Symbol(), later())' 'Math.min(0, Symbol(), later())'; do
+    printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/math-error.js"
+    if "$binary" run "$scratch/math-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+    test "$(cat "$scratch/output")" = 17
+    grep -q trap "$scratch/error"
+done
 for body in 'const o = {}; o.self = o; return JSON.stringify(o);' 'return JSON.stringify([1n]);'; do
     printf 'export function main(){ %s }\n' "$body" > "$scratch/json-cycle.js"
     "$binary" compile --out "$scratch/build/" "$scratch/json-cycle.js"

@@ -1377,28 +1377,32 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
     return true;
 }
 
-/* Once an argument expression finishes, its value is on top of the WASM
- * stack. Fold it immediately so variadic min/max need one accumulator. */
-static bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
+/* A prefix of immutable primitives can fold directly on the operand stack.
+ * A reference can change while a later argument runs. Keep it and the
+ * remaining operands until all argument expressions have finished. */
+static bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
-    ta_writer *writer = &body->writer;
-    ta_operator *call = &expression->operators[expression->count - 1];
-    if (expression->depth != call->base + 1) return ta_error(reader, "expected a Math argument");
-    uint8_t input = expression->types[--expression->depth];
+    ta_operator *call = &expr->operators[expr->count - 1];
+    if (expr->depth != call->base + 1) return ta_error(reader, "expected a Math argument");
+    uint8_t input = expr->types[--expr->depth];
     uint8_t kind = ta_math_methods[call->function].kind;
     uint8_t opcode = ta_math_methods[call->function].opcode;
-    if (kind == TA_MATH_HOST || (kind == TA_MATH_UNARY && call->commas != 0)) {
-        if (input != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
-    } else {
-        if (input == TA_BOOLEAN || input == TA_NULL) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
-        else if (input == TA_VOID) ta_number_constant(writer, ta_binary64_nan());
-        else if (input == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
-        else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
-        else if (input != TA_NUMBER) return ta_error(reader, "Math operand requires Number conversion");
-        if (kind == TA_MATH_UNARY || call->commas != 0) {
-            ta_write_byte(writer, opcode);
-            if (opcode == TA_OP_F32_DEMOTE_F64) ta_write_byte(writer, TA_OP_F64_PROMOTE_F32);
-        }
+    if (kind == TA_MATH_HOST || (kind == TA_MATH_UNARY && call->commas)) {
+        if (input != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+        return true;
+    }
+    if (call->saved_slot || (input != TA_NUMBER && input != TA_BOOLEAN &&
+            input != TA_NULL && input != TA_VOID && input != TA_STRING)) {
+        ta_box_value(body, input);
+        ++call->saved_slot; /* Number of deferred operands on the stack. */
+        return true;
+    }
+    if (input == TA_BOOLEAN || input == TA_NULL) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
+    else if (input == TA_VOID) ta_number_constant(&body->writer, ta_binary64_nan());
+    else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
+    if (kind == TA_MATH_UNARY || call->commas) {
+        ta_write_byte(&body->writer, opcode);
+        if (opcode == TA_OP_F32_DEMOTE_F64) ta_write_byte(&body->writer, TA_OP_F64_PROMOTE_F32);
     }
     return true;
 }
@@ -2361,6 +2365,38 @@ static bool ta_argument_locals(ta_reader *reader, ta_body *body, uint32_t count)
     return true;
 }
 
+static bool ta_finish_math(ta_reader *reader, ta_body *body, const ta_operator *call, unsigned argc)
+{
+    uint8_t kind = ta_math_methods[call->function].kind;
+    uint8_t opcode = ta_math_methods[call->function].opcode;
+    if (kind == TA_MATH_HOST) {
+        ta_call_intrinsic(body, TA_INTRINSIC_RANDOM_NEXT);
+    } else if (!argc) {
+        double identity = opcode == TA_OP_F64_MIN ? ta_binary64_infinity() :
+            opcode == TA_OP_F64_MAX ? -ta_binary64_infinity() : ta_binary64_nan();
+        ta_number_constant(&body->writer, identity);
+    } else if (call->saved_slot) {
+        unsigned pending = call->saved_slot;
+        if (!ta_argument_locals(reader, body, pending - 1)) return false;
+        for (unsigned i = pending - 1; i; --i)
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[i - 1]);
+        for (unsigned i = 0; i < pending; ++i) {
+            if (i) {
+                unsigned slot = body->argument_slots[i - 1];
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+                ta_box_value(body, TA_VOID);
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
+            }
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
+            if (kind == TA_MATH_UNARY || i || argc > pending) {
+                ta_write_byte(&body->writer, opcode);
+                if (opcode == TA_OP_F32_DEMOTE_F64) ta_write_byte(&body->writer, TA_OP_F64_PROMOTE_F32);
+            }
+        }
+    }
+    return true;
+}
+
 /* Once all argument expressions finish, save the tail in frame locals,
  * then append left to right. Calls of any arity share these slots, since
  * no user code runs during the append. A one-element push needs no spill. */
@@ -2629,8 +2665,10 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     if (marker.kind == TA_FUNCTION_CALL && !expression->wants_operand) ta_call_argument(body, expression, &marker);
     if (marker.kind == TA_ARRAY_LITERAL || marker.kind == TA_ARRAY_INDEX) return ta_error(reader, "expected closing bracket");
     if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
-    if (marker.kind == TA_MATH_CALL && !expression->wants_operand &&
-        !ta_math_argument(reader, body, expression)) return false;
+    if (marker.kind == TA_MATH_CALL && !expression->wants_operand) {
+        if (!ta_math_argument(reader, body, expression)) return false;
+        marker = expression->operators[expression->count - 1];
+    }
     if ((marker.kind == TA_CONVERSION_CALL || marker.kind == TA_REGEX_CALL) && !expression->wants_operand) {
         if (!ta_conversion_argument(reader, &body->writer, expression)) return false;
         marker = expression->operators[expression->count - 1];
@@ -2744,14 +2782,8 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (expression->wants_operand && marker.commas == 0) ta_integer(&body->writer, 0);
         expression->types[expression->depth++] = TA_BOOLEAN;
     } else if (marker.kind == TA_MATH_CALL) {
-        if (ta_math_methods[marker.function].kind == TA_MATH_HOST)
-            ta_call_intrinsic(body, TA_INTRINSIC_RANDOM_NEXT);
-        else if (expression->wants_operand && marker.commas == 0) {
-            uint8_t opcode = ta_math_methods[marker.function].opcode;
-            double identity = opcode == TA_OP_F64_MIN ? ta_binary64_infinity() :
-                opcode == TA_OP_F64_MAX ? -ta_binary64_infinity() : ta_binary64_nan();
-            ta_number_constant(&body->writer, identity);
-        }
+        unsigned argc = marker.commas + (expression->wants_operand ? 0u : 1u);
+        if (!ta_finish_math(reader, body, &marker, argc)) return false;
         expression->types[expression->depth++] = TA_NUMBER;
     } else {
         const ta_function *function = &body->program->functions[marker.function];
