@@ -381,6 +381,7 @@
     <member path="Object.toString" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.valueOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.hasOwnProperty" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
+    <member path="Object.propertyIsEnumerable" status="implemented" evidence="tests/enumerability.js">Reads the enumerable flag of an own string or symbol property. Sparse array holes, inherited fields and non-enumerable host or built-in properties return false.</member>
     <member path="Object.isPrototypeOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.keys" status="partial" evidence="tests/own-keys.ts">Returns enumerable own string keys in property order.</member>
     <member path="Object.values" status="partial" evidence="tests/own-keys.ts">Reads enumerable own string-keyed values in property order.</member>
@@ -707,6 +708,7 @@
     <method id="2" name="valueOf"/>
     <method id="3" name="hasOwnProperty"/>
     <method id="4" name="isPrototypeOf"/>
+    <method id="5" name="propertyIsEnumerable"/>
   </object-prototype>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>

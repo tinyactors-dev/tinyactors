@@ -79,7 +79,7 @@
     <xsl:value-of select="2 * max((object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(substring-after(., '.')), $global-functions/@name ! string-length(.), $static-functions/@path ! string-length(substring-after(., '.'))))"/>
     <xsl:text>]; uint8_t arity, intrinsic, result, owner; } ta_native_methods[TA_NATIVE_COUNT] = {&#10;</xsl:text>
     <xsl:for-each select="object-prototype/method">
-      <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}, ' || (if (@name=('hasOwnProperty','isPrototypeOf')) then '1' else '0') || ', 0, 0, TA_RECORD },&#10;'"/>
+      <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}, ' || (if (@name=('hasOwnProperty','isPrototypeOf','propertyIsEnumerable')) then '1' else '0') || ', 0, 0, TA_RECORD },&#10;'"/>
     </xsl:for-each>
     <xsl:for-each select="$callable-methods">
       <xsl:variable name="name" select="substring-after(@member, '.')"/>
