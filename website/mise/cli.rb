@@ -110,8 +110,9 @@ module Website
         Website.fail!("#{OVERRIDE}=#{path}: not an executable file") unless path.file? && path.executable?
         return path
       end
-      out, ok = Website.capture('mise', 'where', "#{TOOL}@#{pin}")
-      Website.fail!("#{TOOL}@#{pin} is not installed (mise install; before its release, set #{OVERRIDE}):\n#{out}") unless ok
+      # stdout alone: mise writes warnings (a tool of another config missing) to stderr
+      out, error, status = Open3.capture3('mise', 'where', "#{TOOL}@#{pin}", chdir: ROOT.to_s)
+      Website.fail!("#{TOOL}@#{pin} is not installed (mise install; before its release, set #{OVERRIDE}):\n#{out}#{error}") unless status.success?
       path = Pathname.new(out.strip).join('bin/tinyactors')
       Website.fail!("#{path}: the release has no bin/tinyactors") unless path.file?
       path
