@@ -391,7 +391,7 @@
     <member path="RegExp.test" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns.</member>
     <member path="Object.toString" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.valueOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
-    <member path="Object.hasOwnProperty" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
+    <member path="Object.hasOwnProperty" status="partial" evidence="tests/own-properties.js">Owned and inherited fields are distinguished on ordinary and exotic receivers by the same descriptor lookup as Object.hasOwn. Guest function constructor properties await constructible functions.</member>
     <member path="Object.propertyIsEnumerable" status="implemented" evidence="tests/enumerability.js">Reads the enumerable flag of an own string or symbol property. Sparse array holes, inherited fields and non-enumerable host or built-in properties return false.</member>
     <member path="Object.isPrototypeOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.keys" status="partial" evidence="tests/own-keys.ts">Returns enumerable own string keys in property order.</member>
@@ -405,7 +405,7 @@
     <member path="Object.setPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Replaces an ordinary-object prototype and checks for cycles.</member>
     <member path="Object.getPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the ordinary object or null at the head of the prototype chain.</member>
     <member path="Object.is" status="implemented" static-length="2" evidence="tests/same-value.js">SameValue accepts any two values, treats NaN as equal to itself, distinguishes signed zero, and compares object and symbol identities without coercion.</member>
-    <member path="Object.hasOwn" status="partial" evidence="tests/ordinary-objects.ts">Tests own data properties of ordinary objects and arrays.</member>
+    <member path="Object.hasOwn" status="partial" static-length="2" evidence="tests/own-properties.js">Direct and detached calls inspect own string or symbol keys, including sparse arrays, string indices, hidden built-in fields and host globals. Guest function constructor properties await constructible functions.</member>
     <member path="Symbol.Symbol" status="partial" evidence="tests/symbols.ts">Creates a fresh symbol with an optional string description.</member>
     <member path="Symbol.for" status="partial" evidence="tests/symbols.ts">Interns a string key in this agent.</member>
     <member path="Symbol.keyFor" status="partial" evidence="tests/symbols.ts">Returns the registered key or undefined. Non-symbol arguments trap.</member>
