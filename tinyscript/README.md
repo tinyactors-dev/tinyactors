@@ -102,7 +102,7 @@ distinguishes partial implementation, planned work, and deliberate exclusions.
 The executable profile includes scalar numbers and booleans, local bindings,
 numeric expressions, conditional expressions, statically typed nullish coalescing,
 direct function calls, named imports, if/else, while,
-classic for loops, break and continue, and host output. Conditions use JavaScript
+do/while, classic for loops, single-statement bodies, break and continue, and host output. Conditions use JavaScript
 truth conversion for Number, boolean, BigInt, string, null and undefined.
 String literals retain their UTF-16 code units in the image. Internal functions
 can accept and return strings, concatenate them, compare them, and read their length.

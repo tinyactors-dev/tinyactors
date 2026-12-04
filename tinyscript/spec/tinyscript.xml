@@ -197,7 +197,7 @@
     <feature name="function" area="language" status="partial">Named scalar functions, typed numeric parameters, local bindings and direct calls.</feature>
     <feature name="module" area="language" status="partial">Named function exports and explicit relative named imports. A host may supply sources up front or resolve each missing source on demand.</feature>
     <feature name="let and const" area="language" status="partial">Function-local numeric and boolean bindings; initialization precedes use.</feature>
-    <feature name="control flow" area="language" status="partial">Return, if/else, while, classic for, break, continue, and short-circuit logic on booleans.</feature>
+    <feature name="control flow" area="language" status="partial">Return, if/else, while, do/while, classic for, break, continue and short-circuit logic. A single statement or a block can form the body. An else belongs to the nearest unmatched if. A continue in a do/while reaches its trailing condition.</feature>
     <feature name="assignments" area="language" status="partial">Simple and compound numeric assignments, with const write refusal.</feature>
     <feature name="number operations" area="language" status="partial">Addition, subtraction, multiplication, division, unary minus and comparisons.</feature>
     <feature name="string values" area="language" status="partial">Image-backed UTF-16 literals, length, equality, selection, internal string parameters and results, console output and command-line argument joining.</feature>
