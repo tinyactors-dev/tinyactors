@@ -72,6 +72,10 @@ for member in parse stringify; do
     if "$binary" compile --out "$scratch/build/" "$scratch/json-value.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q "JSON.$member as a value waits for the library image (d-effect-natives)" "$scratch/error"
 done
+# So is Reflect.construct, whose call through a value needs a construct path of its own.
+echo 'export function main() { const make = Reflect.construct; return 0; }' > "$scratch/construct-value.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/construct-value.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q "Reflect.construct as a value waits for the library image (d-effect-natives)" "$scratch/error"
 for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_2"' '"123n"'; do
     printf '%s\n' 'function later() { console.log(17); }' \
         "export function main() { return BigInt($invalid, later()); }" > "$scratch/invalid-cast.js"

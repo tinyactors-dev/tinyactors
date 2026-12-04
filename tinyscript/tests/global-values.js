@@ -33,6 +33,17 @@ export function main() {
   const binding = Object.getOwnPropertyDescriptor(globalThis, "Reflect");
   check(binding.writable && !binding.enumerable && binding.configurable);
   check(JSON.stringify([1]) === "[1]" && Reflect.apply(Math.max, null, [1, 5]) === 5);
+  // Reflect.apply read as a value forwards as the direct call does, with the same TypeErrors.
+  const apply = Reflect.apply, sum = function (a, b) { return this.base + a + b; };
+  check(typeof apply === "function" && apply === R.apply && apply.length === 3 && apply.name === "apply");
+  check(apply(sum, { base: 1 }, [2, 3]) === Reflect.apply(sum, { base: 1 }, [2, 3]));
+  check(apply(Math.max, undefined, { length: 2, 0: 4, 1: 9 }) === 9 && apply.bind(null, sum, { base: 10 })([1, 1]) === 12);
+  let errors = 0;
+  for (const [target, list] of [[1, []], [sum, undefined], [sum, 3]]) {
+    try { apply(target, undefined, list); } catch (error) { if (error instanceof TypeError) errors++; }
+    try { Reflect.apply(target, undefined, list); } catch (error) { if (error instanceof TypeError) errors++; }
+  }
+  check(errors === 6);
   // Iterator is the abstract constructor over %IteratorPrototype%; Date a value refused when used.
   const I = Iterator, D = Date;
   check(typeof I === "function" && I === globalThis.Iterator && D === globalThis.Date);
