@@ -15,6 +15,7 @@ typedef struct {
     ta_ordered_table elements;
     ta_binary64 prototype; /* Zero uses the realm's intrinsic Array.prototype. */
     uint32_t length;
+    bool nonextensible;
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
 } ta_array;
 
@@ -47,7 +48,7 @@ typedef struct ta_record {
     };
     uint32_t identity;
     uint8_t field_count;
-    bool string_indices;
+    bool string_indices, nonextensible;
 } ta_record;
 
 /* Only wrapper objects pay for an internal primitive slot. The ordinary
@@ -72,7 +73,8 @@ typedef struct {
 typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_FREE } ta_object_kind;
 
 typedef struct {
-    ta_object_kind kind;
+    uint8_t kind;
+    bool nonextensible;
     uint32_t kept_next; /* Zero when absent from the job keep-alive list, UINT32_MAX at its tail. */
     union {
         const ta_bigint *bigint;

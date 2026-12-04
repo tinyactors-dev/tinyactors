@@ -178,6 +178,7 @@ struct ta_tinyscript_invocation {
     uint32_t math_object;
     uint32_t array_prototype;
     uint32_t constructor_properties[TA_CTOR_COUNT];
+    bool native_nonextensible[TA_NATIVE_COUNT];
     uint32_t function_registry;
     uint32_t script_environment;
     uint32_t number_prototype, bigint_prototype, string_prototype;
@@ -2180,6 +2181,8 @@ static bool ta_image_field(const ta_key *key)
  * layout at the point where a third key would require a hash table. */
 static bool ta_put_data_field(ta_tinyscript_invocation *state, ta_record *record, const ta_map_pair *pair)
 {
+    if (record->nonextensible && !ta_own_key(record, &pair->key))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible object");
     const ta_record_shape *shape = NULL;
     if (ta_image_field(&pair->key) && !state->importing_data) {
         if (record->field_count == TA_RECORD_SHAPED) {
@@ -2311,6 +2314,13 @@ static uint64_t ta_array_element(const ta_tinyscript_invocation *state, const ta
     return word;
 }
 
+static bool ta_array_put(ta_tinyscript_invocation *state, ta_array *array, const ta_map_pair *pair)
+{
+    if (array->nonextensible && !ta_set_has(&array->elements, &pair->key))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible array");
+    return ta_map_put(&array->elements, pair, &state->managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
 static bool ta_array_set_length(ta_tinyscript_invocation *state, ta_array *array, double value)
 {
     if (!(value >= 0 && value <= UINT32_MAX) || (uint32_t)value != value)
@@ -2407,7 +2417,7 @@ static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intri
     }
     if (intrinsic == TA_INTRINSIC_ARRAY_WRITE) {
         pair.key = ta_index_key(index);
-        if (!ta_map_put(&array->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_array_put(state, array, &pair)) return false;
         if (index >= array->length && index < UINT32_MAX && (uint32_t)index == index)
             array->length = (uint32_t)index + 1;
         return ta_push_slot(state, (ta_binary64){.bits = pair.value});
@@ -2417,7 +2427,7 @@ static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intri
     if (array->length == UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (intrinsic == TA_INTRINSIC_ARRAY_APPEND) {
         pair.key = ta_index_key(array->length);
-        if (!ta_map_put(&array->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_array_put(state, array, &pair)) return false;
     }
     ++array->length;
     return ta_push(state, ref);
@@ -3458,6 +3468,9 @@ static bool ta_ancestor(const ta_tinyscript_invocation *state, ta_binary64 targe
 static bool ta_change_parent(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent)
 {
     if (ta_parent_ref(state, object).bits == parent.bits) return true;
+    if ((ta_tag_kind(object.bits) == TA_ARRAY ? ta_array_at(state, (uint32_t)object.bits)->nonextensible :
+            ta_record_at(state, (uint32_t)object.bits)->nonextensible))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot change the prototype of a non-extensible object");
     if (state->root && object.bits == ta_record_ref(state->root).bits)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Object.prototype has an immutable prototype");
     if (ta_ancestor(state, object, parent)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cyclic prototype");
@@ -3829,7 +3842,7 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
         return ta_push_slot(state, value);
     }
     if (write) {
-        if (!ta_map_put(&array->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_array_put(state, array, &pair)) return false;
         if (pair.key.type == TA_STRING) ta_invalidate_fields(state);
         double n = pair.key.value;
         if (pair.key.type == TA_NUMBER && n >= array->length && n < UINT32_MAX && (uint32_t)n == n)
@@ -4681,10 +4694,10 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
             if (ta_readonly_property(state, receiver, &item.key))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only index");
             if (array) {
-                if (!ta_map_put(&array->elements, &item, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                if (!ta_array_put(state, array, &item)) return false;
                 if (length < UINT32_MAX) array->length = (uint32_t)length + 1;
             } else if (record) {
-                if (!ta_record_put(record, &item, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                if (!ta_put_data_field(state, record, &item)) return false;
             }
             ++length;
         }
@@ -4713,7 +4726,7 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
         if (ta_readonly_property(state, receiver, &length_key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only length");
         ta_map_pair field = {.key = length_key, .value = ta_pack_value(TA_NUMBER, length).bits};
-        if (!ta_record_put(record, &field, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_put_data_field(state, record, &field)) return false;
         ta_invalidate_fields(state);
     }
     return ta_push_slot(state, result);
@@ -4781,6 +4794,36 @@ static bool ta_record_operation(ta_tinyscript_invocation *, uint32_t);
 static bool ta_bigint_width(ta_tinyscript_invocation *, bool);
 static bool ta_box_object(ta_tinyscript_invocation *, ta_binary64, uint32_t);
 
+/* Only JavaScript own properties are closed. Collection entries, iterator
+ * cursors and other internal slots retain their normal mutation semantics. */
+static bool ta_extensibility(ta_tinyscript_invocation *state, ta_binary64 argument, uint32_t method)
+{
+    bool prevent = method == TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS || method == TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS;
+    bool reflect = method == TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS || method == TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE;
+    ta_binary64 target = argument;
+    if (!ta_object_type(ta_tag_kind(target.bits))) {
+        if (reflect) return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect requires an object");
+        return ta_push_slot(state, prevent ? argument : ta_pack_value(TA_BOOLEAN, 0));
+    }
+    if (!ta_function_properties(state, &target)) return false;
+    uint32_t id = (uint32_t)target.bits;
+    bool *closed;
+    switch (ta_tag_kind(target.bits)) {
+        case TA_ARRAY: closed = &ta_array_at(state, id)->nonextensible; break;
+        case TA_RECORD: closed = &ta_record_at(state, id)->nonextensible; break;
+        case TA_NATIVE:
+            if (!id || id >= TA_NATIVE_COUNT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            closed = &state->native_nonextensible[id];
+            break;
+        default:
+            if (!id || id > state->object_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            closed = &state->objects[-(ptrdiff_t)id].nonextensible;
+            break;
+    }
+    if (prevent) *closed = true;
+    return ta_push_slot(state, prevent && !reflect ? argument : ta_pack_value(TA_BOOLEAN, prevent || !*closed));
+}
+
 static bool ta_static_operation(ta_tinyscript_invocation *state, unsigned intrinsic, ta_native_arguments args)
 {
     unsigned width = ta_signatures[ta_intrinsics[intrinsic].type].count;
@@ -4811,6 +4854,9 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     if (ta_static_intrinsics[id]) return ta_static_operation(state, ta_static_intrinsics[id], args);
     if (ta_math_function_opcodes[id]) return ta_invoke_math_opcode(state, ta_math_function_opcodes[id], args);
     switch (id) {
+        case TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE: case TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS:
+        case TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE: case TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS:
+            return ta_extensibility(state, arg, id);
         case TA_NATIVE_STATIC_MATH_RANDOM: return ta_effect(state, TA_INTRINSIC_RANDOM_NEXT);
         case TA_NATIVE_STATIC_STRING_FROMCHARCODE: return ta_string_codes(state, args, false);
         case TA_NATIVE_STATIC_STRING_FROMCODEPOINT: return ta_string_codes(state, args, true);
@@ -4923,6 +4969,7 @@ static bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto, con
     obj->prototype = ta_record_ref(proto);
     obj->field_count = first != NULL;
     obj->string_indices = false;
+    obj->nonextensible = false;
     if (first) obj->fields[0] = *first;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = obj});
 }
@@ -5283,7 +5330,7 @@ ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_invocation *realm, 
     } else {
         ta_record *global = ta_record_at(realm, ta_pop(realm));
         const ta_key *stored = ta_own_key(global, &field.key);
-        if (stored && !stored->host_owned) status = TA_TINYSCRIPT_INVALID;
+        if ((!stored && global->nonextensible) || (stored && !stored->host_owned)) status = TA_TINYSCRIPT_INVALID;
         else {
             field.key.hidden = true;
             field.key.host_owned = true;
@@ -5325,6 +5372,8 @@ static bool ta_script_environment(ta_tinyscript_invocation *state)
         bool new_lexical = mode >= TA_ENV_CHECK_LET;
         if (lexical || (new_lexical && (declared || ta_readonly_property(state, ta_record_ref(global), &entry.key))))
             return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Conflicting global declaration");
+        if (!new_lexical && global->nonextensible && !ta_own_key(global, &entry.key))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare a property on a non-extensible global");
         if (mode == TA_ENV_CHECK_FUNCTION && ta_readonly_property(state, ta_record_ref(global), &entry.key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare function on protected global");
     } else if (!declared) {
@@ -5374,7 +5423,7 @@ static bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsi
         ta_map_pair field = {.value = ta_tag_prefix(TA_VOID)};
         if (!ta_property_key(state, name, &field.key)) return false;
         if (ta_record_own(global, &field.key, &(uint64_t){0})) return true;
-        if (!ta_record_put(global, &field, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_put_data_field(state, global, &field)) return false;
         ta_invalidate_fields(state);
         return true;
     }

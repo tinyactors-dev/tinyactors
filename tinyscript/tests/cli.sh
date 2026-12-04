@@ -119,6 +119,7 @@ test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0
 test "$("$binary" run tests/instanceof.js)" = 0
 test "$("$binary" run tests/mixed-prototypes.js)" = 0
+test "$("$binary" run tests/extensibility.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/array-mutator-dispatch.js
 test "$("$binary" run "$scratch/build/array-mutator-dispatch.wasm")" = 0
 "$binary" compile --out "$scratch/build/" tests/array-search.js
