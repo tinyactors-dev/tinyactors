@@ -17,6 +17,14 @@ let $claim-keys := $claims ! concat((@area, "builtins")[1], "/", @path)
 let $catalog-keys := $catalog/area/item ! concat(../@name,"/",@path)
 let $features := $root/features/feature
 let $keys := $features ! concat(@area, ':', @name)
+let $native-abi := $root/native-abi/entry
+let $native-names := (
+  $root/object-prototype/method/@name ! upper-case(.), 'ERROR_TOSTRING',
+  ($intrinsics[@function-length], $root/native-methods/method)/@name ! upper-case(.),
+  $root/features/feature[@native-length]/@name ! ('GLOBAL_' || upper-case(.)),
+  $root/member-coverage/member[@static-length]/@path ! ('STATIC_' || upper-case(translate(., '.@', '_'))),
+  $root/member-coverage/member[@prototype-length]/@path ! ('PROTO_' || upper-case(translate(., '.@', '_'))),
+  $root/native-methods/iterator/@source ! (upper-case(.) || '_ITERATOR_NEXT'))
 let $api := $root/api/function/@name ! string(.)
 let $header := unparsed-text('include/tinyscript.h')
 let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tinyscript_[a-z0-9_]+)\s*\(')/*:match/*:group ! string(.)
@@ -100,6 +108,11 @@ return
            satisfies exists(local:missing-include($module)))
     then error((), 'A local include is missing from its module dependency list')
   else if (not(deep-equal(sort($api), sort($public-functions)))) then error((), 'The C API inventory must match the public header')
+  else if (not(deep-equal(sort($native-abi/@name ! string(.)), sort($native-names))) or
+    (some $i in 1 to count($native-abi) satisfies xs:integer($native-abi[$i]/@id) != $i) or
+    (some $m in $root/object-prototype/method satisfies
+      $native-abi[@name=upper-case($m/@name)]/@id != $m/@id))
+    then error((), 'Native image identifiers must be unique and cover every declared callable')
   else if (some $index in 1 to count($intrinsics) satisfies
     (xs:integer($intrinsics[$index]/@id) != $index - 1 or
      not(matches($intrinsics[$index]/@name, '^[a-z][a-z0-9_]*$'))))

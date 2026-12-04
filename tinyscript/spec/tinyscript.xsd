@@ -80,6 +80,12 @@
             <xs:attribute name="source" use="required"/><xs:attribute name="spec" type="xs:anyURI" use="required"/>
           </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="native-abi"><xs:complexType><xs:sequence>
+          <xs:element name="entry" maxOccurs="unbounded"><xs:complexType>
+            <xs:attribute name="id" type="xs:positiveInteger" use="required"/>
+            <xs:attribute name="name" use="required"/>
+          </xs:complexType></xs:element>
+        </xs:sequence></xs:complexType></xs:element>
         <xs:element name="well-known-symbols"><xs:complexType><xs:sequence>
           <xs:element name="symbol" maxOccurs="unbounded"><xs:complexType>
             <xs:attribute name="name" use="required"/><xs:attribute name="id" type="xs:positiveInteger" use="required"/>

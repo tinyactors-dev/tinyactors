@@ -16,7 +16,7 @@
     <section title="Effects">The core has no ambient filesystem, clock, output or random source. Effects use a capability message boundary. The runtime parks an invocation on a request and resumes it on a validated reply carrying the same invocation-local request number. Generators suspend through a separate execution mechanism.</section>
     <section title="Standard runtime">Use ECMA-262 algorithms and published implementations as references for arithmetic and object behavior. Keep the low-level WASM artifact format separate from the JavaScript realm and object model. A standard built-in may require scheduling, locale data, or entropy. The embedder supplies those policies or inputs through an explicit boundary.</section>
     <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
-    <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
+    <section title="Deployment">Native-function references embedded in an image use the stable native-abi table. The assignments are pinned starting at revision 126f6be9. Earlier experimental images that used different implicit ordinals must be recompiled from source. An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from the syntax of calls, declared parameters and the arguments passed by built-in callbacks. Each guest table entry receives the receiver, positional arguments, callee identity, new.target and supplied argument count in distinct lanes. Ordinary calls supply undefined for new.target. Reflect.apply reserves the supported width and reports a resource limit for a longer argument list. A native call borrows the live lanes of one statically typed WebAssembly import specialized to that image width. Its frame signature inserts one i64 per positional lane between the i64 receiver/callee pair and the final i32 argument count. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. The generic frame receives the callee. One table entry invokes all supported native methods, and each user closure receives its own environment. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construct calls remain pending. Map, Set, WeakMap, WeakSet and WeakRef methods are also callable through computed keys and Reflect.apply. Each method checks its receiver's brand before accessing storage. Collection expandos and mutable collection prototypes remain pending.</section>
     <section title="Array callback methods">The compiler generates private traversal bodies from the iteration policy of each method and links them on demand. The callback and traversal both run on resumable WASM frames. A proven scalar reducer can execute in the traversal frame over bounded spans of numbers. A hole or mixed value resumes the ordinary callback at the same index.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
@@ -779,6 +779,130 @@
     <iterator source="Set" spec="https://tc39.es/ecma262/#sec-%25setiteratorprototype%25.next"/>
     <iterator source="String" spec="https://tc39.es/ecma262/#sec-%25stringiteratorprototype%25.next"/>
   </native-methods>
+  <!-- These integers are part of the compiled-image ABI. Append new entries
+       and preserve published assignments across feature or method reordering. -->
+  <native-abi>
+    <entry id="1" name="TOSTRING"/>
+    <entry id="2" name="VALUEOF"/>
+    <entry id="3" name="HASOWNPROPERTY"/>
+    <entry id="4" name="ISPROTOTYPEOF"/>
+    <entry id="5" name="PROPERTYISENUMERABLE"/>
+    <entry id="6" name="ERROR_TOSTRING"/>
+    <entry id="7" name="STRING_CHAR_CODE_AT"/>
+    <entry id="8" name="STRING_CHAR_AT"/>
+    <entry id="9" name="STRING_AT"/>
+    <entry id="10" name="STRING_CODE_POINT_AT"/>
+    <entry id="11" name="STRING_SLICE"/>
+    <entry id="12" name="STRING_SUBSTRING"/>
+    <entry id="13" name="STRING_INDEX_OF"/>
+    <entry id="14" name="STRING_LAST_INDEX_OF"/>
+    <entry id="15" name="STRING_INCLUDES"/>
+    <entry id="16" name="STRING_STARTS_WITH"/>
+    <entry id="17" name="STRING_ENDS_WITH"/>
+    <entry id="18" name="STRING_TRIM"/>
+    <entry id="19" name="STRING_TRIM_START"/>
+    <entry id="20" name="STRING_TRIM_END"/>
+    <entry id="21" name="STRING_IS_WELL_FORMED"/>
+    <entry id="22" name="STRING_TO_WELL_FORMED"/>
+    <entry id="23" name="STRING_REPEAT"/>
+    <entry id="24" name="STRING_PAD_START"/>
+    <entry id="25" name="STRING_PAD_END"/>
+    <entry id="26" name="SET_ADD"/>
+    <entry id="27" name="SET_HAS"/>
+    <entry id="28" name="SET_DELETE"/>
+    <entry id="29" name="SET_CLEAR"/>
+    <entry id="30" name="MAP_SET"/>
+    <entry id="31" name="MAP_GET"/>
+    <entry id="32" name="MAP_HAS"/>
+    <entry id="33" name="MAP_DELETE"/>
+    <entry id="34" name="MAP_CLEAR"/>
+    <entry id="35" name="WEAK_MAP_SET"/>
+    <entry id="36" name="WEAK_MAP_GET"/>
+    <entry id="37" name="WEAK_MAP_HAS"/>
+    <entry id="38" name="WEAK_MAP_DELETE"/>
+    <entry id="39" name="WEAK_SET_ADD"/>
+    <entry id="40" name="WEAK_SET_HAS"/>
+    <entry id="41" name="WEAK_SET_DELETE"/>
+    <entry id="42" name="WEAK_REF_DEREF"/>
+    <entry id="43" name="ARRAY_APPEND"/>
+    <entry id="44" name="ARRAY_POP"/>
+    <entry id="45" name="ARRAY_INDEX_OF"/>
+    <entry id="46" name="ARRAY_LAST_INDEX_OF"/>
+    <entry id="47" name="ARRAY_INCLUDES"/>
+    <entry id="48" name="ARRAY_KEYS"/>
+    <entry id="49" name="ARRAY_VALUES"/>
+    <entry id="50" name="ARRAY_ENTRIES"/>
+    <entry id="51" name="ARRAY_AT"/>
+    <entry id="52" name="ARRAY_WITH"/>
+    <entry id="53" name="ARRAY_TO_REVERSED"/>
+    <entry id="54" name="GLOBAL_ARRAY"/>
+    <entry id="55" name="GLOBAL_DECODEURI"/>
+    <entry id="56" name="GLOBAL_DECODEURICOMPONENT"/>
+    <entry id="57" name="GLOBAL_ENCODEURI"/>
+    <entry id="58" name="GLOBAL_ENCODEURICOMPONENT"/>
+    <entry id="59" name="GLOBAL_ESCAPE"/>
+    <entry id="60" name="GLOBAL_ISFINITE"/>
+    <entry id="61" name="GLOBAL_ISNAN"/>
+    <entry id="62" name="GLOBAL_PARSEFLOAT"/>
+    <entry id="63" name="GLOBAL_PARSEINT"/>
+    <entry id="64" name="GLOBAL_UNESCAPE"/>
+    <entry id="65" name="STATIC_NUMBER_ISFINITE"/>
+    <entry id="66" name="STATIC_NUMBER_ISNAN"/>
+    <entry id="67" name="STATIC_NUMBER_ISINTEGER"/>
+    <entry id="68" name="STATIC_NUMBER_ISSAFEINTEGER"/>
+    <entry id="69" name="STATIC_MATH_RANDOM"/>
+    <entry id="70" name="STATIC_MATH_ABS"/>
+    <entry id="71" name="STATIC_MATH_CEIL"/>
+    <entry id="72" name="STATIC_MATH_FLOOR"/>
+    <entry id="73" name="STATIC_MATH_FROUND"/>
+    <entry id="74" name="STATIC_MATH_MAX"/>
+    <entry id="75" name="STATIC_MATH_MIN"/>
+    <entry id="76" name="STATIC_MATH_SQRT"/>
+    <entry id="77" name="STATIC_MATH_TRUNC"/>
+    <entry id="78" name="STATIC_MATH_CLZ32"/>
+    <entry id="79" name="STATIC_MATH_POW"/>
+    <entry id="80" name="STATIC_MATH_IMUL"/>
+    <entry id="81" name="STATIC_MATH_ROUND"/>
+    <entry id="82" name="STATIC_MATH_SIGN"/>
+    <entry id="83" name="STATIC_MATH_F16ROUND"/>
+    <entry id="84" name="STATIC_OBJECT_IS"/>
+    <entry id="85" name="STATIC_OBJECT_HASOWN"/>
+    <entry id="86" name="STATIC_STRING_FROMCHARCODE"/>
+    <entry id="87" name="STATIC_STRING_FROMCODEPOINT"/>
+    <entry id="88" name="STATIC_ARRAY_OF"/>
+    <entry id="89" name="STATIC_ARRAY_ISARRAY"/>
+    <entry id="90" name="PROTO_NUMBER_TOFIXED"/>
+    <entry id="91" name="PROTO_NUMBER_TOPRECISION"/>
+    <entry id="92" name="PROTO_NUMBER_TOEXPONENTIAL"/>
+    <entry id="93" name="PROTO_NUMBER_VALUEOF"/>
+    <entry id="94" name="PROTO_NUMBER_TOSTRING"/>
+    <entry id="95" name="PROTO_BIGINT_TOSTRING"/>
+    <entry id="96" name="PROTO_BIGINT_VALUEOF"/>
+    <entry id="97" name="PROTO_REGEXP_SEARCH"/>
+    <entry id="98" name="PROTO_STRING_SEARCH"/>
+    <entry id="99" name="PROTO_REGEXP_TEST"/>
+    <entry id="100" name="PROTO_STRING_CONCAT"/>
+    <entry id="101" name="PROTO_STRING_TOSTRING"/>
+    <entry id="102" name="PROTO_STRING_VALUEOF"/>
+    <entry id="103" name="ARRAY_ITERATOR_NEXT"/>
+    <entry id="104" name="MAP_ITERATOR_NEXT"/>
+    <entry id="105" name="SET_ITERATOR_NEXT"/>
+    <entry id="106" name="STRING_ITERATOR_NEXT"/>
+    <entry id="107" name="GLOBAL_BIGINT"/>
+    <entry id="108" name="GLOBAL_NUMBER"/>
+    <entry id="109" name="GLOBAL_OBJECT"/>
+    <entry id="110" name="GLOBAL_STRING"/>
+    <entry id="111" name="STATIC_BIGINT_ASINTN"/>
+    <entry id="112" name="STATIC_BIGINT_ASUINTN"/>
+    <entry id="113" name="STATIC_OBJECT_KEYS"/>
+    <entry id="114" name="STATIC_OBJECT_VALUES"/>
+    <entry id="115" name="STATIC_OBJECT_ENTRIES"/>
+    <entry id="116" name="STATIC_OBJECT_GETOWNPROPERTYNAMES"/>
+    <entry id="117" name="STATIC_OBJECT_GETOWNPROPERTYSYMBOLS"/>
+    <entry id="118" name="STATIC_OBJECT_CREATE"/>
+    <entry id="119" name="STATIC_OBJECT_SETPROTOTYPEOF"/>
+    <entry id="120" name="STATIC_OBJECT_GETPROTOTYPEOF"/>
+  </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
     <symbol id="2" name="hasInstance"/>

@@ -59,28 +59,12 @@
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>enum ta_native_id { TA_NATIVE_INVALID = 0,&#10;</xsl:text>
-    <xsl:for-each select="object-prototype/method">
-      <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
-    </xsl:for-each>
     <xsl:variable name="callable-methods" select="(wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'String.')], wasm-intrinsics/intrinsic[@function-length][not(starts-with(@member, 'String.') or starts-with(@member, 'Array.'))], wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'Array.')], native-methods/method)"/>
-    <xsl:text>    TA_NATIVE_ERROR_TOSTRING,&#10;</xsl:text>
-    <xsl:for-each select="$callable-methods">
-      <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ',&#10;'"/>
-    </xsl:for-each>
     <xsl:variable name="global-functions" select="features/feature[@native-length]"/>
-    <xsl:for-each select="$global-functions">
-      <xsl:value-of select="'    TA_NATIVE_GLOBAL_' || upper-case(@name) || ',&#10;'"/>
-    </xsl:for-each>
     <xsl:variable name="static-functions" select="member-coverage/member[@static-length]"/>
-    <xsl:for-each select="$static-functions">
-      <xsl:value-of select="'    TA_NATIVE_STATIC_' || upper-case(translate(@path, '.@', '_')) || ',&#10;'"/>
-    </xsl:for-each>
     <xsl:variable name="prototype-functions" select="member-coverage/member[@prototype-length]"/>
-    <xsl:for-each select="$prototype-functions">
-      <xsl:value-of select="'    TA_NATIVE_PROTO_' || upper-case(translate(@path, '.@', '_')) || ',&#10;'"/>
-    </xsl:for-each>
-    <xsl:for-each select="native-methods/iterator">
-      <xsl:value-of select="'    TA_NATIVE_' || upper-case(@source) || '_ITERATOR_NEXT,&#10;'"/>
+    <xsl:for-each select="native-abi/entry">
+      <xsl:value-of select="'    TA_NATIVE_' || @name || ' = ' || @id || ',&#10;'"/>
     </xsl:for-each>
     <xsl:text>    TA_NATIVE_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
     <xsl:value-of select="2 * max((object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(substring-after(., '.')), $global-functions/@name ! string-length(.), ($static-functions, $prototype-functions)/@path ! string-length(substring-after(., '.'))))"/>
