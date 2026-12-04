@@ -154,7 +154,9 @@ typedef struct {
     uint32_t has_result;
     double number; /* Scalar result or yield. Use read_result for a managed result. */
     /* The CBOR effect message: borrowed until the session's reply or the next call into its
-     * executor, ta_tinyscript_collect included. */
+     * executor, ta_tinyscript_collect included. After TA_TINYSCRIPT_UNSUPPORTED it is the
+     * reason, UTF-8 text borrowed the same way (the planned feature a program used), and
+     * empty when the runtime has none. */
     ta_tinyscript_bytes message;
     uint64_t instructions;
     uint64_t request;

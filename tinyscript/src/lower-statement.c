@@ -286,6 +286,7 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     ta_binding *binding = ta_resolve_value(reader, body, ta_peek(reader).text, &location);
     if (!binding && head.identifier && reader->position + 1 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 1], "=") &&
+        !ta_is(head, "eval") && /* Planned, so no global type: still an early error below. */
         ta_callable(body->program, reader->source_index, head.text) == UINT32_MAX &&
         (ta_global_type(head) < 0 || ta_is(head, "globalThis") || ta_is(head, "NaN") ||
          ta_is(head, "undefined") || ta_is(head, "Infinity"))) {

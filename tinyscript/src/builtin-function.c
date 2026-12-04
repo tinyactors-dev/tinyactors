@@ -400,7 +400,7 @@ static bool ta_construct_collection(ta_tinyscript_executor *state, uint32_t id, 
     else if (kind == TA_MAP && source == TA_ARRAY) make = TA_INTRINSIC_MAP_FROM_ARRAY;
     else if (kind == TA_SET && source == TA_ARRAY) make = TA_INTRINSIC_SET_FROM_ARRAY;
     else if (kind == TA_SET && source == TA_STRING) make = TA_INTRINSIC_SET_FROM_STRING;
-    else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    else return ta_unsupported(state, "a collection built from an iterable other than an array, a collection of its kind or a string");
     if (source != TA_VOID && source != TA_NULL && !ta_push(state, ta_unpack_scalar(first))) return false;
     return ta_construct_table(state, make) && ta_push_slot(state, ta_pack_value(kind, ta_pop(state)));
 }
@@ -426,7 +426,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
     }
     if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKREF)
-        return alternate ? ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED) : ta_construct_collection(state, id, first);
+        return alternate ? ta_unsupported(state, "a collection constructor with another new.target") : ta_construct_collection(state, id, first);
     unsigned error = ta_constructors[ta_constructor_slots[id]].error;
     if (error) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;

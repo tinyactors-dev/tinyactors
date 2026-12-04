@@ -642,6 +642,10 @@ static inline bool ta_language_error(ta_tinyscript_executor *state, unsigned kin
     return false;
 }
 
+/* Ends the invocation as unsupported, with `reason` (a static string) as the outcome's message
+ * (d-unsupported-reason). Out of line and cold: only refusals call it. */
+bool ta_unsupported(ta_tinyscript_executor *state, const char *reason);
+
 /* Handles and allocation.
  *
  * A session's handles count up from 1; the image's (its intrinsics, built at prepare into a heap

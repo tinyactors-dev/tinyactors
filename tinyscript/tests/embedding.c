@@ -571,6 +571,32 @@ static int native_extensible(regions memory)
         "a native function made non-extensible stays so in its session only, across a collection");
 }
 
+/* An UNSUPPORTED outcome names its reason in outcome.message when the runtime has
+ * one (a planned global, d-unsupported-reason), and leaves it empty when not. */
+static int unsupported_reason(regions memory)
+{
+    static const char source[] =
+        "export function planned() { return Promise.resolve(1); } "
+        "export function bare() { return Function('return 1')(); }";
+    static const char *const names[] = {"planned", "bare"};
+    static const char *const reasons[] = {"Promise", ""};
+    const ta_tinyscript_module *module = prepare_source(memory,
+        (ta_tinyscript_source){ta_text("unsupported.js"), {(const uint8_t *)source, sizeof source - 1}});
+    if (!module) return 0;
+    for (size_t index = 0; index < 2; ++index) {
+        ta_tinyscript_invoke_request request = {.name = ta_text(names[index]), .workspace = {memory.frames, RUN_BYTES, 0}};
+        ta_tinyscript_invocation *state;
+        ta_tinyscript_outcome out = {0};
+        size_t length = strlen(reasons[index]);
+        if (!check(ta_tinyscript_invoke(module, &request, &state) == TA_TINYSCRIPT_OK &&
+                   ta_tinyscript_run(state, 100000, &out) == TA_TINYSCRIPT_UNSUPPORTED &&
+                   out.message.length == length && (length == 0 || memcmp(out.message.data, reasons[index], length) == 0),
+                   index ? "an unsupported operation with no reason leaves the message empty"
+                         : "a planned global is refused with its name as the reason")) return 0;
+    }
+    return 1;
+}
+
 /* Evaluate scripts independently so declaration checks run against the actual
  * realm. A failed declaration must leave earlier names in that script absent. */
 static int script_lexicals(regions memory)
@@ -2113,7 +2139,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

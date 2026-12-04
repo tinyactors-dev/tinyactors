@@ -1753,6 +1753,7 @@ while (true) {
     <intrinsic id="229" name="assign_source" type="table-consume" extension="object"/>
     <intrinsic id="230" name="array_default_species" type="value-to-test" extension="array"/><intrinsic id="231" name="session_read" type="handle-to-value" extension="object"/><intrinsic id="232" name="session_write" type="named-value-write" extension="object"/>
     <intrinsic id="233" name="arguments_from_array" type="handle-to-value" extension="object"/>
+    <intrinsic id="234" name="planned_global" type="handle-to-value" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none"/>

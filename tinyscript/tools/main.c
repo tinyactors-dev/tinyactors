@@ -376,8 +376,8 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
         return message("could not initialize host transport");
     }
     uint64_t remaining = UINT64_C(1000000000);
+    ta_tinyscript_outcome outcome = {0};
     for (;;) {
-        ta_tinyscript_outcome outcome;
         status = ta_tinyscript_run(invocation, remaining, &outcome);
         remaining -= outcome.instructions;
         if (status == TA_TINYSCRIPT_DONE) {
@@ -385,6 +385,14 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
             break;
         }
         if (status != TA_TINYSCRIPT_EFFECT || !service_effect(invocation, outcome.message)) break;
+    }
+    if (status == TA_TINYSCRIPT_UNSUPPORTED && outcome.message.length) {
+        /* The reason is borrowed from the invocation, which the workspace holds. */
+        fprintf(stderr, "tinyscript: unsupported runtime operation: %.*s\n", (int)outcome.message.length,
+                (const char *)outcome.message.data);
+        free(workspace);
+        free(arguments);
+        return 1;
     }
     free(workspace);
     free(arguments);

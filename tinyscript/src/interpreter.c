@@ -142,6 +142,22 @@ static bool ta_host_request(ta_tinyscript_executor *state)
     return ta_runtime_error(state, TA_TINYSCRIPT_EFFECT);
 }
 
+__attribute__((noinline, cold)) bool ta_unsupported(ta_tinyscript_executor *state, const char *reason)
+{
+    state->effect.message = ta_text(reason);
+    return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+}
+
+/* A use of a planned global the program has not defined (d-planned-globals):
+ * unsupported, with the feature's name as the outcome's reason (d-unsupported-reason). */
+static __attribute__((noinline, cold)) bool ta_refuse_planned_global(ta_tinyscript_executor *state)
+{
+    uint32_t index = (uint32_t)(int32_t)ta_pop(state);
+    if (index >= sizeof ta_planned_globals / sizeof ta_planned_globals[0])
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_unsupported(state, ta_planned_globals[index]);
+}
+
 bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_LOG_VALUE) {
@@ -198,6 +214,9 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
             .bytes = {offset == 0 ? data.data : data.data + (size_t)offset, (size_t)count},
         };
         if (intrinsic == TA_INTRINSIC_LOG_ARGUMENTS) join = &invocation->cli_arguments;
+    } else if (intrinsic == TA_INTRINSIC_PLANNED_GLOBAL) {
+        --invocation->next_request; /* Off the path of every other effect: a refusal takes no request. */
+        return ta_refuse_planned_global(invocation);
     }
     /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
      * packed session's heap always needs (d-heap-sizing-small). */

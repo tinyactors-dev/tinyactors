@@ -45,6 +45,15 @@ test "$("$binary" run tests/conversions.js)" = 0
 test "$("$binary" run tests/top-level-statements.js)" = 0
 test "$("$binary" run tests/for-in.js)" = 0
 test "$("$binary" run tests/global-values.js)" = 0
+# A planned global is absent to feature detection and refused, by name, where it is used.
+test "$("$binary" run tests/planned-globals.js)" = 0
+echo 'export function main() { try { Promise.resolve(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
+if "$binary" run "$scratch/planned.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: Promise' "$scratch/error"
+# A built-in's refusal carries its reason too.
+echo 'export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }' > "$scratch/collection.js"
+if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: a collection built from an iterable other than an array, a collection of its kind or a string' "$scratch/error"
 for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_2"' '"123n"'; do
     printf '%s\n' 'function later() { console.log(17); }' \
         "export function main() { return BigInt($invalid, later()); }" > "$scratch/invalid-cast.js"

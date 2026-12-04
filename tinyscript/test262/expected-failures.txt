@@ -917,7 +917,6 @@ built-ins/Array/prototype/sort/comparefn-grow.js
 built-ins/Array/prototype/sort/comparefn-nonfunction-call-throws.js
 built-ins/Array/prototype/sort/comparefn-resizable-buffer.js
 built-ins/Array/prototype/sort/comparefn-shrink.js
-built-ins/Array/prototype/sort/delete-holes.js
 built-ins/Array/prototype/sort/length.js
 built-ins/Array/prototype/sort/name.js
 built-ins/Array/prototype/sort/precise-getter-appends-elements.js
@@ -1259,6 +1258,7 @@ built-ins/ArrayIteratorPrototype/next/non-own-slots.js
 built-ins/ArrayIteratorPrototype/next/property-descriptor.js
 
 # built-ins/AsyncDisposableStack: 103 failing (compile-error 103); most often test: first-class access to this global is not implemented
+built-ins/AsyncDisposableStack/constructor.js
 built-ins/AsyncDisposableStack/instance-extensible.js
 built-ins/AsyncDisposableStack/is-a-constructor.js
 built-ins/AsyncDisposableStack/length.js
@@ -1966,6 +1966,7 @@ built-ins/DataView/buffer-reference.js
 built-ins/DataView/byteOffset-validated-against-initial-buffer-length.js
 built-ins/DataView/byteoffset-is-negative-throws-sab.js
 built-ins/DataView/byteoffset-is-negative-throws.js
+built-ins/DataView/constructor.js
 built-ins/DataView/custom-proto-access-detaches-buffer.js
 built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-length.js
 built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-offset.js
@@ -3130,6 +3131,7 @@ built-ins/Date/value-to-primitive-result-string.js
 built-ins/Date/year-zero.js
 
 # built-ins/DisposableStack: 92 failing (compile-error 92); most often test: first-class access to this global is not implemented
+built-ins/DisposableStack/constructor.js
 built-ins/DisposableStack/instance-extensible.js
 built-ins/DisposableStack/is-a-constructor.js
 built-ins/DisposableStack/length.js
@@ -3284,6 +3286,7 @@ built-ins/Error/prototype/toString/tostring-get-throws.js
 built-ins/Error/prototype/toString/tostring-message-throws-toprimitive.js
 
 # built-ins/FinalizationRegistry: 46 failing (compile-error 46); most often test: first-class access to this global is not implemented
+built-ins/FinalizationRegistry/constructor.js
 built-ins/FinalizationRegistry/instance-extensible.js
 built-ins/FinalizationRegistry/is-a-constructor.js
 built-ins/FinalizationRegistry/length.js
@@ -4652,9 +4655,6 @@ built-ins/Math/expm1/length.js
 built-ins/Math/expm1/name.js
 built-ins/Math/expm1/not-a-constructor.js
 built-ins/Math/expm1/prop-desc.js
-built-ins/Math/f16round/length.js
-built-ins/Math/f16round/name.js
-built-ins/Math/f16round/prop-desc.js
 built-ins/Math/floor/length.js
 built-ins/Math/floor/name.js
 built-ins/Math/floor/prop-desc.js
@@ -4898,7 +4898,6 @@ built-ins/Object/assign/source-own-prop-desc-missing.js
 built-ins/Object/assign/source-own-prop-error.js
 built-ins/Object/assign/source-own-prop-keys-error.js
 built-ins/Object/assign/strings-and-symbol-order-proxy.js
-built-ins/Object/assign/target-Array.js
 built-ins/Object/create/15.2.3.5-4-100.js
 built-ins/Object/create/15.2.3.5-4-101.js
 built-ins/Object/create/15.2.3.5-4-103.js
@@ -6556,6 +6555,7 @@ built-ins/Promise/any/resolved-sequence-with-rejections.js
 built-ins/Promise/any/resolved-sequence.js
 built-ins/Promise/any/returns-promise.js
 built-ins/Promise/any/species-get-error.js
+built-ins/Promise/constructor.js
 built-ins/Promise/create-resolving-functions-reject.js
 built-ins/Promise/create-resolving-functions-resolve.js
 built-ins/Promise/exception-after-resolve-in-executor.js
@@ -6939,6 +6939,7 @@ built-ins/Proxy/construct/trap-is-undefined-proto-from-cross-realm-newtarget.js
 built-ins/Proxy/construct/trap-is-undefined-proto-from-newtarget-realm.js
 built-ins/Proxy/construct/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/construct/trap-is-undefined.js
+built-ins/Proxy/constructor.js
 built-ins/Proxy/create-handler-is-revoked-proxy.js
 built-ins/Proxy/create-handler-not-object-throw-boolean.js
 built-ins/Proxy/create-handler-not-object-throw-null.js
@@ -15540,6 +15541,7 @@ built-ins/TypedArray/resizable-buffer-length-tracking-2.js
 
 # built-ins/TypedArrayConstructors: 715 failing (compile-error 715); most often testTypedArray.js: first-class access to this global is not implemented
 built-ins/TypedArrayConstructors/BigInt64Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/BigInt64Array/constructor.js
 built-ins/TypedArrayConstructors/BigInt64Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/BigInt64Array/length.js
 built-ins/TypedArrayConstructors/BigInt64Array/name.js
@@ -15551,6 +15553,7 @@ built-ins/TypedArrayConstructors/BigInt64Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/BigInt64Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/BigInt64Array/prototype/proto.js
 built-ins/TypedArrayConstructors/BigUint64Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/BigUint64Array/constructor.js
 built-ins/TypedArrayConstructors/BigUint64Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/BigUint64Array/length.js
 built-ins/TypedArrayConstructors/BigUint64Array/name.js
@@ -15562,6 +15565,7 @@ built-ins/TypedArrayConstructors/BigUint64Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/BigUint64Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/BigUint64Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Float32Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Float32Array/constructor.js
 built-ins/TypedArrayConstructors/Float32Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/Float32Array/length.js
 built-ins/TypedArrayConstructors/Float32Array/name.js
@@ -15572,6 +15576,7 @@ built-ins/TypedArrayConstructors/Float32Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Float32Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Float32Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Float64Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Float64Array/constructor.js
 built-ins/TypedArrayConstructors/Float64Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/Float64Array/length.js
 built-ins/TypedArrayConstructors/Float64Array/name.js
@@ -15582,6 +15587,7 @@ built-ins/TypedArrayConstructors/Float64Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Float64Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Float64Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Int16Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Int16Array/constructor.js
 built-ins/TypedArrayConstructors/Int16Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/Int16Array/length.js
 built-ins/TypedArrayConstructors/Int16Array/name.js
@@ -15592,6 +15598,7 @@ built-ins/TypedArrayConstructors/Int16Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Int16Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Int16Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Int32Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Int32Array/constructor.js
 built-ins/TypedArrayConstructors/Int32Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/Int32Array/length.js
 built-ins/TypedArrayConstructors/Int32Array/name.js
@@ -15602,6 +15609,7 @@ built-ins/TypedArrayConstructors/Int32Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Int32Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Int32Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Int8Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Int8Array/constructor.js
 built-ins/TypedArrayConstructors/Int8Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/Int8Array/length.js
 built-ins/TypedArrayConstructors/Int8Array/name.js
@@ -15612,6 +15620,7 @@ built-ins/TypedArrayConstructors/Int8Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Int8Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Int8Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Uint16Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Uint16Array/constructor.js
 built-ins/TypedArrayConstructors/Uint16Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/Uint16Array/length.js
 built-ins/TypedArrayConstructors/Uint16Array/name.js
@@ -15622,6 +15631,7 @@ built-ins/TypedArrayConstructors/Uint16Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Uint16Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Uint16Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Uint32Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Uint32Array/constructor.js
 built-ins/TypedArrayConstructors/Uint32Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/Uint32Array/length.js
 built-ins/TypedArrayConstructors/Uint32Array/name.js
@@ -15632,6 +15642,7 @@ built-ins/TypedArrayConstructors/Uint32Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Uint32Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Uint32Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Uint8Array/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Uint8Array/constructor.js
 built-ins/TypedArrayConstructors/Uint8Array/is-a-constructor.js
 built-ins/TypedArrayConstructors/Uint8Array/length.js
 built-ins/TypedArrayConstructors/Uint8Array/name.js
@@ -15642,6 +15653,7 @@ built-ins/TypedArrayConstructors/Uint8Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Uint8Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Uint8Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Uint8ClampedArray/BYTES_PER_ELEMENT.js
+built-ins/TypedArrayConstructors/Uint8ClampedArray/constructor.js
 built-ins/TypedArrayConstructors/Uint8ClampedArray/is-a-constructor.js
 built-ins/TypedArrayConstructors/Uint8ClampedArray/length.js
 built-ins/TypedArrayConstructors/Uint8ClampedArray/name.js
@@ -20195,7 +20207,6 @@ language/asi/S7.9_A5.6_T2.js
 language/block-scope/leave/for-loop-block-let-declaration-only-shadows-outer-parameter-value-2.js
 language/block-scope/leave/nested-block-let-declaration-only-shadows-outer-parameter-value-1.js
 language/block-scope/leave/nested-block-let-declaration-only-shadows-outer-parameter-value-2.js
-language/block-scope/leave/outermost-binding-updated-in-catch-block-nested-block-let-declaration-unseen-outside-of-block.js
 language/block-scope/leave/verify-context-in-labelled-block.js
 language/block-scope/leave/x-after-break-to-label.js
 language/block-scope/syntax/redeclaration-global/allowed-to-redeclare-function-declaration-with-var.js
@@ -20265,7 +20276,6 @@ language/eval-code/direct/parse-failure-4.js
 language/eval-code/direct/parse-failure-5.js
 language/eval-code/direct/parse-failure-6.js
 language/eval-code/direct/strict-caller-function-context.js
-language/eval-code/direct/strict-caller-global.js
 language/eval-code/direct/strictness-override.js
 language/eval-code/direct/super-call-arrow.js
 language/eval-code/direct/super-call-fn.js
@@ -29894,7 +29904,6 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/regular-sub
 language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/Map/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/Map/super-must-be-called.js
-language/statements/class/subclass/builtin-objects/NativeError/EvalError-message.js
 language/statements/class/subclass/builtin-objects/NativeError/RangeError-message.js
 language/statements/class/subclass/builtin-objects/NativeError/ReferenceError-message.js
 language/statements/class/subclass/builtin-objects/NativeError/SyntaxError-message.js
@@ -31481,7 +31490,6 @@ language/statements/function/13.2-4-s.js
 language/statements/function/S13.2.1_A1_T1.js
 language/statements/function/S13.2.1_A5_T2.js
 language/statements/function/S13.2.1_A6_T3.js
-language/statements/function/S13.2.2_A13.js
 language/statements/function/S13.2.2_A8_T2.js
 language/statements/function/S13.2.2_A8_T3.js
 language/statements/function/S13.2_A4_T1.js
