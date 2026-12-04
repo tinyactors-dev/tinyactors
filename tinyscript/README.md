@@ -92,6 +92,12 @@ preserves all decimal digits of a BigInt. Arrays use comma-separated conversion,
 including holes, nested arrays, and cyclic references. Dynamic `+` selects
 string concatenation or numeric addition after evaluating both operands.
 
+Each invocation has an isolated Symbol registry. `Symbol("job")` creates a
+fresh identity, while `Symbol.for("job")` retrieves the same identity throughout
+the invocation. Maps and Sets accept both as keys. Standard well-known symbols
+have stable identities defined in the image format. Symbol values stay inside
+the invocation. `String(s)` and `s.toString()` expose their descriptions.
+
 A Set stores mixed JS values. Equal strings and BigInts share an entry,
 all NaN values share an entry, and two separately allocated sets have
 distinct identities. Construction, size, add, has, delete and clear are

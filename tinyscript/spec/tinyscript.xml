@@ -168,7 +168,7 @@
     <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
     <feature name="String" area="built-in" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Two strings concatenate through + and +=. Earlier values preserve their UTF-16 contents after append. charAt and charCodeAt read individual UTF-16 code units. Single-unit and empty results require no allocation. Callable String converts all currently executable primitive types and built-in collections. Decimal Number conversion produces the shortest round-tripping decimal under ECMAScript formatting rules. Arrays join nested members in order and skip ancestor cycles. Boxed strings, user-defined primitive conversion and other prototype methods remain in scope.</feature>
     <feature name="SuppressedError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Symbol" area="built-in" status="planned">Identity keys, own symbol properties and well-known protocol symbols.</feature>
+    <feature name="Symbol" area="built-in" status="partial">Fresh and registered identity, the fifteen standard well-known symbols, description, explicit string conversion, valueOf, typeof, truth and collection keys execute. Each invocation has an isolated agent registry. Ordinary object properties, protocol hooks, cross-realm agents, boxed symbols and public identity handles remain in scope.</feature>
     <feature name="SyntaxError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Temporal" area="built-in" status="planned">Implement the standard Temporal classes and arithmetic. Host-supplied clock and time-zone data enter through explicit policy.</feature>
     <feature name="TypeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -345,11 +345,33 @@
     <review owner="Set"/>
     <review owner="Map"/>
     <review owner="String"/>
+    <review owner="Symbol"/>
     <member path="BigInt.BigInt" status="partial" evidence="tests/conversions.js">Callable conversion from integral Numbers, integer strings, booleans and BigInts. Invalid inputs trap.</member>
     <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
     <member path="RegExp.test" status="partial" evidence="examples/order-id/index.ts">An anchored literal can test the first CLI argument through a compiled automaton.</member>
+    <member path="Symbol.Symbol" status="partial" evidence="tests/symbols.ts">Creates a fresh symbol with an optional string description.</member>
+    <member path="Symbol.for" status="partial" evidence="tests/symbols.ts">Interns a string key in this agent.</member>
+    <member path="Symbol.keyFor" status="partial" evidence="tests/symbols.ts">Returns the registered key or undefined. Non-symbol arguments trap.</member>
+    <member path="Symbol.description" status="partial" evidence="tests/symbols.ts">Distinguishes an absent description from the empty string.</member>
+    <member path="Symbol.toString" status="partial" evidence="tests/symbols.ts">Formats the symbol and its description, preserving UTF-16 code units.</member>
+    <member path="Symbol.valueOf" status="partial" evidence="tests/symbols.ts">Returns the primitive receiver unchanged.</member>
+    <member path="Symbol.asyncIterator" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.hasInstance" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.isConcatSpreadable" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.iterator" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.match" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.matchAll" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.replace" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.search" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.species" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.split" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.toPrimitive" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.toStringTag" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.unscopables" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.dispose" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
+    <member path="Symbol.asyncDispose" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
     <member path="String.String" status="partial" evidence="tests/to-string.ts">Converts current value kinds to primitive UTF-16 strings. Constructor boxing remains in scope.</member>
     <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
     <member path="String.charCodeAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce the UTF-16 unit or NaN.</member>
@@ -530,7 +552,25 @@
     <atom name="bigint" kinds="bigint"/>
     <atom name="string" kinds="string"/>
     <atom name="function"/>
+    <atom name="symbol" kinds="symbol"/>
   </type-names>
+  <well-known-symbols>
+    <symbol id="1" name="asyncIterator"/>
+    <symbol id="2" name="hasInstance"/>
+    <symbol id="3" name="isConcatSpreadable"/>
+    <symbol id="4" name="iterator"/>
+    <symbol id="5" name="match"/>
+    <symbol id="6" name="matchAll"/>
+    <symbol id="7" name="replace"/>
+    <symbol id="8" name="search"/>
+    <symbol id="9" name="species"/>
+    <symbol id="10" name="split"/>
+    <symbol id="11" name="toPrimitive"/>
+    <symbol id="12" name="toStringTag"/>
+    <symbol id="13" name="unscopables"/>
+    <symbol id="14" name="dispose"/>
+    <symbol id="15" name="asyncDispose"/>
+  </well-known-symbols>
   <export-abi>
     <type name="bigint" tag="1" wasm="i32">Value kind selects positive or CBOR negative. The payload is the minimal big-endian unsigned magnitude of n or -1-n, respectively. Zero magnitude takes zero bytes.</type>
     <type name="null" tag="2" wasm="i32">Pass an explicit null kind. The private WASM value is zero.</type>
@@ -571,6 +611,7 @@
     <signature name="handle-to-value" arguments="i32" result="i64" extension="array"/>
     <signature name="iterator-factory" arguments="i64 i32" result="i32" extension="iterator"/>
     <signature name="table-consume" arguments="i32 i64" result="void" extension="iterator"/>
+    <signature name="tagged-to-tagged" arguments="i64" result="i64" extension="symbol"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -655,6 +696,10 @@
     <intrinsic id="79" name="set_consume" type="table-consume" extension="iterator"/>
     <intrinsic id="80" name="value_to_string" type="value-to-test" extension="string"/>
     <intrinsic id="81" name="value_add" type="value-pair" extension="value"/>
+    <intrinsic id="82" name="symbol_new" type="value-to-test" extension="symbol"/>
+    <intrinsic id="83" name="symbol_for" type="value-to-test" extension="symbol"/>
+    <intrinsic id="84" name="symbol_key_for" type="tagged-to-tagged" extension="symbol"/>
+    <intrinsic id="85" name="symbol_description" type="handle-to-value" extension="symbol"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

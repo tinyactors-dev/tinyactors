@@ -121,7 +121,9 @@ typedef struct {
 
 typedef struct { uint64_t value; bool done; } ta_iteration_result;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT } ta_object_kind;
+typedef struct { uint64_t description; bool registered; } ta_symbol;
+
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL } ta_object_kind;
 
 typedef struct {
     ta_object_kind kind;
@@ -132,6 +134,7 @@ typedef struct {
         ta_array *array;
         ta_iterator *iterator;
         ta_iteration_result result;
+        ta_symbol symbol;
     } value;
 } ta_object;
 
@@ -152,6 +155,7 @@ struct ta_tinyscript_invocation {
     ta_object *objects;
     uint32_t object_count;
     uint32_t object_capacity;
+    ta_ordered_table *symbols;
     uint32_t pending_intrinsic;
     uint32_t resume_kind;
 };
@@ -1018,6 +1022,7 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
     }
     state->managed = arena;
     state->objects = NULL;
+    state->symbols = NULL;
     state->object_count = 0;
     state->object_capacity = 0;
     state->input = request->input.data == NULL ? ta_text("undefined") : request->input;
@@ -1282,6 +1287,11 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         *view = (ta_string_view){.units = ta_type_name_units((unsigned)(reference - TA_NAME_REFERENCE))};
         return true;
     }
+    if (reference > TA_SYMBOL_NAME_REFERENCE && reference < TA_SYMBOL_NAME_REFERENCE + TA_SYMBOL_COUNT) {
+        unsigned id = (unsigned)(reference - TA_SYMBOL_NAME_REFERENCE);
+        *view = (ta_string_view){.units = {ta_well_known_symbols[id].units, ta_well_known_symbols[id].length}};
+        return true;
+    }
     if (reference < 0) {
         if (-reference > invocation->object_count) return false;
         const ta_object *object = &invocation->objects[(uint32_t)-reference - 1];
@@ -1448,6 +1458,21 @@ static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intri
     return ta_push(state, ref);
 }
 
+/* Well-known symbols have image-independent identities. Fresh symbols and
+ * the global symbol registry belong to this isolated execution agent. */
+static bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out)
+{
+    if (ref <= -1 && ref > -TA_SYMBOL_COUNT && ref == (int32_t)ref) {
+        *out = (ta_symbol){.description = ta_pack_value(TA_STRING, TA_SYMBOL_NAME_REFERENCE - ref).bits};
+        return true;
+    }
+    if (!(ref >= 1 && ref <= state->object_count) || (uint32_t)ref != ref) return false;
+    const ta_object *object = &state->objects[(uint32_t)ref - 1];
+    if (object->kind != TA_OBJECT_SYMBOL) return false;
+    *out = object->value.symbol;
+    return true;
+}
+
 static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
 {
     uint8_t type = key->type;
@@ -1481,6 +1506,12 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
             if (integer == NULL) return false;
             key->bits = integer->negative;
             key->tail = (ta_bytes){(const uint8_t *)integer->limbs, (size_t)integer->count * sizeof(uint32_t)};
+            return true;
+        }
+        case TA_SYMBOL: {
+            ta_symbol symbol;
+            if (!ta_read_symbol(state, value, &symbol)) return false;
+            key->bits = (uint32_t)(int32_t)value;
             return true;
         }
         case TA_ITERATOR: case TA_ITER_RESULT:
@@ -1769,6 +1800,13 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             result = comparing ? ta_equal(x.units, y.units) : x.units.length != 0;
             break;
         }
+        case TA_SYMBOL: {
+            ta_symbol symbol;
+            if (!ta_read_symbol(state, a, &symbol) || (comparing && !ta_read_symbol(state, b, &symbol)))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = !comparing || a == b;
+            break;
+        }
         case TA_ITERATOR: case TA_ITER_RESULT:
             if (!ta_iterator_object(state, a, type) || (comparing && !ta_iterator_object(state, b, type))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
@@ -1890,6 +1928,14 @@ static bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value)
                 frame = child;
                 storage->capacity = end - (uintptr_t)storage->data;
             }
+        } else if (!frame && kind == TA_SYMBOL) {
+            ta_symbol symbol;
+            if (!ta_read_symbol(state, ta_unpack_scalar(value), &symbol)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_write_ascii_units(&writer, ta_text("Symbol("));
+            if (ta_tag_kind(symbol.description) == TA_STRING &&
+                !ta_write_value_text(state, (ta_binary64){.bits = symbol.description}, &writer))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_write_ascii_units(&writer, ta_text(")"));
         } else if (!frame || (kind != TA_VOID && kind != TA_NULL)) {
             if (!ta_write_value_text(state, value, &writer)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         }
@@ -1915,6 +1961,40 @@ static bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value)
     arena->used += storage->length;
     storage->capacity = storage->length;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}});
+}
+
+static bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    ta_binary64 arg = state->values[--state->value_count];
+    uint8_t kind = ta_tag_kind(arg.bits);
+    if (intrinsic == TA_INTRINSIC_SYMBOL_DESCRIPTION || intrinsic == TA_INTRINSIC_SYMBOL_KEY_FOR) {
+        ta_symbol symbol;
+        double ref = intrinsic == TA_INTRINSIC_SYMBOL_DESCRIPTION ? arg.number : ta_unpack_scalar(arg);
+        if ((intrinsic == TA_INTRINSIC_SYMBOL_KEY_FOR && kind != TA_SYMBOL) || !ta_read_symbol(state, ref, &symbol))
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_push_slot(state, (ta_binary64){.bits = intrinsic == TA_INTRINSIC_SYMBOL_DESCRIPTION || symbol.registered
+            ? symbol.description : ta_tag_prefix(TA_VOID)});
+    }
+    bool registered = intrinsic == TA_INTRINSIC_SYMBOL_FOR;
+    ta_symbol symbol = {.description = ta_tag_prefix(TA_VOID), .registered = registered};
+    if (registered || kind != TA_VOID) {
+        if (kind == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_value_string(state, arg)) return false;
+        symbol.description = ta_pack_value(TA_STRING, ta_pop(state)).bits;
+    }
+    ta_object object = {.kind = TA_OBJECT_SYMBOL, .value.symbol = symbol};
+    if (!registered) return ta_store_object(state, object);
+    ta_map_pair pair = {.key = {.type = TA_STRING, .value = ta_unpack_scalar((ta_binary64){.bits = symbol.description})}};
+    if (!ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!state->symbols) {
+        state->symbols = ta_allocate(&state->managed, sizeof *state->symbols, _Alignof(ta_ordered_table));
+        if (!state->symbols) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *state->symbols = (ta_ordered_table){.mapped = true};
+    }
+    if (ta_map_get(state->symbols, &pair.key, &pair.value)) return ta_push(state, (double)pair.value);
+    if (!ta_store_object(state, object)) return false;
+    pair.value = state->object_count;
+    return ta_map_put(state->symbols, &pair, &state->managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
 static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic)
@@ -2172,6 +2252,7 @@ static bool ta_value_add(ta_tinyscript_invocation *state)
     ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
     if (!ta_add_primitive(state, &a) || !ta_add_primitive(state, &b)) return false;
     uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits), kind;
+    if (left == TA_SYMBOL || right == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (left == TA_STRING || right == TA_STRING) {
         if (!ta_value_string(state, a) || !ta_value_string(state, b) ||
             !ta_string_operation(state, TA_INTRINSIC_STRING_CONCAT)) return false;
@@ -2679,6 +2760,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     ta_ordered_table *table = ta_table_at(invocation, ta_pop(invocation), intrinsic == TA_INTRINSIC_MAP_CONSUME ? TA_MAP : TA_SET);
                     return table ? ta_table_consume(invocation, table, element) : ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
+                if (intrinsic >= TA_INTRINSIC_SYMBOL_NEW && intrinsic <= TA_INTRINSIC_SYMBOL_DESCRIPTION) return ta_symbol_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_VALUE_ADD) return ta_value_add(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TO_STRING) return ta_value_string(invocation, invocation->values[--invocation->value_count]);
                 if (intrinsic == TA_INTRINSIC_STRING_ITER_ELEMENT) return ta_string_iter_element(invocation);

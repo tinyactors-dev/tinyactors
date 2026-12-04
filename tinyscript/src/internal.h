@@ -21,6 +21,7 @@ enum {
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
+    TA_SYMBOL = 10, /* Positive invocation handle or negative well-known ID. */
     TA_ITERATOR = 8,
     TA_ITER_RESULT = 9,
     TA_ARRAY = 7, /* Invocation-owned identity. */
@@ -38,8 +39,9 @@ enum {
  * The following range names immutable UTF-16 strings shared by all images. */
 enum {
     TA_NAME_REFERENCE = INT32_MIN + 0x110001,
+    TA_SYMBOL_NAME_REFERENCE = TA_NAME_REFERENCE + 256,
     TA_NAME_UNDEFINED = 0, TA_NAME_OBJECT, TA_NAME_BOOLEAN, TA_NAME_NUMBER,
-    TA_NAME_BIGINT, TA_NAME_STRING, TA_NAME_FUNCTION, TA_NAME_COUNT
+    TA_NAME_BIGINT, TA_NAME_STRING, TA_NAME_FUNCTION, TA_NAME_SYMBOL, TA_NAME_COUNT
 };
 
 enum { TA_ITER_DEFAULT, TA_ITER_KEYS, TA_ITER_VALUES, TA_ITER_ENTRIES, TA_ITER_OPTIONAL };
@@ -60,7 +62,7 @@ static inline bool ta_object_type(uint8_t kind)
 static inline uint8_t ta_wasm_type(uint8_t type)
 {
     if (type == TA_DYNAMIC) return TA_I64;
-    return type == TA_BIGINT || type == TA_NULL || type == TA_STRING || ta_object_type(type) ? TA_BOOLEAN : type;
+    return type == TA_SYMBOL || type == TA_BIGINT || type == TA_NULL || type == TA_STRING || ta_object_type(type) ? TA_BOOLEAN : type;
 }
 
 typedef struct {
