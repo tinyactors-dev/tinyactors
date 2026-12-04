@@ -33,7 +33,7 @@ let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tin
 let $plan := $root/plan
 let $packets := $plan//packet
 let $packet-ids := $packets/@id ! string(.)
-let $readme-rows := analyze-string(unparsed-text('README.md'), '\| (p[0-9]-[a-z0-9-]+) \| ([a-z]+)( \(([0-9a-f]+)\))? \|')/*:match ! string-join((*:group[@nr=1], *:group[@nr=2], string(*:group[@nr=4])), ' ')
+let $readme-rows := analyze-string(unparsed-text('README.md'), '\| (p[0-9]-[a-z0-9-]+) \| ([a-z]+)( \(([0-9a-f]+)\))? \|')/*:match ! string-join((*:group[@nr=1], *:group[@nr=2], string(.//*:group[@nr=4])), ' ')
 let $plan-rows := $packets ! string-join((@id, @status, string(@landed)), ' ')
 let $cases := $root/architecture-cases/case/@name ! string(.)
 return
