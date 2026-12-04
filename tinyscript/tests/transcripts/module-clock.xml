@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="module-clock">
+  <description>tests/module-clock.ts: the module reads the clock once, as it is evaluated.</description>
+  <program root=".." entry="module-clock.ts" export="read"/>
+  <clock start="100"/>
+  <result><number>107</number></result>
+</transcript>

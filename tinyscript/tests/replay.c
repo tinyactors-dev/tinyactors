@@ -1,12 +1,13 @@
 /* Replay a transcript on Tinyscript.
  *
- *   replay [--source NAME] DATA.cbor
+ *   replay [--source NAME | --javascript NAME] DATA.cbor
  *
  * DATA is a transcript compiled by tests/transcripts/compile.xq. The driver
  * compiles its sources with the public API, starts the program, answers each
  * tinyscript:host request from the transcript and checks the output, the
  * result and the exit. A request that differs from the expected one stops
- * the run with both shown. --source prints a source as the engine gets it.
+ * the run with both shown. --source prints a module as Tinyscript gets it,
+ * --javascript as QuickJS-ng gets it, its types erased.
  * Exit status: 0 when the run matches the transcript, 1 when it does not. */
 #define _POSIX_C_SOURCE 200809L
 #include "tinyscript.h"
@@ -262,19 +263,25 @@ int main(int count, char **arguments)
 {
     const char *show = NULL;
     const char *path = NULL;
+    bool javascript = false;
     for (int index = 1; index < count; ++index) {
-        if (strcmp(arguments[index], "--source") == 0 && index + 1 < count) show = arguments[++index];
-        else path = arguments[index];
+        if ((strcmp(arguments[index], "--source") == 0 || strcmp(arguments[index], "--javascript") == 0) &&
+            index + 1 < count) {
+            javascript = arguments[index][2] == 'j';
+            show = arguments[++index];
+        } else path = arguments[index];
     }
     replay data;
     if (path == NULL || !replay_load(path, &data)) {
-        fprintf(stderr, "usage: replay [--source NAME] DATA.cbor (a transcript compiled by compile.xq)\n");
+        fprintf(stderr, "usage: replay [--source NAME | --javascript NAME] DATA.cbor\n");
         return 2;
     }
     if (show != NULL) {
         for (size_t index = 0; index < data.source_count; ++index)
-            if (bytes_equal(data.sources[index].name, bytes_of(show)))
-                fwrite(data.sources[index].text.data, 1, data.sources[index].text.length, stdout);
+            if (bytes_equal(data.sources[index].name, bytes_of(show))) {
+                replay_bytes shown = javascript ? data.sources[index].javascript : data.sources[index].text;
+                fwrite(shown.data, 1, shown.length, stdout);
+            }
         return 0;
     }
     driver state = {.replay = &data};
