@@ -275,11 +275,26 @@ static bool ta_collection_types(ta_reader *reader, bool map)
 
 static uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset);
 
-static const ta_ts_declaration *ta_type_name_lookup(const ta_tokens *source, ta_bytes name)
+static const ta_ts_declaration *ta_type_name_lookup(const ta_tokens *source, const ta_token *type, bool *ambiguous)
 {
-    for (const ta_ts_declaration *decl = source->type_names; decl; decl = decl->next)
-        if (ta_equal(decl->name, name)) return decl;
-    return NULL;
+    const ta_ts_declaration *best = NULL;
+    bool duplicate = false;
+    for (const ta_ts_declaration *decl = source->type_names; decl; decl = decl->next) {
+        if (!ta_equal(decl->name, type->text) ||
+            (decl->scope_end && (type->offset < decl->scope_begin || type->offset >= decl->scope_end))) continue;
+        if (!best || (decl->scope_end && (!best->scope_end || decl->scope_begin > best->scope_begin))) {
+            best = decl;
+            duplicate = false;
+        } else if (decl->scope_end == best->scope_end && decl->scope_begin == best->scope_begin) duplicate = true;
+    }
+    if (ambiguous) *ambiguous = duplicate;
+    return best;
+}
+
+static void ta_skip_type_span(ta_reader *reader, unsigned kind)
+{
+    ta_token token = ta_peek(reader);
+    if (token.type_fact == kind) reader->position = ta_token_at_byte(reader, token.type_end);
 }
 
 /* Alias chains, including forward references, end at the same parsed object
@@ -289,11 +304,12 @@ static const ta_token *ta_annotation_shape(const ta_reader *reader, const ta_tok
 {
     const ta_ts_declaration *budget = reader->source->type_names;
     while (type && type->type_fact != TA_TS_OBJECT) {
-        if (!budget || !type->identifier) return NULL;
-        const ta_ts_declaration *decl = ta_type_name_lookup(reader->source, type->text);
-        if (!decl) return NULL;
-        for (const ta_ts_declaration *other = decl->next; other; other = other->next)
-            if (ta_equal(other->name, decl->name)) return NULL;
+        if (!type->identifier) return NULL;
+        bool ambiguous = false;
+        const ta_ts_declaration *decl = ta_type_name_lookup(reader->source, type, &ambiguous);
+        if (!decl && ta_is(*type, "Record") && type + 1 < reader->source->tokens + reader->source->count &&
+            type[1].type_fact == TA_TS_ARGUMENTS) return type + 1;
+        if (!budget || !decl || ambiguous) return NULL;
         type = decl->target;
         budget = budget->next;
     }
@@ -303,6 +319,18 @@ static const ta_token *ta_annotation_shape(const ta_reader *reader, const ta_tok
 static int32_t ta_shape_slot(const ta_token *shape, ta_token field)
 {
     int32_t slot = 0;
+    if (shape->type_fact == TA_TS_ARGUMENTS) {
+        /* Record<"a" | "b", V> can suggest both fields. An open index
+         * signature, including a union with string, suggests no ordinal. */
+        int32_t found = -1;
+        for (const ta_token *at = shape + 1; at->offset < shape->type_end; at += 2, ++slot) {
+            if (at->kind != TA_LITERAL_STRING || at->text.length < 2) return -1;
+            if (ta_equal((ta_bytes){at->text.data + 1, at->text.length - 2}, field.text)) found = slot;
+            if (ta_is(at[1], ",")) return found;
+            if (!ta_is(at[1], "|")) return -1;
+        }
+        return -1;
+    }
     for (const ta_token *at = shape + 1; at->offset < shape->type_end;) {
         if (at->type_fact != TA_TS_FIELD && at->type_fact != TA_TS_OTHER_MEMBER && at->type_fact != TA_LITERAL_MEMBER) {
             if (at->source_end == shape->type_end) break;
@@ -327,6 +355,12 @@ static int32_t ta_shape_slot(const ta_token *shape, ta_token field)
 
 static uint8_t ta_annotation_atom(ta_reader *reader)
 {
+    ta_token type = ta_peek(reader);
+    if (type.identifier && (ta_type_name_lookup(reader->source, &type, NULL) || ta_is(type, "Record"))) {
+        ++reader->position;
+        ta_skip_type_span(reader, TA_TS_ARGUMENTS);
+        return TA_DYNAMIC;
+    }
     if (ta_take(reader, "Function")) return TA_DYNAMIC;
     if (ta_take(reader, "unknown") || ta_take(reader, "any")) return TA_DYNAMIC;
     if (ta_take(reader, "undefined")) return TA_VOID;
@@ -344,13 +378,8 @@ static uint8_t ta_annotation_atom(ta_reader *reader)
     if (ta_take(reader, "object")) return TA_DYNAMIC;
     if (ta_take(reader, "symbol")) return TA_SYMBOL;
     if (ta_take(reader, "string")) return TA_STRING;
-    ta_token type = ta_peek(reader);
     if (type.type_fact == TA_TS_OBJECT) {
         reader->position = ta_token_at_byte(reader, type.type_end);
-        return TA_DYNAMIC;
-    }
-    if (type.identifier && ta_type_name_lookup(reader->source, type.text)) {
-        ++reader->position;
         return TA_DYNAMIC;
     }
     ta_error(reader, "unsupported type annotation");
@@ -392,7 +421,7 @@ static const ta_token *ta_declared_shape(const ta_reader *reader, uint32_t colon
 {
     if (type != TA_DYNAMIC || reader->position <= colon + 1) return NULL;
     const ta_token *token = &reader->source->tokens[colon + 1];
-    uint32_t end = token->type_fact == TA_TS_OBJECT ? token->type_end : token->source_end;
+    uint32_t end = ta_type_atom_end(reader->source, token);
     if (reader->source->tokens[reader->position - 1].source_end != end) return NULL;
     return ta_annotation_shape(reader, token);
 }
@@ -446,7 +475,9 @@ static bool ta_end_statement(ta_reader *reader)
 
 static bool ta_signature(ta_reader *reader, ta_function *function)
 {
-    if (!ta_identifier(reader, &function->name) || !ta_expect(reader, "(")) return false;
+    if (!ta_identifier(reader, &function->name)) return false;
+    ta_skip_type_span(reader, TA_TS_PARAMETERS);
+    if (!ta_expect(reader, "(")) return false;
     bool plain_arguments = false;
     while (!ta_take(reader, ")")) {
         uint32_t index = function->parameter_count;
@@ -841,7 +872,9 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
     if (ta_is(head, "async") && !ta_is(reader->source->tokens[reader->position + 1], "=>"))
         return ta_error(reader, "async callback requires asynchronous execution");
     if (!fn->arrow && head.form != TA_FORM_METHOD && !ta_expect(reader, "function")) return false;
-    if (!fn->arrow && !ta_is(ta_peek(reader), "(") && !ta_identifier(reader, &fn->source.name)) return false;
+    if (!fn->arrow && ta_peek(reader).type_fact != TA_TS_PARAMETERS &&
+        !ta_is(ta_peek(reader), "(") && !ta_identifier(reader, &fn->source.name)) return false;
+    ta_skip_type_span(reader, TA_TS_PARAMETERS);
     bool grouped = ta_take(reader, "(");
     while (!grouped || !ta_take(reader, ")")) {
         uint32_t i = fn->source.parameter_count;

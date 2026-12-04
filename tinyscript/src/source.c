@@ -202,24 +202,61 @@ static bool ta_parent_is(tinyparse_tree_cursor *cursor, const tinyparse_tree *tr
     return ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text(name));
 }
 
+/* Generic declarations are indexed by the lexical extent of the function
+ * or type that owns the parsed parameter list. A default is not a bound.
+ * Only a standalone named or inline record bound supplies a layout. */
+static bool ta_index_parameters(ta_compilation *compilation, ta_tokens *source, uint32_t begin)
+{
+    const ta_token *list = source->tokens + begin, *end = source->tokens + source->count;
+    for (const ta_token *parameter = list + 1; parameter < end && parameter->offset < list->type_end;) {
+        if (parameter->type_fact != TA_TS_PARAMETER) { ++parameter; continue; }
+        uint32_t after = parameter->type_end;
+        const ta_token *binding = parameter + ta_equal(parameter->text, ta_text("const"));
+        if (binding >= end || !binding->identifier) return false;
+        ta_ts_declaration *name = ta_allocate(&compilation->arena, sizeof *name, _Alignof(ta_ts_declaration));
+        if (!name) return false;
+        *name = (ta_ts_declaration){.next = source->type_names, .name = binding->text,
+            .scope_begin = list->offset, .scope_end = list->type_scope_end};
+        source->type_names = name;
+        if (end - binding >= 3 && ta_equal(binding[1].text, ta_text("extends"))) {
+            const ta_token *value = binding + 2;
+            if (value->type_fact == TA_TS_OBJECT || value->identifier) {
+                uint32_t bound_end = ta_type_atom_end(source, value);
+                const ta_token *tail = value;
+                while (tail->source_end < bound_end) ++tail;
+                if (bound_end == after || (tail + 1 < end && ta_equal(tail[1].text, ta_text("=")))) name->target = value;
+            }
+        }
+        do { ++parameter; } while (parameter < end && parameter->offset < after);
+    }
+    return true;
+}
+
 /* Build the source-local index after decoding names. The token array stays
  * contiguous and forward alias references cost nothing in generated code. */
 static bool ta_index_types(ta_compilation *compilation, ta_tokens *source)
 {
     for (uint32_t i = 0; i + 2 < source->count; ++i) {
         const ta_token *decl = &source->tokens[i];
+        if (decl->type_fact == TA_TS_PARAMETERS && !ta_index_parameters(compilation, source, i)) return false;
         if (decl->type_fact != TA_TS_DECLARATION) continue;
         ta_ts_declaration *name = ta_allocate(&compilation->arena, sizeof *name, _Alignof(ta_ts_declaration));
         if (!name) return false;
         *name = (ta_ts_declaration){.next = source->type_names, .name = decl[1].text};
         source->type_names = name;
         uint32_t target = i + 2;
-        if (ta_equal(decl->text, ta_text("type")) && ta_equal(source->tokens[target].text, ta_text("="))) ++target;
+        if (source->tokens[target].type_fact == TA_TS_PARAMETERS) {
+            uint32_t after = source->tokens[target].type_end;
+            do { ++target; } while (target < source->count && source->tokens[target].offset < after);
+        }
+        if (target < source->count && ta_equal(decl->text, ta_text("type")) &&
+            ta_equal(source->tokens[target].text, ta_text("="))) ++target;
         if (target >= source->count) continue;
         const ta_token *value = &source->tokens[target];
         if (value->type_fact != TA_TS_OBJECT && !value->identifier) continue;
         const ta_token *tail = value;
-        if (value->type_fact == TA_TS_OBJECT) while (tail->source_end < value->type_end) ++tail;
+        uint32_t bound_end = ta_type_atom_end(source, value);
+        while (tail->source_end < bound_end) ++tail;
         if (tail->source_end == decl->type_end ||
             (tail + 1 < source->tokens + source->count && ta_equal(tail[1].text, ta_text(";")) &&
              tail[1].source_end == decl->type_end)) name->target = value;
@@ -301,7 +338,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     uint8_t try_clauses = 0;
     uint32_t depth = 0, function_end = 0, inferred_name = 0;
     uint8_t form = TA_FORM_NONE, type_fact = TA_TS_NONE;
-    uint32_t type_start = 0, type_end = 0;
+    uint32_t type_start = 0, type_end = 0, scope_end = 0;
     bool has_types = false;
     for (;;) {
         tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
@@ -342,15 +379,24 @@ static bool ta_scan_one(ta_scan_operation operation)
             } while (tinyparse_tree_cursor_goto_next_sibling(child));
             if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
         }
-        if (ta_equal(name, ta_text("formal_parameters"))) {
+        bool type_parameters = typescript && ta_equal(name, ta_text("type_parameters"));
+        if (type_parameters || ta_equal(name, ta_text("formal_parameters"))) {
             tinyparse_tree_cursor_storage parent = storage;
             tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
             if (tinyparse_tree_cursor_goto_parent(owner)) {
                 tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
-                if (ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text("method_definition"))) {
+                uint32_t owner_end = tinyparse_tree_cursor_end_byte(owner);
+                if (type_parameters) {
+                    type_start = tinyparse_tree_cursor_start_byte(cursor);
+                    type_end = tinyparse_tree_cursor_end_byte(cursor);
+                    type_fact = TA_TS_PARAMETERS;
+                    scope_end = owner_end;
+                }
+                if (ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text("method_definition")) &&
+                    (type_parameters || !tinyparse_tree_cursor_goto_first_child_by_field(owner, (tinyparse_string){(const uint8_t *)"type_parameters", 15}))) {
                     inferred_name = ta_inferred_name(storage, tree, output, true);
                     form = TA_FORM_METHOD;
-                    function_end = tinyparse_tree_cursor_end_byte(owner);
+                    function_end = owner_end;
                 }
             }
         }
@@ -378,6 +424,11 @@ static bool ta_scan_one(ta_scan_operation operation)
                 uint32_t begin = tinyparse_tree_cursor_start_byte(child), end = tinyparse_tree_cursor_end_byte(child);
                 if (end == begin + 1 && text.data[begin] == ':') { case_colon = begin; break; }
             } while (tinyparse_tree_cursor_goto_next_sibling(child));
+        }
+        if (typescript && (ta_equal(name, ta_text("type_parameter")) || (!trivia && ta_equal(name, ta_text("type_arguments"))))) {
+            type_start = tinyparse_tree_cursor_start_byte(cursor);
+            type_end = tinyparse_tree_cursor_end_byte(cursor);
+            type_fact = ta_equal(name, ta_text("type_parameter")) ? TA_TS_PARAMETER : TA_TS_ARGUMENTS;
         }
         if (typescript && (ta_equal(name, ta_text("type_alias_declaration")) || ta_equal(name, ta_text("interface_declaration")) ||
             ta_equal(name, ta_text("object_type")) || ta_equal(name, ta_text("object_type_member")))) {
@@ -453,7 +504,8 @@ static bool ta_scan_one(ta_scan_operation operation)
                 .identifier = ta_equal(name, ta_text("identifier")),
                 .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
             if (type_fact && start == type_start) {
-                has_types = has_types || type_fact == TA_TS_DECLARATION;
+                has_types = has_types || type_fact == TA_TS_DECLARATION || type_fact == TA_TS_PARAMETERS;
+                if (type_fact == TA_TS_PARAMETERS) token->type_scope_end = scope_end;
                 token->type_fact = type_fact;
                 token->type_end = type_end;
                 type_fact = TA_TS_NONE;

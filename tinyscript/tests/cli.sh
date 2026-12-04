@@ -281,6 +281,17 @@ test "$("$binary" run "$scratch/build/shape-literal.wasm")" = 7
 grep -Eq '^func [0-9]+ shape_write$' "$scratch/shape-literal-assembly"
 grep -Eq '^func [0-9]+ shape_read$' "$scratch/shape-literal-assembly"
 test "$("$binary" run tests/shape-writes.ts)" = 0
+test "$("$binary" run tests/generic-shapes.ts)" = 0
+for constraint in 'Record<"id" | "age", number>' 'Record<string, number>'; do
+    echo "function age<T extends $constraint>(p: T) { return p.age; } export function main() { return age({age: 7}); }" > "$scratch/constraint.ts"
+    "$binary" compile --out "$scratch/build/" "$scratch/constraint.ts"
+    test "$("$binary" run "$scratch/build/constraint.wasm")" = 7
+    "$binary" disassemble "$scratch/build/constraint.wasm" > "$scratch/constraint-assembly"
+    case "$constraint" in
+        *'"id"'*) grep -Eq '^func [0-9]+ shape_read$' "$scratch/constraint-assembly" ;;
+        *) if grep -Eq '^func [0-9]+ shape_read$' "$scratch/constraint-assembly"; then exit 1; fi ;;
+    esac
+done
 test "$("$binary" run tests/numeric-coercions.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
