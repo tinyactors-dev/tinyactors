@@ -29,6 +29,8 @@ let $native-names := (
   $root/native-methods/iterator/@source ! (upper-case(.) || '_ITERATOR_NEXT'))
 let $api := $root/api/function/@name ! string(.)
 let $header := unparsed-text('include/tinyscript.h')
+let $prototypes := analyze-string($header, 'ta_tinyscript_[a-z_]+\s+\**(ta_tinyscript_[a-z0-9_]+)\s*\(([^()]*)\)\s*;')/*:match
+let $wide-functions := $prototypes[count(tokenize(string(*:group[@nr=2]), ',')) gt 3] ! string(*:group[@nr=1])
 let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tinyscript_[a-z0-9_]+)\s*\(')/*:match/*:group ! string(.)
 let $plan := $root/plan
 let $packets := $plan//packet
@@ -169,4 +171,6 @@ return
     then error((), 'A corpus project is listed twice, or the census query is missing')
   else if (not(deep-equal($readme-rows, $plan-rows)))
     then error((), 'The progress table in README.md differs from the plan')
+  else if (exists($wide-functions))
+    then error((), 'A public function takes more than three parameters: ' || string-join($wide-functions, ', '))
   else 'Tinyscript specification valid'
