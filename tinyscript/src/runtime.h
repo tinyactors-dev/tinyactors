@@ -269,9 +269,6 @@ bool ta_iterator_pair(ta_tinyscript_invocation *state, uint64_t key, uint64_t va
 unsigned ta_iterator_next_id(const ta_iterator *it);
 bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it);
 bool ta_iter_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, ta_binary64 element);
-bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kind, double scalar);
 bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 uint32_t ta_regex_word(const uint8_t *p);
 bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument);
@@ -308,12 +305,6 @@ bool ta_parse_json(ta_tinyscript_invocation *state);
 bool ta_stringify_json(ta_tinyscript_invocation *state);
 bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_value_predicate(ta_tinyscript_invocation *state);
-bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_invoke_collection_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
-                                        ta_binary64 first, ta_binary64 second);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function);
@@ -517,6 +508,17 @@ bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t intrin
 bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_bigint_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg);
 bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result);
+
+/* builtin-collection.c */
+bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, ta_binary64 element);
+bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kind, double scalar);
+bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_invoke_collection_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
+                                        ta_binary64 first, ta_binary64 second);
 
 /* Small helpers the run loop and the built-ins inline. */
 
