@@ -37,5 +37,14 @@ export function main() {
     Object.setPrototypeOf(Array.prototype,base);
     const fresh = [];
     if (fresh.kind !== "root" || Object.getPrototypeOf(fresh) !== Array.prototype || "hasOwnProperty" in fresh) return 10;
+    const parentArray = [];
+    const child = Object.create(parentArray);
+    if (child.policy !== undefined) return 41;
+    parentArray.policy = 17;
+    if (child.policy !== 17) return 42;
+    parentArray.policy = 23;
+    if (child.policy !== 23 || child.length !== 0) return 43;
+    parentArray.push('updated');
+    if (child.length !== 1 || child[0] !== 'updated') return 44;
     return 0;
 }
