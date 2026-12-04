@@ -160,6 +160,9 @@ test "$("$binary" run tests/logical-assignment.js)" = 0
 test "$("$binary" run tests/destructuring-declarations.js)" = 0
 test "$("$binary" run tests/destructuring-heads.js)" = 0
 test "$("$binary" run tests/destructuring-parameters.js)" = 0
+test "$("$binary" run tests/block-shadowing.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/block-shadowing.ts
+if "$binary" disassemble "$scratch/build/block-shadowing.wasm" | grep -q cell_new; then exit 1; fi
 # Compiled before native IDs were pinned. Deliberately retain this exact image.
 test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0

@@ -118,6 +118,8 @@ static bool ta_log_emission(ta_program *program, ta_emission_undo entry)
 
 bool ta_address_definition(ta_program *program, uint32_t definition)
 {
+    /* Functions the compiler links after the source's (library bodies) have no address. */
+    if (definition > program->definitions + program->closure_count) return false;
     if (program->addressed[definition]) return true;
     program->addressed[definition] = true;
     return ta_log_emission(program, (ta_emission_undo){definition, false});

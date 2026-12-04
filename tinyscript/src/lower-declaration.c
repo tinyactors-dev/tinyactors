@@ -250,6 +250,23 @@ bool ta_var_statement(ta_reader *reader, ta_body *body)
     return ta_end_statement(reader);
 }
 
+/* Whether the block opening at open declares name with let, const or class at its own
+ * level: a use of name inside it is that binding's, not an early use of an outer one. */
+typedef struct { uint32_t open; ta_bytes name; } ta_block_name;
+
+static bool ta_block_declares(const ta_body *body, const ta_tokens *source, ta_block_name block)
+{
+    uint32_t depth = 0;
+    for (uint32_t i = block.open; i < source->count; ++i) {
+        ta_token token = source->tokens[i];
+        if (token.closure) { i = body->program->closures[token.closure - 1]->after - 1; continue; }
+        if (depth == 1 && token.lexical && ta_equal(token.text, block.name)) return true;
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if ((ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) && --depth == 0) return false;
+    }
+    return false;
+}
+
 /* Instantiate the enclosing block before running its statements. Functions
  * can capture an uninitialized binding. Reading or writing it throws
  * ReferenceError until its declaration executes. Block entry runs anew on each iteration. */
@@ -286,6 +303,8 @@ bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scope)
             for (uint32_t j = reader->position; j < i && !early_use; ++j) {
                 ta_token earlier = reader->source->tokens[j];
                 if (earlier.closure) j = body->program->closures[earlier.closure - 1]->after - 1;
+                else if (ta_is(earlier, "{") && ta_block_declares(body, reader->source, (ta_block_name){j, name}))
+                    j = ta_pattern_close(reader->source, j);
                 else early_use = earlier.identifier && ta_equal(earlier.text, name);
             }
             if ((i && reader->source->tokens[i - 1].class_declaration) || switch_scope || declaration || early_use || ta_captured(body, name) || ta_local(body, name)) {
