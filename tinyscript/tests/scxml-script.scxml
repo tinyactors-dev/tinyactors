@@ -2,8 +2,8 @@
        initial="connected" name="reconnect">
   <datamodel><data id="attempt" expr="0"/></datamodel>
   <script>
-    var events = []; var count = 0;
-    function record(label) { events[count++] = label; }
+    var events = [];
+    function record(label) { events.push(label); }
   </script>
   <state id="connected">
     <onentry>
