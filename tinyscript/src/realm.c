@@ -1034,10 +1034,11 @@ static bool ta_collect_in_place(ta_arena_spill *spill, ta_heap_trace *trace)
 }
 
 /* Where a collection puts the live payloads. A caller's workspace: down in place. A heap from the
- * allocator (d-heap-sizing): the main block stays while it is the only block and its gap lies
- * between max(live / 4, 1 KiB) and the live bytes; otherwise the live payloads move into one new
- * block of live + max(live / 2, 1 KiB), rounded up to 1 KiB, within the ceiling, and the old blocks
- * go back. */
+ * allocator (d-heap-sizing): the main block stays while it is the only block and its gap is at least
+ * max(live / 4, 512) and at most max(live / 2, 512) plus one rounding step, or larger only since
+ * this collection (so a session alternating between two sizes keeps the larger block); otherwise the
+ * live payloads move into one new block of live + max(live / 2, 512), rounded up to 256, within the
+ * ceiling, and the old blocks go back. */
 static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace)
 {
     ta_arena_spill *spill = state->hot.managed.spill;
@@ -1050,8 +1051,11 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t room = spill->ceiling - (spill->total - spill->main_bytes);
     for (ta_overflow *block = spill->blocks; block; block = block->next) room += block->bytes;
     size_t total = spill->main_bytes;
-    if (spill->blocks || total < live + least || total - live > (live > least ? live : least)) {
-        size_t spare = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
+    size_t spare = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
+    bool oversized = !spill->blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
+    bool resize = spill->blocks || total < live + least || (oversized && spill->oversized);
+    spill->oversized = oversized && !resize;
+    if (resize) {
         total = live > SIZE_MAX / 2 ? SIZE_MAX : live + spare;
         if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
     }

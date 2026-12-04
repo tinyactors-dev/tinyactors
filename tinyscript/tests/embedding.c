@@ -690,7 +690,7 @@ static int retained_session_records(regions memory, const char *build, const cha
 
 
 /* A host allocator over malloc that counts its blocks and bytes, as tinyactors-core's would. */
-typedef struct { size_t blocks, bytes, most; } heap_count;
+typedef struct { size_t blocks, bytes, most, allocations; } heap_count;
 
 static void *counted_allocate(void *context, size_t size, size_t align)
 {
@@ -698,6 +698,7 @@ static void *counted_allocate(void *context, size_t size, size_t align)
     (void)align;
     void *block = malloc(size);
     if (block) {
+        ++count->allocations;
         ++count->blocks;
         count->bytes += size;
         if (count->bytes > count->most) count->most = count->bytes;
@@ -724,10 +725,10 @@ static ta_tinyscript_status run_to_end(ta_tinyscript_invocation *realm, const ch
     return status;
 }
 
-/* A realm opened without a workspace takes its heap from the executor's allocator: it opens at 16
+/* A realm opened without a workspace takes its heap from the executor's allocator: it opens at 1
  * KiB, a built-in that needs far more than its gap still succeeds (overflow blocks, compacted into
  * one main block at the next safe point), it stops at its ceiling with LIMIT, and closing it gives
- * every block back. */
+ * every block back. A heap that went idle shrinks at its second collection (d-heap-sizing). */
 static int growing_heap(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
@@ -781,7 +782,8 @@ static int growing_heap(regions memory)
     ta_tinyscript_collection gc;
     parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_collect(realm, (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
-        count.bytes < count.most / 4, "a collection of a heap that went idle shrinks it");
+        ta_tinyscript_collect(realm, (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+        count.bytes < count.most / 4, "two collections of a heap that went idle shrink it");
     if (realm) ta_tinyscript_close_realm(realm);
     parsed = parsed && check(count.blocks == 0 && count.bytes == 0, "closing a realm gives back every block");
     ta_tinyscript_invocation *bounded = NULL;
@@ -796,6 +798,44 @@ static int growing_heap(regions memory)
     free(text);
     free(units);
     return parsed && limited;
+}
+
+/* A session whose live size alternates between two sizes, collected after each change, settles on
+ * one main block: the keep rule of d-heap-sizing does not move it at every collection. The host
+ * writes a string of one size or the other into a slot, so nothing runs and no garbage spills: each
+ * block a collection takes (its scratch is the caller's) is a move of the main block. The larger
+ * string is written while the smaller is still live, so the pairs are ones whose larger block holds
+ * both. */
+static int alternating_heap(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
+        {&count, counted_allocate, counted_release}}, &executor) == TA_TINYSCRIPT_OK, "an executor with an allocator"))
+        return 0;
+    static const size_t pairs[][2] = {{100, 300}, {400, 900}, {1000, 2000}};
+    static uint8_t units[2 * 2000];
+    for (size_t i = 0; i < sizeof units; i += 2) { units[i] = 'x'; units[i + 1] = 0; }
+    int settled = 1;
+    for (size_t p = 0; p < sizeof pairs / sizeof pairs[0]; ++p) {
+        ta_tinyscript_invocation *realm = NULL;
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+                .workspace = {NULL, 16u << 20, 0}, .slot_count = 1}, &realm) != TA_TINYSCRIPT_OK) return 0;
+        size_t moves = 0;
+        for (int cycle = 0; cycle < 24; ++cycle) {
+            const ta_tinyscript_value text = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, 2 * pairs[p][cycle & 1]}};
+            ta_tinyscript_collection gc;
+            if (ta_tinyscript_write_slot(realm, 0, &text) != TA_TINYSCRIPT_OK) return 0;
+            size_t before = count.allocations;
+            if (ta_tinyscript_collect(realm, (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) != TA_TINYSCRIPT_OK) return 0;
+            if (cycle >= 4) moves += count.allocations - before;
+        }
+        ta_tinyscript_close_realm(realm);
+        settled = settled && moves == 0;
+    }
+    return check(settled, "a session alternating between two sizes keeps its main block");
 }
 
 static int function_property_roots(regions memory)
@@ -1851,7 +1891,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

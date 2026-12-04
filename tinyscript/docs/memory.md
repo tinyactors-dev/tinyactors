@@ -494,6 +494,64 @@ while it is idle, and what they need now fits well inside it. The job
 chart's heap no longer outgrows that block. The engine is unchanged, so
 Callgrind's workloads are too.
 
+## 2026-12-04: a session's heap opens at 1 KiB
+
+The first heap block of p1-sessions (an amendment to d-heap-sizing). A
+session's heap opens as one block of 1 KiB, not 4 KiB. A collection sizes
+the main block to live + max(live / 2, 512), not 1 KiB, rounded up to
+256 bytes, not 1 KiB. The main block stays while its gap is at least
+max(live / 4, 512) and at most max(live / 2, 512) plus 256. A larger gap
+shrinks it only at the second collection in a row that finds it
+oversized. Before, the main block stayed until its gap exceeded the live
+bytes.
+
+Without that wait, a session whose live size alternates between two sizes
+moved its main block at every collection. A test in `tests/embedding.c`
+(`alternating_heap`) checks this with strings of 100 and 300, 400 and 900,
+and 1,000 and 2,000 units. It counts block moves over 20 collections:
+
+| Rule | 100/300 | 400/900 | 1,000/2,000 |
+|---|---|---|---|
+| before (4 KiB, gap up to live) | 0 | 20 | 20 |
+| 1 KiB, shrink above max(live/2, 512) + 256 | 20 | 20 | 20 |
+| the same, after two oversized collections | 0 | 0 | 0 |
+
+A heap that went idle from a large size now shrinks at its second
+collection, not its first. The prepared module cannot size the first
+block: a fresh session holds almost nothing live when it opens. Its 450 to
+2,200 bytes come from the adapter's create calls.
+
+Same machine and method; 10,000 sessions; bytes per session.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | After one event | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|---|
+| counter | 2,641 (5,714) | 2,641 (5,714) | 2,640 | 2,640 | 1,662 | 1,992 | 648 | 1,015 |
+| policy | 2,657 (5,730) | 4,229 (5,778) | 2,656 | 3,216 | 1,952 | 2,464 | 1,048 | 1,590 |
+| user | 2,638 (5,711) | 3,934 (5,711) | 2,640 | 2,896 | 1,908 | 2,300 | 835 | 1,202 |
+| job | 4,788 (5,906) | 4,788 (5,906) | 4,368 | 4,368 | 3,607 | 3,935 | 2,468 | 2,468 |
+
+The previous section's figures are in parentheses. After one event,
+policy's and user's resident size is about 1 KB above their malloc'd
+bytes. During the event the 1 KiB block doubles to 2 KiB, and the
+collection at its end moves the live bytes into a 1.25 to 1.5 KiB block.
+The two blocks freed per session leave holes in the C library's heap
+that the next sessions' blocks do not fill.
+
+Callgrind counts instructions over the whole memory bench: 1,000
+sessions, each attached, created and sent one event.
+
+| Chart | Before | After | Change |
+|---|---|---|---|
+| counter | 200,874,492 | 199,517,448 | −0.7 % |
+| policy | 229,833,748 | 243,940,525 | +6.1 % |
+| user | 252,966,479 | 266,214,151 | +5.2 % |
+| job | 725,820,883 | 785,596,882 | +8.2 % |
+
+A chart whose create or event needs more than the smaller gap pays for
+more collections and block moves. The 18 workloads of `mise run
+callgrind` run in fixed workspaces and are unchanged (requests +44
+instructions, +0.0001 %).
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
