@@ -80,10 +80,15 @@ open in the editor and shows, for a news note:
 
 - the post's slug, its state as the server reports it (draft, publishing,
   published, failed, unpublishing), and what the publication on its way
-  from this device is doing (preparing the note, uploading an image, saving
-  the draft, asking to publish, trying again after a failure, watching the
-  build). While the server builds, the panel reads the post's state every
-  8 seconds until it settles;
+  from this device is doing, step by step as it happens: checking the
+  sign-in, reading the note, starting the publisher (slow the first time
+  on a phone: it loads the WebAssembly module and compiles the chart),
+  writing the publication down, uploading each image ("uploading
+  1000041456.jpg (1/2, 3.4 MB)"), saving the draft, asking to publish,
+  trying again after a failure, watching the build. An image's label
+  changes when it starts, not as its bytes go: Obsidian's HTTP request
+  reports no bytes sent. While the server builds, the panel reads the
+  post's state every 8 seconds until it settles;
 - the last problems, each a row: tapping "line N: …" opens the note with
   the cursor on that line. The server counts lines in the Markdown it was
   sent; the panel turns them into the note's lines;
@@ -91,9 +96,16 @@ open in the editor and shows, for a news note:
 - the share preview: the card a chat or a social site draws for the
   post's link, and what to fix. While the panel shows the note, the draft
   is saved to the server as you type (saved, never published) 1.5 s after
-  the last change, and the answer's problems and preview are shown; not
-  while the note is being published or the server builds it. The Refresh
-  button asks the server for the preview again;
+  the last change: first the images the server does not hold with that
+  name and size (its body's, the share image and the mood image), one at
+  a time, each shown as it goes, then the Markdown; the answer's problems
+  and preview are shown. One save runs at a time, and a change during it
+  saves once more after it; none while the note is being published or the
+  server builds it. While a publication of the note is on its way, the
+  server's "… is not uploaded" problems are not shown: the publication
+  uploads those images; they come back if the post, read again after it,
+  still says so. The Refresh button asks the server for the preview
+  again;
 - Publish, Stop, Unpublish and Reload, or Sign in when signed out.
 
 Notices only point at it ("Publishing… see the news panel", "2 problems,

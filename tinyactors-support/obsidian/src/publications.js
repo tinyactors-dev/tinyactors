@@ -46,10 +46,17 @@ async function startPublications({ wasm, chart, api, outbox, onProgress = () => 
         const response = await perform(job, event, data || {});
         return ["response", { status: response.status, body: response.body }];
       }),
+      // Never answered, and never failed: a progress send the handler
+      // threw on would come back to the actor as error.communication.
       progress: {
         receive(send) {
           const job = jobs.get(String(send.session));
-          if (job) onProgress(job.key, send.event, { ...send.data });
+          if (!job) return;
+          try {
+            onProgress(job.key, send.event, progressData(job, send.data));
+          } catch (error) {
+            console.error("tinyactors-news: progress", error);
+          }
         }
       }
     }
@@ -73,6 +80,15 @@ async function startPublications({ wasm, chart, api, outbox, onProgress = () => 
       return client.send("POST", `${path}/publish`, { body: JSON.stringify({ revision }), contentType: "application/json" });
     if (event === "get.state") return client.send("GET", path);
     throw new Error(`http: no ${event}`);
+  }
+
+  // The chart names the image by its index; the plugin knows its name and
+  // size (prepare()'s, the file's size in the vault), for the user.
+  function progressData(job, data) {
+    const out = { ...(data || {}) };
+    const image = out.step === "images" && Number.isInteger(out.index) ? job.prepared.images[out.index] : null;
+    if (image) Object.assign(out, { name: image.name, count: job.prepared.images.length, bytes: image.size ?? null });
+    return out;
   }
 
   const running = new Map(); // name -> Promise of the outcome

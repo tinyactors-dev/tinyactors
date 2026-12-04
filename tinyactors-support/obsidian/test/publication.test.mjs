@@ -60,27 +60,31 @@ function standIn({ script = [], builds = 2, buildFails = false } = {}) {
       if (fate === "fail") throw new Error("ECONNRESET");
       if (typeof fate === "number") return { status: fate, body: { message: `HTTP ${fate} from a proxy` } };
       if (fate === "late") return new Promise((resolve) => pending.push(() => resolve(answer(method, path, options))));
+      if (fate === "late-502") return new Promise((resolve) => pending.push(() => resolve({ status: 502, body: { message: "HTTP 502 from a proxy" } })));
       return answer(method, path, options);
     }
   });
   return { server, api, releaseLate: () => pending.splice(0).forEach((f) => f()) };
 }
 
-async function start(network, timeouts = {}) {
+async function start(network, timeouts = {}, { onProgress } = {}) {
   const clock = new tinyactors.SimulatedClock();
   const outbox = new Map();
   const progress = [];
   const publications = await startPublications({
     wasm, chart, clock, api: network.api, timeouts,
     outbox: { remember: async (e) => outbox.set(e.key, e), forget: async (k) => outbox.delete(k) },
-    onProgress: (key, event, data) => progress.push([event, data])
+    onProgress: (key, event, data) => {
+      progress.push([event, data]);
+      if (onProgress) onProgress(key, event, data);
+    }
   });
   return { clock, outbox, progress, publications };
 }
 
 const prepared = (markdown = "---\ntitle: x\n---\n\nHello\n") => ({
   markdown,
-  images: [{ name: "a.png", contentType: "image/png" }, { name: "b.webp", contentType: "image/webp" }]
+  images: [{ name: "a.png", contentType: "image/png", size: 3565158 }, { name: "b.webp", contentType: "image/webp", size: 2048 }]
 });
 const readBinary = async (image) => new TextEncoder().encode(`bytes of ${image.name}`);
 
@@ -201,4 +205,46 @@ test("a server that never answers: given up after a day; online cuts a wait shor
   assert.equal((await run(second.clock, second.publications.host, outcome)).outcome, "cancelled");
   publications.close();
   second.publications.close();
+});
+
+test("each image's progress names it, its place and its size, for the panel's label", async () => {
+  const { localLabel } = require("../src/panel.js");
+  const net = standIn();
+  const { clock, progress, publications } = await start(net);
+  await run(clock, publications.host, publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(), readBinary }));
+  const labels = progress.filter(([event, data]) => event === "sending" && data.step === "images").map(([event, data]) => localLabel({ event, data }));
+  assert.deepEqual(labels, ["uploading a.png (1/2, 3.4 MB)", "uploading b.webp (2/2, 2 KB)"]);
+  publications.close();
+});
+
+test("a progress handler that throws does not disturb the publication", async () => {
+  const net = standIn();
+  const { clock, progress, publications } = await start(net, {}, { onProgress: () => { throw new Error("the panel is gone"); } });
+  const error = console.error;
+  console.error = () => {};
+  try {
+    const done = await run(clock, publications.host, publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(), readBinary }), { limit: 600 });
+    assert.equal(done.outcome, "published");
+  } finally {
+    console.error = error;
+  }
+  assert.ok(!progress.some(([event]) => event === "waiting"), "no attempt was taken for failed");
+  publications.close();
+});
+
+test("a late failure for an earlier attempt is dropped: only the request in flight can fail", async () => {
+  // The first PUT times out; its 502 arrives while the second is in flight.
+  const net = standIn({ script: ["late-502", "drop"] });
+  const { clock, progress, publications } = await start(net, { request: 5000 });
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(), readBinary });
+  for (let i = 0; i < 9; i++) { await publications.host.idle(); clock.increment(1000); }
+  const waiting = () => progress.filter(([event]) => event === "waiting").length;
+  assert.equal(waiting(), 1, "the first attempt timed out");
+  assert.equal(progress.filter(([event]) => event === "sending").length, 2, "the second is in flight");
+  net.releaseLate();
+  for (let i = 0; i < 3; i++) { await publications.host.idle(); await new Promise((r) => setImmediate(r)); }
+  assert.equal(waiting(), 1, "the earlier attempt's 502 changed nothing");
+  publications.cancel("x");
+  assert.equal((await run(clock, publications.host, outcome)).outcome, "cancelled");
+  publications.close();
 });

@@ -62,6 +62,7 @@ test("the same image twice is sent once; the share image is one of the images", 
 test("the mood image is sent with the images though the post does not show it, by the name the site keeps", () => {
   const out = run("News/x.md", front({ ...base, mood_image: '"[[art/Forest Floor.JPG]]"' }) + "\nText.\n", ["art/Forest Floor.JPG"]);
   assert.deepEqual(out.images.map((image) => image.name), ["forest-floor.jpg"]);
+  assert.equal(out.images[0].size, 1000, "with its size in the vault, for the panel and for what the server holds");
   assert.match(out.markdown, /^mood_image: "?forest-floor\.jpg"?$/m);
   assert.throws(() => run("News/x.md", front({ ...base, mood_image: '"[[nowhere.jpg]]"' }) + "\nText.\n", []), /^Error: mood_image: cannot find "nowhere\.jpg" in the vault$/);
 });

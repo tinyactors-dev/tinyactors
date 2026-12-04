@@ -132,6 +132,14 @@ class NewsPlugin extends obsidian.Plugin {
     if (file && leaf.view instanceof NewsPanelView && (!leaf.view.file || leaf.view.file.path !== file.path)) leaf.view.follow(file);
   }
 
+  // Something about a note changed (null: about every note): each open
+  // panel showing it draws again, asking the server and for the preview
+  // when `what` says so.
+  panelsChanged(path, what = {}) {
+    for (const leaf of this.app.workspace.getLeavesOfType(NEWS_PANEL))
+      if (leaf.view instanceof NewsPanelView) leaf.view.changed(path, what);
+  }
+
   // A workspace saved with a view this plugin no longer has (the share
   // preview pane, now the news panel's) restores it as a leaf nobody
   // draws: closed here.
@@ -265,6 +273,7 @@ class NewsPlugin extends obsidian.Plugin {
           api: () => this.currentAPI,
           outbox: {
             remember: async (entry) => {
+              this.stage(entry.key, "remembering");
               this.settings.outbox[entry.key] = { path: entry.path, slug: entry.slug, since: entry.since };
               await this.saveData(this.settings);
             },
@@ -291,6 +300,19 @@ class NewsPlugin extends obsidian.Plugin {
     this.inFlight.set(key, { event, data });
     const asked = event === "building" || (event === "sending" && (data.step === "publish" || data.step === "watching"));
     this.panelsChanged(key, { server: asked, preview: event === "sending" && data.step === "publish" && data.attempt === 1 });
+  }
+
+  // What publishNote is doing before the actor runs, for the news panel
+  // (panel.js's PHASES); the actor's own progress replaces it.
+  stage(path, phase) {
+    if (!this.inFlight.has(path) || !this.inFlight.get(path).phase) return;
+    this.inFlight.set(path, { phase });
+    this.panelsChanged(path);
+  }
+
+  // An image of prepare()'s, as bytes.
+  readImage(image) {
+    return this.app.vault.readBinary(image.file);
   }
 
   async prepareFresh(file) {
@@ -350,16 +372,20 @@ class NewsPlugin extends obsidian.Plugin {
     this.panelsChanged(file.path);
     let lines = null;
     try {
+      this.stage(file.path, "signing");
       this.currentAPI = await this.api();
       if (!this.currentAPI.base || !(await this.logins()).token()) throw new NewsError("not signed in: run \"Sign in\" first");
+      this.stage(file.path, "reading");
       const prepared = await this.prepareFresh(file);
       lines = prepared.lines;
-      const outcome = await (await this.publications()).publish({
+      this.stage(file.path, "starting");
+      const publications = await this.publications();
+      const outcome = await publications.publish({
         key: file.path,
         path: file.path,
         slug: prepared.slug,
         prepared,
-        readBinary: (image) => this.app.vault.readBinary(image.file)
+        readBinary: (image) => this.readImage(image)
       });
       this.last.set(file.path, { outcome: outcome.outcome, message: outcome.message || null, problems: outcome.problems || [], lines, at: Date.now() });
       if (outcome.outcome === "cancelled") return new obsidian.Notice("Publishing stopped. The post on the site is as it was.");
@@ -740,6 +766,15 @@ function drawCard(parent, preview) {
   words.createDiv({ cls: "tinyactors-news-share__description", text: preview.description || "(no description)" });
 }
 
+// The images of prepare()'s a save as you type sends first: those the
+// server's post does not hold by that name and size. With no post read,
+// every one (the server keeps an image by its hash: sending it again
+// changes nothing).
+function imagesToSend(images, post) {
+  const held = new Map(((post && post.images) || []).map((image) => [image.name, image.size]));
+  return (images || []).filter((image) => !(held.has(image.name) && image.size !== null && image.size !== undefined && held.get(image.name) === image.size));
+}
+
 const NEWS_PANEL = "tinyactors-news-panel";
 // How often the panel reads a post's state while the server builds it.
 const POLL_MS = 8000;
@@ -760,6 +795,10 @@ class NewsPanelView extends obsidian.ItemView {
     this.lines = null;
     this.poll = null;
     this.draft = null; // the last save as you type that did not go through
+    this.saving = null; // the save as you type running now: a Promise
+    this.saveAgain = false; // the note changed while it ran: save once more
+    this.uploading = null; // the image that save is sending: {name, index, count, bytes}
+    this.settling = false; // a publication ran and the post was not read again since
     this.noteChanged = obsidian.debounce(() => this.load(), 1000, true);
     // As you type, the draft is saved to the server (saved, never
     // published) a moment after the last change, and its answer shown.
@@ -822,6 +861,7 @@ class NewsPanelView extends obsidian.ItemView {
   follow(file) {
     this.file = file;
     this.draft = null;
+    this.settling = false;
     this.server = null;
     this.preview = null;
     this.previewError = null;
@@ -850,9 +890,11 @@ class NewsPanelView extends obsidian.ItemView {
     }
     if (this.file !== file) return;
     if ((server || !this.server) && plugin.signedIn()) {
+      const flying = plugin.inFlight.has(file.path);
       const answer = await this.ask(file);
       if (this.file !== file) return;
       this.server = answer;
+      if (!flying && !plugin.inFlight.has(file.path)) this.settling = false;
     }
     if (preview && this.server && this.server.post) await this.refreshPreview(false);
     if (this.file !== file) return;
@@ -868,15 +910,46 @@ class NewsPanelView extends obsidian.ItemView {
     }
   }
 
-  // The note as it is now, saved as the server's draft: its revision, its
-  // problems and its share preview come back. Not while a publication of
-  // it is on its way or the server builds it: that draft is the one sent.
-  async saveDraft() {
-    const file = this.file;
+  // The note as it is now, saved as the server's draft: its images first,
+  // those the server does not hold (one at a time, each shown as it goes),
+  // then the Markdown; its revision, its problems and its share preview
+  // come back. Not while a publication of it is on its way or the server
+  // builds it: that draft is the one sent. One save at a time: a change
+  // while one runs saves once more after it.
+  saveDraft() {
+    if (this.saving) {
+      this.saveAgain = true;
+      return this.saving;
+    }
+    this.saving = (async () => {
+      try {
+        do {
+          this.saveAgain = false;
+          await this.saveOnce();
+        } while (this.saveAgain);
+      } finally {
+        this.saving = null;
+        if (this.uploading) {
+          this.uploading = null;
+          this.draw();
+        }
+      }
+    })();
+    return this.saving;
+  }
+
+  // Whether a save as you type must stay out of the way now.
+  saveBlocked(file) {
     const plugin = this.plugin;
     const state = this.server && this.server.post && this.server.post.state;
-    if (!file || !plugin.isNews(file) || !plugin.signedIn() || plugin.inFlight.has(file.path)) return;
-    if (state === "publishing" || state === "unpublishing") return;
+    return this.file !== file || !plugin.isNews(file) || !plugin.signedIn() || plugin.inFlight.has(file.path) ||
+      state === "publishing" || state === "unpublishing";
+  }
+
+  async saveOnce() {
+    const file = this.file;
+    const plugin = this.plugin;
+    if (!file || this.saveBlocked(file)) return;
     let prepared;
     try {
       prepared = await plugin.prepareFresh(file);
@@ -886,14 +959,30 @@ class NewsPanelView extends obsidian.ItemView {
       return this.draw();
     }
     try {
-      const answer = await (await plugin.api()).save(prepared.slug, prepared.markdown);
+      const api = await plugin.api();
+      const missing = imagesToSend(prepared.images, this.server && this.server.post);
+      for (const [i, image] of missing.entries()) {
+        if (this.saveBlocked(file)) return;
+        this.uploading = { name: image.name, index: i + 1, count: missing.length, bytes: image.size };
+        this.draw();
+        try {
+          await api.image(prepared.slug, image, await plugin.readImage(image));
+        } catch (error) {
+          throw new NewsError(`could not upload ${image.name}: ${error.message}`);
+        }
+      }
+      this.uploading = null;
+      if (this.saveBlocked(file)) return this.draw();
+      const answer = await api.save(prepared.slug, prepared.markdown);
       if (this.file !== file) return;
       this.server = { post: answer };
       this.preview = (answer && answer.preview) || null;
       this.previewError = null;
       this.lines = prepared.lines;
       this.draft = null;
+      if (!plugin.inFlight.has(file.path)) this.settling = false;
     } catch (error) {
+      this.uploading = null;
       if (this.file !== file) return;
       this.draft = { error: error.message };
     }
@@ -930,7 +1019,9 @@ class NewsPanelView extends obsidian.ItemView {
       last: (path && plugin.last.get(path)) || null,
       lines: this.lines,
       preview: this.preview,
-      draft: this.draft
+      draft: this.draft,
+      uploading: this.uploading,
+      settling: this.settling
     });
   }
 
@@ -966,6 +1057,9 @@ class NewsPanelView extends obsidian.ItemView {
   }
 
   draw() {
+    // A publication of this note hides the server's "not uploaded" until
+    // the post is read again after it.
+    if (this.file && this.plugin.inFlight.has(this.file.path)) this.settling = true;
     const model = this.model();
     const root = this.contentEl;
     root.empty();
@@ -991,7 +1085,8 @@ class NewsPanelView extends obsidian.ItemView {
     if (model.local) row("Here:", model.local.label, model.local.retrying ? "tinyactors-news-panel__retrying" : "");
     else if (model.outcome && model.outcome.outcome === "cancelled") row("Here:", "stopped; the post on the site is as it was", "");
 
-    if (model.saveError) row("Draft:", `not saved: ${model.saveError}`, "tinyactors-news-panel__server is-error");
+    if (model.saving) row("Draft:", model.saving, "");
+    else if (model.saveError) row("Draft:", `not saved: ${model.saveError}`, "tinyactors-news-panel__server is-error");
 
     if (model.link) {
       const link = states.createDiv({ cls: "tinyactors-news-panel__state" });
@@ -1258,3 +1353,4 @@ module.exports.default = NewsPlugin;
 module.exports.core = core;
 module.exports.SLUG = SLUG;
 module.exports.NewsPanelView = NewsPanelView;
+module.exports.imagesToSend = imagesToSend;

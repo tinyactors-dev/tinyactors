@@ -116,7 +116,7 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
   if (front.draft !== undefined && front.draft !== null && typeof front.draft !== "boolean") problems.push("draft is true or false");
 
   // -- images, by the name the site stores them under
-  const images = new Map(); // name -> { name, file, contentType }
+  const images = new Map(); // name -> { name, file, contentType, size }
   const attach = (target, what, line) => {
     const ext = String(target.extension).toLowerCase();
     if (!IMAGE_TYPES[ext]) {
@@ -133,7 +133,7 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
       problems.push(`line ${line}: "${existing.file.path}" and "${target.path}" are both stored as ${name}; rename one`);
       return null;
     }
-    images.set(name, { name, file: target, contentType: IMAGE_TYPES[ext] });
+    images.set(name, { name, file: target, contentType: IMAGE_TYPES[ext], size: target.stat && Number.isFinite(target.stat.size) ? target.stat.size : null });
     return name;
   };
 
@@ -397,6 +397,9 @@ function client({ server, request, token, refresh = async () => false }) {
     get: (slug) => call("GET", news(slug)),
     preview: (slug) => call("GET", `${news(slug)}/preview`),
     save: (slug, markdown) => call("PUT", news(slug), { body: markdown, contentType: "text/markdown; charset=utf-8" }),
+    // One image of prepare()'s ({name, contentType}) and its bytes; the
+    // server keeps it by its hash, so sending it again changes nothing.
+    image: (slug, image, bytes) => call("PUT", `${news(slug)}/images/${encodeURIComponent(image.name)}`, { body: bytes, contentType: image.contentType }),
     unpublish: (slug) => call("DELETE", news(slug))
   };
 }

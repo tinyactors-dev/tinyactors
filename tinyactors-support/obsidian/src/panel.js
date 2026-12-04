@@ -73,17 +73,44 @@ function unique(rows) {
   });
 }
 
+// An image's size as a person reads it: "3.4 MB", "512 KB".
+function sizeText(bytes) {
+  if (bytes === null || bytes === undefined) return null;
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return null;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+/** "uploading 1000041456.jpg (1/2, 3.4 MB)": an image on its way, by name, place and size. */
+function uploadLabel({ name, index, count, bytes }) {
+  const size = sizeText(bytes);
+  return `uploading ${name} (${index}/${count}${size ? `, ${size}` : ""})`;
+}
+
+// What the plugin does before the actor runs (publishNote's phases), in
+// the order it does them.
+const PHASES = {
+  preparing: "preparing the note",
+  signing: "checking the sign-in",
+  reading: "reading the note",
+  starting: "starting the publisher (the first time on this device takes a moment)",
+  remembering: "writing down the publication, so it survives a restart"
+};
+
 /**
  * The actor's last progress notification (charts/publication.scxml's
- * `progress` sends), in words; `phase` is the plugin's own, before the
- * actor runs.
+ * `progress` sends, with the image's name and size src/publications.js
+ * adds), in words; `phase` is the plugin's own, before the actor runs.
  */
 function localLabel(local) {
   if (!local) return null;
-  if (local.phase === "preparing") return "preparing the note";
+  if (local.phase) return PHASES[local.phase] || PHASES.preparing;
   const data = local.data || {};
   const attempt = data.attempt > 1 ? ` (attempt ${data.attempt})` : "";
   if (local.event === "sending") {
+    if (data.step === "images" && data.name && Number.isInteger(data.index) && data.count)
+      return `${uploadLabel({ name: data.name, index: data.index + 1, count: data.count, bytes: data.bytes })}${attempt}`;
     if (data.step === "images") return `uploading ${data.what}${attempt}`;
     if (data.step === "draft") return `saving the draft${attempt}`;
     if (data.step === "publish") return `asking the server to publish${attempt}`;
@@ -95,6 +122,11 @@ function localLabel(local) {
   if (local.event === "building") return `watching the website build${data.watches > 1 ? ` (check ${data.watches})` : ""}`;
   return "publishing";
 }
+
+// A problem of the server's draft that a publication on its way settles:
+// it uploads every image before it saves the draft.
+const UNUPLOADED = /\bis not uploaded$/;
+const settledByPublish = (row) => UNUPLOADED.test(row.message);
 
 /**
  * The panel's model.
@@ -116,8 +148,13 @@ function localLabel(local) {
  *   draft     the last save as you type that did not go through: { problems }
  *             (the note's own, prepare()'s, naming the note's lines) or
  *             { error }; null when it went through or none was made
+ *   uploading the image a save as you type is sending: { name, index (from
+ *             1), count, bytes }, or null
+ *   settling  whether images are on their way (a publication, a save as you
+ *             type) or the post was not read again since: the server's
+ *             "… is not uploaded" problems are then left out
  */
-function panelModel({ file, isNews, folder, signedIn, slug, site, server, local, last, lines, preview, draft }) {
+function panelModel({ file, isNews, folder, signedIn, slug, site, server, local, last, lines, preview, draft, uploading, settling }) {
   if (!file) return { kind: "empty", message: "Open a news note to see its post here." };
   if (!isNews) return { kind: "empty", message: `${file.name} is not a news note: news notes live in ${folder}/.` };
 
@@ -152,11 +189,13 @@ function panelModel({ file, isNews, folder, signedIn, slug, site, server, local,
   }
   if (post) {
     const toNote = (line) => noteLine(lines, line);
-    rows.push(...problemRows(post.problems, toNote));
+    const drafted = problemRows(post.problems, toNote);
+    rows.push(...(settling || local || uploading ? drafted.filter((row) => !settledByPublish(row)) : drafted));
     if (state === "failed" && post.failure) rows.push(...problemRows(post.failure.problems, toNote));
   }
   model.problems = unique(rows);
   model.saveError = (draft && draft.error) || null;
+  model.saving = uploading ? uploadLabel(uploading) : null;
   model.outcome = last ? { outcome: last.outcome, message: last.message || null, at: last.at || null } : null;
 
   const onSite = !!post && (post.publishedRevision !== null && post.publishedRevision !== undefined);
@@ -181,4 +220,4 @@ function failureNotice(count, message) {
   return `Not published: ${count} problem${count === 1 ? "" : "s"}, see the news panel.`;
 }
 
-module.exports = { panelModel, problemRows, noteLine, localLabel, failureNotice, SERVER };
+module.exports = { panelModel, problemRows, noteLine, localLabel, uploadLabel, sizeText, failureNotice, SERVER, PHASES };

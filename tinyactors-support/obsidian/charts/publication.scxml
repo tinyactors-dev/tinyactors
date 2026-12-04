@@ -150,6 +150,7 @@
         <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
         <send type="progress" event="sending">
           <param name="step" expr="step"/>
+          <param name="index" expr="index"/>
           <param name="what" expr="describe(step)"/>
           <param name="attempt" expr="attempts + 1"/>
         </send>
@@ -201,13 +202,13 @@
       </transition>
 
       <!-- The server said no, and would say it again. -->
-      <transition event="response" cond="!retryable(_event.data.status)" target="failed">
+      <transition event="response" cond="_event.sendid === request &amp;&amp; !retryable(_event.data.status)" target="failed">
         <assign location="problem" expr="({ status: _event.data.status, message: reason(_event.data), problems: problemsOf(_event.data.body) })"/>
       </transition>
-      <transition event="response" target="waiting">
+      <transition event="response" cond="_event.sendid === request" target="waiting">
         <assign location="problem" expr="({ status: _event.data.status, message: reason(_event.data), problems: [] })"/>
       </transition>
-      <transition event="error.communication" target="waiting">
+      <transition event="error.communication" cond="_event.sendid === request" target="waiting">
         <assign location="problem" expr="({ status: 0, message: 'no answer from the server', problems: [] })"/>
       </transition>
       <transition event="request.timeout" target="waiting">
