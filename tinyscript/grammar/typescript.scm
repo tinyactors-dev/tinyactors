@@ -11,6 +11,25 @@
   (token non_null_bang
     (not "!=" "!"))
 
+  ; A standalone instantiation must end before a new value on the
+  ; same line. Without this guard, the call tail takes the first two
+  ; operands of a relational expression such as x < y > z.
+  (token instantiation_end
+    (not (seq ">"
+              (repeat (choice (regex "[ \\x09\\x0B\\x0C\\x83]")
+                              (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]")) any)) "*/")))
+              (choice
+                (not (choice
+                       (not (seq "in" (regex "[A-Za-z0-9_$\\x80-\\x81]")) "in")
+                       (not (seq "instanceof" (regex "[A-Za-z0-9_$\\x80-\\x81]")) "instanceof")
+                       (not (seq "as" (regex "[A-Za-z0-9_$\\x80-\\x81]")) "as")
+                       (not (seq "satisfies" (regex "[A-Za-z0-9_$\\x80-\\x81]")) "satisfies"))
+                     (choice (regex "[A-Za-z0-9_$\\x80\\x81]") "\\u"))
+                "'" "\"" "{" "[" "~" "+" "-" "<" ">" (not "!=" "!") (regex "[.][0-9]")))
+         ">"))
+  (override (rule type_arguments_instantiation
+    (seq "<" type (repeat (seq "," type)) (optional ",") instantiation_end)))
+
   (override (rule call_tail
     (choice
       (seq "?." (field property: member_property))

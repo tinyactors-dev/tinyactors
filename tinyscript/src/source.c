@@ -262,6 +262,19 @@ static bool ta_scan_one(ta_scan_operation operation)
         tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
         ta_bytes name = {symbol.pointer, symbol.length};
         bool trivia = ta_trivia(name);
+        /* Erase only expression position type arguments. Declaration type
+         * arguments still feed annotation analysis, and relational < / >
+         * remain executable wherever the grammar parsed a comparison. */
+        if (typescript && ta_equal(name, ta_text("type_arguments_instantiation"))) trivia = true;
+        if (typescript && ta_equal(name, ta_text("type_arguments"))) {
+            tinyparse_tree_cursor_storage direct = storage;
+            tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&direct;
+            if (tinyparse_tree_cursor_goto_parent(owner)) {
+                tinyparse_string parent = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
+                ta_bytes kind = {parent.pointer, parent.length};
+                trivia = ta_equal(kind, ta_text("call_tail")) || ta_equal(kind, ta_text("new_expression"));
+            }
+        }
         uint8_t node = TA_FORM_NONE;
         if (ta_equal(name, ta_text("arrow_function"))) node = TA_FORM_ARROW;
         else if (ta_equal(name, ta_text("function_expression"))) node = TA_FORM_FUNCTION;
