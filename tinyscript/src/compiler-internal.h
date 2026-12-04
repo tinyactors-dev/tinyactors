@@ -252,9 +252,6 @@ typedef enum {
 extern const uint8_t ta_host_source[];
 
 
-/* compiler.c */
-bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id);
-
 /* reader.c */
 ta_token ta_peek(const ta_reader *reader);
 bool ta_is(ta_token token, const char *spelling);
@@ -432,5 +429,13 @@ bool ta_condition(ta_reader *reader, ta_body *body);
 
 /* lower-control.c */
 bool ta_compile_body(ta_reader *reader, ta_body *body);
+
+/* lower-function.c */
+bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id);
+void ta_prepare_worker(ta_compilation *compilation, ta_program *p, uint32_t factory);
+void ta_version_intrinsic_kernel(ta_reader *reader, ta_body *generic, size_t start);
+ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);
+bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *source, ta_function *entry);
+uint32_t ta_frame_local(ta_function *fn, uint8_t type);
 
 #endif
