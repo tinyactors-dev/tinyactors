@@ -71,6 +71,12 @@ for js in 'let a=1,a=2;' 'let a=1; var a;' 'let a=1,b=2; var b;' 'const a=1,b;' 
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-list.js" > "$scratch/error" 2>&1; then exit 1; fi
 done
 test "$("$binary" run tests/control.js)" = 0
+test "$("$binary" run tests/debugger.js)" = 0
+# U+2028 and U+2029 separate a keyword from the next statement.
+printf 'export function main(){ debugger\342\200\250debugger\342\200\251return 5; }\n' > "$scratch/asi-debugger.js"
+test "$("$binary" run "$scratch/asi-debugger.js")" = 5
+printf '%s\n' 'export function main(){ debugger return 1; }' > "$scratch/invalid-debugger.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/invalid-debugger.js" > "$scratch/error" 2>&1; then exit 1; fi
 test "$("$binary" run tests/heap.ts)" = 45
 test "$("$binary" run tests/sets.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/maps.ts

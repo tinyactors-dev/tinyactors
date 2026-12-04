@@ -230,7 +230,7 @@
     <feature name="class" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="const" area="statements" status="partial">Identifier declaration lists initialize left to right. A closure may capture a subsequent declarator and reading it prematurely raises ReferenceError. Destructuring and script lexical bindings remain open. See tests/declaration-lists.js.</feature>
     <feature name="continue" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="debugger" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="debugger" area="statements" evidence="tests/debugger.js" status="implemented">Without an attached debugger the statement completes normally. The compiler emits no instruction or host effect.</feature>
     <feature name="do...while" area="statements" catalog="statements/do_while" evidence="tests/control.js" status="partial">Post-tested loops execute their body once before checking the condition. Break and continue target the enclosing loop.</feature>
     <feature name="export" area="statements" status="partial">Named function exports are callable by the embedder. Named variable exports are live bindings for linked source modules. Namespace objects and re-exports remain in scope.</feature>
     <feature name="for" area="statements" evidence="tests/declaration-lists.js" status="partial">Classic loops accept let, const and var declaration lists and comma-separated updates. Captured let bindings have distinct cells in the initializer and each iteration. See tests/declaration-lists.js.</feature>

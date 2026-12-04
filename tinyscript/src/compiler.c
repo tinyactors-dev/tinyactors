@@ -321,8 +321,12 @@ static bool ta_line_break(const ta_reader *reader)
     size_t start = previous.offset + previous.text.length;
     size_t end = ta_peek(reader).offset;
     ta_bytes bytes = reader->compilation->sources[reader->source_index].text;
-    for (size_t index = start; index < end; ++index)
-        if (bytes.data[index] == '\n' || bytes.data[index] == '\r') return true;
+    for (size_t index = start; index < end; ++index) {
+        uint8_t byte = bytes.data[index];
+        if (byte == '\n' || byte == '\r') return true;
+        if (byte == 0xe2 && end - index >= 3 && bytes.data[index + 1] == 0x80 &&
+            (bytes.data[index + 2] == 0xa8 || bytes.data[index + 2] == 0xa9)) return true;
+    }
     return false;
 }
 
@@ -640,6 +644,10 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
         ta_reader reader = {compilation, &program->sources[index], index, 0};
         while (reader.position < reader.source->count) {
             if (ta_take(&reader, ";")) continue;
+            if (ta_take(&reader, "debugger")) {
+                if (!ta_end_statement(&reader)) return false;
+                continue;
+            }
             if (ta_take(&reader, "import")) {
                 if (!ta_imports(&reader, program)) return false;
                 continue;
@@ -4387,6 +4395,7 @@ static bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type)
 static bool ta_simple_statement(ta_reader *reader, ta_body *body)
 {
     if (ta_take(reader, ";")) return true;
+    if (ta_take(reader, "debugger")) return ta_end_statement(reader);
     ta_token head = ta_peek(reader);
     if (head.form == TA_FORM_DECLARATION && head.closure) {
         reader->position = body->program->closures[head.closure - 1]->after;

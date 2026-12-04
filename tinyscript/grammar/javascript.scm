@@ -257,7 +257,13 @@
   (token kw_class (not (seq "class" (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]") "\\u")) "class"))
   (token kw_const (not (seq "const" (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]") "\\u")) "const"))
   (token kw_continue (not (seq "continue" (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]") "\\u")) "continue"))
-  (token kw_debugger (not (seq "debugger" (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]") "\\u")) "debugger"))
+  ; Two Unicode line terminators begin with a non-ASCII byte. They can end
+  ; the debugger statement through ASI even without intervening ASCII space.
+  (token kw_debugger
+    (not (seq "debugger"
+              (not (regex "\\xE2\\x80[\\xA8\\xA9]")
+                   (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]") "\\u")))
+         "debugger"))
   (token kw_declare (not (seq "declare" (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]") "\\u")) "declare"))
   (token kw_default (not (seq "default" (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]") "\\u")) "default"))
   (token kw_delete (not (seq "delete" (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]") "\\u")) "delete"))
