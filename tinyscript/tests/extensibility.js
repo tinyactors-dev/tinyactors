@@ -10,6 +10,7 @@ export function main() {
     session.generation = 2;
     if (session.generation !== 2 || !rejected(() => change(session, 'timeout')) || session.timeout !== 30) return 2;
     if (Object.setPrototypeOf(session, defaults) !== session || !rejected(() => Object.setPrototypeOf(session, null))) return 3;
+    if (!Reflect.setPrototypeOf(session, defaults) || Reflect.setPrototypeOf(session, null)) return 13;
     defaults.timeout = 9;
     if (session.timeout !== 9 || !rejected(() => { session.__proto__ = null; })) return 4;
     const queue = [1,,3];
