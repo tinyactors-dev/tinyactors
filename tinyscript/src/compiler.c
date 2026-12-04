@@ -70,7 +70,7 @@ typedef struct {
     ta_cleanup *cleanup;
     ta_loop *loop;
     uint32_t labels;
-    uint32_t logical_slots[3]; /* One-based slots for Number, BigInt and string. */
+    uint32_t temporary_slots[3]; /* One-based scratch slots for Number and managed references. */
     ta_binding bindings[TA_MAX_LOCALS];
     uint32_t binding_count;
     bool saw_return;
@@ -78,7 +78,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_STRING_CALL, TA_SET_CONSTRUCTOR, TA_SET_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_STRING_CALL, TA_SET_CONSTRUCTOR, TA_SET_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -89,7 +89,7 @@ typedef struct {
     ta_call_site *calls;
     uint32_t intrinsic_count;
     uint32_t local_count;
-    uint32_t logical_slots[3];
+    uint32_t temporary_slots[3];
     bool input_memory;
     bool export_memory;
 } ta_emission_mark;
@@ -611,19 +611,25 @@ static void ta_logical_left(ta_body *body, const ta_operator *operator)
     } else ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, operator->saved_slot);
 }
 
+static bool ta_scratch_slot(ta_reader *reader, ta_body *body, uint8_t type, uint32_t *slot)
+{
+    uint32_t *saved = &body->temporary_slots[type == TA_STRING ? 2 : type == TA_NUMBER ? 0 : 1];
+    if (*saved == 0) {
+        ta_function *function = body->function;
+        uint32_t next = function->parameter_count + function->local_count;
+        if (next >= TA_MAX_LOCALS) return ta_error(reader, "expression exceeds local limit");
+        function->local_types[function->local_count++] = type;
+        *saved = next + 1;
+    }
+    *slot = *saved - 1;
+    return true;
+}
+
 static bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *operator)
 {
     uint8_t type = operator->value_type;
     if (type == TA_BIGINT || type == TA_NUMBER || type == TA_STRING || type == TA_SET) {
-        uint32_t *saved = &body->logical_slots[type == TA_STRING ? 2 : type == TA_NUMBER ? 0 : 1];
-        if (*saved == 0) {
-            ta_function *function = body->function;
-            uint32_t slot = function->parameter_count + function->local_count;
-            if (slot >= TA_MAX_LOCALS) return ta_error(reader, "logical expression exceeds local limit");
-            function->local_types[function->local_count++] = type;
-            *saved = slot + 1;
-        }
-        operator->saved_slot = *saved - 1;
+        if (!ta_scratch_slot(reader, body, type, &operator->saved_slot)) return false;
         ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, operator->saved_slot);
     }
     if (!ta_truth(reader, body, type)) return false;
@@ -652,7 +658,7 @@ static bool ta_start_nullish(ta_reader *reader, ta_body *body, ta_operator *oper
         .arena_used = used, .code_length = program->code.length, .data_length = program->data.length,
         .calls = program->calls, .intrinsic_count = program->intrinsic_count,
         .local_count = body->function->local_count,
-        .logical_slots = {body->logical_slots[0], body->logical_slots[1], body->logical_slots[2]},
+        .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2]},
         .input_memory = program->input_memory, .export_memory = program->export_memory,
     };
     operator->fallback = mark;
@@ -672,7 +678,7 @@ static void ta_discard_fallback(ta_body *body, const ta_emission_mark *mark)
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
     body->function->local_count = mark->local_count;
-    ta_copy(body->logical_slots, mark->logical_slots, sizeof body->logical_slots);
+    ta_copy(body->temporary_slots, mark->temporary_slots, sizeof body->temporary_slots);
     program->scratch->used = mark->arena_used;
 }
 
@@ -817,8 +823,31 @@ static void ta_number_constant(ta_writer *writer, double value)
     ta_write_double(writer, value);
 }
 
+static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    if (!ta_expect(reader, ".")) return false;
+    ta_token name = ta_peek(reader);
+    ++reader->position;
+    for (uint32_t i = 0; i < sizeof ta_number_predicates / sizeof ta_number_predicates[0]; ++i) {
+        if (!ta_is(name, ta_number_predicates[i])) continue;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){
+            .kind = TA_NUMBER_CALL, .base = expression->depth, .function = i};
+        return true;
+    }
+    for (uint32_t i = 0; i < sizeof ta_number_constants / sizeof ta_number_constants[0]; ++i) {
+        if (!ta_is(name, ta_number_constants[i].name)) continue;
+        ta_number_constant(&body->writer, (ta_binary64){.bits = ta_number_constants[i].bits}.number);
+        expression->types[expression->depth++] = TA_NUMBER;
+        expression->wants_operand = false;
+        return true;
+    }
+    return ta_error(reader, "unsupported Number member");
+}
+
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
+    if (ta_take(reader, "Number")) return ta_number_member(reader, body, expression);
     bool clock = ta_take(reader, "Date");
     if ((!clock && !ta_expect(reader, "Math")) || !ta_expect(reader, ".")) return false;
     if (clock) {
@@ -1045,7 +1074,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         };
     } else if (token.kind == TA_LITERAL_REGEX) {
         return ta_match_argument(reader, body, expression);
-    } else if ((ta_is(token, "Date") || ta_is(token, "Math")) &&
+    } else if ((ta_is(token, "Date") || ta_is(token, "Math") || ta_is(token, "Number")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
@@ -1294,6 +1323,46 @@ static bool ta_set_argument(ta_reader *reader, ta_writer *writer, ta_expression 
     return true;
 }
 
+/* These predicates never call ToNumber. The input type can decide the
+ * result even when evaluating the input expression has side effects. */
+static bool ta_number_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    const ta_operator *call = &expression->operators[expression->count - 1];
+    if (expression->depth != call->base + 1) return ta_error(reader, "expected Number predicate argument");
+    uint8_t type = expression->types[--expression->depth];
+    ta_writer *writer = &body->writer;
+    if (call->commas != 0 || type != TA_NUMBER) {
+        if (type != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
+        if (call->commas == 0) ta_integer(writer, 0);
+        return true;
+    }
+    if (call->function == TA_NUMBER_ISFINITE || call->function == TA_NUMBER_ISNAN) {
+        ta_write_byte(writer, TA_OP_F64_ABS);
+        bool nan = call->function == TA_NUMBER_ISNAN;
+        ta_number_constant(writer, nan ? ta_binary64_infinity() : 0x1.fffffffffffffp+1023);
+        ta_write_byte(writer, TA_OP_F64_LE);
+        if (nan) ta_write_byte(writer, TA_OP_I32_EQZ);
+    } else {
+        uint32_t slot;
+        if (!ta_scratch_slot(reader, body, TA_NUMBER, &slot)) return false;
+        ta_index_instruction(writer, TA_OP_LOCAL_TEE, slot);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, slot);
+        ta_write_byte(writer, TA_OP_F64_TRUNC);
+        /* x - trunc(x) is zero for integers, and NaN for either infinity. */
+        ta_write_byte(writer, TA_OP_F64_SUB);
+        ta_number_constant(writer, 0);
+        ta_write_byte(writer, TA_OP_F64_EQ);
+        if (call->function == TA_NUMBER_ISSAFEINTEGER) {
+            ta_index_instruction(writer, TA_OP_LOCAL_GET, slot);
+            ta_write_byte(writer, TA_OP_F64_ABS);
+            ta_number_constant(writer, 0x1.fffffffffffffp+52);
+            ta_write_byte(writer, TA_OP_F64_LE);
+            ta_write_byte(writer, TA_OP_I32_AND);
+        }
+    }
+    return true;
+}
+
 static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
@@ -1302,6 +1371,8 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
     if (marker.kind == TA_MATH_CALL && !expression->wants_operand &&
         !ta_math_argument(reader, &body->writer, expression)) return false;
+    if (marker.kind == TA_NUMBER_CALL && !expression->wants_operand &&
+        !ta_number_argument(reader, body, expression)) return false;
     if (marker.kind == TA_STRING_CALL && !expression->wants_operand &&
         !ta_string_argument(reader, &body->writer, expression)) return false;
     if ((marker.kind == TA_SET_CALL || marker.kind == TA_SET_CONSTRUCTOR) && !expression->wants_operand) {
@@ -1326,6 +1397,9 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (expression->wants_operand && marker.commas == 0) ta_number_constant(&body->writer, 0);
         ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[marker.base - 1] = marker.value_type;
+    } else if (marker.kind == TA_NUMBER_CALL) {
+        if (expression->wants_operand && marker.commas == 0) ta_integer(&body->writer, 0);
+        expression->types[expression->depth++] = TA_BOOLEAN;
     } else if (marker.kind == TA_MATH_CALL) {
         if (ta_math_methods[marker.function].kind == TA_MATH_HOST)
             ta_call_intrinsic(body, TA_INTRINSIC_RANDOM_NEXT);
@@ -1444,6 +1518,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (!ta_set_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_STRING_CALL) {
                 if (!ta_string_argument(reader, &body->writer, &expression)) return 0;
+            } else if (marker->kind == TA_NUMBER_CALL) {
+                if (!ta_number_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_MATH_CALL) {
                 if (!ta_math_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind != TA_FUNCTION_CALL || expression.depth != marker->base + marker->commas + 1) {

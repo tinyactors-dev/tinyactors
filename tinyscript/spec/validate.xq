@@ -19,6 +19,9 @@ return
   else if (count($instructions) != count(distinct-values($instructions/@code ! xs:integer(.)))) then error((), 'Duplicate opcode')
   else if (count($instructions) != count(distinct-values($instructions/@name))) then error((), 'Duplicate opcode name')
   else if (exists($instructions[not(matches(@name, '^[a-z][a-z0-9._]*$'))])) then error((), 'Invalid opcode spelling')
+  else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
+           exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))
+    then error((), 'Invalid Number member')
   else if (count($root/math-members/*) != count(distinct-values($root/math-members/*/@name)) or
            exists($root/math-members/method[@implementation = ('fold','unary')][not(@opcode = $instructions/@name)]) or
            exists($root/math-members/constant[not(matches(@value, '^0x1[.][0-9a-f]+p[+-][0-9]+$'))]))
