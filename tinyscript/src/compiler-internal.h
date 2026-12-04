@@ -354,7 +354,10 @@ extern const uint8_t ta_host_source[];
 ta_token ta_peek(const ta_reader *reader);
 bool ta_is(ta_token token, const char *spelling);
 bool ta_take(ta_reader *reader, const char *spelling);
+/* A construct outside the supported profile, or a limit: TA_TINYSCRIPT_UNSUPPORTED. */
 bool ta_error(ta_reader *reader, const char *message);
+/* An early error ECMA-262 defines (a SyntaxError before evaluation): TA_TINYSCRIPT_INVALID. */
+bool ta_early_error(ta_reader *reader, const char *message);
 bool ta_expect(ta_reader *reader, const char *spelling);
 bool ta_identifier(ta_reader *reader, ta_bytes *name);
 bool ta_collection_types(ta_reader *reader, bool map);

@@ -305,7 +305,7 @@ static bool ta_collect_pattern(ta_reader *reader, ta_body *body, ta_token litera
         if (!bytes || !ta_string_utf8(units, &raw)) return false;
         request.pattern = (ta_bytes){raw.data, raw.length};
     } else {
-        if (!ta_regex_literal(literal.text, &request)) return ta_error(reader, "invalid regular expression flags");
+        if (!ta_regex_literal(literal.text, &request)) return ta_early_error(reader, "invalid regular expression flags");
         if (!ta_intern_string(reader, body, (ta_token){.kind = TA_LITERAL_REGEX, .text = request.pattern}, &spelling, &units)) return false;
     }
     ta_compiled_pattern *known = ta_pattern_at(body->program, request);
@@ -316,7 +316,8 @@ static bool ta_collect_pattern(ta_reader *reader, ta_body *body, ta_token litera
         /* An ordinary object can accept arbitrary text in its own search() method. Defer a string
          * pattern the engine refuses to the built-in call. */
         if (text) return true;
-        return ta_error(reader, status == TA_REGEXP_SYNTAX ? build.error : status == TA_REGEXP_UNSUPPORTED ?
+        if (status == TA_REGEXP_SYNTAX) return ta_early_error(reader, build.error);
+        return ta_error(reader, status == TA_REGEXP_UNSUPPORTED ?
             "unsupported regular expression (Unicode properties of strings)" : "regular expression exceeds the compiler workspace");
     }
     /* The DFA serves test and search when the flags are i at most; others run the engine. */
@@ -529,7 +530,7 @@ bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
         ta_operator *deletion = ta_delete_subject(reader, expr, expr->count - 1, reader->position + 1);
         uint32_t delayed = ta_delayed_call(reader, expr, expr->count - 1, reader->position + 1);
         if (assignment && expr->count > 1 && expr->operators[expr->count - 2].kind == TA_OPTIONAL_CHAIN)
-            return ta_error(reader, "optional chain is not an assignment target");
+            return ta_early_error(reader, "optional chain is not an assignment target");
         bool indexed = !deletion && !delayed && !call && !opcode && marker.value_type == TA_ARRAY && key == TA_NUMBER;
         if (!indexed) {
             size_t previous = body->writer.output->length;
@@ -629,8 +630,8 @@ bool ta_check_accessor(ta_reader *r, const ta_body *body, uint8_t accessor)
     ta_token fn = ta_peek(r);
     if (fn.form != TA_FORM_METHOD || !fn.closure) return ta_error(r, "expected accessor declaration");
     uint32_t parameters = body->program->closures[fn.closure - 1]->source.parameter_count;
-    if (accessor == TA_METHOD_GET && parameters != 0) return ta_error(r, "getter must have no parameters");
-    if (accessor == TA_METHOD_SET && parameters != 1) return ta_error(r, "setter must have one parameter");
+    if (accessor == TA_METHOD_GET && parameters != 0) return ta_early_error(r, "getter must have no parameters");
+    if (accessor == TA_METHOD_SET && parameters != 1) return ta_early_error(r, "setter must have one parameter");
     return true;
 }
 
@@ -709,7 +710,7 @@ bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *expr)
     bool generator = ta_is(ta_peek(reader), "*");
     marker->accessor = ta_accessor_prefix(reader);
     ta_token name = ta_peek(reader);
-    if (generator && name.text.length && name.text.data[0] == '#') return ta_error(reader, "private name outside a class");
+    if (generator && name.text.length && name.text.data[0] == '#') return ta_early_error(reader, "private name outside a class");
     if (marker->function) {
         ++reader->position;
         if (!ta_take(reader, ":")) --reader->position; /* Shorthand binding. */
@@ -753,7 +754,7 @@ bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *expr)
         --reader->position; /* Evaluate the shorthand binding as the member value. */
         proto = false;
     }
-    if (proto && marker->saved_slot) return ta_error(reader, "duplicate object literal prototype");
+    if (proto && marker->saved_slot) return ta_early_error(reader, "duplicate object literal prototype");
     if (proto) marker->saved_slot = 1;
     marker->opcode = proto ? TA_LITERAL_PROTO : ta_needs_key_name(reader, body) ? TA_LITERAL_NAMED_VALUE : TA_LITERAL_VALUE;
     return true;

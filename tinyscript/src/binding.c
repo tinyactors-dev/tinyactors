@@ -32,7 +32,7 @@ static bool ta_default_export(ta_reader *reader, ta_program *program, uint32_t s
     if (!b) return ta_error(reader, "module bindings exceed workspace");
     *b = (ta_module_binding){.name = ta_text("default"), .exported = true, .source = reader->source_index,
         .index = program->binding_count, .type = TA_DYNAMIC, .begin = reader->position, .end = end};
-    if (ta_own_binding(program, b->source, b->name)) return ta_error(reader, "duplicate export default");
+    if (ta_own_binding(program, b->source, b->name)) return ta_early_error(reader, "duplicate export default");
     if (program->last_binding) program->last_binding->next = b;
     else program->bindings = b;
     program->last_binding = b;
@@ -93,7 +93,7 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
                 .index = program->binding_count++, .type = TA_DYNAMIC, .begin = begin};
             if (!ta_identifier(&reader, &binding->name)) return false;
             if (ta_own_binding(program, index, binding->name) || ta_find_function(program, index, binding->name) != UINT32_MAX)
-                return ta_error(&reader, "duplicate module class");
+                return ta_early_error(&reader, "duplicate module class");
             binding->end = ta_token_at_byte(&reader, reader.source->tokens[begin].class_end);
             if (program->last_binding) program->last_binding->next = binding;
             else program->bindings = binding;
@@ -169,11 +169,11 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
         ta_import item = program->imports[index];
         ta_reader reader = {compilation, program->sources[item.source], item.source, 0};
         if (ta_own_binding(program, item.source, item.name) || ta_find_function(program, item.source, item.name) != UINT32_MAX)
-            return ta_error(&reader, "import shadows a module binding");
+            return ta_early_error(&reader, "import shadows a module binding");
         for (uint32_t previous = 0; previous < index; ++previous)
             if (program->imports[previous].source == item.source &&
                 ta_equal(program->imports[previous].name, item.name))
-                return ta_error(&reader, "duplicate import");
+                return ta_early_error(&reader, "duplicate import");
     }
     for (uint32_t i = 0; i < request->script_count; ++i) {
         ta_tinyscript_script unit = request->scripts[i];
@@ -245,7 +245,7 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
         if (i == TA_SOURCE_PARAMETERS) return ta_error(reader, "unsupported callback parameter list");
         if (!(grouped ? ta_parameter_target(reader, &fn->source, i) : ta_identifier(reader, &fn->source.parameters[i]))) return false;
         for (uint32_t j = 0; j < i && fn->source.parameters[i].length; ++j)
-            if (ta_equal(fn->source.parameters[i], fn->source.parameters[j])) return ta_error(reader, "duplicate parameter");
+            if (ta_equal(fn->source.parameters[i], fn->source.parameters[j])) return ta_early_error(reader, "duplicate parameter");
         if (!ta_parameter_type(reader, &fn->source, i, TA_DYNAMIC, NULL)) return false;
         if (grouped && !ta_parameter_initializer(reader, &fn->source, i)) return false;
         ++fn->source.parameter_count;
@@ -359,9 +359,9 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
         }
         bool ctor = ta_class_named_key(tokens[i], "constructor");
         if (ta_is(tokens[i], "static") && ta_class_named_key(tokens[i + 1], "prototype"))
-            return ta_error(r, "static class method cannot be named prototype");
+            return ta_early_error(r, "static class method cannot be named prototype");
         if (ctor && tokens[i + 1].form == TA_FORM_METHOD) {
-            if (head->constructor_token) return ta_error(r, "duplicate class constructor");
+            if (head->constructor_token) return ta_early_error(r, "duplicate class constructor");
             head->constructor_token = i + 1;
             tokens[i + 1].form = derived ? TA_FORM_DERIVED_CTOR : TA_FORM_CLASS_CTOR;
             tokens[i + 1].inferred_name = name;

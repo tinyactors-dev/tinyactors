@@ -331,7 +331,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     if (ta_is(token, "arguments") || (ta_is(token, "typeof") && reader->position + 1 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 1], "arguments"))) {
         const ta_lexical *scope = ta_nonarrow_scope(body);
-        if (scope && scope->initializer) return ta_error(reader, "arguments is forbidden in a class initializer");
+        if (scope && scope->initializer) return ta_early_error(reader, "arguments is forbidden in a class initializer");
     }
     if (ta_is(token, "delete")) {
         ++reader->position;
@@ -360,7 +360,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     }
     ta_operator *deletion = identifier ? ta_delete_subject(reader, expression, expression->count, reader->position + 1) : NULL;
     if (deletion) {
-        if (deletion->opcode) return ta_error(reader, "cannot delete an unqualified identifier in strict code");
+        if (deletion->opcode) return ta_early_error(reader, "cannot delete an unqualified identifier in strict code");
         const ta_binding *binding = ta_local(body, token.text);
         ta_binding session;
         if ((binding && !binding->global) || (!binding && ta_session_binding(reader, token.text, &session)))
@@ -379,7 +379,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     }
     if (ta_is_new_target(reader->source->tokens, reader->position, reader->source->count)) {
         const ta_binding *target = ta_local(body, ta_text("new.target"));
-        if (!target) return ta_error(reader, "new.target requires an enclosing function");
+        if (!target) return ta_early_error(reader, "new.target requires an enclosing function");
         if (target->type == TA_VOID) ta_box_value(body, TA_VOID);
         else ta_get_binding(body, target);
         reader->position += 3;
@@ -497,7 +497,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         const ta_binding *target = ta_local(body, ta_text("new.target"));
         const ta_binding *self = ta_local(body, ta_text("this"));
         if (ta_is(ta_peek(reader), ".") || ta_is(ta_peek(reader), "[")) {
-            if (!self || !ta_local(body, ta_text("super.home"))) return ta_error(reader, "super property requires an enclosing method");
+            if (!self || !ta_local(body, ta_text("super.home"))) return ta_early_error(reader, "super property requires an enclosing method");
             ta_get_binding(body, self);
             ta_write_byte(&body->writer, TA_OP_DROP);
             if (ta_take(reader, "[")) {
@@ -514,7 +514,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             return ta_super_get(reader, body, expression);
         }
         if (!ta_take(reader, "(") || !callee || !target || !self || !self->cell)
-            return ta_error(reader, "super() requires a derived constructor");
+            return ta_early_error(reader, "super() requires a derived constructor");
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, self->slot);
         ta_get_binding(body, target);
         ta_get_binding(body, callee);
@@ -626,7 +626,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         expression->wants_operand = false;
     } else if (token.kind == TA_LITERAL_NUMBER) {
         double value;
-        if (!ta_parse_number(token.text, TA_NUMBER_SOURCE, &value)) return ta_error(reader, "invalid numeric literal");
+        if (!ta_parse_number(token.text, TA_NUMBER_SOURCE, &value)) return ta_early_error(reader, "invalid numeric literal");
         ta_write_byte(&body->writer, TA_OP_F64_CONST);
         ta_write_double(&body->writer, value);
         expression->types[expression->depth++] = TA_NUMBER;
@@ -803,7 +803,7 @@ static bool ta_conditional(ta_reader *reader, ta_body *body, ta_expression *expr
         if (expression->count == 0) return ta_error(reader, "unexpected conditional separator");
         ta_operator *marker = &expression->operators[expression->count - 1];
         if (marker->kind != TA_CONSEQUENT || expression->depth != marker->base + 1)
-            return ta_error(reader, "conditional needs a consequent");
+            return ta_early_error(reader, "conditional needs a consequent");
         marker->kind = TA_ALTERNATE;
         marker->value_type = expression->types[--expression->depth];
         if (body->writer.failed) return false;
@@ -1176,7 +1176,7 @@ static bool ta_optional_tag(const ta_tokens *source, uint32_t site)
 static bool ta_begin_tagged(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
     uint32_t site = reader->position;
-    if (ta_optional_tag(reader->source, site)) return ta_error(reader, "an optional chain cannot tag a template");
+    if (ta_optional_tag(reader->source, site)) return ta_early_error(reader, "an optional chain cannot tag a template");
     ta_operator *call = &expr->operators[expr->count - 1];
     call->branch_end = site + 1; /* A tagged call keeps its template's token, one-based. */
     if (!ta_template_object(reader, body, site)) return false;
@@ -1198,7 +1198,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         bool new_target = !expression.wants_operand && ta_pending_construct(&expression);
         bool optional_name = false;
         if (ta_is(token, "?.")) {
-            if (new_target) { ta_error(reader, "cannot use an optional chain as a constructor"); return 0; }
+            if (new_target) { ta_early_error(reader, "cannot use an optional chain as a constructor"); return 0; }
             if (!ta_begin_optional(reader, body, &expression)) return 0;
             ++reader->position;
             token = ta_peek(reader);
@@ -1416,7 +1416,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             uint8_t opcode = 0;
             bool assignment = ta_assignment_opcode(follow, &opcode);
             if (assignment && expression.count && expression.operators[expression.count - 1].kind == TA_OPTIONAL_CHAIN) {
-                ta_error(reader, "optional chain is not an assignment target");
+                ta_early_error(reader, "optional chain is not an assignment target");
                 return 0;
             }
             if (receiver == TA_STRING && next_call) {
@@ -1592,7 +1592,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (top->kind < TA_UNARY) break;
                 if ((top->kind == TA_SHORT_CIRCUIT && operator.kind == TA_NULLISH) ||
                     (top->kind == TA_NULLISH && operator.kind == TA_SHORT_CIRCUIT)) {
-                    ta_error(reader, "parenthesize nullish coalescing with logical operators");
+                    ta_early_error(reader, "parenthesize nullish coalescing with logical operators");
                     return 0;
                 }
                 if (top->precedence < operator.precedence ||

@@ -309,7 +309,7 @@ bool ta_signature(ta_reader *reader, ta_function *function)
         if (!ta_parameter_target(reader, function, index)) return false;
         for (uint32_t previous = 0; previous < index && function->parameters[index].length; ++previous)
             if (ta_equal(function->parameters[previous], function->parameters[index]))
-                return ta_error(reader, "duplicate parameter");
+                return ta_early_error(reader, "duplicate parameter");
         bool arguments = false;
         if (index == 0 && !ta_is(ta_peek(reader), ":") &&
             ta_equal(function->parameters[index], ta_text("args"))) plain_arguments = true;

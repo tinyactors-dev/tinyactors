@@ -190,8 +190,12 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
                 if (source.text.data[index] == '\n') { ++line; column = 1; }
                 else ++column;
             }
-            fprintf(stderr, "tinyscript: %s:%zu:%zu: %s\n",
-                    (const char *)source.name.data, line, column, diagnostic.message);
+            /* An early error ECMA-262 defines, or a construct outside the profile (d-list-honest);
+             * a limit's message names the workspace it exceeded. */
+            const char *kind = status == TA_TINYSCRIPT_INVALID ? "syntax error: " :
+                status == TA_TINYSCRIPT_UNSUPPORTED ? "outside the supported profile: " : "";
+            fprintf(stderr, "tinyscript: %s:%zu:%zu: %s%s\n",
+                    (const char *)source.name.data, line, column, kind, diagnostic.message);
         } else message("could not compile within the supported profile and workspace");
         free(output);
         output = NULL;
