@@ -1,0 +1,340 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The census keys of spec/census.xq mapped to the specification: to a
+     feature of <features> by its key "area:name", and to a member, an item
+     of the member catalog spec/mdn-surface.xml (the catalog <member-coverage>
+     reviews), by its area (builtins when absent) and path. census/tiers.xq
+     reads this file.
+
+     Members and globals are mapped by rule, not one by one. A member item
+     is a builtins item Owner.name, or Namespace.Class.name under Intl,
+     Temporal and WebAssembly, but not a constructor item Owner.Owner; it is
+     static when its specification anchor is sec- and its path in lower case
+     (Math.max, Object.keys, Promise.resolve, Array.from,
+     Temporal.Duration.from).
+       .name        every member item that is not static and whose path ends
+                    in that name. The census counts such a member by its
+                    property name only, not its receiver, so .map maps to
+                    Array.map, TypedArray.map and Iterator.map alike, and .get
+                    to Map.get, WeakMap.get and Reflect.get, each given the
+                    frequency of the name; a name read on the application's
+                    own objects counts too. A member item of a class of Intl,
+                    Temporal or WebAssembly counts in a file only when the
+                    file also names that global (@Intl, @Temporal).
+       @Name.name   the item Name.name: a member read directly off a global,
+                    where the receiver is known. A static member item is
+                    mapped from this key only (Math.max from @Math.max, not
+                    from .max, which console.log-like reads would inflate).
+                    The census sees no receiver of two parts, so a static
+                    member of Intl, Temporal or WebAssembly classes stays at 0.
+       @Name        the built-in feature "built-in:Name" when there is one, and
+                    the builtins items Name and Name.Name when there are some
+                    (the global function or value, parseInt, globalThis, and
+                    the constructor).
+     A <key> adds mappings to a key the rules map already; an <ignore> says
+     why a key maps to nothing on purpose: structure every file has, a part
+     of a form another key counts, or type-level syntax the compiler erases
+     that no feature names. A key with neither, which no rule maps, is listed
+     as unmapped in build/census/tiers.xml. -->
+<keys>
+  <rule key=".name" maps="the member items that are not static, by their last path segment"/>
+  <rule key="@Name.name" maps="the builtins item Name.name; the only key of a static member item"/>
+  <rule key="@Name" maps="the built-in feature Name and the builtins item Name"/>
+
+  <!-- Modules -->
+  <key name="import_statement"><feature ref="statements:import"/><feature ref="language:module"/></key>
+  <key name="import_statement/relative-ts"><feature ref="TypeScript:Relative TypeScript imports"/></key>
+  <key name="import_statement/type"><feature ref="TypeScript:Type-only imports and declarations"/></key>
+  <key name="export_statement"><feature ref="statements:export"/><feature ref="language:module"/></key>
+  <key name="export_statement/type"><feature ref="TypeScript:Type-only imports and declarations"/></key>
+  <key name="import"><feature ref="operators:import"/><feature ref="language:dynamic import"/></key>
+  <key name="meta_property/import.meta"><feature ref="operators:import.meta"/></key>
+  <ignore name="import_clause">part of import_statement</ignore>
+  <ignore name="import_specifier">part of import_statement</ignore>
+  <ignore name="named_imports">part of import_statement</ignore>
+  <ignore name="namespace_import">part of import_statement</ignore>
+  <ignore name="namespace_export">part of export_statement</ignore>
+  <ignore name="import_attribute">part of import_statement</ignore>
+  <ignore name="import_statement/relative">every relative import; the feature is import_statement</ignore>
+  <ignore name="export_statement/relative">a re-export; the feature is export_statement</ignore>
+  <ignore name="export_statement/relative-ts">a re-export; the feature is export_statement</ignore>
+  <ignore name="export_statement/default">a form of export_statement</ignore>
+  <ignore name="export_clause">part of export_statement</ignore>
+  <ignore name="export_specifier">part of export_statement</ignore>
+  <ignore name="import_require_clause">TypeScript's import = require, which only CommonJS output emits</ignore>
+
+  <!-- Declarations and statements -->
+  <key name="lexical_declaration/const"><feature ref="statements:const"/><feature ref="language:let and const"/></key>
+  <key name="lexical_declaration/let"><feature ref="statements:let"/><feature ref="language:let and const"/></key>
+  <key name="variable_declaration"><feature ref="statements:var"/></key>
+  <key name="statement_block"><feature ref="statements:block"/></key>
+  <key name="expression_statement"><feature ref="statements:Expression_statement"/></key>
+  <key name="empty_statement"><feature ref="statements:Empty"/></key>
+  <key name="if_statement"><feature ref="statements:if...else"/><feature ref="language:control flow"/></key>
+  <key name="return_statement"><feature ref="statements:return"/><feature ref="language:control flow"/></key>
+  <key name="for_statement"><feature ref="statements:for"/><feature ref="language:control flow"/></key>
+  <key name="while_statement"><feature ref="statements:while"/><feature ref="language:control flow"/></key>
+  <key name="do_statement"><feature ref="statements:do...while"/><feature ref="language:control flow"/></key>
+  <key name="break_statement"><feature ref="statements:break"/><feature ref="language:control flow"/></key>
+  <key name="continue_statement"><feature ref="statements:continue"/><feature ref="language:control flow"/></key>
+  <key name="labeled_statement"><feature ref="statements:label"/></key>
+  <key name="switch_statement"><feature ref="statements:switch"/></key>
+  <key name="for_in_statement/of"><feature ref="statements:for...of"/><feature ref="language:iteration"/></key>
+  <key name="for_in_statement/in"><feature ref="statements:for...in"/></key>
+  <key name="for_in_statement/await"><feature ref="statements:for-await...of"/><feature ref="language:async"/></key>
+  <key name="throw_statement"><feature ref="statements:throw"/><feature ref="language:exceptions"/></key>
+  <key name="try_statement"><feature ref="statements:try...catch"/><feature ref="language:exceptions"/></key>
+  <key name="debugger_statement"><feature ref="statements:debugger"/></key>
+  <key name="with_statement"><feature ref="statements:with"/><feature ref="language:with"/></key>
+  <ignore name="variable_declarator">part of a declaration</ignore>
+  <ignore name="lexical_declaration">lexical_declaration/let and /const</ignore>
+  <ignore name="else_clause">part of if_statement</ignore>
+  <ignore name="statement_identifier">part of labeled_statement</ignore>
+  <ignore name="switch_body">part of switch_statement</ignore>
+  <ignore name="switch_case">part of switch_statement</ignore>
+  <ignore name="switch_default">part of switch_statement</ignore>
+  <ignore name="for_in_statement">for_in_statement/of and /in</ignore>
+  <ignore name="catch_clause">part of try_statement</ignore>
+  <ignore name="finally_clause">part of try_statement</ignore>
+
+  <!-- Functions -->
+  <key name="function_declaration"><feature ref="statements:function"/><feature ref="language:function"/></key>
+  <key name="function_expression"><feature ref="operators:function"/><feature ref="language:function"/></key>
+  <key name="function"><feature ref="operators:function"/><feature ref="language:function"/></key>
+  <key name="arrow_function"><feature ref="language:Arrow_functions"/><member area="functions" path="arrow_functions"/></key>
+  <key name="function_declaration/async"><feature ref="statements:async_function"/><feature ref="language:async"/></key>
+  <key name="function_expression/async"><feature ref="operators:async_function"/><feature ref="language:async"/></key>
+  <key name="function/async"><feature ref="operators:async_function"/><feature ref="language:async"/></key>
+  <key name="arrow_function/async"><feature ref="language:async"/></key>
+  <key name="method_definition/async"><feature ref="language:async"/></key>
+  <key name="await_expression"><feature ref="operators:await"/><feature ref="language:async"/></key>
+  <key name="generator_function_declaration"><feature ref="statements:function*"/><feature ref="language:generators"/></key>
+  <key name="generator_function"><feature ref="operators:function*"/><feature ref="language:generators"/></key>
+  <key name="generator_function_declaration/async"><feature ref="statements:async_function*"/><feature ref="language:async"/></key>
+  <key name="generator_function/async"><feature ref="operators:async_function*"/><feature ref="language:async"/></key>
+  <key name="yield_expression"><feature ref="operators:yield"/><feature ref="language:generators"/></key>
+  <key name="yield_expression/delegate"><feature ref="operators:yield*"/></key>
+  <key name="method_definition"><member area="functions" path="method_definitions"/></key>
+  <key name="method_definition/get"><member area="functions" path="get"/></key>
+  <key name="method_definition/set"><member area="functions" path="set"/></key>
+  <key name="parameter/default"><member area="functions" path="default_parameters"/></key>
+  <key name="parameter/rest"><member area="functions" path="rest_parameters"/></key>
+  <key name="call_expression"><feature ref="operators:Function_call"/></key>
+  <key name="call_expression/tagged"><feature ref="expressions:Template_literals"/></key>
+  <ignore name="arguments">part of call_expression</ignore>
+  <ignore name="formal_parameters">part of a function</ignore>
+  <ignore name="assignment_pattern">parameter/default, or a default inside a pattern</ignore>
+  <ignore name="rest_pattern">parameter/rest, or a rest element of a pattern</ignore>
+
+  <!-- Classes -->
+  <key name="class_declaration"><feature ref="statements:class"/><feature ref="language:classes"/></key>
+  <key name="abstract_class_declaration"><feature ref="statements:class"/><feature ref="language:classes"/></key>
+  <key name="class"><feature ref="operators:class"/><feature ref="language:classes"/></key>
+  <key name="class_heritage"><member area="classes" path="extends"/></key>
+  <key name="method_definition/static"><member area="classes" path="static"/></key>
+  <key name="public_field_definition"><member area="classes" path="public_class_fields"/></key>
+  <key name="field_definition"><member area="classes" path="public_class_fields"/></key>
+  <key name="private_property_identifier"><member area="classes" path="private_class_fields"/></key>
+  <key name="class_static_block"><member area="classes" path="static.initialization_blocks"/></key>
+  <key name="super"><feature ref="operators:super"/></key>
+  <key name="this"><feature ref="operators:this"/></key>
+  <key name="meta_property/new.target"><feature ref="operators:new.target"/></key>
+  <key name="new_expression"><feature ref="operators:new"/></key>
+  <key name="decorator"><feature ref="TypeScript:Parameter properties and decorators"/></key>
+  <key name="parameter/property"><feature ref="TypeScript:Parameter properties and decorators"/></key>
+  <ignore name="class_body">part of a class</ignore>
+  <ignore name="extends_clause">part of class_heritage</ignore>
+  <ignore name="implements_clause">an erased TypeScript clause of a class</ignore>
+  <ignore name="accessibility_modifier">an erased TypeScript modifier; parameter/property counts the parameter properties</ignore>
+  <ignore name="override_modifier">an erased TypeScript modifier</ignore>
+  <ignore name="abstract_method_signature">an erased TypeScript declaration</ignore>
+
+  <!-- Expressions and literals -->
+  <key name="object"><feature ref="operators:Object_initializer"/><feature ref="language:objects"/></key>
+  <key name="array"><feature ref="operators:Array_initializer"/></key>
+  <key name="shorthand_property_identifier"><member area="grammar" path="shorthand_object_literals"/></key>
+  <key name="computed_property_name"><feature ref="operators:Object_initializer"/></key>
+  <key name="member_expression"><feature ref="operators:Property_accessors"/></key>
+  <key name="subscript_expression"><feature ref="operators:Property_accessors"/></key>
+  <key name="optional_chain"><feature ref="operators:Optional_chaining"/></key>
+  <key name="call_expression/optional"><feature ref="operators:Optional_chaining"/></key>
+  <key name="parenthesized_expression"><feature ref="operators:Grouping"/></key>
+  <key name="ternary_expression"><feature ref="operators:Conditional_operator"/></key>
+  <key name="sequence_expression"><feature ref="operators:Comma_operator"/></key>
+  <key name="spread_element"><feature ref="operators:Spread_syntax"/></key>
+  <key name="object_pattern"><feature ref="operators:Destructuring"/></key>
+  <key name="array_pattern"><feature ref="operators:Destructuring"/></key>
+  <key name="assignment_expression"><feature ref="operators:Assignment"/><feature ref="language:assignments"/></key>
+  <key name="augmented_assignment_expression"><feature ref="language:assignments"/></key>
+  <key name="template_string"><feature ref="expressions:Template_literals"/></key>
+  <key name="string"><feature ref="language:string values"/></key>
+  <key name="null"><feature ref="operators:null"/><member area="grammar" path="null_literal"/></key>
+  <key name="true"><member area="grammar" path="boolean_literals"/></key>
+  <key name="false"><member area="grammar" path="boolean_literals"/></key>
+  <key name="regex"><member area="grammar" path="regular_expression_literals"/></key>
+  <key name="hash_bang_line"><member area="grammar" path="hashbang_comments"/></key>
+  <key name="jsx_element"><feature ref="language:JSX"/><feature ref="TypeScript:TSX"/></key>
+  <key name="jsx_self_closing_element"><feature ref="language:JSX"/><feature ref="TypeScript:TSX"/></key>
+  <ignore name="program">every file</ignore>
+  <ignore name="identifier">every file</ignore>
+  <ignore name="property_identifier">part of member_expression, object and class syntax</ignore>
+  <ignore name="shorthand_property_identifier_pattern">part of object_pattern</ignore>
+  <ignore name="pair">part of object</ignore>
+  <ignore name="pair_pattern">part of object_pattern</ignore>
+  <ignore name="object_assignment_pattern">part of object_pattern</ignore>
+  <ignore name="comment">not code</ignore>
+  <ignore name="html_character_reference">part of JSX text</ignore>
+  <ignore name="string_fragment">part of string</ignore>
+  <ignore name="escape_sequence">part of string</ignore>
+  <ignore name="template_substitution">part of template_string</ignore>
+  <ignore name="number">a numeric literal: the number operators count its use</ignore>
+  <key name="undefined"><feature ref="built-in:undefined"/><member path="undefined"/></key>
+  <ignore name="binary_expression">its operators are their own keys</ignore>
+  <ignore name="unary_expression">its operators are their own keys</ignore>
+  <ignore name="update_expression">its operators are their own keys</ignore>
+  <ignore name="meta_property">meta_property/import.meta and /new.target</ignore>
+  <ignore name="regex_pattern">part of regex</ignore>
+  <ignore name="regex_flags">regex/flag-&lt;f&gt;</ignore>
+  <ignore name="jsx_attribute">part of a JSX element</ignore>
+  <ignore name="jsx_expression">part of a JSX element</ignore>
+  <ignore name="jsx_opening_element">part of jsx_element</ignore>
+  <ignore name="jsx_closing_element">part of jsx_element</ignore>
+  <ignore name="jsx_text">part of a JSX element</ignore>
+  <ignore name="jsx_namespace_name">part of a JSX element</ignore>
+  <ignore name="nested_identifier">part of a JSX element name or a TypeScript qualified name</ignore>
+  <ignore name="ERROR">a region tree-sitter could not parse</ignore>
+  <ignore name="stylesheet">CSS that tree-sitter parsed inside a styled template</ignore>
+  <ignore name="declaration">CSS that tree-sitter parsed inside a styled template</ignore>
+  <ignore name="property_name">CSS that tree-sitter parsed inside a styled template</ignore>
+  <ignore name="plain_value">CSS that tree-sitter parsed inside a styled template</ignore>
+  <ignore name="integer_value">CSS that tree-sitter parsed inside a styled template</ignore>
+  <ignore name="color_value">CSS that tree-sitter parsed inside a styled template</ignore>
+  <ignore name="unit">CSS that tree-sitter parsed inside a styled template</ignore>
+
+  <!-- Regular expressions -->
+  <key name="regex/backreference"><feature ref="language:regular-expression backreferences"/><member area="regular_expressions" path="backreference"/></key>
+  <key name="regex/named-group"><member area="regular_expressions" path="named_capturing_group"/></key>
+  <key name="regex/lookbehind"><member area="regular_expressions" path="lookbehind_assertion"/></key>
+  <key name="regex/unicode-property"><member area="regular_expressions" path="unicode_character_class_escape"/></key>
+  <key name="regex/flag-d"><member path="RegExp.hasIndices"/></key>
+  <key name="regex/flag-g"><member path="RegExp.global"/></key>
+  <key name="regex/flag-i"><member path="RegExp.ignoreCase"/></key>
+  <key name="regex/flag-m"><member path="RegExp.multiline"/></key>
+  <key name="regex/flag-s"><member path="RegExp.dotAll"/></key>
+  <key name="regex/flag-u"><member path="RegExp.unicode"/></key>
+  <key name="regex/flag-v"><member path="RegExp.unicodeSets"/></key>
+  <key name="regex/flag-y"><member path="RegExp.sticky"/></key>
+
+  <!-- Operators -->
+  <key name="op==="><feature ref="operators:Strict_equality"/></key>
+  <key name="op!=="><feature ref="operators:Strict_inequality"/></key>
+  <key name="op=="><feature ref="operators:Equality"/></key>
+  <key name="op!="><feature ref="operators:Inequality"/></key>
+  <key name="op&lt;"><feature ref="operators:Less_than"/></key>
+  <key name="op&lt;="><feature ref="operators:Less_than_or_equal"/></key>
+  <key name="op&gt;"><feature ref="operators:Greater_than"/></key>
+  <key name="op&gt;="><feature ref="operators:Greater_than_or_equal"/></key>
+  <key name="op!"><feature ref="operators:Logical_NOT"/></key>
+  <key name="op&amp;&amp;"><feature ref="operators:Logical_AND"/></key>
+  <key name="op||"><feature ref="operators:Logical_OR"/></key>
+  <key name="op??"><feature ref="operators:Nullish_coalescing"/></key>
+  <key name="op&amp;&amp;="><feature ref="operators:Logical_AND_assignment"/></key>
+  <key name="op||="><feature ref="operators:Logical_OR_assignment"/></key>
+  <key name="op??="><feature ref="operators:Nullish_coalescing_assignment"/></key>
+  <key name="op+"><feature ref="operators:Addition"/></key>
+  <key name="op-"><feature ref="operators:Subtraction"/><feature ref="language:number operations"/></key>
+  <key name="op*"><feature ref="operators:Multiplication"/><feature ref="language:number operations"/></key>
+  <key name="op/"><feature ref="operators:Division"/><feature ref="language:number operations"/></key>
+  <key name="op%"><feature ref="operators:Remainder"/></key>
+  <key name="op**"><feature ref="operators:Exponentiation"/></key>
+  <key name="opunary-"><feature ref="operators:Unary_negation"/><feature ref="language:number operations"/></key>
+  <key name="opunary+"><feature ref="operators:Unary_plus"/></key>
+  <key name="op++"><feature ref="operators:Increment"/></key>
+  <key name="op--"><feature ref="operators:Decrement"/></key>
+  <key name="op+="><feature ref="operators:Addition_assignment"/></key>
+  <key name="op-="><feature ref="operators:Subtraction_assignment"/></key>
+  <key name="op*="><feature ref="operators:Multiplication_assignment"/></key>
+  <key name="op/="><feature ref="operators:Division_assignment"/></key>
+  <key name="op%="><feature ref="operators:Remainder_assignment"/></key>
+  <key name="op**="><feature ref="operators:Exponentiation_assignment"/></key>
+  <key name="op&amp;"><feature ref="operators:Bitwise_AND"/></key>
+  <key name="op|"><feature ref="operators:Bitwise_OR"/></key>
+  <key name="op^"><feature ref="operators:Bitwise_XOR"/></key>
+  <key name="op~"><feature ref="operators:Bitwise_NOT"/></key>
+  <key name="op&amp;="><feature ref="operators:Bitwise_AND_assignment"/></key>
+  <key name="op|="><feature ref="operators:Bitwise_OR_assignment"/></key>
+  <key name="op^="><feature ref="operators:Bitwise_XOR_assignment"/></key>
+  <key name="op&lt;&lt;"><feature ref="operators:Left_shift"/></key>
+  <key name="op&gt;&gt;"><feature ref="operators:Right_shift"/></key>
+  <key name="op&gt;&gt;&gt;"><feature ref="operators:Unsigned_right_shift"/></key>
+  <key name="op&lt;&lt;="><feature ref="operators:Left_shift_assignment"/></key>
+  <key name="op&gt;&gt;="><feature ref="operators:Right_shift_assignment"/></key>
+  <key name="op&gt;&gt;&gt;="><feature ref="operators:Unsigned_right_shift_assignment"/></key>
+  <key name="optypeof"><feature ref="operators:typeof"/></key>
+  <key name="opvoid"><feature ref="operators:void"/></key>
+  <key name="opdelete"><feature ref="operators:delete"/></key>
+  <key name="opin"><feature ref="operators:in"/></key>
+  <key name="opinstanceof"><feature ref="operators:instanceof"/></key>
+
+  <!-- TypeScript -->
+  <key name="type_annotation"><feature ref="TypeScript:Scalar annotations"/></key>
+  <key name="type_alias_declaration"><feature ref="TypeScript:Type aliases and interfaces"/></key>
+  <key name="interface_declaration"><feature ref="TypeScript:Type aliases and interfaces"/></key>
+  <key name="union_type"><feature ref="TypeScript:Union, intersection, and object types"/></key>
+  <key name="intersection_type"><feature ref="TypeScript:Union, intersection, and object types"/></key>
+  <key name="object_type"><feature ref="TypeScript:Union, intersection, and object types"/></key>
+  <key name="type_arguments"><feature ref="TypeScript:Generics and overloads"/></key>
+  <key name="type_parameters"><feature ref="TypeScript:Generics and overloads"/></key>
+  <key name="instantiation_expression"><feature ref="TypeScript:Generics and overloads"/></key>
+  <key name="function_signature"><feature ref="TypeScript:Generics and overloads"/></key>
+  <key name="as_expression"><feature ref="TypeScript:Assertions and satisfies"/></key>
+  <key name="satisfies_expression"><feature ref="TypeScript:Assertions and satisfies"/></key>
+  <key name="non_null_expression"><feature ref="TypeScript:Assertions and satisfies"/></key>
+  <key name="type_assertion"><feature ref="TypeScript:Assertions and satisfies"/></key>
+  <key name="ambient_declaration"><feature ref="TypeScript:Type-only imports and declarations"/></key>
+  <key name="enum_declaration"><feature ref="TypeScript:Enums"/></key>
+  <key name="internal_module"><feature ref="TypeScript:Runtime namespaces"/></key>
+  <key name="module"><feature ref="TypeScript:Runtime namespaces"/></key>
+  <ignore name="predefined_type">part of a type annotation</ignore>
+  <ignore name="type_identifier">part of a type annotation</ignore>
+  <ignore name="nested_type_identifier">part of a type annotation</ignore>
+  <ignore name="generic_type">part of type_arguments</ignore>
+  <ignore name="type_parameter">part of type_parameters</ignore>
+  <ignore name="constraint">part of type_parameters</ignore>
+  <ignore name="default_type">part of type_parameters</ignore>
+  <ignore name="required_parameter">a TypeScript parameter: parameter/default, /rest and /property</ignore>
+  <ignore name="optional_parameter">an erased TypeScript optional parameter mark</ignore>
+  <ignore name="interface_body">part of interface_declaration</ignore>
+  <ignore name="extends_type_clause">part of interface_declaration</ignore>
+  <ignore name="property_signature">part of object_type or interface_declaration</ignore>
+  <ignore name="method_signature">part of object_type or interface_declaration</ignore>
+  <ignore name="index_signature">part of object_type or interface_declaration</ignore>
+  <ignore name="call_signature">part of object_type or interface_declaration</ignore>
+  <ignore name="construct_signature">part of object_type or interface_declaration</ignore>
+  <ignore name="enum_body">part of enum_declaration</ignore>
+  <ignore name="enum_assignment">part of enum_declaration</ignore>
+  <ignore name="literal_type">erased type-level syntax no feature names</ignore>
+  <ignore name="array_type">erased type-level syntax no feature names</ignore>
+  <ignore name="tuple_type">erased type-level syntax no feature names</ignore>
+  <ignore name="function_type">erased type-level syntax no feature names</ignore>
+  <ignore name="constructor_type">erased type-level syntax no feature names</ignore>
+  <ignore name="parenthesized_type">erased type-level syntax no feature names</ignore>
+  <ignore name="readonly_type">erased type-level syntax no feature names</ignore>
+  <ignore name="lookup_type">erased type-level syntax no feature names</ignore>
+  <ignore name="index_type_query">erased type-level syntax no feature names</ignore>
+  <ignore name="type_query">erased type-level syntax no feature names</ignore>
+  <ignore name="conditional_type">erased type-level syntax no feature names</ignore>
+  <ignore name="infer_type">erased type-level syntax no feature names</ignore>
+  <ignore name="mapped_type_clause">erased type-level syntax no feature names</ignore>
+  <ignore name="template_literal_type">erased type-level syntax no feature names</ignore>
+  <ignore name="template_type">erased type-level syntax no feature names</ignore>
+  <ignore name="this_type">erased type-level syntax no feature names</ignore>
+  <ignore name="optional_type">erased type-level syntax no feature names</ignore>
+  <ignore name="rest_type">erased type-level syntax no feature names</ignore>
+  <ignore name="type_predicate">erased type-level syntax no feature names</ignore>
+  <ignore name="type_predicate_annotation">erased type-level syntax no feature names</ignore>
+  <ignore name="asserts">erased type-level syntax no feature names</ignore>
+  <ignore name="asserts_annotation">erased type-level syntax no feature names</ignore>
+  <ignore name="opting_type_annotation">erased type-level syntax no feature names</ignore>
+  <ignore name="omitting_type_annotation">erased type-level syntax no feature names</ignore>
+  <ignore name="adding_type_annotation">erased type-level syntax no feature names</ignore>
+</keys>
