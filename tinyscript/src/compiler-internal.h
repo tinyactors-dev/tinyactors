@@ -235,12 +235,50 @@ typedef struct {
 } ta_expression;
 
 enum { TA_FRAME_TARGET = 1, TA_FRAME_SUPER_CALL = 2, TA_FRAME_SUPER_PROPERTY = 4 };
+
+typedef enum { TA_DISCARD_UPDATE, TA_PREFIX_UPDATE, TA_POSTFIX_UPDATE } ta_update_result;
+
+enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_NAMED_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };
 extern const uint8_t ta_host_source[];
 
 
 /* compiler.c */
-bool ta_throw_error(ta_reader *reader, ta_body *body, uint32_t kind, ta_bytes message);
+bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *expr);
+bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_emit_bigint(ta_reader *reader, ta_body *body, ta_bytes literal);
+bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32_t *offset, ta_bytes *decoded_units);
+bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
+ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);
+bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal);
+bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id);
+unsigned ta_math_method(ta_token name);
+bool ta_class_runtime_name(ta_reader *r, ta_body *body, uint32_t start);
+bool ta_class_start(ta_reader *r, ta_body *body, ta_expression *expr);
+ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uint32_t count, uint32_t after);
+uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uint32_t count, uint32_t after);
+bool ta_strict_delete(const ta_reader *reader, const ta_body *body);
+bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr);
+const ta_lexical *ta_nonarrow_scope(const ta_body *body);
+bool ta_builtin_member(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_collection_argument(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_number_argument(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_conversion_argument(ta_reader *reader, ta_writer *writer, ta_expression *expression);
+void ta_call_argument(ta_body *body, ta_expression *expr, const ta_operator *call);
+bool ta_object_argument(ta_reader *reader, ta_body *body, ta_expression *expr);
+bool ta_ignored_argument(ta_reader *reader, ta_body *body, ta_expression *expr);
+bool ta_array_argument(ta_reader *reader, ta_body *body, ta_expression *expr);
 bool ta_argument_locals(ta_reader *reader, ta_body *body, uint32_t count);
+bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_duplicate_receiver(ta_reader *reader, ta_body *body);
+bool ta_read_for_write(ta_reader *reader, ta_body *body);
+bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
+unsigned ta_literal_layout(ta_reader *reader, ta_body *body, uint32_t *descriptor);
+bool ta_class_method(ta_reader *r, ta_body *body, ta_operator *marker);
+bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr);
+bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *expr);
+bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
+bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);
 
 /* reader.c */
@@ -323,5 +361,21 @@ bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *expressio
 void ta_emit_box_object(ta_body *body, uint8_t input, uint8_t mode);
 bool ta_object_conversion(ta_reader *reader, ta_body *body, ta_expression *expr, uint8_t mode);
 bool ta_pending_construct(const ta_expression *expr);
+
+/* lower-expression.c */
+int ta_global_type(ta_token name);
+bool ta_throw_error(ta_reader *reader, ta_body *body, uint32_t kind, ta_bytes message);
+void ta_environment_op(ta_body *body, uint32_t name, uint32_t operation);
+void ta_global_has(ta_body *body, uint32_t name);
+bool ta_require_reference(ta_reader *reader, ta_body *body, ta_token name);
+bool ta_global_update_target(ta_reader *reader, ta_body *body, ta_token name, ta_binding *out);
+bool ta_update_token(ta_token token);
+bool ta_widen_binding(ta_reader *reader, ta_body *body, const ta_binding *binding, const char *reason);
+void ta_check_initialized(ta_body *body, uint32_t flag);
+void ta_get_binding(ta_body *body, const ta_binding *b);
+void ta_set_binding(ta_body *body, const ta_binding *b);
+bool ta_update_local(ta_reader *reader, ta_body *body, const ta_binding *binding, uint8_t opcode,
+                            ta_update_result result);
+uint8_t ta_compile_expression(ta_reader *reader, ta_body *body);
 
 #endif
