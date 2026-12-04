@@ -23,3 +23,13 @@ export function listed(count: number): number {
     for (let i = 0; i < count; ++i) ids.push(100000 + i);
     return String(ids).length;
 }
+
+// String results larger than the heap's gap: each takes an overflow block in one call.
+export function text(count: number): number {
+    const word = "x".repeat(count);
+    const doubled = word.replaceAll("x", "xX");
+    const upper = doubled.toUpperCase();
+    const joined = String.raw({ raw: [upper, doubled] }, "-");
+    const both = joined + doubled + upper;
+    return both.length + (upper.indexOf("x") === -1 ? 0 : 1000000000);
+}

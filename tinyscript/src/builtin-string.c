@@ -1,10 +1,48 @@
 /* Built-in String: concatenation, positions and searches, trimming, well-formedness, padding and
  * repetition, code units and text methods. */
 #include "builtin.h"
+#define TA_UNICODE_TEXT
+#include "unicode.inc"
 
 typedef struct { ta_binary64 receiver, first, second; } ta_text_arguments;
 
 static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call);
+
+/* A string written into the room at the heap's end: the main gap, or, when the text outgrows it,
+ * a larger block from the overflow path, where the text is written again. */
+typedef struct { ta_buffer *storage; size_t before, room; ta_writer writer; } ta_text_builder;
+
+static bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder)
+{
+    ta_arena *arena = ta_heap_arena(state);
+    builder->before = arena->used;
+    builder->storage = ta_allocate(arena, sizeof *builder->storage, _Alignof(ta_buffer));
+    if (!builder->storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    builder->room = arena->capacity - arena->used;
+    *builder->storage = (ta_buffer){arena->data + arena->used, builder->room, 0};
+    builder->writer = (ta_writer){builder->storage, false};
+    return true;
+}
+
+/* After a pass of writes: true when the text outgrew its room and a larger one is ready for the
+ * next pass; false when it is written, or when no larger room is left (ta_end_text says which). */
+static bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builder)
+{
+    if (!builder->writer.failed) return false;
+    *builder->storage = (ta_buffer){builder->storage->data, builder->room, 0};
+    if (!ta_heap_room_grow(ta_heap_arena(state), builder->storage)) return false;
+    builder->room = builder->storage->capacity;
+    builder->writer.failed = false;
+    return true;
+}
+
+/* Pushes the finished string's reference. */
+static bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder)
+{
+    if (builder->writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_finish_string(state, builder->storage, builder->before);
+}
+
 /* Conversions have finished before copying. The native operand stack holds
  * one UTF-16 string reference per piece. A single piece can be returned
  * directly, including an immediate surrogate pair produced by fromCodePoint. */
@@ -15,21 +53,19 @@ bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first)
         double reference = count ? ta_pop(state) : (double)INT32_MIN;
         return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
     }
-    ta_arena *arena = ta_heap_arena(state);
-    size_t before = arena->used;
-    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
-    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *storage = (ta_buffer){arena->data + arena->used, arena->capacity - arena->used, 0};
-    ta_writer output = {storage, false};
-    for (uint32_t i = first; i < ta_stack_depth(state); ++i) {
-        ta_string_view text;
-        if (!ta_string_view_at(state, ta_stack_at(state, i)->number, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        ta_write(&output, text.units);
-    }
-    if (output.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do {
+        for (uint32_t i = first; i < ta_stack_depth(state) && !builder.writer.failed; ++i) {
+            ta_string_view text;
+            if (!ta_string_view_at(state, ta_stack_at(state, i)->number, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_write(&builder.writer, text.units);
+        }
+    } while (ta_text_again(state, &builder));
+    if (!ta_end_text(state, &builder)) return false;
+    double reference = ta_pop(state);
     ta_drop(state, ta_stack_depth(state) - first);
-    if (!ta_finish_string(state, storage, before)) return false;
-    return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+    return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
 }
 
 bool ta_string_codes(ta_tinyscript_executor *state, ta_native_arguments args, bool points)
@@ -75,12 +111,15 @@ static bool ta_string_concat(ta_tinyscript_executor *invocation, ta_string_view 
         ta_arena *arena = ta_heap_arena(invocation);
         storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
         if (storage == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        size_t available = arena->capacity - arena->used;
-        if (length > available) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        size_t capacity = length <= available / 2 ? length * 2 : length;
-        uint8_t *bytes = ta_allocate(arena, capacity, 1);
-        *storage = (ta_buffer){bytes, capacity, left.units.length};
-        ta_copy(bytes, left.units.data, left.units.length);
+        /* Room to append doubles the string while the gap holds it; past the gap, a block from the
+         * overflow path, kept whole, takes it. */
+        ta_buffer room = {arena->data + arena->used, arena->capacity - arena->used, 0};
+        while (length > room.capacity)
+            if (!ta_heap_room_grow(arena, &room)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+        room.length = room.data != arena->data + arena->used ? room.capacity : length <= room.capacity / 2 ? length * 2 : length;
+        ta_heap_room_keep(arena, &room);
+        *storage = (ta_buffer){room.data, room.length, left.units.length};
+        ta_copy(room.data, left.units.data, left.units.length);
     }
     ta_copy(storage->data + left.units.length, right.data, right.length);
     storage->length = length;
@@ -524,30 +563,6 @@ static bool ta_string_split(ta_tinyscript_executor *state, const ta_text_argumen
     return ta_split_text(state, &(ta_split_input){text, split, count});
 }
 
-/* A string written into the free end of the heap arena, as ta_value_string writes one. */
-typedef struct { ta_buffer *storage; size_t before; ta_writer writer; } ta_text_builder;
-
-static bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder)
-{
-    ta_arena *arena = ta_heap_arena(state);
-    builder->before = arena->used;
-    builder->storage = ta_allocate(arena, sizeof *builder->storage, _Alignof(ta_buffer));
-    if (!builder->storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *builder->storage = (ta_buffer){arena->data + arena->used, arena->capacity - arena->used, 0};
-    builder->writer = (ta_writer){builder->storage, false};
-    return true;
-}
-
-/* Pushes the finished string's reference. */
-static bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder)
-{
-    if (builder->writer.failed) {
-        ta_heap_arena(state)->used = builder->before;
-        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    }
-    return ta_finish_string(state, builder->storage, builder->before);
-}
-
 static ta_bytes ta_text_slice(ta_bytes text, size_t first, size_t last)
 {
     return (ta_bytes){text.data + first * 2, (last - first) * 2};
@@ -578,6 +593,22 @@ static void ta_substitute(const ta_replace_texts *texts, size_t position, ta_wri
     ta_write(out, ta_text_slice(texts->replacement, start, units));
 }
 
+typedef struct { ta_replace_texts texts; size_t first; bool all; } ta_replace_plan;
+
+/* The replaced text, from the first match on. */
+static void ta_replace_into(const ta_replace_plan *plan, ta_writer *out)
+{
+    const ta_replace_texts *texts = &plan->texts;
+    size_t width = texts->search.length / 2, length = texts->text.length / 2, previous = 0, position = plan->first;
+    do {
+        ta_write(out, ta_text_slice(texts->text, previous, position));
+        ta_substitute(texts, position, out);
+        previous = position + width;
+        position = !plan->all ? SIZE_MAX : ta_text_index(texts->text, texts->search, position + (width ? width : 1));
+    } while (position != SIZE_MAX && !out->failed);
+    ta_write(out, ta_text_slice(texts->text, previous, length));
+}
+
 /* String.prototype.replace and replaceAll (ECMA-262, 22.1.3.19 and 22.1.3.20) with a string
  * pattern and a string replacement. */
 static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
@@ -591,19 +622,13 @@ static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_argum
     ta_string_view views[3];
     if (!ta_text_view(state, text, &views[0]) || !ta_text_view(state, search, &views[1]) ||
         !ta_text_view(state, replacement, &views[2])) return false;
-    ta_replace_texts texts = {views[0].units, views[1].units, views[2].units};
-    size_t position = ta_text_index(texts.text, texts.search, 0);
-    if (position == SIZE_MAX) return ta_push(state, text);
-    size_t width = texts.search.length / 2, length = texts.text.length / 2, previous = 0;
+    ta_replace_plan plan = {{views[0].units, views[1].units, views[2].units}, 0, all};
+    plan.first = ta_text_index(plan.texts.text, plan.texts.search, 0);
+    if (plan.first == SIZE_MAX) return ta_push(state, text);
     ta_text_builder builder;
     if (!ta_begin_text(state, &builder)) return false;
-    do {
-        ta_write(&builder.writer, ta_text_slice(texts.text, previous, position));
-        ta_substitute(&texts, position, &builder.writer);
-        previous = position + width;
-        position = !all ? SIZE_MAX : ta_text_index(texts.text, texts.search, position + (width ? width : 1));
-    } while (position != SIZE_MAX && !builder.writer.failed);
-    ta_write(&builder.writer, ta_text_slice(texts.text, previous, length));
+    do ta_replace_into(&plan, &builder.writer);
+    while (ta_text_again(state, &builder));
     return ta_end_text(state, &builder);
 }
 
@@ -661,6 +686,173 @@ bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args)
     return ta_join_text_parts(state, first);
 }
 
+
+/* Case mapping (ECMA-262, 22.1.3.28 and 22.1.3.30): Unicode's full mappings in the root locale. */
+
+static bool ta_ucd_has(const uint32_t *bounds, size_t count, uint32_t point)
+{
+    size_t low = 0, high = count; /* low becomes the number of bounds at or below point */
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (bounds[middle] <= point) low = middle + 1;
+        else high = middle;
+    }
+    return low & 1;
+}
+
+static bool ta_cased(uint32_t point)
+{
+    return ta_ucd_has(ta_ucd_cased, sizeof ta_ucd_cased / sizeof *ta_ucd_cased, point);
+}
+
+static bool ta_case_ignorable(uint32_t point)
+{
+    return ta_ucd_has(ta_ucd_case_ignorable, sizeof ta_ucd_case_ignorable / sizeof *ta_ucd_case_ignorable, point);
+}
+
+static uint32_t ta_simple_case(uint32_t point, bool upper)
+{
+    if (point < 128) {
+        if (upper) return point >= 'a' && point <= 'z' ? point - 32 : point;
+        return point >= 'A' && point <= 'Z' ? point + 32 : point;
+    }
+    const uint32_t *runs = upper ? ta_ucd_upper_runs : ta_ucd_lower_runs;
+    const int32_t *deltas = upper ? ta_ucd_upper_deltas : ta_ucd_lower_deltas;
+    size_t low = 0, high = upper ? sizeof ta_ucd_upper_runs / sizeof *ta_ucd_upper_runs
+                                 : sizeof ta_ucd_lower_runs / sizeof *ta_ucd_lower_runs;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if ((runs[middle] & 0x1FFFFF) <= point) low = middle + 1;
+        else high = middle;
+    }
+    if (!low) return point;
+    uint32_t run = runs[low - 1], start = run & 0x1FFFFF, count = ((run >> 21) & 0x3FF) + 1, stride = (run >> 31) + 1;
+    uint32_t offset = point - start;
+    if (offset % stride || offset / stride >= count) return point;
+    return (uint32_t)((int32_t)point + deltas[low - 1]);
+}
+
+/* SpecialCasing's mapping of point, packed as (offset << 2) | length, or 0. */
+static uint16_t ta_special_case(uint32_t point, bool upper)
+{
+    size_t low = 0, high = sizeof ta_ucd_specials / sizeof *ta_ucd_specials, end = high;
+    if (point < ta_ucd_specials[0].code) return 0;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (ta_ucd_specials[middle].code < point) low = middle + 1;
+        else high = middle;
+    }
+    if (low == end || ta_ucd_specials[low].code != point) return 0;
+    return upper ? ta_ucd_specials[low].upper : ta_ucd_specials[low].lower;
+}
+
+/* The code point at index, and its width in units; an unpaired surrogate is itself. */
+static uint32_t ta_point_at(ta_bytes text, size_t index, size_t *width)
+{
+    uint32_t unit = ta_text_unit(text, index);
+    *width = 1;
+    if (unit >= 0xD800 && unit < 0xDC00 && index + 1 < text.length / 2) {
+        uint32_t next = ta_text_unit(text, index + 1);
+        if (next >= 0xDC00 && next < 0xE000) {
+            *width = 2;
+            return 0x10000 + ((unit - 0xD800) << 10) + (next - 0xDC00);
+        }
+    }
+    return unit;
+}
+
+/* The code point that ends before index. */
+static uint32_t ta_point_before(ta_bytes text, size_t index, size_t *width)
+{
+    uint32_t unit = ta_text_unit(text, index - 1);
+    *width = 1;
+    if (unit >= 0xDC00 && unit < 0xE000 && index >= 2) {
+        uint32_t previous = ta_text_unit(text, index - 2);
+        if (previous >= 0xD800 && previous < 0xDC00) {
+            *width = 2;
+            return 0x10000 + ((previous - 0xD800) << 10) + (unit - 0xDC00);
+        }
+    }
+    return unit;
+}
+
+/* Final_Sigma (Unicode 3.13, Table 3-17): a cased letter and then case-ignorable ones before the
+ * sigma at index, and not case-ignorable ones and then a cased letter after it. */
+static bool ta_final_sigma(ta_bytes text, size_t index)
+{
+    size_t width, position = index;
+    bool before = false;
+    while (position) {
+        uint32_t point = ta_point_before(text, position, &width);
+        if (ta_cased(point)) { before = true; break; }
+        if (!ta_case_ignorable(point)) break;
+        position -= width;
+    }
+    if (!before) return false;
+    for (position = index + 1; position < text.length / 2; position += width) {
+        uint32_t point = ta_point_at(text, position, &width);
+        if (ta_cased(point)) return false;
+        if (!ta_case_ignorable(point)) break;
+    }
+    return true;
+}
+
+static void ta_text_point(ta_writer *out, uint32_t point)
+{
+    uint8_t units[4];
+    size_t length = 2;
+    if (point >= 0x10000) {
+        uint32_t high = 0xD800 + ((point - 0x10000) >> 10), low = 0xDC00 + ((point - 0x10000) & 0x3FF);
+        units[0] = (uint8_t)high, units[1] = (uint8_t)(high >> 8), units[2] = (uint8_t)low, units[3] = (uint8_t)(low >> 8);
+        length = 4;
+    } else units[0] = (uint8_t)point, units[1] = (uint8_t)(point >> 8);
+    ta_write(out, (ta_bytes){units, length});
+}
+
+typedef struct { ta_bytes text; size_t index; bool upper; } ta_case_site;
+
+/* Emits the mapping of the code point at the site, or with out NULL only reports whether it
+ * changes; width receives the code point's width in units. */
+static bool ta_map_case(const ta_case_site *site, ta_writer *out, size_t *width)
+{
+    uint32_t point = ta_point_at(site->text, site->index, width);
+    uint16_t special = ta_special_case(point, site->upper);
+    if (special) {
+        if (out)
+            for (uint16_t i = 0; i < (special & 3); ++i) ta_text_point(out, ta_ucd_special_pool[(special >> 2) + i]);
+        return true;
+    }
+    uint32_t mapped = !site->upper && point == 0x3A3 && ta_final_sigma(site->text, site->index)
+        ? 0x3C2 : ta_simple_case(point, site->upper);
+    if (out) ta_text_point(out, mapped);
+    return mapped != point;
+}
+
+/* The mapped text from the site's index on. */
+static void ta_case_into(ta_case_site site, ta_writer *out)
+{
+    size_t length = site.text.length / 2, width;
+    ta_write(out, ta_text_slice(site.text, 0, site.index));
+    for (; site.index < length && !out->failed; site.index += width) ta_map_case(&site, out, &width);
+}
+
+static bool ta_string_case(ta_tinyscript_executor *state, ta_binary64 receiver, bool upper)
+{
+    if (!ta_text_argument(state, receiver)) return false;
+    double text = ta_pop(state);
+    ta_string_view view;
+    if (!ta_text_view(state, text, &view)) return false;
+    size_t length = view.units.length / 2, width;
+    ta_case_site site = {view.units, 0, upper};
+    for (; site.index < length && !ta_map_case(&site, NULL, &width); site.index += width) {}
+    if (site.index == length) return ta_push_slot(state, ta_pack_value(TA_STRING, text));
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do ta_case_into(site, &builder.writer);
+    while (ta_text_again(state, &builder));
+    return ta_end_text(state, &builder) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
 static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call)
 {
     switch (id) {
@@ -670,6 +862,10 @@ static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, 
                 ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
         case TA_NATIVE_PROTO_STRING_MATCH: return ta_string_match(state, call, false);
         case TA_NATIVE_PROTO_STRING_MATCHALL: return ta_string_match(state, call, true);
+        case TA_NATIVE_PROTO_STRING_TOLOWERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALELOWERCASE:
+            return ta_string_case(state, call->receiver, false);
+        case TA_NATIVE_PROTO_STRING_TOUPPERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALEUPPERCASE:
+            return ta_string_case(state, call->receiver, true);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

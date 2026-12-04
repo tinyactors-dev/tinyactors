@@ -1,6 +1,7 @@
 <unicode version="17.0.0" license="Unicode-3.0">
   <source file="DerivedCoreProperties.txt" sha256="24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08"/>
   <source file="UnicodeData.txt" sha256="2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"/>
+  <source file="SpecialCasing.txt" sha256="efc25faf19de21b92c1194c111c932e03d2a5eaf18194e33f1156e96de4c9588"/>
   <property name="ID_Start">
     <bound value="65"/>
     <bound value="91"/>
@@ -2987,4 +2988,1751 @@
     <bound value="12288"/>
     <bound value="12289"/>
   </property>
+  <property name="Cased" use="text">
+    <bound value="65"/>
+    <bound value="91"/>
+    <bound value="97"/>
+    <bound value="123"/>
+    <bound value="170"/>
+    <bound value="171"/>
+    <bound value="181"/>
+    <bound value="182"/>
+    <bound value="186"/>
+    <bound value="187"/>
+    <bound value="192"/>
+    <bound value="215"/>
+    <bound value="216"/>
+    <bound value="247"/>
+    <bound value="248"/>
+    <bound value="443"/>
+    <bound value="444"/>
+    <bound value="448"/>
+    <bound value="452"/>
+    <bound value="660"/>
+    <bound value="662"/>
+    <bound value="697"/>
+    <bound value="704"/>
+    <bound value="706"/>
+    <bound value="736"/>
+    <bound value="741"/>
+    <bound value="837"/>
+    <bound value="838"/>
+    <bound value="880"/>
+    <bound value="884"/>
+    <bound value="886"/>
+    <bound value="888"/>
+    <bound value="890"/>
+    <bound value="894"/>
+    <bound value="895"/>
+    <bound value="896"/>
+    <bound value="902"/>
+    <bound value="903"/>
+    <bound value="904"/>
+    <bound value="907"/>
+    <bound value="908"/>
+    <bound value="909"/>
+    <bound value="910"/>
+    <bound value="930"/>
+    <bound value="931"/>
+    <bound value="1014"/>
+    <bound value="1015"/>
+    <bound value="1154"/>
+    <bound value="1162"/>
+    <bound value="1328"/>
+    <bound value="1329"/>
+    <bound value="1367"/>
+    <bound value="1376"/>
+    <bound value="1417"/>
+    <bound value="4256"/>
+    <bound value="4294"/>
+    <bound value="4295"/>
+    <bound value="4296"/>
+    <bound value="4301"/>
+    <bound value="4302"/>
+    <bound value="4304"/>
+    <bound value="4347"/>
+    <bound value="4348"/>
+    <bound value="4352"/>
+    <bound value="5024"/>
+    <bound value="5110"/>
+    <bound value="5112"/>
+    <bound value="5118"/>
+    <bound value="7296"/>
+    <bound value="7307"/>
+    <bound value="7312"/>
+    <bound value="7355"/>
+    <bound value="7357"/>
+    <bound value="7360"/>
+    <bound value="7424"/>
+    <bound value="7616"/>
+    <bound value="7680"/>
+    <bound value="7958"/>
+    <bound value="7960"/>
+    <bound value="7966"/>
+    <bound value="7968"/>
+    <bound value="8006"/>
+    <bound value="8008"/>
+    <bound value="8014"/>
+    <bound value="8016"/>
+    <bound value="8024"/>
+    <bound value="8025"/>
+    <bound value="8026"/>
+    <bound value="8027"/>
+    <bound value="8028"/>
+    <bound value="8029"/>
+    <bound value="8030"/>
+    <bound value="8031"/>
+    <bound value="8062"/>
+    <bound value="8064"/>
+    <bound value="8117"/>
+    <bound value="8118"/>
+    <bound value="8125"/>
+    <bound value="8126"/>
+    <bound value="8127"/>
+    <bound value="8130"/>
+    <bound value="8133"/>
+    <bound value="8134"/>
+    <bound value="8141"/>
+    <bound value="8144"/>
+    <bound value="8148"/>
+    <bound value="8150"/>
+    <bound value="8156"/>
+    <bound value="8160"/>
+    <bound value="8173"/>
+    <bound value="8178"/>
+    <bound value="8181"/>
+    <bound value="8182"/>
+    <bound value="8189"/>
+    <bound value="8305"/>
+    <bound value="8306"/>
+    <bound value="8319"/>
+    <bound value="8320"/>
+    <bound value="8336"/>
+    <bound value="8349"/>
+    <bound value="8450"/>
+    <bound value="8451"/>
+    <bound value="8455"/>
+    <bound value="8456"/>
+    <bound value="8458"/>
+    <bound value="8468"/>
+    <bound value="8469"/>
+    <bound value="8470"/>
+    <bound value="8473"/>
+    <bound value="8478"/>
+    <bound value="8484"/>
+    <bound value="8485"/>
+    <bound value="8486"/>
+    <bound value="8487"/>
+    <bound value="8488"/>
+    <bound value="8489"/>
+    <bound value="8490"/>
+    <bound value="8494"/>
+    <bound value="8495"/>
+    <bound value="8501"/>
+    <bound value="8505"/>
+    <bound value="8506"/>
+    <bound value="8508"/>
+    <bound value="8512"/>
+    <bound value="8517"/>
+    <bound value="8522"/>
+    <bound value="8526"/>
+    <bound value="8527"/>
+    <bound value="8544"/>
+    <bound value="8576"/>
+    <bound value="8579"/>
+    <bound value="8581"/>
+    <bound value="9398"/>
+    <bound value="9450"/>
+    <bound value="11264"/>
+    <bound value="11493"/>
+    <bound value="11499"/>
+    <bound value="11503"/>
+    <bound value="11506"/>
+    <bound value="11508"/>
+    <bound value="11520"/>
+    <bound value="11558"/>
+    <bound value="11559"/>
+    <bound value="11560"/>
+    <bound value="11565"/>
+    <bound value="11566"/>
+    <bound value="42560"/>
+    <bound value="42606"/>
+    <bound value="42624"/>
+    <bound value="42654"/>
+    <bound value="42786"/>
+    <bound value="42888"/>
+    <bound value="42891"/>
+    <bound value="42895"/>
+    <bound value="42896"/>
+    <bound value="42973"/>
+    <bound value="42993"/>
+    <bound value="42999"/>
+    <bound value="43000"/>
+    <bound value="43003"/>
+    <bound value="43824"/>
+    <bound value="43867"/>
+    <bound value="43868"/>
+    <bound value="43882"/>
+    <bound value="43888"/>
+    <bound value="43968"/>
+    <bound value="64256"/>
+    <bound value="64263"/>
+    <bound value="64275"/>
+    <bound value="64280"/>
+    <bound value="65313"/>
+    <bound value="65339"/>
+    <bound value="65345"/>
+    <bound value="65371"/>
+    <bound value="66560"/>
+    <bound value="66640"/>
+    <bound value="66736"/>
+    <bound value="66772"/>
+    <bound value="66776"/>
+    <bound value="66812"/>
+    <bound value="66928"/>
+    <bound value="66939"/>
+    <bound value="66940"/>
+    <bound value="66955"/>
+    <bound value="66956"/>
+    <bound value="66963"/>
+    <bound value="66964"/>
+    <bound value="66966"/>
+    <bound value="66967"/>
+    <bound value="66978"/>
+    <bound value="66979"/>
+    <bound value="66994"/>
+    <bound value="66995"/>
+    <bound value="67002"/>
+    <bound value="67003"/>
+    <bound value="67005"/>
+    <bound value="67456"/>
+    <bound value="67457"/>
+    <bound value="67459"/>
+    <bound value="67462"/>
+    <bound value="67463"/>
+    <bound value="67505"/>
+    <bound value="67506"/>
+    <bound value="67515"/>
+    <bound value="68736"/>
+    <bound value="68787"/>
+    <bound value="68800"/>
+    <bound value="68851"/>
+    <bound value="68944"/>
+    <bound value="68966"/>
+    <bound value="68976"/>
+    <bound value="68998"/>
+    <bound value="71840"/>
+    <bound value="71904"/>
+    <bound value="93760"/>
+    <bound value="93824"/>
+    <bound value="93856"/>
+    <bound value="93881"/>
+    <bound value="93883"/>
+    <bound value="93908"/>
+    <bound value="119808"/>
+    <bound value="119893"/>
+    <bound value="119894"/>
+    <bound value="119965"/>
+    <bound value="119966"/>
+    <bound value="119968"/>
+    <bound value="119970"/>
+    <bound value="119971"/>
+    <bound value="119973"/>
+    <bound value="119975"/>
+    <bound value="119977"/>
+    <bound value="119981"/>
+    <bound value="119982"/>
+    <bound value="119994"/>
+    <bound value="119995"/>
+    <bound value="119996"/>
+    <bound value="119997"/>
+    <bound value="120004"/>
+    <bound value="120005"/>
+    <bound value="120070"/>
+    <bound value="120071"/>
+    <bound value="120075"/>
+    <bound value="120077"/>
+    <bound value="120085"/>
+    <bound value="120086"/>
+    <bound value="120093"/>
+    <bound value="120094"/>
+    <bound value="120122"/>
+    <bound value="120123"/>
+    <bound value="120127"/>
+    <bound value="120128"/>
+    <bound value="120133"/>
+    <bound value="120134"/>
+    <bound value="120135"/>
+    <bound value="120138"/>
+    <bound value="120145"/>
+    <bound value="120146"/>
+    <bound value="120486"/>
+    <bound value="120488"/>
+    <bound value="120513"/>
+    <bound value="120514"/>
+    <bound value="120539"/>
+    <bound value="120540"/>
+    <bound value="120571"/>
+    <bound value="120572"/>
+    <bound value="120597"/>
+    <bound value="120598"/>
+    <bound value="120629"/>
+    <bound value="120630"/>
+    <bound value="120655"/>
+    <bound value="120656"/>
+    <bound value="120687"/>
+    <bound value="120688"/>
+    <bound value="120713"/>
+    <bound value="120714"/>
+    <bound value="120745"/>
+    <bound value="120746"/>
+    <bound value="120771"/>
+    <bound value="120772"/>
+    <bound value="120780"/>
+    <bound value="122624"/>
+    <bound value="122634"/>
+    <bound value="122635"/>
+    <bound value="122655"/>
+    <bound value="122661"/>
+    <bound value="122667"/>
+    <bound value="122928"/>
+    <bound value="122990"/>
+    <bound value="125184"/>
+    <bound value="125252"/>
+    <bound value="127280"/>
+    <bound value="127306"/>
+    <bound value="127312"/>
+    <bound value="127338"/>
+    <bound value="127344"/>
+    <bound value="127370"/>
+  </property>
+  <property name="Case_Ignorable" use="text">
+    <bound value="39"/>
+    <bound value="40"/>
+    <bound value="46"/>
+    <bound value="47"/>
+    <bound value="58"/>
+    <bound value="59"/>
+    <bound value="94"/>
+    <bound value="95"/>
+    <bound value="96"/>
+    <bound value="97"/>
+    <bound value="168"/>
+    <bound value="169"/>
+    <bound value="173"/>
+    <bound value="174"/>
+    <bound value="175"/>
+    <bound value="176"/>
+    <bound value="180"/>
+    <bound value="181"/>
+    <bound value="183"/>
+    <bound value="185"/>
+    <bound value="688"/>
+    <bound value="880"/>
+    <bound value="884"/>
+    <bound value="886"/>
+    <bound value="890"/>
+    <bound value="891"/>
+    <bound value="900"/>
+    <bound value="902"/>
+    <bound value="903"/>
+    <bound value="904"/>
+    <bound value="1155"/>
+    <bound value="1162"/>
+    <bound value="1369"/>
+    <bound value="1370"/>
+    <bound value="1375"/>
+    <bound value="1376"/>
+    <bound value="1425"/>
+    <bound value="1470"/>
+    <bound value="1471"/>
+    <bound value="1472"/>
+    <bound value="1473"/>
+    <bound value="1475"/>
+    <bound value="1476"/>
+    <bound value="1478"/>
+    <bound value="1479"/>
+    <bound value="1480"/>
+    <bound value="1524"/>
+    <bound value="1525"/>
+    <bound value="1536"/>
+    <bound value="1542"/>
+    <bound value="1552"/>
+    <bound value="1563"/>
+    <bound value="1564"/>
+    <bound value="1565"/>
+    <bound value="1600"/>
+    <bound value="1601"/>
+    <bound value="1611"/>
+    <bound value="1632"/>
+    <bound value="1648"/>
+    <bound value="1649"/>
+    <bound value="1750"/>
+    <bound value="1758"/>
+    <bound value="1759"/>
+    <bound value="1769"/>
+    <bound value="1770"/>
+    <bound value="1774"/>
+    <bound value="1807"/>
+    <bound value="1808"/>
+    <bound value="1809"/>
+    <bound value="1810"/>
+    <bound value="1840"/>
+    <bound value="1867"/>
+    <bound value="1958"/>
+    <bound value="1969"/>
+    <bound value="2027"/>
+    <bound value="2038"/>
+    <bound value="2042"/>
+    <bound value="2043"/>
+    <bound value="2045"/>
+    <bound value="2046"/>
+    <bound value="2070"/>
+    <bound value="2094"/>
+    <bound value="2137"/>
+    <bound value="2140"/>
+    <bound value="2184"/>
+    <bound value="2185"/>
+    <bound value="2192"/>
+    <bound value="2194"/>
+    <bound value="2199"/>
+    <bound value="2208"/>
+    <bound value="2249"/>
+    <bound value="2307"/>
+    <bound value="2362"/>
+    <bound value="2363"/>
+    <bound value="2364"/>
+    <bound value="2365"/>
+    <bound value="2369"/>
+    <bound value="2377"/>
+    <bound value="2381"/>
+    <bound value="2382"/>
+    <bound value="2385"/>
+    <bound value="2392"/>
+    <bound value="2402"/>
+    <bound value="2404"/>
+    <bound value="2417"/>
+    <bound value="2418"/>
+    <bound value="2433"/>
+    <bound value="2434"/>
+    <bound value="2492"/>
+    <bound value="2493"/>
+    <bound value="2497"/>
+    <bound value="2501"/>
+    <bound value="2509"/>
+    <bound value="2510"/>
+    <bound value="2530"/>
+    <bound value="2532"/>
+    <bound value="2558"/>
+    <bound value="2559"/>
+    <bound value="2561"/>
+    <bound value="2563"/>
+    <bound value="2620"/>
+    <bound value="2621"/>
+    <bound value="2625"/>
+    <bound value="2627"/>
+    <bound value="2631"/>
+    <bound value="2633"/>
+    <bound value="2635"/>
+    <bound value="2638"/>
+    <bound value="2641"/>
+    <bound value="2642"/>
+    <bound value="2672"/>
+    <bound value="2674"/>
+    <bound value="2677"/>
+    <bound value="2678"/>
+    <bound value="2689"/>
+    <bound value="2691"/>
+    <bound value="2748"/>
+    <bound value="2749"/>
+    <bound value="2753"/>
+    <bound value="2758"/>
+    <bound value="2759"/>
+    <bound value="2761"/>
+    <bound value="2765"/>
+    <bound value="2766"/>
+    <bound value="2786"/>
+    <bound value="2788"/>
+    <bound value="2810"/>
+    <bound value="2816"/>
+    <bound value="2817"/>
+    <bound value="2818"/>
+    <bound value="2876"/>
+    <bound value="2877"/>
+    <bound value="2879"/>
+    <bound value="2880"/>
+    <bound value="2881"/>
+    <bound value="2885"/>
+    <bound value="2893"/>
+    <bound value="2894"/>
+    <bound value="2901"/>
+    <bound value="2903"/>
+    <bound value="2914"/>
+    <bound value="2916"/>
+    <bound value="2946"/>
+    <bound value="2947"/>
+    <bound value="3008"/>
+    <bound value="3009"/>
+    <bound value="3021"/>
+    <bound value="3022"/>
+    <bound value="3072"/>
+    <bound value="3073"/>
+    <bound value="3076"/>
+    <bound value="3077"/>
+    <bound value="3132"/>
+    <bound value="3133"/>
+    <bound value="3134"/>
+    <bound value="3137"/>
+    <bound value="3142"/>
+    <bound value="3145"/>
+    <bound value="3146"/>
+    <bound value="3150"/>
+    <bound value="3157"/>
+    <bound value="3159"/>
+    <bound value="3170"/>
+    <bound value="3172"/>
+    <bound value="3201"/>
+    <bound value="3202"/>
+    <bound value="3260"/>
+    <bound value="3261"/>
+    <bound value="3263"/>
+    <bound value="3264"/>
+    <bound value="3270"/>
+    <bound value="3271"/>
+    <bound value="3276"/>
+    <bound value="3278"/>
+    <bound value="3298"/>
+    <bound value="3300"/>
+    <bound value="3328"/>
+    <bound value="3330"/>
+    <bound value="3387"/>
+    <bound value="3389"/>
+    <bound value="3393"/>
+    <bound value="3397"/>
+    <bound value="3405"/>
+    <bound value="3406"/>
+    <bound value="3426"/>
+    <bound value="3428"/>
+    <bound value="3457"/>
+    <bound value="3458"/>
+    <bound value="3530"/>
+    <bound value="3531"/>
+    <bound value="3538"/>
+    <bound value="3541"/>
+    <bound value="3542"/>
+    <bound value="3543"/>
+    <bound value="3633"/>
+    <bound value="3634"/>
+    <bound value="3636"/>
+    <bound value="3643"/>
+    <bound value="3654"/>
+    <bound value="3663"/>
+    <bound value="3761"/>
+    <bound value="3762"/>
+    <bound value="3764"/>
+    <bound value="3773"/>
+    <bound value="3782"/>
+    <bound value="3783"/>
+    <bound value="3784"/>
+    <bound value="3791"/>
+    <bound value="3864"/>
+    <bound value="3866"/>
+    <bound value="3893"/>
+    <bound value="3894"/>
+    <bound value="3895"/>
+    <bound value="3896"/>
+    <bound value="3897"/>
+    <bound value="3898"/>
+    <bound value="3953"/>
+    <bound value="3967"/>
+    <bound value="3968"/>
+    <bound value="3973"/>
+    <bound value="3974"/>
+    <bound value="3976"/>
+    <bound value="3981"/>
+    <bound value="3992"/>
+    <bound value="3993"/>
+    <bound value="4029"/>
+    <bound value="4038"/>
+    <bound value="4039"/>
+    <bound value="4141"/>
+    <bound value="4145"/>
+    <bound value="4146"/>
+    <bound value="4152"/>
+    <bound value="4153"/>
+    <bound value="4155"/>
+    <bound value="4157"/>
+    <bound value="4159"/>
+    <bound value="4184"/>
+    <bound value="4186"/>
+    <bound value="4190"/>
+    <bound value="4193"/>
+    <bound value="4209"/>
+    <bound value="4213"/>
+    <bound value="4226"/>
+    <bound value="4227"/>
+    <bound value="4229"/>
+    <bound value="4231"/>
+    <bound value="4237"/>
+    <bound value="4238"/>
+    <bound value="4253"/>
+    <bound value="4254"/>
+    <bound value="4348"/>
+    <bound value="4349"/>
+    <bound value="4957"/>
+    <bound value="4960"/>
+    <bound value="5906"/>
+    <bound value="5909"/>
+    <bound value="5938"/>
+    <bound value="5940"/>
+    <bound value="5970"/>
+    <bound value="5972"/>
+    <bound value="6002"/>
+    <bound value="6004"/>
+    <bound value="6068"/>
+    <bound value="6070"/>
+    <bound value="6071"/>
+    <bound value="6078"/>
+    <bound value="6086"/>
+    <bound value="6087"/>
+    <bound value="6089"/>
+    <bound value="6100"/>
+    <bound value="6103"/>
+    <bound value="6104"/>
+    <bound value="6109"/>
+    <bound value="6110"/>
+    <bound value="6155"/>
+    <bound value="6160"/>
+    <bound value="6211"/>
+    <bound value="6212"/>
+    <bound value="6277"/>
+    <bound value="6279"/>
+    <bound value="6313"/>
+    <bound value="6314"/>
+    <bound value="6432"/>
+    <bound value="6435"/>
+    <bound value="6439"/>
+    <bound value="6441"/>
+    <bound value="6450"/>
+    <bound value="6451"/>
+    <bound value="6457"/>
+    <bound value="6460"/>
+    <bound value="6679"/>
+    <bound value="6681"/>
+    <bound value="6683"/>
+    <bound value="6684"/>
+    <bound value="6742"/>
+    <bound value="6743"/>
+    <bound value="6744"/>
+    <bound value="6751"/>
+    <bound value="6752"/>
+    <bound value="6753"/>
+    <bound value="6754"/>
+    <bound value="6755"/>
+    <bound value="6757"/>
+    <bound value="6765"/>
+    <bound value="6771"/>
+    <bound value="6781"/>
+    <bound value="6783"/>
+    <bound value="6784"/>
+    <bound value="6823"/>
+    <bound value="6824"/>
+    <bound value="6832"/>
+    <bound value="6878"/>
+    <bound value="6880"/>
+    <bound value="6892"/>
+    <bound value="6912"/>
+    <bound value="6916"/>
+    <bound value="6964"/>
+    <bound value="6965"/>
+    <bound value="6966"/>
+    <bound value="6971"/>
+    <bound value="6972"/>
+    <bound value="6973"/>
+    <bound value="6978"/>
+    <bound value="6979"/>
+    <bound value="7019"/>
+    <bound value="7028"/>
+    <bound value="7040"/>
+    <bound value="7042"/>
+    <bound value="7074"/>
+    <bound value="7078"/>
+    <bound value="7080"/>
+    <bound value="7082"/>
+    <bound value="7083"/>
+    <bound value="7086"/>
+    <bound value="7142"/>
+    <bound value="7143"/>
+    <bound value="7144"/>
+    <bound value="7146"/>
+    <bound value="7149"/>
+    <bound value="7150"/>
+    <bound value="7151"/>
+    <bound value="7154"/>
+    <bound value="7212"/>
+    <bound value="7220"/>
+    <bound value="7222"/>
+    <bound value="7224"/>
+    <bound value="7288"/>
+    <bound value="7294"/>
+    <bound value="7376"/>
+    <bound value="7379"/>
+    <bound value="7380"/>
+    <bound value="7393"/>
+    <bound value="7394"/>
+    <bound value="7401"/>
+    <bound value="7405"/>
+    <bound value="7406"/>
+    <bound value="7412"/>
+    <bound value="7413"/>
+    <bound value="7416"/>
+    <bound value="7418"/>
+    <bound value="7468"/>
+    <bound value="7531"/>
+    <bound value="7544"/>
+    <bound value="7545"/>
+    <bound value="7579"/>
+    <bound value="7680"/>
+    <bound value="8125"/>
+    <bound value="8126"/>
+    <bound value="8127"/>
+    <bound value="8130"/>
+    <bound value="8141"/>
+    <bound value="8144"/>
+    <bound value="8157"/>
+    <bound value="8160"/>
+    <bound value="8173"/>
+    <bound value="8176"/>
+    <bound value="8189"/>
+    <bound value="8191"/>
+    <bound value="8203"/>
+    <bound value="8208"/>
+    <bound value="8216"/>
+    <bound value="8218"/>
+    <bound value="8228"/>
+    <bound value="8229"/>
+    <bound value="8231"/>
+    <bound value="8232"/>
+    <bound value="8234"/>
+    <bound value="8239"/>
+    <bound value="8288"/>
+    <bound value="8293"/>
+    <bound value="8294"/>
+    <bound value="8304"/>
+    <bound value="8305"/>
+    <bound value="8306"/>
+    <bound value="8319"/>
+    <bound value="8320"/>
+    <bound value="8336"/>
+    <bound value="8349"/>
+    <bound value="8400"/>
+    <bound value="8433"/>
+    <bound value="11388"/>
+    <bound value="11390"/>
+    <bound value="11503"/>
+    <bound value="11506"/>
+    <bound value="11631"/>
+    <bound value="11632"/>
+    <bound value="11647"/>
+    <bound value="11648"/>
+    <bound value="11744"/>
+    <bound value="11776"/>
+    <bound value="11823"/>
+    <bound value="11824"/>
+    <bound value="12293"/>
+    <bound value="12294"/>
+    <bound value="12330"/>
+    <bound value="12334"/>
+    <bound value="12337"/>
+    <bound value="12342"/>
+    <bound value="12347"/>
+    <bound value="12348"/>
+    <bound value="12441"/>
+    <bound value="12447"/>
+    <bound value="12540"/>
+    <bound value="12543"/>
+    <bound value="40981"/>
+    <bound value="40982"/>
+    <bound value="42232"/>
+    <bound value="42238"/>
+    <bound value="42508"/>
+    <bound value="42509"/>
+    <bound value="42607"/>
+    <bound value="42611"/>
+    <bound value="42612"/>
+    <bound value="42622"/>
+    <bound value="42623"/>
+    <bound value="42624"/>
+    <bound value="42652"/>
+    <bound value="42656"/>
+    <bound value="42736"/>
+    <bound value="42738"/>
+    <bound value="42752"/>
+    <bound value="42786"/>
+    <bound value="42864"/>
+    <bound value="42865"/>
+    <bound value="42888"/>
+    <bound value="42891"/>
+    <bound value="42993"/>
+    <bound value="42997"/>
+    <bound value="43000"/>
+    <bound value="43002"/>
+    <bound value="43010"/>
+    <bound value="43011"/>
+    <bound value="43014"/>
+    <bound value="43015"/>
+    <bound value="43019"/>
+    <bound value="43020"/>
+    <bound value="43045"/>
+    <bound value="43047"/>
+    <bound value="43052"/>
+    <bound value="43053"/>
+    <bound value="43204"/>
+    <bound value="43206"/>
+    <bound value="43232"/>
+    <bound value="43250"/>
+    <bound value="43263"/>
+    <bound value="43264"/>
+    <bound value="43302"/>
+    <bound value="43310"/>
+    <bound value="43335"/>
+    <bound value="43346"/>
+    <bound value="43392"/>
+    <bound value="43395"/>
+    <bound value="43443"/>
+    <bound value="43444"/>
+    <bound value="43446"/>
+    <bound value="43450"/>
+    <bound value="43452"/>
+    <bound value="43454"/>
+    <bound value="43471"/>
+    <bound value="43472"/>
+    <bound value="43493"/>
+    <bound value="43495"/>
+    <bound value="43561"/>
+    <bound value="43567"/>
+    <bound value="43569"/>
+    <bound value="43571"/>
+    <bound value="43573"/>
+    <bound value="43575"/>
+    <bound value="43587"/>
+    <bound value="43588"/>
+    <bound value="43596"/>
+    <bound value="43597"/>
+    <bound value="43632"/>
+    <bound value="43633"/>
+    <bound value="43644"/>
+    <bound value="43645"/>
+    <bound value="43696"/>
+    <bound value="43697"/>
+    <bound value="43698"/>
+    <bound value="43701"/>
+    <bound value="43703"/>
+    <bound value="43705"/>
+    <bound value="43710"/>
+    <bound value="43712"/>
+    <bound value="43713"/>
+    <bound value="43714"/>
+    <bound value="43741"/>
+    <bound value="43742"/>
+    <bound value="43756"/>
+    <bound value="43758"/>
+    <bound value="43763"/>
+    <bound value="43765"/>
+    <bound value="43766"/>
+    <bound value="43767"/>
+    <bound value="43867"/>
+    <bound value="43872"/>
+    <bound value="43881"/>
+    <bound value="43884"/>
+    <bound value="44005"/>
+    <bound value="44006"/>
+    <bound value="44008"/>
+    <bound value="44009"/>
+    <bound value="44013"/>
+    <bound value="44014"/>
+    <bound value="64286"/>
+    <bound value="64287"/>
+    <bound value="64434"/>
+    <bound value="64451"/>
+    <bound value="65024"/>
+    <bound value="65040"/>
+    <bound value="65043"/>
+    <bound value="65044"/>
+    <bound value="65056"/>
+    <bound value="65072"/>
+    <bound value="65106"/>
+    <bound value="65107"/>
+    <bound value="65109"/>
+    <bound value="65110"/>
+    <bound value="65279"/>
+    <bound value="65280"/>
+    <bound value="65287"/>
+    <bound value="65288"/>
+    <bound value="65294"/>
+    <bound value="65295"/>
+    <bound value="65306"/>
+    <bound value="65307"/>
+    <bound value="65342"/>
+    <bound value="65343"/>
+    <bound value="65344"/>
+    <bound value="65345"/>
+    <bound value="65392"/>
+    <bound value="65393"/>
+    <bound value="65438"/>
+    <bound value="65440"/>
+    <bound value="65507"/>
+    <bound value="65508"/>
+    <bound value="65529"/>
+    <bound value="65532"/>
+    <bound value="66045"/>
+    <bound value="66046"/>
+    <bound value="66272"/>
+    <bound value="66273"/>
+    <bound value="66422"/>
+    <bound value="66427"/>
+    <bound value="67456"/>
+    <bound value="67462"/>
+    <bound value="67463"/>
+    <bound value="67505"/>
+    <bound value="67506"/>
+    <bound value="67515"/>
+    <bound value="68097"/>
+    <bound value="68100"/>
+    <bound value="68101"/>
+    <bound value="68103"/>
+    <bound value="68108"/>
+    <bound value="68112"/>
+    <bound value="68152"/>
+    <bound value="68155"/>
+    <bound value="68159"/>
+    <bound value="68160"/>
+    <bound value="68325"/>
+    <bound value="68327"/>
+    <bound value="68900"/>
+    <bound value="68904"/>
+    <bound value="68942"/>
+    <bound value="68943"/>
+    <bound value="68969"/>
+    <bound value="68974"/>
+    <bound value="68975"/>
+    <bound value="68976"/>
+    <bound value="69291"/>
+    <bound value="69293"/>
+    <bound value="69317"/>
+    <bound value="69318"/>
+    <bound value="69370"/>
+    <bound value="69376"/>
+    <bound value="69446"/>
+    <bound value="69457"/>
+    <bound value="69506"/>
+    <bound value="69510"/>
+    <bound value="69633"/>
+    <bound value="69634"/>
+    <bound value="69688"/>
+    <bound value="69703"/>
+    <bound value="69744"/>
+    <bound value="69745"/>
+    <bound value="69747"/>
+    <bound value="69749"/>
+    <bound value="69759"/>
+    <bound value="69762"/>
+    <bound value="69811"/>
+    <bound value="69815"/>
+    <bound value="69817"/>
+    <bound value="69819"/>
+    <bound value="69821"/>
+    <bound value="69822"/>
+    <bound value="69826"/>
+    <bound value="69827"/>
+    <bound value="69837"/>
+    <bound value="69838"/>
+    <bound value="69888"/>
+    <bound value="69891"/>
+    <bound value="69927"/>
+    <bound value="69932"/>
+    <bound value="69933"/>
+    <bound value="69941"/>
+    <bound value="70003"/>
+    <bound value="70004"/>
+    <bound value="70016"/>
+    <bound value="70018"/>
+    <bound value="70070"/>
+    <bound value="70079"/>
+    <bound value="70089"/>
+    <bound value="70093"/>
+    <bound value="70095"/>
+    <bound value="70096"/>
+    <bound value="70191"/>
+    <bound value="70194"/>
+    <bound value="70196"/>
+    <bound value="70197"/>
+    <bound value="70198"/>
+    <bound value="70200"/>
+    <bound value="70206"/>
+    <bound value="70207"/>
+    <bound value="70209"/>
+    <bound value="70210"/>
+    <bound value="70367"/>
+    <bound value="70368"/>
+    <bound value="70371"/>
+    <bound value="70379"/>
+    <bound value="70400"/>
+    <bound value="70402"/>
+    <bound value="70459"/>
+    <bound value="70461"/>
+    <bound value="70464"/>
+    <bound value="70465"/>
+    <bound value="70502"/>
+    <bound value="70509"/>
+    <bound value="70512"/>
+    <bound value="70517"/>
+    <bound value="70587"/>
+    <bound value="70593"/>
+    <bound value="70606"/>
+    <bound value="70607"/>
+    <bound value="70608"/>
+    <bound value="70609"/>
+    <bound value="70610"/>
+    <bound value="70611"/>
+    <bound value="70625"/>
+    <bound value="70627"/>
+    <bound value="70712"/>
+    <bound value="70720"/>
+    <bound value="70722"/>
+    <bound value="70725"/>
+    <bound value="70726"/>
+    <bound value="70727"/>
+    <bound value="70750"/>
+    <bound value="70751"/>
+    <bound value="70835"/>
+    <bound value="70841"/>
+    <bound value="70842"/>
+    <bound value="70843"/>
+    <bound value="70847"/>
+    <bound value="70849"/>
+    <bound value="70850"/>
+    <bound value="70852"/>
+    <bound value="71090"/>
+    <bound value="71094"/>
+    <bound value="71100"/>
+    <bound value="71102"/>
+    <bound value="71103"/>
+    <bound value="71105"/>
+    <bound value="71132"/>
+    <bound value="71134"/>
+    <bound value="71219"/>
+    <bound value="71227"/>
+    <bound value="71229"/>
+    <bound value="71230"/>
+    <bound value="71231"/>
+    <bound value="71233"/>
+    <bound value="71339"/>
+    <bound value="71340"/>
+    <bound value="71341"/>
+    <bound value="71342"/>
+    <bound value="71344"/>
+    <bound value="71350"/>
+    <bound value="71351"/>
+    <bound value="71352"/>
+    <bound value="71453"/>
+    <bound value="71454"/>
+    <bound value="71455"/>
+    <bound value="71456"/>
+    <bound value="71458"/>
+    <bound value="71462"/>
+    <bound value="71463"/>
+    <bound value="71468"/>
+    <bound value="71727"/>
+    <bound value="71736"/>
+    <bound value="71737"/>
+    <bound value="71739"/>
+    <bound value="71995"/>
+    <bound value="71997"/>
+    <bound value="71998"/>
+    <bound value="71999"/>
+    <bound value="72003"/>
+    <bound value="72004"/>
+    <bound value="72148"/>
+    <bound value="72152"/>
+    <bound value="72154"/>
+    <bound value="72156"/>
+    <bound value="72160"/>
+    <bound value="72161"/>
+    <bound value="72193"/>
+    <bound value="72203"/>
+    <bound value="72243"/>
+    <bound value="72249"/>
+    <bound value="72251"/>
+    <bound value="72255"/>
+    <bound value="72263"/>
+    <bound value="72264"/>
+    <bound value="72273"/>
+    <bound value="72279"/>
+    <bound value="72281"/>
+    <bound value="72284"/>
+    <bound value="72330"/>
+    <bound value="72343"/>
+    <bound value="72344"/>
+    <bound value="72346"/>
+    <bound value="72544"/>
+    <bound value="72545"/>
+    <bound value="72546"/>
+    <bound value="72549"/>
+    <bound value="72550"/>
+    <bound value="72551"/>
+    <bound value="72752"/>
+    <bound value="72759"/>
+    <bound value="72760"/>
+    <bound value="72766"/>
+    <bound value="72767"/>
+    <bound value="72768"/>
+    <bound value="72850"/>
+    <bound value="72872"/>
+    <bound value="72874"/>
+    <bound value="72881"/>
+    <bound value="72882"/>
+    <bound value="72884"/>
+    <bound value="72885"/>
+    <bound value="72887"/>
+    <bound value="73009"/>
+    <bound value="73015"/>
+    <bound value="73018"/>
+    <bound value="73019"/>
+    <bound value="73020"/>
+    <bound value="73022"/>
+    <bound value="73023"/>
+    <bound value="73030"/>
+    <bound value="73031"/>
+    <bound value="73032"/>
+    <bound value="73104"/>
+    <bound value="73106"/>
+    <bound value="73109"/>
+    <bound value="73110"/>
+    <bound value="73111"/>
+    <bound value="73112"/>
+    <bound value="73177"/>
+    <bound value="73178"/>
+    <bound value="73459"/>
+    <bound value="73461"/>
+    <bound value="73472"/>
+    <bound value="73474"/>
+    <bound value="73526"/>
+    <bound value="73531"/>
+    <bound value="73536"/>
+    <bound value="73537"/>
+    <bound value="73538"/>
+    <bound value="73539"/>
+    <bound value="73562"/>
+    <bound value="73563"/>
+    <bound value="78896"/>
+    <bound value="78913"/>
+    <bound value="78919"/>
+    <bound value="78934"/>
+    <bound value="90398"/>
+    <bound value="90410"/>
+    <bound value="90413"/>
+    <bound value="90416"/>
+    <bound value="92912"/>
+    <bound value="92917"/>
+    <bound value="92976"/>
+    <bound value="92983"/>
+    <bound value="92992"/>
+    <bound value="92996"/>
+    <bound value="93504"/>
+    <bound value="93507"/>
+    <bound value="93547"/>
+    <bound value="93549"/>
+    <bound value="94031"/>
+    <bound value="94032"/>
+    <bound value="94095"/>
+    <bound value="94112"/>
+    <bound value="94176"/>
+    <bound value="94178"/>
+    <bound value="94179"/>
+    <bound value="94181"/>
+    <bound value="94194"/>
+    <bound value="94196"/>
+    <bound value="110576"/>
+    <bound value="110580"/>
+    <bound value="110581"/>
+    <bound value="110588"/>
+    <bound value="110589"/>
+    <bound value="110591"/>
+    <bound value="113821"/>
+    <bound value="113823"/>
+    <bound value="113824"/>
+    <bound value="113828"/>
+    <bound value="118528"/>
+    <bound value="118574"/>
+    <bound value="118576"/>
+    <bound value="118599"/>
+    <bound value="119143"/>
+    <bound value="119146"/>
+    <bound value="119155"/>
+    <bound value="119171"/>
+    <bound value="119173"/>
+    <bound value="119180"/>
+    <bound value="119210"/>
+    <bound value="119214"/>
+    <bound value="119362"/>
+    <bound value="119365"/>
+    <bound value="121344"/>
+    <bound value="121399"/>
+    <bound value="121403"/>
+    <bound value="121453"/>
+    <bound value="121461"/>
+    <bound value="121462"/>
+    <bound value="121476"/>
+    <bound value="121477"/>
+    <bound value="121499"/>
+    <bound value="121504"/>
+    <bound value="121505"/>
+    <bound value="121520"/>
+    <bound value="122880"/>
+    <bound value="122887"/>
+    <bound value="122888"/>
+    <bound value="122905"/>
+    <bound value="122907"/>
+    <bound value="122914"/>
+    <bound value="122915"/>
+    <bound value="122917"/>
+    <bound value="122918"/>
+    <bound value="122923"/>
+    <bound value="122928"/>
+    <bound value="122990"/>
+    <bound value="123023"/>
+    <bound value="123024"/>
+    <bound value="123184"/>
+    <bound value="123198"/>
+    <bound value="123566"/>
+    <bound value="123567"/>
+    <bound value="123628"/>
+    <bound value="123632"/>
+    <bound value="124139"/>
+    <bound value="124144"/>
+    <bound value="124398"/>
+    <bound value="124400"/>
+    <bound value="124643"/>
+    <bound value="124644"/>
+    <bound value="124646"/>
+    <bound value="124647"/>
+    <bound value="124654"/>
+    <bound value="124656"/>
+    <bound value="124661"/>
+    <bound value="124662"/>
+    <bound value="124671"/>
+    <bound value="124672"/>
+    <bound value="125136"/>
+    <bound value="125143"/>
+    <bound value="125252"/>
+    <bound value="125260"/>
+    <bound value="127995"/>
+    <bound value="128000"/>
+    <bound value="917505"/>
+    <bound value="917506"/>
+    <bound value="917536"/>
+    <bound value="917632"/>
+    <bound value="917760"/>
+    <bound value="918000"/>
+  </property>
+  <case-mapping name="lower">
+    <run start="65" count="26" stride="1" delta="32"/>
+    <run start="192" count="23" stride="1" delta="32"/>
+    <run start="216" count="7" stride="1" delta="32"/>
+    <run start="256" count="24" stride="2" delta="1"/>
+    <run start="304" count="1" stride="1" delta="-199"/>
+    <run start="306" count="3" stride="2" delta="1"/>
+    <run start="313" count="8" stride="2" delta="1"/>
+    <run start="330" count="23" stride="2" delta="1"/>
+    <run start="376" count="1" stride="1" delta="-121"/>
+    <run start="377" count="3" stride="2" delta="1"/>
+    <run start="385" count="1" stride="1" delta="210"/>
+    <run start="386" count="2" stride="2" delta="1"/>
+    <run start="390" count="1" stride="1" delta="206"/>
+    <run start="391" count="1" stride="1" delta="1"/>
+    <run start="393" count="2" stride="1" delta="205"/>
+    <run start="395" count="1" stride="1" delta="1"/>
+    <run start="398" count="1" stride="1" delta="79"/>
+    <run start="399" count="1" stride="1" delta="202"/>
+    <run start="400" count="1" stride="1" delta="203"/>
+    <run start="401" count="1" stride="1" delta="1"/>
+    <run start="403" count="1" stride="1" delta="205"/>
+    <run start="404" count="1" stride="1" delta="207"/>
+    <run start="406" count="1" stride="1" delta="211"/>
+    <run start="407" count="1" stride="1" delta="209"/>
+    <run start="408" count="1" stride="1" delta="1"/>
+    <run start="412" count="1" stride="1" delta="211"/>
+    <run start="413" count="1" stride="1" delta="213"/>
+    <run start="415" count="1" stride="1" delta="214"/>
+    <run start="416" count="3" stride="2" delta="1"/>
+    <run start="422" count="1" stride="1" delta="218"/>
+    <run start="423" count="1" stride="1" delta="1"/>
+    <run start="425" count="1" stride="1" delta="218"/>
+    <run start="428" count="1" stride="1" delta="1"/>
+    <run start="430" count="1" stride="1" delta="218"/>
+    <run start="431" count="1" stride="1" delta="1"/>
+    <run start="433" count="2" stride="1" delta="217"/>
+    <run start="435" count="2" stride="2" delta="1"/>
+    <run start="439" count="1" stride="1" delta="219"/>
+    <run start="440" count="1" stride="1" delta="1"/>
+    <run start="444" count="1" stride="1" delta="1"/>
+    <run start="452" count="1" stride="1" delta="2"/>
+    <run start="453" count="1" stride="1" delta="1"/>
+    <run start="455" count="1" stride="1" delta="2"/>
+    <run start="456" count="1" stride="1" delta="1"/>
+    <run start="458" count="1" stride="1" delta="2"/>
+    <run start="459" count="9" stride="2" delta="1"/>
+    <run start="478" count="9" stride="2" delta="1"/>
+    <run start="497" count="1" stride="1" delta="2"/>
+    <run start="498" count="2" stride="2" delta="1"/>
+    <run start="502" count="1" stride="1" delta="-97"/>
+    <run start="503" count="1" stride="1" delta="-56"/>
+    <run start="504" count="20" stride="2" delta="1"/>
+    <run start="544" count="1" stride="1" delta="-130"/>
+    <run start="546" count="9" stride="2" delta="1"/>
+    <run start="570" count="1" stride="1" delta="10795"/>
+    <run start="571" count="1" stride="1" delta="1"/>
+    <run start="573" count="1" stride="1" delta="-163"/>
+    <run start="574" count="1" stride="1" delta="10792"/>
+    <run start="577" count="1" stride="1" delta="1"/>
+    <run start="579" count="1" stride="1" delta="-195"/>
+    <run start="580" count="1" stride="1" delta="69"/>
+    <run start="581" count="1" stride="1" delta="71"/>
+    <run start="582" count="5" stride="2" delta="1"/>
+    <run start="880" count="2" stride="2" delta="1"/>
+    <run start="886" count="1" stride="1" delta="1"/>
+    <run start="895" count="1" stride="1" delta="116"/>
+    <run start="902" count="1" stride="1" delta="38"/>
+    <run start="904" count="3" stride="1" delta="37"/>
+    <run start="908" count="1" stride="1" delta="64"/>
+    <run start="910" count="2" stride="1" delta="63"/>
+    <run start="913" count="17" stride="1" delta="32"/>
+    <run start="931" count="9" stride="1" delta="32"/>
+    <run start="975" count="1" stride="1" delta="8"/>
+    <run start="984" count="12" stride="2" delta="1"/>
+    <run start="1012" count="1" stride="1" delta="-60"/>
+    <run start="1015" count="1" stride="1" delta="1"/>
+    <run start="1017" count="1" stride="1" delta="-7"/>
+    <run start="1018" count="1" stride="1" delta="1"/>
+    <run start="1021" count="3" stride="1" delta="-130"/>
+    <run start="1024" count="16" stride="1" delta="80"/>
+    <run start="1040" count="32" stride="1" delta="32"/>
+    <run start="1120" count="17" stride="2" delta="1"/>
+    <run start="1162" count="27" stride="2" delta="1"/>
+    <run start="1216" count="1" stride="1" delta="15"/>
+    <run start="1217" count="7" stride="2" delta="1"/>
+    <run start="1232" count="48" stride="2" delta="1"/>
+    <run start="1329" count="38" stride="1" delta="48"/>
+    <run start="4256" count="38" stride="1" delta="7264"/>
+    <run start="4295" count="1" stride="1" delta="7264"/>
+    <run start="4301" count="1" stride="1" delta="7264"/>
+    <run start="5024" count="80" stride="1" delta="38864"/>
+    <run start="5104" count="6" stride="1" delta="8"/>
+    <run start="7305" count="1" stride="1" delta="1"/>
+    <run start="7312" count="43" stride="1" delta="-3008"/>
+    <run start="7357" count="3" stride="1" delta="-3008"/>
+    <run start="7680" count="75" stride="2" delta="1"/>
+    <run start="7838" count="1" stride="1" delta="-7615"/>
+    <run start="7840" count="48" stride="2" delta="1"/>
+    <run start="7944" count="8" stride="1" delta="-8"/>
+    <run start="7960" count="6" stride="1" delta="-8"/>
+    <run start="7976" count="8" stride="1" delta="-8"/>
+    <run start="7992" count="8" stride="1" delta="-8"/>
+    <run start="8008" count="6" stride="1" delta="-8"/>
+    <run start="8025" count="4" stride="2" delta="-8"/>
+    <run start="8040" count="8" stride="1" delta="-8"/>
+    <run start="8072" count="8" stride="1" delta="-8"/>
+    <run start="8088" count="8" stride="1" delta="-8"/>
+    <run start="8104" count="8" stride="1" delta="-8"/>
+    <run start="8120" count="2" stride="1" delta="-8"/>
+    <run start="8122" count="2" stride="1" delta="-74"/>
+    <run start="8124" count="1" stride="1" delta="-9"/>
+    <run start="8136" count="4" stride="1" delta="-86"/>
+    <run start="8140" count="1" stride="1" delta="-9"/>
+    <run start="8152" count="2" stride="1" delta="-8"/>
+    <run start="8154" count="2" stride="1" delta="-100"/>
+    <run start="8168" count="2" stride="1" delta="-8"/>
+    <run start="8170" count="2" stride="1" delta="-112"/>
+    <run start="8172" count="1" stride="1" delta="-7"/>
+    <run start="8184" count="2" stride="1" delta="-128"/>
+    <run start="8186" count="2" stride="1" delta="-126"/>
+    <run start="8188" count="1" stride="1" delta="-9"/>
+    <run start="8486" count="1" stride="1" delta="-7517"/>
+    <run start="8490" count="1" stride="1" delta="-8383"/>
+    <run start="8491" count="1" stride="1" delta="-8262"/>
+    <run start="8498" count="1" stride="1" delta="28"/>
+    <run start="8544" count="16" stride="1" delta="16"/>
+    <run start="8579" count="1" stride="1" delta="1"/>
+    <run start="9398" count="26" stride="1" delta="26"/>
+    <run start="11264" count="48" stride="1" delta="48"/>
+    <run start="11360" count="1" stride="1" delta="1"/>
+    <run start="11362" count="1" stride="1" delta="-10743"/>
+    <run start="11363" count="1" stride="1" delta="-3814"/>
+    <run start="11364" count="1" stride="1" delta="-10727"/>
+    <run start="11367" count="3" stride="2" delta="1"/>
+    <run start="11373" count="1" stride="1" delta="-10780"/>
+    <run start="11374" count="1" stride="1" delta="-10749"/>
+    <run start="11375" count="1" stride="1" delta="-10783"/>
+    <run start="11376" count="1" stride="1" delta="-10782"/>
+    <run start="11378" count="1" stride="1" delta="1"/>
+    <run start="11381" count="1" stride="1" delta="1"/>
+    <run start="11390" count="2" stride="1" delta="-10815"/>
+    <run start="11392" count="50" stride="2" delta="1"/>
+    <run start="11499" count="2" stride="2" delta="1"/>
+    <run start="11506" count="1" stride="1" delta="1"/>
+    <run start="42560" count="23" stride="2" delta="1"/>
+    <run start="42624" count="14" stride="2" delta="1"/>
+    <run start="42786" count="7" stride="2" delta="1"/>
+    <run start="42802" count="31" stride="2" delta="1"/>
+    <run start="42873" count="2" stride="2" delta="1"/>
+    <run start="42877" count="1" stride="1" delta="-35332"/>
+    <run start="42878" count="5" stride="2" delta="1"/>
+    <run start="42891" count="1" stride="1" delta="1"/>
+    <run start="42893" count="1" stride="1" delta="-42280"/>
+    <run start="42896" count="2" stride="2" delta="1"/>
+    <run start="42902" count="10" stride="2" delta="1"/>
+    <run start="42922" count="1" stride="1" delta="-42308"/>
+    <run start="42923" count="1" stride="1" delta="-42319"/>
+    <run start="42924" count="1" stride="1" delta="-42315"/>
+    <run start="42925" count="1" stride="1" delta="-42305"/>
+    <run start="42926" count="1" stride="1" delta="-42308"/>
+    <run start="42928" count="1" stride="1" delta="-42258"/>
+    <run start="42929" count="1" stride="1" delta="-42282"/>
+    <run start="42930" count="1" stride="1" delta="-42261"/>
+    <run start="42931" count="1" stride="1" delta="928"/>
+    <run start="42932" count="8" stride="2" delta="1"/>
+    <run start="42948" count="1" stride="1" delta="-48"/>
+    <run start="42949" count="1" stride="1" delta="-42307"/>
+    <run start="42950" count="1" stride="1" delta="-35384"/>
+    <run start="42951" count="2" stride="2" delta="1"/>
+    <run start="42955" count="1" stride="1" delta="-42343"/>
+    <run start="42956" count="8" stride="2" delta="1"/>
+    <run start="42972" count="1" stride="1" delta="-42561"/>
+    <run start="42997" count="1" stride="1" delta="1"/>
+    <run start="65313" count="26" stride="1" delta="32"/>
+    <run start="66560" count="40" stride="1" delta="40"/>
+    <run start="66736" count="36" stride="1" delta="40"/>
+    <run start="66928" count="11" stride="1" delta="39"/>
+    <run start="66940" count="15" stride="1" delta="39"/>
+    <run start="66956" count="7" stride="1" delta="39"/>
+    <run start="66964" count="2" stride="1" delta="39"/>
+    <run start="68736" count="51" stride="1" delta="64"/>
+    <run start="68944" count="22" stride="1" delta="32"/>
+    <run start="71840" count="32" stride="1" delta="32"/>
+    <run start="93760" count="32" stride="1" delta="32"/>
+    <run start="93856" count="25" stride="1" delta="27"/>
+    <run start="125184" count="34" stride="1" delta="34"/>
+  </case-mapping>
+  <case-mapping name="upper">
+    <run start="97" count="26" stride="1" delta="-32"/>
+    <run start="181" count="1" stride="1" delta="743"/>
+    <run start="224" count="23" stride="1" delta="-32"/>
+    <run start="248" count="7" stride="1" delta="-32"/>
+    <run start="255" count="1" stride="1" delta="121"/>
+    <run start="257" count="24" stride="2" delta="-1"/>
+    <run start="305" count="1" stride="1" delta="-232"/>
+    <run start="307" count="3" stride="2" delta="-1"/>
+    <run start="314" count="8" stride="2" delta="-1"/>
+    <run start="331" count="23" stride="2" delta="-1"/>
+    <run start="378" count="3" stride="2" delta="-1"/>
+    <run start="383" count="1" stride="1" delta="-300"/>
+    <run start="384" count="1" stride="1" delta="195"/>
+    <run start="387" count="2" stride="2" delta="-1"/>
+    <run start="392" count="1" stride="1" delta="-1"/>
+    <run start="396" count="1" stride="1" delta="-1"/>
+    <run start="402" count="1" stride="1" delta="-1"/>
+    <run start="405" count="1" stride="1" delta="97"/>
+    <run start="409" count="1" stride="1" delta="-1"/>
+    <run start="410" count="1" stride="1" delta="163"/>
+    <run start="411" count="1" stride="1" delta="42561"/>
+    <run start="414" count="1" stride="1" delta="130"/>
+    <run start="417" count="3" stride="2" delta="-1"/>
+    <run start="424" count="1" stride="1" delta="-1"/>
+    <run start="429" count="1" stride="1" delta="-1"/>
+    <run start="432" count="1" stride="1" delta="-1"/>
+    <run start="436" count="2" stride="2" delta="-1"/>
+    <run start="441" count="1" stride="1" delta="-1"/>
+    <run start="445" count="1" stride="1" delta="-1"/>
+    <run start="447" count="1" stride="1" delta="56"/>
+    <run start="453" count="1" stride="1" delta="-1"/>
+    <run start="454" count="1" stride="1" delta="-2"/>
+    <run start="456" count="1" stride="1" delta="-1"/>
+    <run start="457" count="1" stride="1" delta="-2"/>
+    <run start="459" count="1" stride="1" delta="-1"/>
+    <run start="460" count="1" stride="1" delta="-2"/>
+    <run start="462" count="8" stride="2" delta="-1"/>
+    <run start="477" count="1" stride="1" delta="-79"/>
+    <run start="479" count="9" stride="2" delta="-1"/>
+    <run start="498" count="1" stride="1" delta="-1"/>
+    <run start="499" count="1" stride="1" delta="-2"/>
+    <run start="501" count="1" stride="1" delta="-1"/>
+    <run start="505" count="20" stride="2" delta="-1"/>
+    <run start="547" count="9" stride="2" delta="-1"/>
+    <run start="572" count="1" stride="1" delta="-1"/>
+    <run start="575" count="2" stride="1" delta="10815"/>
+    <run start="578" count="1" stride="1" delta="-1"/>
+    <run start="583" count="5" stride="2" delta="-1"/>
+    <run start="592" count="1" stride="1" delta="10783"/>
+    <run start="593" count="1" stride="1" delta="10780"/>
+    <run start="594" count="1" stride="1" delta="10782"/>
+    <run start="595" count="1" stride="1" delta="-210"/>
+    <run start="596" count="1" stride="1" delta="-206"/>
+    <run start="598" count="2" stride="1" delta="-205"/>
+    <run start="601" count="1" stride="1" delta="-202"/>
+    <run start="603" count="1" stride="1" delta="-203"/>
+    <run start="604" count="1" stride="1" delta="42319"/>
+    <run start="608" count="1" stride="1" delta="-205"/>
+    <run start="609" count="1" stride="1" delta="42315"/>
+    <run start="611" count="1" stride="1" delta="-207"/>
+    <run start="612" count="1" stride="1" delta="42343"/>
+    <run start="613" count="1" stride="1" delta="42280"/>
+    <run start="614" count="1" stride="1" delta="42308"/>
+    <run start="616" count="1" stride="1" delta="-209"/>
+    <run start="617" count="1" stride="1" delta="-211"/>
+    <run start="618" count="1" stride="1" delta="42308"/>
+    <run start="619" count="1" stride="1" delta="10743"/>
+    <run start="620" count="1" stride="1" delta="42305"/>
+    <run start="623" count="1" stride="1" delta="-211"/>
+    <run start="625" count="1" stride="1" delta="10749"/>
+    <run start="626" count="1" stride="1" delta="-213"/>
+    <run start="629" count="1" stride="1" delta="-214"/>
+    <run start="637" count="1" stride="1" delta="10727"/>
+    <run start="640" count="1" stride="1" delta="-218"/>
+    <run start="642" count="1" stride="1" delta="42307"/>
+    <run start="643" count="1" stride="1" delta="-218"/>
+    <run start="647" count="1" stride="1" delta="42282"/>
+    <run start="648" count="1" stride="1" delta="-218"/>
+    <run start="649" count="1" stride="1" delta="-69"/>
+    <run start="650" count="2" stride="1" delta="-217"/>
+    <run start="652" count="1" stride="1" delta="-71"/>
+    <run start="658" count="1" stride="1" delta="-219"/>
+    <run start="669" count="1" stride="1" delta="42261"/>
+    <run start="670" count="1" stride="1" delta="42258"/>
+    <run start="837" count="1" stride="1" delta="84"/>
+    <run start="881" count="2" stride="2" delta="-1"/>
+    <run start="887" count="1" stride="1" delta="-1"/>
+    <run start="891" count="3" stride="1" delta="130"/>
+    <run start="940" count="1" stride="1" delta="-38"/>
+    <run start="941" count="3" stride="1" delta="-37"/>
+    <run start="945" count="17" stride="1" delta="-32"/>
+    <run start="962" count="1" stride="1" delta="-31"/>
+    <run start="963" count="9" stride="1" delta="-32"/>
+    <run start="972" count="1" stride="1" delta="-64"/>
+    <run start="973" count="2" stride="1" delta="-63"/>
+    <run start="976" count="1" stride="1" delta="-62"/>
+    <run start="977" count="1" stride="1" delta="-57"/>
+    <run start="981" count="1" stride="1" delta="-47"/>
+    <run start="982" count="1" stride="1" delta="-54"/>
+    <run start="983" count="1" stride="1" delta="-8"/>
+    <run start="985" count="12" stride="2" delta="-1"/>
+    <run start="1008" count="1" stride="1" delta="-86"/>
+    <run start="1009" count="1" stride="1" delta="-80"/>
+    <run start="1010" count="1" stride="1" delta="7"/>
+    <run start="1011" count="1" stride="1" delta="-116"/>
+    <run start="1013" count="1" stride="1" delta="-96"/>
+    <run start="1016" count="1" stride="1" delta="-1"/>
+    <run start="1019" count="1" stride="1" delta="-1"/>
+    <run start="1072" count="32" stride="1" delta="-32"/>
+    <run start="1104" count="16" stride="1" delta="-80"/>
+    <run start="1121" count="17" stride="2" delta="-1"/>
+    <run start="1163" count="27" stride="2" delta="-1"/>
+    <run start="1218" count="7" stride="2" delta="-1"/>
+    <run start="1231" count="1" stride="1" delta="-15"/>
+    <run start="1233" count="48" stride="2" delta="-1"/>
+    <run start="1377" count="38" stride="1" delta="-48"/>
+    <run start="4304" count="43" stride="1" delta="3008"/>
+    <run start="4349" count="3" stride="1" delta="3008"/>
+    <run start="5112" count="6" stride="1" delta="-8"/>
+    <run start="7296" count="1" stride="1" delta="-6254"/>
+    <run start="7297" count="1" stride="1" delta="-6253"/>
+    <run start="7298" count="1" stride="1" delta="-6244"/>
+    <run start="7299" count="2" stride="1" delta="-6242"/>
+    <run start="7301" count="1" stride="1" delta="-6243"/>
+    <run start="7302" count="1" stride="1" delta="-6236"/>
+    <run start="7303" count="1" stride="1" delta="-6181"/>
+    <run start="7304" count="1" stride="1" delta="35266"/>
+    <run start="7306" count="1" stride="1" delta="-1"/>
+    <run start="7545" count="1" stride="1" delta="35332"/>
+    <run start="7549" count="1" stride="1" delta="3814"/>
+    <run start="7566" count="1" stride="1" delta="35384"/>
+    <run start="7681" count="75" stride="2" delta="-1"/>
+    <run start="7835" count="1" stride="1" delta="-59"/>
+    <run start="7841" count="48" stride="2" delta="-1"/>
+    <run start="7936" count="8" stride="1" delta="8"/>
+    <run start="7952" count="6" stride="1" delta="8"/>
+    <run start="7968" count="8" stride="1" delta="8"/>
+    <run start="7984" count="8" stride="1" delta="8"/>
+    <run start="8000" count="6" stride="1" delta="8"/>
+    <run start="8017" count="4" stride="2" delta="8"/>
+    <run start="8032" count="8" stride="1" delta="8"/>
+    <run start="8048" count="2" stride="1" delta="74"/>
+    <run start="8050" count="4" stride="1" delta="86"/>
+    <run start="8054" count="2" stride="1" delta="100"/>
+    <run start="8056" count="2" stride="1" delta="128"/>
+    <run start="8058" count="2" stride="1" delta="112"/>
+    <run start="8060" count="2" stride="1" delta="126"/>
+    <run start="8064" count="8" stride="1" delta="8"/>
+    <run start="8080" count="8" stride="1" delta="8"/>
+    <run start="8096" count="8" stride="1" delta="8"/>
+    <run start="8112" count="2" stride="1" delta="8"/>
+    <run start="8115" count="1" stride="1" delta="9"/>
+    <run start="8126" count="1" stride="1" delta="-7205"/>
+    <run start="8131" count="1" stride="1" delta="9"/>
+    <run start="8144" count="2" stride="1" delta="8"/>
+    <run start="8160" count="2" stride="1" delta="8"/>
+    <run start="8165" count="1" stride="1" delta="7"/>
+    <run start="8179" count="1" stride="1" delta="9"/>
+    <run start="8526" count="1" stride="1" delta="-28"/>
+    <run start="8560" count="16" stride="1" delta="-16"/>
+    <run start="8580" count="1" stride="1" delta="-1"/>
+    <run start="9424" count="26" stride="1" delta="-26"/>
+    <run start="11312" count="48" stride="1" delta="-48"/>
+    <run start="11361" count="1" stride="1" delta="-1"/>
+    <run start="11365" count="1" stride="1" delta="-10795"/>
+    <run start="11366" count="1" stride="1" delta="-10792"/>
+    <run start="11368" count="3" stride="2" delta="-1"/>
+    <run start="11379" count="1" stride="1" delta="-1"/>
+    <run start="11382" count="1" stride="1" delta="-1"/>
+    <run start="11393" count="50" stride="2" delta="-1"/>
+    <run start="11500" count="2" stride="2" delta="-1"/>
+    <run start="11507" count="1" stride="1" delta="-1"/>
+    <run start="11520" count="38" stride="1" delta="-7264"/>
+    <run start="11559" count="1" stride="1" delta="-7264"/>
+    <run start="11565" count="1" stride="1" delta="-7264"/>
+    <run start="42561" count="23" stride="2" delta="-1"/>
+    <run start="42625" count="14" stride="2" delta="-1"/>
+    <run start="42787" count="7" stride="2" delta="-1"/>
+    <run start="42803" count="31" stride="2" delta="-1"/>
+    <run start="42874" count="2" stride="2" delta="-1"/>
+    <run start="42879" count="5" stride="2" delta="-1"/>
+    <run start="42892" count="1" stride="1" delta="-1"/>
+    <run start="42897" count="2" stride="2" delta="-1"/>
+    <run start="42900" count="1" stride="1" delta="48"/>
+    <run start="42903" count="10" stride="2" delta="-1"/>
+    <run start="42933" count="8" stride="2" delta="-1"/>
+    <run start="42952" count="2" stride="2" delta="-1"/>
+    <run start="42957" count="8" stride="2" delta="-1"/>
+    <run start="42998" count="1" stride="1" delta="-1"/>
+    <run start="43859" count="1" stride="1" delta="-928"/>
+    <run start="43888" count="80" stride="1" delta="-38864"/>
+    <run start="65345" count="26" stride="1" delta="-32"/>
+    <run start="66600" count="40" stride="1" delta="-40"/>
+    <run start="66776" count="36" stride="1" delta="-40"/>
+    <run start="66967" count="11" stride="1" delta="-39"/>
+    <run start="66979" count="15" stride="1" delta="-39"/>
+    <run start="66995" count="7" stride="1" delta="-39"/>
+    <run start="67003" count="2" stride="1" delta="-39"/>
+    <run start="68800" count="51" stride="1" delta="-64"/>
+    <run start="68976" count="22" stride="1" delta="-32"/>
+    <run start="71872" count="32" stride="1" delta="-32"/>
+    <run start="93792" count="32" stride="1" delta="-32"/>
+    <run start="93883" count="25" stride="1" delta="-27"/>
+    <run start="125218" count="34" stride="1" delta="-34"/>
+  </case-mapping>
+  <special-casing>
+    <entry code="223" upper="83 83"/>
+    <entry code="304" lower="105 775"/>
+    <entry code="329" upper="700 78"/>
+    <entry code="496" upper="74 780"/>
+    <entry code="912" upper="921 776 769"/>
+    <entry code="944" upper="933 776 769"/>
+    <entry code="1415" upper="1333 1362"/>
+    <entry code="7830" upper="72 817"/>
+    <entry code="7831" upper="84 776"/>
+    <entry code="7832" upper="87 778"/>
+    <entry code="7833" upper="89 778"/>
+    <entry code="7834" upper="65 702"/>
+    <entry code="8016" upper="933 787"/>
+    <entry code="8018" upper="933 787 768"/>
+    <entry code="8020" upper="933 787 769"/>
+    <entry code="8022" upper="933 787 834"/>
+    <entry code="8064" upper="7944 921"/>
+    <entry code="8065" upper="7945 921"/>
+    <entry code="8066" upper="7946 921"/>
+    <entry code="8067" upper="7947 921"/>
+    <entry code="8068" upper="7948 921"/>
+    <entry code="8069" upper="7949 921"/>
+    <entry code="8070" upper="7950 921"/>
+    <entry code="8071" upper="7951 921"/>
+    <entry code="8072" upper="7944 921"/>
+    <entry code="8073" upper="7945 921"/>
+    <entry code="8074" upper="7946 921"/>
+    <entry code="8075" upper="7947 921"/>
+    <entry code="8076" upper="7948 921"/>
+    <entry code="8077" upper="7949 921"/>
+    <entry code="8078" upper="7950 921"/>
+    <entry code="8079" upper="7951 921"/>
+    <entry code="8080" upper="7976 921"/>
+    <entry code="8081" upper="7977 921"/>
+    <entry code="8082" upper="7978 921"/>
+    <entry code="8083" upper="7979 921"/>
+    <entry code="8084" upper="7980 921"/>
+    <entry code="8085" upper="7981 921"/>
+    <entry code="8086" upper="7982 921"/>
+    <entry code="8087" upper="7983 921"/>
+    <entry code="8088" upper="7976 921"/>
+    <entry code="8089" upper="7977 921"/>
+    <entry code="8090" upper="7978 921"/>
+    <entry code="8091" upper="7979 921"/>
+    <entry code="8092" upper="7980 921"/>
+    <entry code="8093" upper="7981 921"/>
+    <entry code="8094" upper="7982 921"/>
+    <entry code="8095" upper="7983 921"/>
+    <entry code="8096" upper="8040 921"/>
+    <entry code="8097" upper="8041 921"/>
+    <entry code="8098" upper="8042 921"/>
+    <entry code="8099" upper="8043 921"/>
+    <entry code="8100" upper="8044 921"/>
+    <entry code="8101" upper="8045 921"/>
+    <entry code="8102" upper="8046 921"/>
+    <entry code="8103" upper="8047 921"/>
+    <entry code="8104" upper="8040 921"/>
+    <entry code="8105" upper="8041 921"/>
+    <entry code="8106" upper="8042 921"/>
+    <entry code="8107" upper="8043 921"/>
+    <entry code="8108" upper="8044 921"/>
+    <entry code="8109" upper="8045 921"/>
+    <entry code="8110" upper="8046 921"/>
+    <entry code="8111" upper="8047 921"/>
+    <entry code="8114" upper="8122 921"/>
+    <entry code="8115" upper="913 921"/>
+    <entry code="8116" upper="902 921"/>
+    <entry code="8118" upper="913 834"/>
+    <entry code="8119" upper="913 834 921"/>
+    <entry code="8124" upper="913 921"/>
+    <entry code="8130" upper="8138 921"/>
+    <entry code="8131" upper="919 921"/>
+    <entry code="8132" upper="905 921"/>
+    <entry code="8134" upper="919 834"/>
+    <entry code="8135" upper="919 834 921"/>
+    <entry code="8140" upper="919 921"/>
+    <entry code="8146" upper="921 776 768"/>
+    <entry code="8147" upper="921 776 769"/>
+    <entry code="8150" upper="921 834"/>
+    <entry code="8151" upper="921 776 834"/>
+    <entry code="8162" upper="933 776 768"/>
+    <entry code="8163" upper="933 776 769"/>
+    <entry code="8164" upper="929 787"/>
+    <entry code="8166" upper="933 834"/>
+    <entry code="8167" upper="933 776 834"/>
+    <entry code="8178" upper="8186 921"/>
+    <entry code="8179" upper="937 921"/>
+    <entry code="8180" upper="911 921"/>
+    <entry code="8182" upper="937 834"/>
+    <entry code="8183" upper="937 834 921"/>
+    <entry code="8188" upper="937 921"/>
+    <entry code="64256" upper="70 70"/>
+    <entry code="64257" upper="70 73"/>
+    <entry code="64258" upper="70 76"/>
+    <entry code="64259" upper="70 70 73"/>
+    <entry code="64260" upper="70 70 76"/>
+    <entry code="64261" upper="83 84"/>
+    <entry code="64262" upper="83 84"/>
+    <entry code="64275" upper="1348 1350"/>
+    <entry code="64276" upper="1348 1333"/>
+    <entry code="64277" upper="1348 1339"/>
+    <entry code="64278" upper="1358 1350"/>
+    <entry code="64279" upper="1348 1341"/>
+  </special-casing>
 </unicode>
