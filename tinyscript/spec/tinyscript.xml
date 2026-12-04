@@ -328,7 +328,7 @@
     <feature name="this" area="operators" evidence="tests/reflect-apply.ts" status="partial">A property call passes the receiver and a detached strict call receives undefined. Arrows retain lexical this. Reflect.apply passes an explicit receiver. Base constructors allocate from newTarget.prototype; derived receivers remain uninitialized until a successful super call.</feature>
     <feature name="typeof" area="operators" status="partial">Evaluates operands once. Known primitive and collection types use shared type-name strings. Dynamic values select the name from their runtime tag. Bare undeclared names return undefined as a string. Lexical names throw ReferenceError before initialization. The global-type register describes the standard spelling and type of global bindings. A first-class access to an unimplemented global remains a compiler diagnostic. Remaining function object behavior and Proxies await their runtime representations.</feature>
     <feature name="void" area="operators" evidence="tests/conditionals.js" status="implemented">Evaluate the operand once, preserving its effects, and produce undefined.</feature>
-    <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Resuming with return or throw unwinds through pending handlers.</feature>
+    <feature name="yield" area="operators" status="partial">Yield expressions park host-driven invocations and retain tagged values across collection. The host can inspect scalar yields with read_result. Numeric next, return and throw injections unwind through pending handlers. Tagged returns from inside finally-protected regions remain open.</feature>
     <feature name="yield*" area="operators" catalog="operators/yield_star" status="planned">Outside the first executable profile.</feature>
     <feature name="Scalar annotations" area="TypeScript" status="implemented">Optional number, bigint and boolean annotations on named function parameters, return types, and initialized local bindings. A void return annotation marks a procedure. The compiler checks the supported representations. A dynamically typed return expression widens a scalar return annotation to preserve the concrete JavaScript result.</feature>
     <feature name="Command-line argument annotation" area="TypeScript" status="implemented">The single string[] parameter on exported main uses the CLI input boundary. This syntax supports that parameter convention alone.</feature>
@@ -371,7 +371,7 @@
     <member path="decodeURI" status="partial" evidence="tests/uri.js">Decodes strict UTF-8 percent escapes and preserves reserved delimiters with the original escape spelling. Malformed input throws URIError. Input conversion uses the shared ToString implementation.</member>
     <member path="decodeURIComponent" status="partial" evidence="tests/uri.js">Decodes percent escapes including delimiters, checks every UTF-8 sequence and preserves unescaped UTF-16. Malformed input throws URIError. Input conversion uses the shared ToString implementation.</member>
     <member path="parseInt.leading_zero_strings_as_decimal" status="implemented" evidence="tests/numeric-globals.js">A missing radix selects decimal for an ordinary leading zero and hexadecimal for a 0x prefix.</member>
-    <member path="BigInt.BigInt" status="partial" evidence="tests/conversions.js">Callable conversion from integral Numbers, integer strings, booleans and BigInts. Invalid numeric inputs throw RangeError and malformed integer strings throw SyntaxError.</member>
+    <member path="BigInt.BigInt" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding converts integral Numbers, integer strings, booleans and BigInts. Invalid numeric inputs throw RangeError and malformed integer strings throw SyntaxError. Construction through new or Reflect.construct throws TypeError. General guest-defined ToPrimitive hooks are tracked separately.</member>
     <member path="Number.isFinite" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
     <member path="Number.isNaN" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
     <member path="Number.isInteger" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
@@ -383,8 +383,8 @@
     <member path="Number.toString" status="implemented" prototype-length="1" evidence="tests/numeric-radix.js">Radices 2 through 36 emit a shortest round-tripping binary64 significand. Where more than one exists, choose the closest and then the even significand. Decimal notation follows the ECMAScript exponential thresholds.</member>
     <member path="BigInt.toString" status="implemented" prototype-length="1" evidence="tests/numeric-radix.js">Format the complete immutable integer in any radix from 2 to 36 using lowercase digits. Validate the receiver before coercing the radix.</member>
     <member path="BigInt.valueOf" status="implemented" prototype-length="0" evidence="tests/numeric-radix.js">Return the receiver's BigInt value. Unrelated receivers, including the BigInt prototype object, throw TypeError.</member>
-    <member path="Number.Number" status="partial" evidence="tests/numeric-boxes.js">Direct construction converts the first argument after argument evaluation and allocates an ordinary Number object. Calling Number performs primitive conversion. Dynamic constructor identity and alternate newTarget are separate capability gaps.</member>
-    <member path="Object.Object" status="partial" evidence="tests/numeric-boxes.js">Called or constructed with an object, returns its identity. Nullish input creates a new ordinary record. Numbers and BigInts receive primitive wrapper objects. Other primitive wrappers remain open.</member>
+    <member path="Number.Number" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding supports ordinary calls, new, aliases and Reflect.construct with a distinct newTarget. Calling returns a primitive Number and construction creates a branded wrapper. General guest-defined ToPrimitive hooks are tracked separately.</member>
+    <member path="Object.Object" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding supports calls, new, aliases and Reflect.construct. Calling or constructing with an object preserves its identity. An alternate newTarget creates a fresh object with that constructor’s prototype. Numbers, BigInts and strings receive branded wrappers. Boolean and Symbol wrappers remain open.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Math.random" static-length="0" status="implemented" evidence="tests/embedding.c">As a method or an extracted function, each call asks the embedder for a Number between zero inclusive and one exclusive.</member>
     <member path="Math.abs" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
@@ -471,7 +471,7 @@
     <member path="Symbol.unscopables" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
     <member path="Symbol.dispose" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
     <member path="Symbol.asyncDispose" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
-    <member path="String.String" status="partial" evidence="tests/string-boxes.js">Direct construction creates a branded wrapper with immutable UTF-16 indices and a hidden read-only length. Object(string) creates the same kind of wrapper. A Symbol can be explicitly converted with String but cannot be passed to new String. The standalone constructor binding remains in scope.</member>
+    <member path="String.String" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding and aliases support ordinary calls, new and Reflect.construct with alternate prototypes. Construction creates a branded wrapper with immutable UTF-16 indices and a hidden length. String(Symbol()) returns descriptive text and new String(Symbol()) throws. General guest-defined ToPrimitive hooks are tracked separately.</member>
     <member path="String.fromCharCode" status="implemented" static-length="1" evidence="tests/string-builders.js">Converts each argument to a 16-bit code unit in order. Preserves isolated surrogates and returns an empty string with no arguments.</member>
     <member path="String.fromCodePoint" status="implemented" static-length="1" evidence="tests/string-builders.js">Accepts integral code points from zero through U+10FFFF, including isolated surrogates. Encodes supplementary points as surrogate pairs and throws RangeError for invalid numbers.</member>
     <member path="String.concat" status="implemented" prototype-length="1" evidence="tests/string-builders.js">Converts the receiver and each supplied argument to strings in order, preserving UTF-16 code units. A nullish receiver or a Symbol throws TypeError.</member>
@@ -745,7 +745,7 @@
     <function name="ta_tinyscript_bind_global">Between calls, bind the name in a string slot to the value in another slot. A host-owned global is non-enumerable and guest assignment throws a TypeError. Later host updates preserve object identity, and cannot replace an existing guest-owned global.</function>
     <function name="ta_tinyscript_save_result">Keep a returned or thrown guest value by identity in a realm slot, including closures and cyclic objects.</function>
     <function name="ta_tinyscript_call">Invoke another export in the same realm using slot indices as arguments. Check source types before replacing the previous call result.</function>
-    <function name="ta_tinyscript_read_result">Return a tagged terminal value. Copy string, BigInt or raw i64 bytes to caller storage and report the required size on LIMIT.</function>
+    <function name="ta_tinyscript_read_result">Read a tagged terminal result or a suspended yield. Copy string, BigInt or raw i64 bytes to caller storage and report the required size on LIMIT.</function>
     <function name="ta_tinyscript_end_job">Clear kept objects at an explicit ECMAScript job boundary after a yielded, returned or thrown invocation. Synchronous host requests and fuel pauses remain in the current job.</function>
     <function name="ta_tinyscript_collect">Trace an invocation between execution slices. Preserve pending host messages and terminal values. Compact live payload allocations, reuse unreachable handle slots and return measured heap usage. Insufficient scratch leaves the invocation intact.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
@@ -1066,7 +1066,7 @@
     <intrinsic id="17" name="string_equal" type="pair-to-i32" extension="string"/>
     <intrinsic id="18" name="string_log" method="console.write" type="i32-to-void" extension="string"/>
     <intrinsic id="19" name="string_concat" type="pair-to-i32" extension="string"/>
-    <intrinsic id="20" name="string_length" type="i32-to-i32" extension="string"/>
+    <intrinsic id="20" name="string_length" type="i32-to-i32" extension="string" preserves-intrinsics="true"/>
     <intrinsic id="21" name="string_char_code_at" member="String.charCodeAt" function-length="1" result-kind="number" type="string-index-to-number" extension="string"/>
     <intrinsic id="22" name="string_char_at" member="String.charAt" function-length="1" result-kind="string" type="string-index-to-unit" extension="string"/>
     <intrinsic id="23" name="set_new" type="void-to-i32" extension="set" preserves-intrinsics="true"/>
@@ -1077,8 +1077,8 @@
     <intrinsic id="28" name="set_clear" member="Set.clear" function-length="0" result-kind="void" type="i32-to-void" extension="set" preserves-intrinsics="true"/>
     <intrinsic id="29" name="set_from_set" type="i32-to-i32" extension="set"/>
     <intrinsic id="30" name="set_from_string" type="i32-to-i32" extension="set"/>
-    <intrinsic id="31" name="bigint_from_number" type="number-to-handle" extension="conversion"/>
-    <intrinsic id="32" name="bigint_from_string" type="i32-to-i32" extension="conversion"/>
+    <intrinsic id="31" name="bigint_from_number" type="number-to-handle" extension="conversion" preserves-intrinsics="true"/>
+    <intrinsic id="32" name="bigint_from_string" type="i32-to-i32" extension="conversion" preserves-intrinsics="true"/>
     <intrinsic id="33" name="bigint_to_number" type="handle-to-number" extension="conversion"/>
     <intrinsic id="34" name="string_to_number" type="handle-to-number" extension="conversion"/>
     <intrinsic id="35" name="bigint_divide" type="pair-to-i32" extension="bigint"/>
@@ -1087,9 +1087,9 @@
     <intrinsic id="38" name="value_number" type="number-to-value" extension="value" preserves-intrinsics="true"/>
     <intrinsic id="39" name="value_truth" type="value-to-test" extension="value" preserves-intrinsics="true"/>
     <intrinsic id="40" name="value_equal" type="values-to-test" extension="value" preserves-intrinsics="true"/>
-    <intrinsic id="41" name="value_to_number" type="tagged-to-f64" extension="value"/>
-    <intrinsic id="42" name="value_numeric_plus" type="tagged-to-f64" extension="value"/>
-    <intrinsic id="43" name="value_to_bigint" type="value-to-test" extension="value"/>
+    <intrinsic id="41" name="value_to_number" type="tagged-to-f64" extension="value" preserves-intrinsics="true"/>
+    <intrinsic id="42" name="value_numeric_plus" type="tagged-to-f64" extension="value" preserves-intrinsics="true"/>
+    <intrinsic id="43" name="value_to_bigint" type="value-to-test" extension="value" preserves-intrinsics="true"/>
     <intrinsic id="44" name="value_number_predicate" type="value-predicate" extension="value"/>
     <intrinsic id="45" name="set_add_value" type="set-value" extension="set" preserves-intrinsics="true"/>
     <intrinsic id="46" name="set_has_value" type="set-value" extension="set" preserves-intrinsics="true"/>
@@ -1102,31 +1102,31 @@
     <intrinsic id="53" name="map_has" member="Map.has" function-length="1" result-kind="boolean" type="set-value" extension="map" preserves-intrinsics="true"/>
     <intrinsic id="54" name="map_delete" member="Map.delete" function-length="1" result-kind="boolean" type="set-value" extension="map" preserves-intrinsics="true"/>
     <intrinsic id="55" name="map_clear" member="Map.clear" function-length="0" result-kind="void" type="i32-to-void" extension="map" preserves-intrinsics="true"/>
-    <intrinsic id="56" name="value_typeof" type="value-to-test" extension="value"/>
-    <intrinsic id="57" name="array_new" type="void-to-i32" extension="array"/>
+    <intrinsic id="56" name="value_typeof" type="value-to-test" extension="value" preserves-intrinsics="true"/>
+    <intrinsic id="57" name="array_new" type="void-to-i32" extension="array" preserves-intrinsics="true"/>
     <intrinsic id="58" name="array_append" member="Array.push" function-length="1" result-kind="number" type="set-value" extension="array"/>
-    <intrinsic id="59" name="array_hole" type="i32-to-i32" extension="array"/>
-    <intrinsic id="60" name="array_length" type="handle-to-number" extension="array"/>
-    <intrinsic id="61" name="array_read" type="array-index" extension="array"/>
-    <intrinsic id="62" name="array_unpack" type="value-to-test" extension="array"/>
+    <intrinsic id="59" name="array_hole" type="i32-to-i32" extension="array" preserves-intrinsics="true"/>
+    <intrinsic id="60" name="array_length" type="handle-to-number" extension="array" preserves-intrinsics="true"/>
+    <intrinsic id="61" name="array_read" type="array-index" extension="array" preserves-intrinsics="true"/>
+    <intrinsic id="62" name="array_unpack" type="value-to-test" extension="array" preserves-intrinsics="true"/>
     <intrinsic id="63" name="set_from_array" type="i32-to-i32" extension="array"/>
     <intrinsic id="64" name="map_from_array" type="i32-to-i32" extension="array"/>
-    <intrinsic id="65" name="array_write" type="array-index-write" extension="array"/>
-    <intrinsic id="66" name="array_has" type="key-in-array" extension="array"/>
+    <intrinsic id="65" name="array_write" type="array-index-write" extension="array" preserves-intrinsics="true"/>
+    <intrinsic id="66" name="array_has" type="key-in-array" extension="array" preserves-intrinsics="true"/>
     <intrinsic id="67" name="array_set_length" type="string-index-to-number" extension="array"/>
-    <intrinsic id="68" name="value_default" type="value-pair" extension="value"/>
+    <intrinsic id="68" name="value_default" type="value-pair" extension="value" preserves-intrinsics="true"/>
     <intrinsic id="69" name="array_pop" member="Array.pop" function-length="0" result-kind="dynamic" type="handle-to-value" extension="array"/>
-    <intrinsic id="70" name="array_single" type="set-value" extension="array"/>
+    <intrinsic id="70" name="array_single" type="set-value" extension="array" preserves-intrinsics="true"/>
     <intrinsic id="71" name="array_is_array" type="value-to-test" extension="array"/>
     <intrinsic id="72" name="string_iter_element" type="string-index-to-unit" extension="string"/>
-    <intrinsic id="73" name="iter_make" type="iterator-factory" extension="iterator"/>
-    <intrinsic id="74" name="iter_step" type="handle-to-value" extension="iterator"/>
+    <intrinsic id="73" name="iter_make" type="iterator-factory" extension="iterator" preserves-intrinsics="true"/>
+    <intrinsic id="74" name="iter_step" type="handle-to-value" extension="iterator" preserves-intrinsics="true"/>
     <intrinsic id="75" name="iter_next" type="i32-to-i32" extension="iterator"/>
     <intrinsic id="76" name="iter_result_done" type="i32-to-i32" extension="iterator"/>
     <intrinsic id="77" name="iter_result_value" type="handle-to-value" extension="iterator"/>
     <intrinsic id="78" name="map_consume" type="table-consume" extension="iterator"/>
     <intrinsic id="79" name="set_consume" type="table-consume" extension="iterator"/>
-    <intrinsic id="80" name="value_to_string" type="value-to-test" extension="string"/>
+    <intrinsic id="80" name="value_to_string" type="value-to-test" extension="string" preserves-intrinsics="true"/>
     <intrinsic id="81" name="value_add" type="value-pair" extension="value"/>
     <intrinsic id="82" name="symbol_new" type="value-to-test" extension="symbol"/>
     <intrinsic id="83" name="symbol_for" type="value-to-test" extension="symbol"/>
@@ -1139,11 +1139,11 @@
     <intrinsic id="90" name="object_prototype" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="91" name="object_set_prototype" type="value-pair" extension="object"/>
     <intrinsic id="92" name="object_has_own" type="values-to-test" extension="object"/>
-    <intrinsic id="93" name="object_read_field" type="record-field" extension="object"/>
-    <intrinsic id="94" name="object_literal" type="void-to-i32" extension="object"/>
+    <intrinsic id="93" name="object_read_field" type="record-field" extension="object" preserves-intrinsics="true"/>
+    <intrinsic id="94" name="object_literal" type="void-to-i32" extension="object" preserves-intrinsics="true"/>
     <intrinsic id="95" name="object_root" type="void-to-i32" extension="object"/>
-    <intrinsic id="96" name="object_define" type="record-init" extension="object"/>
-    <intrinsic id="97" name="object_literal_proto" type="record-init" extension="object"/>
+    <intrinsic id="96" name="object_define" type="record-init" extension="object" preserves-intrinsics="true"/>
+    <intrinsic id="97" name="object_literal_proto" type="record-init" extension="object" preserves-intrinsics="true"/>
     <intrinsic id="98" name="property_name" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="99" name="call_native" type="three-values" extension="object"/>
     <intrinsic id="100" name="object_keys" type="value-to-test" extension="object"/>
@@ -1167,7 +1167,7 @@
     <intrinsic id="118" name="array_number_span" type="numeric-span" extension="array"/>
     <intrinsic id="119" name="argument_length" type="value-to-test" extension="object"/>
     <intrinsic id="120" name="value_read_field" type="tagged-step" extension="object"/>
-    <intrinsic id="121" name="object_from_field" type="set-value" extension="object"/>
+    <intrinsic id="121" name="object_from_field" type="set-value" extension="object" preserves-intrinsics="true"/>
     <intrinsic id="122" name="weak_map_new" type="void-to-i32" extension="object"/>
     <intrinsic id="123" name="weak_set_new" type="void-to-i32" extension="object"/>
     <intrinsic id="124" name="weak_map_set" member="WeakMap.set" function-length="2" result-kind="weak_map" type="map-pair" extension="object"/>
@@ -1231,7 +1231,7 @@
     <intrinsic id="182" name="number_prototype" type="void-to-i32" extension="object"/>
     <intrinsic id="183" name="number_power" type="numbers-to-number" extension="arithmetic" preserves-intrinsics="true"/>
     <intrinsic id="184" name="bigint_power" type="pair-to-i32" extension="bigint"/>
-    <intrinsic id="185" name="shape_read" type="shape-slot" extension="object"/>
+    <intrinsic id="185" name="shape_read" type="shape-slot" extension="object" preserves-intrinsics="true"/>
     <intrinsic id="186" name="bigint_prototype" type="void-to-i32" extension="object"/>
     <intrinsic id="187" name="object_box" type="tagged-step" extension="object"/>
     <intrinsic id="188" name="string_prototype" type="void-to-i32" extension="object"/>
@@ -1258,6 +1258,9 @@
     <intrinsic id="209" name="bind_super" type="handle-then-value" extension="object"/>
     <intrinsic id="210" name="derived_result" type="value-then-handle" extension="object"/>
     <intrinsic id="211" name="construct_bound_frame" type="counted-construction" extension="object"/>
+    <intrinsic id="212" name="constructor_original" type="i32-to-i32" extension="object"/>
+    <intrinsic id="213" name="yield_value" type="tagged-to-f64" extension="completion"/>
+    <intrinsic id="214" name="yield_guarded_value" type="tagged-to-f64" extension="completion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

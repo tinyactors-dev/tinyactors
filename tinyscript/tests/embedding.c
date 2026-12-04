@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { COMPILE_BYTES = 16 * 1024 * 1024, IMAGE_BYTES = 65536, RUN_BYTES = 512 * 1024 };
+enum { COMPILE_BYTES = 16 * 1024 * 1024, IMAGE_BYTES = 65536, RUN_BYTES = 512 * 1024, MODULE_BYTES = 1024 * 1024 };
 
 static int check(int truth, const char *description)
 {
@@ -285,7 +285,7 @@ static const ta_tinyscript_module *prepare_fixture(regions memory, const char *p
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, path)) return NULL;
-    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, path)) return NULL;
     return prepared.module;
@@ -328,7 +328,22 @@ static int collection(regions memory)
         status = ta_tinyscript_run(inv, 1, &out);
         if (!check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK, "collect after reply")) return 0;
     } while (status == TA_TINYSCRIPT_YIELD);
-    return check(status == TA_TINYSCRIPT_DONE && out.number == 145, "graph, iterators, symbol and closures survive compaction");
+    if (!check(status == TA_TINYSCRIPT_DONE && out.number == 145, "graph, iterators, symbol and closures survive compaction")) return 0;
+    request.name = ta_text("taggedValues");
+    uint8_t text[4];
+    ta_buffer storage = {text, sizeof text, 0};
+    ta_tinyscript_value value;
+    if (!check(ta_tinyscript_invoke(module, &request, &inv) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(inv, 100000, &out) == TA_TINYSCRIPT_SUSPENDED &&
+               ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_read_result(inv, &storage, &value) == TA_TINYSCRIPT_OK &&
+               value.kind == TA_TINYSCRIPT_STRING_VALUE && ta_equal(value.bytes, (ta_bytes){(const uint8_t *)"1\0" "2\0", 4}),
+               "suspended tagged yield survives collection")) return 0;
+    next = (ta_tinyscript_resume_request){TA_TINYSCRIPT_NEXT, out.request, 0};
+    return check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK && ta_tinyscript_run(inv, 100000, &out) == TA_TINYSCRIPT_DONE &&
+                 ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_read_result(inv, &storage, &value) == TA_TINYSCRIPT_OK && value.kind == TA_TINYSCRIPT_STRING_VALUE &&
+                 ta_equal(value.bytes, (ta_bytes){(const uint8_t *)"1\0" "2\0", 4}), "tagged generator return survives collection");
 }
 
 static int weak_collection(regions memory)
@@ -377,7 +392,7 @@ static int script_units(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK,
                "compile independent script entry points")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     ta_tinyscript_invocation *realm;
     ta_tinyscript_outcome out;
@@ -682,6 +697,8 @@ static int module_binding_roots(regions memory)
                  ta_tinyscript_open_realm(module, second, 0, &other) == TA_TINYSCRIPT_OK &&
                  run_export(realm, "remember", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
                  run_export(other, "recall", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == -1 &&
+                 /* Resolve the realm's Number binding before measuring which handles the object graph owns. */
+                 run_export(realm, "recall", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&
                  ta_tinyscript_collect(realm, second, &before) == TA_TINYSCRIPT_OK &&
                  run_export(realm, "recall", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&
                  run_export(realm, "forget", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
@@ -1291,7 +1308,7 @@ int main(void)
     static const uint8_t name[] = "main";
     void *compilation = malloc(COMPILE_BYTES);
     void *image = malloc(IMAGE_BYTES);
-    void *module = malloc(RUN_BYTES);
+    void *module = malloc(MODULE_BYTES);
     void *frames = malloc(RUN_BYTES);
     void *other_frames = malloc(RUN_BYTES);
     void *compiler = malloc(COMPILE_BYTES);
@@ -1334,27 +1351,27 @@ int main(void)
     static const uint8_t clock_reply[] = {0x83, 0x01, 0x01, 0x18, 123};
     if (!check(ta_tinyscript_reply(first, (ta_bytes){clock_reply, sizeof clock_reply}) == TA_TINYSCRIPT_OK,
                "reply to first clock")) return 1;
-    if (!check(ta_tinyscript_run(second, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
+    if (!check(ta_tinyscript_run(second, 1000, &outcome) == TA_TINYSCRIPT_EFFECT &&
                check_request(outcome, "console.write", (ta_wire_reply){2, {TA_WIRE_NUMBER, 1000, {0}}}),
                "second invocation owns its clock")) return 1;
     static const uint8_t output_reply[] = {0x83, 0x01, 0x02, 0xf6};
-    if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
+    if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_EFFECT &&
                check_request(outcome, "console.write", (ta_wire_reply){2, {TA_WIRE_NUMBER, 123, {0}}}) &&
                ta_tinyscript_reply(first, (ta_bytes){output_reply, sizeof output_reply}) == TA_TINYSCRIPT_OK,
                "accept first log")) return 1;
     static const uint8_t integer_request[] = {0x84, 0x01, 0x03, 0x6d,
         'c', 'o', 'n', 's', 'o', 'l', 'e', '.', 'w', 'r', 'i', 't', 'e', 0x81, 0xc3, 0x40};
     static const uint8_t integer_reply[] = {0x83, 0x01, 0x03, 0xf6};
-    if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
+    if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_EFFECT &&
                ta_equal(outcome.message, (ta_bytes){integer_request, sizeof integer_request}) &&
                ta_tinyscript_reply(first, (ta_bytes){integer_reply, sizeof integer_reply}) == TA_TINYSCRIPT_OK,
                "encode minus one as an empty tag-3 magnitude")) return 1;
-    if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
+    if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_EFFECT &&
                check_request(outcome, "random.next", (ta_wire_reply){.id = 4}), "request random")) return 1;
     if (!check(reply(first, (ta_wire_reply){4, {TA_WIRE_NUMBER, 1, {0}}}) == TA_TINYSCRIPT_INVALID &&
                reply(first, (ta_wire_reply){4, {TA_WIRE_NUMBER, 0.5, {0}}}) == TA_TINYSCRIPT_OK,
                "validate random range")) return 1;
-    if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
+    if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
     if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;

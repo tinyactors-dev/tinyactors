@@ -40,3 +40,9 @@ export function* parked():number {
     return inspect(2000,true);
 }
 export function main() { return inspect(25000,false); }
+
+export function* taggedValues(): any {
+    const read = () => String(12);
+    yield read();
+    return read();
+}

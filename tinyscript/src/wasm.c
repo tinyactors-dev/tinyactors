@@ -1636,9 +1636,16 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
         (request->cli_argument_count != 0 && request->cli_arguments == NULL)) return TA_TINYSCRIPT_INVALID;
     const ta_prepared_function *function = ta_find_export(module, request->name);
     if ((!function && !arguments.program) || (function && function->type->count != request->argument_count)) return TA_TINYSCRIPT_INVALID;
-    if (!arguments.typed && function->source_signature != NULL) return TA_TINYSCRIPT_UNSUPPORTED;
     if (!arguments.typed) {
-        if (function->type->result == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+        /* Source-tagged dynamic results can expose their scalar Number payload
+         * or be read through read_result. Raw wasm i64 is a distinct ABI. */
+        bool tagged_result = function->source_signature && function->source_signature[0] == TA_DYNAMIC;
+        if (function->source_signature) {
+            if (!tagged_result) return TA_TINYSCRIPT_UNSUPPORTED;
+            for (uint32_t i = 0; i < function->type->count; ++i)
+                if (function->source_signature[i + 1] != function->type->arguments[i]) return TA_TINYSCRIPT_UNSUPPORTED;
+        }
+        if (function->type->result == TA_I64 && !tagged_result) return TA_TINYSCRIPT_UNSUPPORTED;
         for (uint32_t i = 0; i < function->type->count; ++i)
             if (function->type->arguments[i] == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
     }
@@ -3113,10 +3120,16 @@ static bool ta_boolean_result(ta_tinyscript_invocation *state)
         ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
 }
 
+static bool ta_tagged_yield(const ta_tinyscript_invocation *state)
+{
+    return state->status == TA_TINYSCRIPT_SUSPENDED &&
+        (state->pending_intrinsic == TA_INTRINSIC_YIELD_VALUE || state->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE);
+}
+
 static ta_binary64 ta_terminal_value(const ta_tinyscript_invocation *state)
 {
     if (!state->effect.has_result) return (ta_binary64){.bits = ta_tag_prefix(TA_VOID)};
-    if (state->result_type == TA_DYNAMIC) return (ta_binary64){.bits = state->result_bits};
+    if (state->result_type == TA_DYNAMIC || ta_tagged_yield(state)) return (ta_binary64){.bits = state->result_bits};
     return ta_pack_value(state->result_type == TA_F32 ? TA_NUMBER : state->result_type, state->effect.number);
 }
 
@@ -5801,7 +5814,8 @@ static bool ta_require_constructor(ta_tinyscript_invocation *state, ta_binary64 
 {
     const ta_bound_function *bound;
     while ((bound = ta_bound_at(state, callee)) != NULL) callee = bound->target;
-    if (callee.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits) return true;
+    if (ta_tag_kind(callee.bits) == TA_NATIVE && (uint32_t)callee.bits < TA_NATIVE_COUNT &&
+        ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible) return true;
     if (ta_tag_kind(callee.bits) != TA_FUNCTION)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
     uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
@@ -5840,15 +5854,32 @@ static bool ta_construct_receiver(ta_tinyscript_invocation *state, ta_binary64 c
 static bool ta_invoke_native_constructor(ta_tinyscript_invocation *state, ta_binary64 new_target, ta_binary64 method,
                                          ta_native_arguments args)
 {
-    if (method.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
-    if (method.bits == new_target.bits) return ta_array_from_arguments(state, args, true);
-    ta_binary64 prototype;
-    if (!ta_constructor_prototype(state, new_target, &prototype) ||
-        !ta_array_from_arguments(state, args, true)) return false;
-    if (ta_object_type(ta_tag_kind(prototype.bits))) {
-        ta_array *array = ta_array_at(state, ta_unpack_scalar(state->values[state->value_count - 1]));
-        array->prototype = prototype;
+    if (!ta_require_constructor(state, method)) return false;
+    bool alternate = method.bits != new_target.bits;
+    ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+    uint32_t id = (uint32_t)method.bits;
+    ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
+    if (id == TA_NATIVE_GLOBAL_ARRAY) {
+        if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;
+        if (!ta_array_from_arguments(state, args, true)) return false;
+        if (ta_object_type(ta_tag_kind(prototype.bits))) {
+            ta_array *array = ta_array_at(state, ta_unpack_scalar(state->values[state->value_count - 1]));
+            array->prototype = prototype;
+        }
+        return true;
+    }
+    if (id == TA_NATIVE_GLOBAL_OBJECT) {
+        if (!alternate) return ta_box_object(state, first, TA_BOX_TO_OBJECT);
+        return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
+    }
+    if (!args.count) first = id == TA_NATIVE_GLOBAL_NUMBER ? ta_pack_value(TA_NUMBER, 0) : ta_pack_value(TA_STRING, INT32_MIN);
+    if (!ta_box_object(state, first, id == TA_NATIVE_GLOBAL_NUMBER ? TA_BOX_NEW_NUMBER : TA_BOX_NEW_STRING)) return false;
+    if (alternate) {
+        if (!ta_constructor_prototype(state, new_target, &prototype)) return false;
+        if (ta_object_type(ta_tag_kind(prototype.bits))) {
+            ta_record *box = ta_record_at(state, ta_unpack_scalar(state->values[state->value_count - 1]));
+            box->prototype = prototype;
+        }
     }
     return true;
 }
@@ -6207,6 +6238,24 @@ static bool ta_script_environment(ta_tinyscript_invocation *state)
 
 /* The guard performs no user calls. A false result leaves all observable
  * property lookup and argument evaluation to the ordinary call arm. */
+static bool ta_constructor_original(ta_tinyscript_invocation *state)
+{
+    ta_key name = {.type = TA_STRING, .value = ta_pop(state)};
+    if (!ta_make_key(state, &name)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot) {
+        uint32_t id = ta_constructors[slot].id;
+        ta_key key = ta_native_key(id);
+        if (!ta_same_property(&name, &key)) continue;
+        if (!state->global_object) return ta_push(state, 1);
+        uint64_t value;
+        const ta_record *env = ta_record_at(state, state->script_environment);
+        if (env && ta_record_own(env, &key, &value) && value != ta_var_marker()) return ta_push(state, 0);
+        return ta_push(state, ta_record_own(ta_record_at(state, state->global_object), &key, &value) &&
+            value == ta_pack_value(TA_NATIVE, id).bits);
+    }
+    return ta_push(state, 0);
+}
+
 static bool ta_math_original(ta_tinyscript_invocation *state)
 {
     int32_t name = (int32_t)ta_pop(state);
@@ -7357,13 +7406,13 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
                                               ta_tinyscript_buffer *storage,
                                               ta_tinyscript_value *value)
 {
-    if (invocation == NULL || (invocation->status != TA_TINYSCRIPT_DONE && invocation->status != TA_TINYSCRIPT_THROWN) || value == NULL ||
+    if (invocation == NULL || (invocation->status != TA_TINYSCRIPT_DONE && invocation->status != TA_TINYSCRIPT_THROWN && invocation->status != TA_TINYSCRIPT_SUSPENDED) || value == NULL ||
         storage == NULL || (storage->capacity != 0 && storage->data == NULL)) return TA_TINYSCRIPT_INVALID;
     *value = (ta_tinyscript_value){0};
     storage->length = 0;
     if (!invocation->effect.has_result) return TA_TINYSCRIPT_OK;
     double result = invocation->effect.number;
-    uint8_t kind = invocation->result_type;
+    uint8_t kind = invocation->status == TA_TINYSCRIPT_SUSPENDED ? (ta_tagged_yield(invocation) ? TA_DYNAMIC : TA_NUMBER) : invocation->result_type;
     if (kind == TA_DYNAMIC) {
         ta_binary64 word = {.bits = invocation->result_bits};
         kind = ta_tag_kind(word.bits);
@@ -8101,10 +8150,13 @@ static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
         return false;
     }
     uint64_t request_id = invocation->next_request++;
-    if (intrinsic == TA_INTRINSIC_YIELD_NUMBER || intrinsic == TA_INTRINSIC_YIELD_GUARDED) {
+    bool tagged_yield = intrinsic == TA_INTRINSIC_YIELD_VALUE || intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE;
+    if (tagged_yield || intrinsic == TA_INTRINSIC_YIELD_NUMBER || intrinsic == TA_INTRINSIC_YIELD_GUARDED) {
         invocation->pending_intrinsic = intrinsic;
+        ta_binary64 value = invocation->values[--invocation->value_count];
+        invocation->result_bits = value.bits;
         invocation->effect = (ta_tinyscript_outcome){
-            .number = ta_pop(invocation), .has_result = 1, .request = request_id,
+            .number = tagged_yield && ta_tag_kind(value.bits) != TA_NUMBER ? 0 : value.number, .has_result = 1, .request = request_id,
         };
         invocation->status = TA_TINYSCRIPT_SUSPENDED;
         return false;
@@ -8165,6 +8217,8 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
     if (invocation->frame_count + 1 == invocation->initializing) invocation->initializing = 0;
     if (invocation->frame_count == 0) {
         invocation->result_bits = value.bits;
+        if (has_result && invocation->result_type == TA_DYNAMIC && ta_tag_kind(value.bits) == TA_NUMBER)
+            invocation->result_type = TA_NUMBER;
         invocation->effect = (ta_tinyscript_outcome){.has_result = has_result,
             .number = invocation->result_type == TA_F32 ? ta_promote_f32((uint32_t)value.bits) :
                 (invocation->result_type == TA_I64 || invocation->result_type == TA_DYNAMIC) ? 0 : value.number};
@@ -8911,6 +8965,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_STRING_PROTOTYPE) return ta_get_primitive_prototype(invocation, TA_STRING);
                 if (intrinsic == TA_INTRINSIC_INSTANCE_METHOD) return ta_instance_method(invocation);
                 if (intrinsic == TA_INTRINSIC_ORDINARY_INSTANCE) return ta_ordinary_instance(invocation);
+                if (intrinsic == TA_INTRINSIC_CONSTRUCTOR_ORIGINAL) return ta_constructor_original(invocation);
                 if (intrinsic == TA_INTRINSIC_MATH_ORIGINAL) return ta_math_original(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
@@ -9240,7 +9295,7 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
         for (uint32_t j = 0; j < frame->function->local_count; ++j) ta_heap_root(&trace, frame->locals[j]);
     }
     for (uint32_t i = 0; i < state->value_count; ++i) ta_heap_root(&trace, state->values[i]);
-    if ((state->status == TA_TINYSCRIPT_DONE || state->status == TA_TINYSCRIPT_THROWN) && state->effect.has_result && state->result_type != TA_I64) {
+    if (ta_tagged_yield(state) || ((state->status == TA_TINYSCRIPT_DONE || state->status == TA_TINYSCRIPT_THROWN) && state->effect.has_result && state->result_type != TA_I64)) {
         ta_binary64 terminal = ta_terminal_value(state);
         if (ta_tag_kind(terminal.bits) != TA_NUMBER) ta_heap_root(&trace, terminal);
     }
@@ -9398,7 +9453,7 @@ ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *invocation,
     if (invocation == NULL || request == NULL || invocation->status != TA_TINYSCRIPT_SUSPENDED ||
         invocation->effect.request != request->request || request->kind > TA_TINYSCRIPT_THROW)
         return TA_TINYSCRIPT_INVALID;
-    if (request->kind == TA_TINYSCRIPT_NEXT || invocation->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED) {
+    if (request->kind == TA_TINYSCRIPT_NEXT || invocation->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED || invocation->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE) {
         invocation->resume_kind = request->kind;
         if (!ta_push(invocation, request->number)) return TA_TINYSCRIPT_LIMIT;
         invocation->effect = (ta_tinyscript_outcome){0};
@@ -9407,7 +9462,7 @@ ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *invocation,
         invocation->frame_count = 0;
         invocation->value_count = 0;
         invocation->effect = (ta_tinyscript_outcome){.has_result = 1, .number = request->number};
-        if (request->kind == TA_TINYSCRIPT_THROW) invocation->result_type = TA_NUMBER;
+        invocation->result_type = TA_NUMBER; /* Resume requests carry a numeric completion. */
         invocation->status = request->kind == TA_TINYSCRIPT_RETURN ?
             TA_TINYSCRIPT_DONE : TA_TINYSCRIPT_THROWN;
     }
