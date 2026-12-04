@@ -137,6 +137,128 @@ static void ta_natural_subtract(ta_natural *a, const ta_natural *b)
     while (a->count != 0 && a->limb[a->count - 1] == 0) --a->count;
 }
 
+typedef struct {
+    uint8_t digits[18];
+    unsigned count;
+    int order; /* The first digit multiplies 10^order. */
+} ta_short_decimal;
+
+static void ta_natural_pow10(ta_natural *n, unsigned power)
+{
+    while (power >= 9) { ta_natural_scale(n, 1000000000, 0); power -= 9; }
+    uint32_t tail = 1;
+    while (power--) tail *= 10;
+    if (tail > 1) ta_natural_scale(n, tail, 0);
+}
+
+/* Generate digits until either adjacent decimal candidate first enters
+ * the binary64 rounding interval. At powers of two the lower midpoint
+ * is closer. An even significand includes both endpoints. */
+static void ta_shortest_decimal(uint64_t magnitude, ta_short_decimal *result)
+{
+    unsigned biased = (unsigned)(magnitude >> 52);
+    uint64_t mantissa = magnitude & UINT64_C(0xfffffffffffff);
+    if (biased) mantissa |= UINT64_C(1) << 52;
+    int exponent = biased ? (int)biased - 1075 : -1074;
+    uint64_t scaled = mantissa << 2;
+    ta_natural value = {.limb = {(uint32_t)scaled, (uint32_t)(scaled >> 32)}, .count = scaled >> 32 ? 2 : 1};
+    ta_natural denominator = {.limb = {1}, .count = 1};
+    ta_natural low = {.limb = {biased > 1 && mantissa == (UINT64_C(1) << 52) ? 1u : 2u}, .count = 1};
+    ta_natural high = {.limb = {2}, .count = 1};
+    int leading_bit = (int)ta_natural_width(&value) - 1 + exponent - 2;
+    /* 1233 / 4096 approximates log10(2) within 0.000005. Correct the
+     * estimate by comparing integers before emitting the first digit. */
+    int projected = leading_bit * 1233;
+    int order = projected >= 0 ? projected / 4096 : -((-projected + 4095) / 4096);
+    if (exponent >= 2) {
+        ta_natural_shift(&value, (unsigned)(exponent - 2));
+        ta_natural_shift(&low, (unsigned)(exponent - 2));
+        ta_natural_shift(&high, (unsigned)(exponent - 2));
+    } else ta_natural_shift(&denominator, (unsigned)(2 - exponent));
+    if (order >= 0) ta_natural_pow10(&denominator, (unsigned)order);
+    else {
+        ta_natural_pow10(&value, (unsigned)-order);
+        ta_natural_pow10(&low, (unsigned)-order);
+        ta_natural_pow10(&high, (unsigned)-order);
+    }
+    while (ta_natural_compare(&value, &denominator) < 0) {
+        ta_natural_scale(&value, 10, 0);
+        ta_natural_scale(&low, 10, 0);
+        ta_natural_scale(&high, 10, 0);
+        --order;
+    }
+    ta_natural next = denominator;
+    ta_natural_scale(&next, 10, 0);
+    if (ta_natural_compare(&value, &next) >= 0) { denominator = next; ++order; }
+    bool inclusive = (mantissa & 1) == 0;
+    result->order = order;
+    result->count = 0;
+    for (;;) {
+        uint8_t digit = 0;
+        while (ta_natural_compare(&value, &denominator) >= 0) { ta_natural_subtract(&value, &denominator); ++digit; }
+        next = denominator;
+        ta_natural_subtract(&next, &value);
+        int a = ta_natural_compare(&value, &low), b = ta_natural_compare(&next, &high);
+        bool down = a < 0 || (a == 0 && inclusive), up = b < 0 || (b == 0 && inclusive);
+        result->digits[result->count++] = digit;
+        if (down || up) {
+            int nearer = ta_natural_compare(&value, &next);
+            if (up && (!down || nearer > 0 || (nearer == 0 && (digit & 1)))) {
+                while (result->count && result->digits[result->count - 1] == 9) --result->count;
+                if (result->count) ++result->digits[result->count - 1];
+                else { result->digits[result->count++] = 1; ++result->order; }
+            }
+            return;
+        }
+        ta_natural_scale(&value, 10, 0);
+        ta_natural_scale(&low, 10, 0);
+        ta_natural_scale(&high, 10, 0);
+    }
+}
+
+static size_t ta_unsigned_ascii(uint64_t value, uint8_t *out)
+{
+    size_t count = 0;
+    do { out[count++] = (uint8_t)('0' + value % 10); value /= 10; } while (value);
+    for (size_t i = 0; i < count / 2; ++i) {
+        uint8_t saved = out[i];
+        out[i] = out[count - 1 - i];
+        out[count - 1 - i] = saved;
+    }
+    return count;
+}
+
+size_t ta_number_ascii(double value, uint8_t out[32])
+{
+    if (value != value) { ta_copy(out, "NaN", 3); return 3; }
+    if (value == 0) { out[0] = '0'; return 1; }
+    size_t size = 0;
+    if (value < 0) { out[size++] = '-'; value = -value; }
+    if (value == ta_binary64_infinity()) { ta_copy(out + size, "Infinity", 8); return size + 8; }
+    if (value <= 0x1.fffffffffffffp+52 && (double)(uint64_t)value == value)
+        return size + ta_unsigned_ascii((uint64_t)value, out + size);
+    ta_short_decimal decimal;
+    ta_shortest_decimal((ta_binary64){.number = value}.bits, &decimal);
+    bool scientific = decimal.order < -6 || decimal.order >= 21;
+    int point = scientific ? 1 : decimal.order + 1;
+    if (point <= 0) {
+        out[size++] = '0';
+        out[size++] = '.';
+        for (int i = point; i < 0; ++i) out[size++] = '0';
+    }
+    for (unsigned i = 0; i < decimal.count; ++i) {
+        if (point > 0 && (int)i == point) out[size++] = '.';
+        out[size++] = (uint8_t)('0' + decimal.digits[i]);
+    }
+    for (int i = (int)decimal.count; i < point; ++i) out[size++] = '0';
+    if (scientific) {
+        out[size++] = 'e';
+        out[size++] = decimal.order < 0 ? '-' : '+';
+        size += ta_unsigned_ascii((unsigned)(decimal.order < 0 ? -decimal.order : decimal.order), out + size);
+    }
+    return size;
+}
+
 /* Normalize numerator/denominator to [1,2), then extract precisely the
  * significant bits needed at this exponent. Storage is bounded by the
  * 800-digit coefficient (<2660 bits), 5^1123 (<2610 bits), and two
