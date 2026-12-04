@@ -189,6 +189,9 @@ test "$("$binary" run tests/string-patterns.js)" = 0
 test "$("$binary" run tests/string-case.js)" = 0
 test "$("$binary" run tests/string-normalize.js)" = 0
 test "$("$binary" run tests/tagged-template.js)" = 0
+test "$("$binary" run tests/module-types)" = "orders A-7
+0"
+test "$("$binary" run tests/module-forms)" = 0
 test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0
