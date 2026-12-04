@@ -200,6 +200,7 @@ typedef struct {
     size_t branch_end;
     union { ta_emission_mark *fallback; ta_regex_table *matcher; };
     uint8_t accessor;
+    bool bare_call;
     bool has_object; /* Object literal under construction on the operand stack. */
 } ta_operator;
 
@@ -4080,9 +4081,21 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
             actual -= 2; /* The library's invokeCallback supplies receiver and callee explicitly. */
         if ((marker.kind == TA_METHOD_CALL || marker.kind == TA_BUILTIN_CALL || marker.kind == TA_CONSTRUCT_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL) &&
             actual > body->program->arity) return ta_error(reader, "argument count exceeds image frame width");
-        if (marker.kind != TA_BUILTIN_CALL)
+        bool unary_call = marker.bare_call && argc == 1;
+        if (marker.bare_call && !unary_call) {
+            /* The strict receiver precedes the already evaluated callee and arguments. */
+            if (!ta_argument_locals(reader, body, argc + 1)) return false;
+            for (unsigned i = argc + 1; i > 0; --i)
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[i - 1]);
+            ta_box_value(body, TA_VOID);
+            for (unsigned i = 0; i <= argc; ++i)
+                ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[i]);
+        }
+        if (!unary_call && marker.kind != TA_BUILTIN_CALL)
             for (unsigned i = argc; i < marker.opcode; ++i) ta_box_value(body, TA_VOID);
-        if (marker.kind == TA_APPLY_CALL) {
+        if (unary_call) {
+            ta_call_intrinsic(body, TA_INTRINSIC_CALL_UNARY);
+        } else if (marker.kind == TA_APPLY_CALL) {
             if (!ta_apply_callback(reader, body, marker.function != 0, argc)) return false;
         } else if (marker.kind == TA_BUILTIN_CALL) {
             marker.commas = (uint8_t)argc;
@@ -4817,13 +4830,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else if (ta_take(reader, "(")) {
             uint8_t callee = expression.types[--expression.depth];
             ta_box_value(body, callee);
-            uint32_t slot = ta_scratch_slot(body, TA_DYNAMIC);
-            if (slot == UINT32_MAX) { ta_error(reader, "call exceeds local limit"); return 0; }
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
-            ta_box_value(body, TA_VOID); /* Strict-mode receiver. */
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
             expression.operators[expression.count++] = (ta_operator){.kind = TA_METHOD_CALL, .base = expression.depth,
-                .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
+                .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC, .bare_call = true};
             expression.wants_operand = true;
         } else if (ta_take(reader, ".")) {
             uint8_t receiver = expression.depth ? expression.types[expression.depth - 1] : 0;
@@ -7394,7 +7402,7 @@ static bool ta_build_own_value_driver(ta_program *program)
 static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
 {
     uint32_t definitions = program->function_count;
-    bool needs_dispatch = false;
+    bool needs_dispatch = program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
     for (ta_call_site *site = program->calls; site; site = site->previous)
         if (site->function >= TA_MAX_FUNCTIONS) needs_dispatch = true;
     if (!needs_dispatch && !program->closure_count) {

@@ -1299,6 +1299,7 @@
     <intrinsic id="217" name="read_intrinsic_binding" type="handle-to-value" extension="object"/>
     <intrinsic id="218" name="own_enumerable" type="values-to-test" extension="object"/>
     <intrinsic id="219" name="collect_own_value" type="own-property-output" extension="object"/>
+    <intrinsic id="220" name="call_unary" type="value-pair" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

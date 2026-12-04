@@ -47,7 +47,7 @@ typedef struct {
 } ta_instruction;
 
 enum {
-    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN
+    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN, TA_REG_INTRINSIC_BINDING, TA_REG_CALL_UNARY, TA_REG_VALUE_ADD
 };
 typedef enum { TA_CONSTANT, TA_LOCAL, TA_TEMPORARY } ta_operand_kind;
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
@@ -618,6 +618,9 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
                     case TA_INTRINSIC_NUMBER_INT32: instruction->register_opcode = TA_REG_TO_INT32; break;
                     case TA_INTRINSIC_NUMBER_CASE_INDEX: instruction->register_opcode = TA_REG_CASE_INDEX; break;
                     case TA_INTRINSIC_NUMBER_REMAINDER: instruction->register_opcode = TA_REG_REMAINDER; break;
+                    case TA_INTRINSIC_READ_INTRINSIC_BINDING: instruction->register_opcode = TA_REG_INTRINSIC_BINDING; break;
+                    case TA_INTRINSIC_CALL_UNARY: instruction->register_opcode = TA_REG_CALL_UNARY; break;
+                    case TA_INTRINSIC_VALUE_ADD: instruction->register_opcode = TA_REG_VALUE_ADD; break;
                     case TA_INTRINSIC_VALUE_NUMBER: instruction->register_opcode = TA_REG_BOX_NUMBER; break;
                     case TA_INTRINSIC_VALUE_DEFAULT: instruction->register_opcode = TA_REG_DEFAULT; break;
                     case TA_INTRINSIC_VALUE_TO_NUMBER: instruction->register_opcode = TA_REG_TO_NUMBER; break;
@@ -832,8 +835,8 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     if (opcode == TA_OP_I64_REINTERPRET_F64 || opcode == TA_OP_F64_REINTERPRET_I64 ||
         opcode == TA_OP_F64_CONVERT_I32_S) return builder->operand_count > 0;
     bool integral = opcode >= TA_OP_F64_CEIL && opcode <= TA_OP_F64_NEAREST;
-    bool unary = integral || opcode == TA_REG_LOOKUP_RETURN || opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
-    bool binary = opcode == TA_OP_I32_MUL || opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
+    bool unary = integral || opcode == TA_REG_INTRINSIC_BINDING || opcode == TA_REG_LOOKUP_RETURN || opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
+    bool binary = opcode == TA_REG_VALUE_ADD || opcode == TA_REG_CALL_UNARY || opcode == TA_OP_I32_MUL || opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
         (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
         opcode == TA_REG_REMAINDER || opcode == TA_REG_CASE_INDEX || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ;
     bool write = opcode == TA_REG_ARRAY_WRITE;
@@ -845,7 +848,8 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
         builder->writes = builder->guarded = true;
     }
     if (opcode == TA_REG_ITER_STEP) builder->writes = builder->guarded = true;
-    if (opcode == TA_REG_ARRAY_READ || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ) builder->guarded = true;
+    if (opcode == TA_REG_INTRINSIC_BINDING || opcode == TA_REG_CALL_UNARY || opcode == TA_REG_VALUE_ADD ||
+        opcode == TA_REG_ARRAY_READ || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ) builder->guarded = true;
     ta_operand_reference right = builder->operands[--builder->operand_count];
     ta_operand_reference left = unary ? right : builder->operands[--builder->operand_count];
     if (opcode == TA_REG_LOOKUP_RETURN) {
@@ -3880,6 +3884,36 @@ static bool ta_enter_accessor(ta_tinyscript_invocation *state, const ta_accessor
     if (!ta_push(state, call->setter) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->frames[state->frame_count - 1].return_saved = call->setter;
     return true;
+}
+
+/* A primitive passed to its own conversion function already is the result.
+ * Use the resolved function value: evaluating the argument may replace the
+ * realm binding. All other calls enter the ordinary guest dispatcher. */
+static bool ta_identity_conversion(ta_binary64 target, ta_binary64 arg)
+{
+    if (ta_tag_kind(target.bits) != TA_NATIVE) return false;
+    switch ((uint32_t)target.bits) {
+        case TA_NATIVE_GLOBAL_NUMBER: return ta_tag_kind(arg.bits) == TA_NUMBER;
+        case TA_NATIVE_GLOBAL_BOOLEAN: return ta_tag_kind(arg.bits) == TA_BOOLEAN;
+        case TA_NATIVE_GLOBAL_STRING: return ta_tag_kind(arg.bits) == TA_STRING;
+        case TA_NATIVE_GLOBAL_BIGINT: return ta_tag_kind(arg.bits) == TA_BIGINT;
+        default: return false;
+    }
+}
+
+static bool ta_call_unary(ta_tinyscript_invocation *state)
+{
+    ta_binary64 arg = state->values[--state->value_count];
+    ta_binary64 target = state->values[--state->value_count];
+    if (ta_identity_conversion(target, arg)) return ta_push_slot(state, arg);
+    if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    if (fn->type->count < 4u) return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
+    ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+    if (!ta_push_slot(state, undef) || !ta_push_slot(state, target) || !ta_push_slot(state, arg)) return false;
+    for (unsigned i = 4; i < fn->type->count; ++i)
+        if (!ta_push_slot(state, undef)) return false;
+    return ta_push(state, 1) && (ta_start_frame(state, fn) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 
 static bool ta_get_plan(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_accessor_call *call)
@@ -9589,6 +9623,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
                     ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
                 if (intrinsic == TA_INTRINSIC_READ_INTRINSIC_BINDING) return ta_read_intrinsic_binding(invocation);
+                if (intrinsic == TA_INTRINSIC_CALL_UNARY) return ta_call_unary(invocation);
                 if (intrinsic == TA_INTRINSIC_SCRIPT_ENVIRONMENT) return ta_script_environment(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE || intrinsic == TA_INTRINSIC_GLOBAL_PUT ||
                     intrinsic == TA_INTRINSIC_INITIALIZE_LEXICAL)
@@ -9796,6 +9831,21 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
         double left = registers[op.left].number;
         double right = registers[op.right].number;
         switch (op.opcode) {
+            case TA_REG_INTRINSIC_BINDING: {
+                uint32_t id = (uint32_t)(int32_t)left;
+                if (state->global_object || state->script_environment || id >= TA_NATIVE_COUNT || !ta_initial_binding[id]) return false;
+                registers[op.destination] = ta_pack_value(TA_NATIVE, id);
+                continue;
+            }
+            case TA_REG_CALL_UNARY:
+                if (!ta_identity_conversion(registers[op.left], registers[op.right])) return false;
+                registers[op.destination] = registers[op.right];
+                continue;
+            case TA_REG_VALUE_ADD:
+                if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER || ta_tag_kind(registers[op.right].bits) != TA_NUMBER)
+                    return false;
+                registers[op.destination] = ta_pack_value(TA_NUMBER, left + right);
+                continue;
             case TA_REG_ARRAY_WRITE: {
                 ta_array *array = ta_array_at(state, left);
                 if (!array || !array->elements.dense || !(right >= 0 && right < array->elements.size) ||
