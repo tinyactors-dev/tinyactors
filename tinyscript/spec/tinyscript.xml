@@ -1791,7 +1791,7 @@
           <check kind="query">The design section holds the measured breakdown and the list of functions, with the refutation's outcome.</check>
         </done-when>
       </packet>
-      <packet id="p1-split" status="doing" after="p0-land" gates="g-instructions">
+      <packet id="p1-split" status="done" after="p0-land" gates="g-instructions" landed="6f740f40">
         <title>The compiler and interpreter in reviewable modules</title>
         <now>compiler.c holds 434 KB and wasm.c 588 KB.</now>
         <then>Before any feature packet, both are split into the modules the modules element describes (binding, lowering, emission, validation, preparation, interpretation, heap, built-ins), each with its layer and dependencies checked.</then>
