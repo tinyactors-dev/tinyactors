@@ -250,17 +250,7 @@ extern const uint8_t ta_host_source[];
 
 /* compiler.c */
 bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id);
-unsigned ta_math_method(ta_token name);
-bool ta_class_runtime_name(ta_reader *r, ta_body *body, uint32_t start);
-bool ta_class_start(ta_reader *r, ta_body *body, ta_expression *expr);
-bool ta_initialize_fields(ta_reader *r, ta_body *body, const ta_class_field *fields, bool instance);
-ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uint32_t count, uint32_t after);
-uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uint32_t count, uint32_t after);
-bool ta_strict_delete(const ta_reader *reader, const ta_body *body);
-bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr);
-const ta_lexical *ta_nonarrow_scope(const ta_body *body);
-bool ta_class_method(ta_reader *r, ta_body *body, ta_operator *marker);
-bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr);
+bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *binding);
 bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);
 
@@ -404,5 +394,18 @@ bool ta_check_accessor(ta_reader *r, const ta_body *body, uint8_t accessor);
 unsigned ta_literal_layout(ta_reader *reader, ta_body *body, uint32_t *descriptor);
 bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *expr);
 bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
+
+/* lower-class.c */
+unsigned ta_math_method(ta_token name);
+bool ta_class_runtime_name(ta_reader *r, ta_body *body, uint32_t start);
+bool ta_class_start(ta_reader *r, ta_body *body, ta_expression *expr);
+bool ta_initialize_fields(ta_reader *r, ta_body *body, const ta_class_field *fields, bool instance);
+ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uint32_t count, uint32_t after);
+uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uint32_t count, uint32_t after);
+bool ta_strict_delete(const ta_reader *reader, const ta_body *body);
+bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr);
+const ta_lexical *ta_nonarrow_scope(const ta_body *body);
+bool ta_class_method(ta_reader *r, ta_body *body, ta_operator *marker);
+bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr);
 
 #endif
