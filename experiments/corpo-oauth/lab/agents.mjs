@@ -11,7 +11,7 @@ import {importPublicJWK,parts,verifySignature} from './crypto.mjs';
 export async function clientHost(world,origin,{platform=null}={}) {
   const pending=new Map();let counter=0;
   const processors=await LabProcessors.create({world,name:origin,platform,hooks:{onResponse:response=>{const done=pending.get(response.requestId);if(done){pending.delete(response.requestId);done(response)}}}});
-  const host=new ActorHost({tinyactors:world.tinyactors,image:world.image,processors,system:new URL(origin).hostname.replaceAll('.','-'),datamodel:world.datamodel,observe:event=>world.trace({...event,party:origin})});
+  const host=new ActorHost({tinyactors:world.tinyactors,image:world.image,processors,system:new URL(origin).hostname.replaceAll('.','-'),observe:event=>world.trace({...event,party:origin})});
   // Sends an event that is answered with an http.response: start() returns once
   // the actors are idle, with the answer to come; answer() waits for it.
   const start=async(actor,event,data,{timeoutMs=30000}={})=>{

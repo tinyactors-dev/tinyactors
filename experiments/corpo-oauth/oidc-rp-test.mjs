@@ -22,8 +22,7 @@ const cases=JSON.parse(execFileSync(sxmlPath(),['xquery','--context-item='+xmlFi
 const fingerprint=execFileSync('python3',['fingerprint.py'],{encoding:'utf8'}).trim();
 const tinyactors=await import(process.env.LAB_ENGINE==='wasm'?'@tinyactors/wasm':'@tinyactors/node');
 const image=await compileImage(tinyactors,readdirSync('charts').filter(n=>n.endsWith('.scxml')),path=>readFileSync(path,'utf8'));
-const datamodel=process.env.LAB_DATAMODEL||'native';
-const world=new World({tinyactors,image,datamodel});
+const world=new World({tinyactors,image});
 let current=null;const others=[];
 const checks=[];const check=(name,value,detail='')=>{assert.ok(value,name+' '+detail);checks.push(name)};
 const b64=value=>Buffer.from(value).toString('base64url');
@@ -36,7 +35,7 @@ async function chartSite(origin,chart,cfg,routes,{upstream=null,setup=()=>{}}={}
   const pending=new Map(),sessions=new Map();let counter=0;
   const processors=await LabProcessors.create({world,name:origin,hooks:{onResponse:response=>{const done=pending.get(response.requestId);if(done){pending.delete(response.requestId);done(response)}}},upstream});
   await setup(processors);
-  const host=new ActorHost({tinyactors,image,processors,system:new URL(origin).hostname.replaceAll('.','-'),datamodel,observe:event=>world.trace({...event,party:origin})});
+  const host=new ActorHost({tinyactors,image,processors,system:new URL(origin).hostname.replaceAll('.','-'),observe:event=>world.trace({...event,party:origin})});
   const answer=async(actor,event,data)=>{const requestId=origin+'#'+(++counter);const reply=new Promise(resolve=>pending.set(requestId,resolve));await host.send(actor,event,{...data,requestId});await host.idle();return reply};
   world.site(origin,async request=>{
     const route=routes[request.url.pathname];if(!route)return {status:404,headers:{},body:'Not found'};

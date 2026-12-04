@@ -28,7 +28,7 @@
  ["Lab world", "lab-world-test.mjs"],
  ["Lab client on WebAssembly", "lab-client-test.mjs", {"LAB_ENGINE": "wasm"}],
  ["Lab client", "lab-client-test.mjs"],
- ["Lab scenarios on WebAssembly and quickjs", "lab-scenarios-test.mjs", {"LAB_ENGINE": "wasm", "LAB_DATAMODEL": "quickjs"}],
+ ["Lab scenarios on WebAssembly", "lab-scenarios-test.mjs", {"LAB_ENGINE": "wasm"}],
  ["Lab scenarios", "lab-scenarios-test.mjs"],
  ["Lab page in Chromium", "lab-browser-test.mjs"],
  ["Authorization response", "authorization-response-test.mjs"],

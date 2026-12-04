@@ -83,7 +83,7 @@ export async function runClientVerifier(targetOrPath,{role=null,mutant=null,evid
     :new PoliteNetwork({ca:[pki.ca.toString()],connect:binding.connect||{},intervalMs:conduct.intervalMs??1000,budgets:clientBudgets(target,conduct),log:report?join(report,'build/verify/'+target.name+'.network.jsonl'):null});
   const http=httpProbe(network);
   const processors={'urn:verify:listener':listeners,'urn:verify:crypto':crypto,'urn:verify:client-driver':binding,'urn:verify:http':http};
-  host=new tinyactors.Host(image,{system:'verify-client',datamodel:'native',
+  host=new tinyactors.Host(image,{system:'verify-client',
     onDone:(actor,donedata)=>finish({donedata}),
     onError:(actor,error)=>finish({error}),
     onHandlerError:error=>errors.push('handler: '+String(error.message||error)),

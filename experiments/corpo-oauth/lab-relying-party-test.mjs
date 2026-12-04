@@ -28,7 +28,7 @@ const check=(id,name,value,detail='')=>{assert.ok(value,id+': '+name+' '+detail)
 const only=process.argv[2];
 async function story(name,fn){
   if(only&&!only.split(',').includes(name))return;
-  const world=new World({tinyactors,image,datamodel:process.env.LAB_DATAMODEL||'native'});
+  const world=new World({tinyactors,image});
   if(process.env.CLIENTS_TRACE)world.subscribe(e=>{if(e.kind==='request')process.stderr.write('> '+e.from+' '+e.method+' '+e.to+e.path.slice(0,90)+'\n')});
   try{await world.provider('https://op.lab',{profile:'complete'});await fn(world)}
   catch(error){console.error(world.events.filter(e=>['request','response','client-refused','tls-refused'].includes(e.kind)).slice(-30).map(e=>e.kind==='request'?'> '+e.from+' '+e.method+' '+e.to+e.path.slice(0,120):e.kind==='response'?'< '+e.status+' '+(e.location||'').slice(0,120)+' '+JSON.stringify(e.body||'').slice(0,160):e.kind+' '+e.reason).join('\n'));throw error}

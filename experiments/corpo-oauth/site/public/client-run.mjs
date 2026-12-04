@@ -239,7 +239,7 @@ export async function clientRun(descriptor, {driverKind = 'manual', only = null,
   const clock = new SimulatedClock();
   let finish;
   const done = new Promise(resolve => { finish = resolve; });
-  const host = new Host(image, {system: 'verify-client-public', datamodel: 'native', clock,
+  const host = new Host(image, {system: 'verify-client-public', clock,
     onDone: (actor, donedata) => finish({donedata}), onError: (actor, error) => finish({error}),
     onHandlerError: error => errors.push('handler: ' + String(error.message || error)),
     ioProcessors: ioProcessors({contracts, implementations, errors, hostRef})});

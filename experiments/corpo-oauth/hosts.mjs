@@ -87,7 +87,7 @@ export class EmbeddedHost {
     if(fast?.compiledImage)compiled=fast.compiledImage;
     else{const result=compileCharts(charts,{resolver:(base,source)=>readFileSync(new URL(source,new URL('charts/',import.meta.url)),'utf8')});if(fast){fast.compiledImage=result.image;result.close();compiled=fast.compiledImage;}else compiled=result;}
     const owner=this.owner;
-    this.host=new Host(compiled,{system:'corpo',datamodel:fast?'native':'quickjs',...(this.clock?{clock:this.clock}:{}),
+    this.host=new Host(compiled,{system:'corpo',...(this.clock?{clock:this.clock}:{}),
       onDone(actor){owner.current.work.cancel(actor.id);},
       ioProcessors:Object.fromEntries(types.map(type=>[type,{receive(send){
         const current=owner.current;

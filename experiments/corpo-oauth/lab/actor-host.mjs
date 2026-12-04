@@ -8,12 +8,12 @@ import {ProcessorWork,stale} from '../processor-work.mjs';
 export const processorTypes=['urn:corpo:authentication','urn:corpo:http','urn:corpo:crypto','urn:corpo:store','urn:corpo:clock','urn:corpo:audit','urn:corpo:client','urn:corpo:platform'];
 
 export class ActorHost {
-  /** {tinyactors, image, processors, system, datamodel, observe(event)} */
-  constructor({tinyactors,image,processors,system,datamodel='native',observe=()=>{}}) {
+  /** {tinyactors, image, processors, system, observe(event)} */
+  constructor({tinyactors,image,processors,system,observe=()=>{}}) {
     this.processors=processors;this.work=new ProcessorWork(processors);this.closed=false;this.draining=null;this.observe=observe;
     this.clock=new tinyactors.SimulatedClock();
     const self=this;
-    this.host=new tinyactors.Host(image,{system,datamodel,clock:this.clock,
+    this.host=new tinyactors.Host(image,{system,clock:this.clock,
       onDone(actor){self.work.cancel(actor.id);self.observe({kind:'done',session:String(actor.id)})},
       ioProcessors:Object.fromEntries(processorTypes.map(type=>[type,{receive(send){
         self.work.start({type,event:send.event,data:structuredClone(send.data),session:send.session,sendid:send.sendid},result=>{

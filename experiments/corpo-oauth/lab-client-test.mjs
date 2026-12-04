@@ -14,7 +14,7 @@ const cases=JSON.parse(execFileSync(sxmlPath(),['xquery','--context-item='+xmlFi
 const fingerprint=execFileSync('python3',['fingerprint.py'],{encoding:'utf8'}).trim();
 const tinyactors=await import(process.env.LAB_ENGINE==='wasm'?'@tinyactors/wasm':'@tinyactors/node');
 const image=await compileImage(tinyactors,readdirSync('charts').filter(n=>n.endsWith('.scxml')),path=>readFileSync(path,'utf8'));
-const world=new World({tinyactors,image,datamodel:process.env.LAB_DATAMODEL||'native'});
+const world=new World({tinyactors,image});
 const checks=[];const check=(name,value,detail='')=>{assert.ok(value,name+' '+detail);checks.push(name)};
 try{
   await world.provider('https://accounts.google.example',{profile:'oidc-dynamic',ownSignIn:true});

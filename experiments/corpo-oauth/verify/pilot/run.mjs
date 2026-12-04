@@ -159,7 +159,7 @@ export async function pilot(descriptor, options = {}) {
   const implementations = {http: httpProbe(network), tls: tlsProbe(network), crypto: cryptoProbe(), clock: clockProbe()};
   const compiled = compileCharts(files.map(file => ({name: file.slice(file.lastIndexOf('/') + 1), text: readFileSync(file, 'utf8')})),
     {resolver: (base, source) => scriptText(source)});
-  const host = new Host(compiled, {system: 'verify-pilot', datamodel: 'native', ioProcessors: processors({contracts, implementations, violations, hostRef}), log: options.log || (() => {})});
+  const host = new Host(compiled, {system: 'verify-pilot', ioProcessors: processors({contracts, implementations, violations, hostRef}), log: options.log || (() => {})});
   compiled.close();
   hostRef.host = host;
   const entries = [], observations = [];

@@ -20,7 +20,7 @@ const cases=JSON.parse(execFileSync(sxmlPath(),['xquery','--context-item='+xmlFi
 const fingerprint=execFileSync('python3',['fingerprint.py'],{encoding:'utf8'}).trim();
 const tinyactors=await import(process.env.LAB_ENGINE==='wasm'?'@tinyactors/wasm':'@tinyactors/node');
 const image=await compileImage(tinyactors,readdirSync('charts').filter(n=>n.endsWith('.scxml')),path=>readFileSync(path,'utf8'));
-const world=new World({tinyactors,image,datamodel:process.env.LAB_DATAMODEL||'native'});
+const world=new World({tinyactors,image});
 const checks=[];const check=(name,value,detail='')=>{assert.ok(value,name+' '+detail);checks.push(name)};
 const b64=value=>Buffer.from(value).toString('base64url'),sha=value=>createHash('sha256').update(value).digest('base64url');
 const key=(()=>{const privateKey=createPrivateKey(unsafeFixtureKeys.google),jwk=createPublicKey(privateKey).export({format:'jwk'});return{privateKey,jwk:{kty:'RSA',n:jwk.n,e:jwk.e}}})();
@@ -79,7 +79,7 @@ try{
   }
   const pending=new Map(),sessions=new Map();let counter=0;
   const processors=await LabProcessors.create({world,name:LEDGER,hooks:{onResponse:response=>{const done=pending.get(response.requestId);if(done){pending.delete(response.requestId);done(response)}}}});
-  const host=new ActorHost({tinyactors,image,processors,system:'ledger-lab',datamodel:process.env.LAB_DATAMODEL||'native',observe:event=>world.trace({...event,party:LEDGER})});
+  const host=new ActorHost({tinyactors,image,processors,system:'ledger-lab',observe:event=>world.trace({...event,party:LEDGER})});
   const answer=async(actor,event,data)=>{const requestId=LEDGER+'#'+(++counter);const reply=new Promise(resolve=>pending.set(requestId,resolve));await host.send(actor,event,{...data,requestId});await host.idle();return reply};
   const page=(response,cookie)=>({status:response.status,headers:{...response.headers,...(cookie?{'Set-Cookie':cookie}:{}),...(typeof response.body==='object'?{'Content-Type':'application/json'}:{})},body:typeof response.body==='object'?JSON.stringify(response.body):response.body});
   world.site(LEDGER,async request=>{

@@ -16,7 +16,6 @@
     <data id="now" expr="0" />
     <data id="jti" expr="null" />
     <data id="proof" expr="null" />
-    <data id="grant" expr="null" />
     <data id="tokens" expr="null" />
   </datamodel>
   <script src="server-common.js" />

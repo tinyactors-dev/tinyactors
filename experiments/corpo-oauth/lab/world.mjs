@@ -15,9 +15,9 @@ const LOGIN='https://login.lab';
 const text=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 
 export class World {
-  /** {tinyactors, image, datamodel} */
-  constructor({tinyactors,image,datamodel='native',passwords=false}) {
-    this.tinyactors=tinyactors;this.image=image;this.datamodel=datamodel;this.passwords=passwords;
+  /** {tinyactors, image} */
+  constructor({tinyactors,image,passwords=false}) {
+    this.tinyactors=tinyactors;this.image=image;this.passwords=passwords;
     this.time=LAB_START;this.parties=new Map();this.providers=new Map();this.browsers=new Map();
     this.events=[];this.listeners=new Set();this.sequence=0;this.logins=new Map();this.loginCounter=0;
     this.users=[{subject:'alice',name:'Alice',password:'correct horse'},{subject:'bob',name:'Bob',password:'battery staple'}];
@@ -93,7 +93,7 @@ export class World {
       registrationRequestsPerMinute:10000,registrationConcurrentLimit:10000,actorRuntime:'tinyactors',authorizationProfile:profile,log:message=>this.trace({kind:'log',party:origin,message}),
       clientCertificate:req=>this.presentedCertificate(req.socket?.clientCertificate)});
     processors.hooks=gateway.hooks;
-    const host=new ActorHost({tinyactors:this.tinyactors,image:this.image,processors,system:new URL(origin).hostname.replaceAll('.','-'),datamodel:this.datamodel,
+    const host=new ActorHost({tinyactors:this.tinyactors,image:this.image,processors,system:new URL(origin).hostname.replaceAll('.','-'),
       observe:event=>this.trace({...event,party:origin})});
     gateway.attach({host,adapters:processors});
     const provider={kind:'provider',origin,profile,gateway,host,processors,cfg,settings,ownSignIn};
@@ -134,7 +134,7 @@ export class World {
     const client={};
     const pending=new Map(),sessions=new Map();let counter=0;
     const processors=await LabProcessors.create({world:this,name:origin,hooks:{onResponse:response=>{const done=pending.get(response.requestId);if(done){pending.delete(response.requestId);done(response)}}}});
-    const host=new ActorHost({tinyactors:this.tinyactors,image:this.image,processors,system:new URL(origin).hostname.replaceAll('.','-'),datamodel:this.datamodel,observe:event=>this.trace({...event,party:origin})});
+    const host=new ActorHost({tinyactors:this.tinyactors,image:this.image,processors,system:new URL(origin).hostname.replaceAll('.','-'),observe:event=>this.trace({...event,party:origin})});
     const answer=async(actor,event,data)=>{const requestId=origin+'#'+(++counter);const reply=new Promise(resolve=>pending.set(requestId,resolve));await host.send(actor,event,{...data,requestId});await host.idle();return Promise.race([reply,new Promise(resolve=>setTimeout(()=>resolve({status:504,headers:{},body:{error:'no_answer'}}),5000))])};
     const page=(response,cookie)=>({status:response.status,headers:{...response.headers,...(cookie?{'Set-Cookie':cookie}:{}),...(typeof response.body==='object'?{'Content-Type':'application/json'}:{})},body:typeof response.body==='object'?JSON.stringify(response.body):response.body});
     this.site(origin,async request=>{

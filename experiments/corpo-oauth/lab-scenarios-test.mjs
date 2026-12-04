@@ -19,7 +19,7 @@ const sources=[
   ['protocol/policy.js',readFileSync('protocol/policy.js','utf8')],
 ];
 let events=[];
-const engine=new LabEngine({tinyactors,sources,datamodel:process.env.LAB_DATAMODEL||'native',post:message=>{check(message);events.push(message)}});
+const engine=new LabEngine({tinyactors,sources,post:message=>{check(message);events.push(message)}});
 const command=(event,data={})=>{const message={type:PROTOCOL,event,data};check(message);return engine.command(message)};
 const of=kind=>events.filter(e=>e.event===kind).map(e=>e.data);
 await engine.ready();

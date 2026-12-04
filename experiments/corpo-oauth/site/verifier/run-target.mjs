@@ -278,7 +278,7 @@ export async function run(directory) {
   const violations = [];
   const implementations = {http: httpProbe(network), tls: tlsProbe(network), crypto: cryptoProbe(), clock: clockProbe()};
   const compiled = compileCharts(files.map(file => ({name: file.slice(file.lastIndexOf('/') + 1), text: readFileSync(file, 'utf8')})), {resolver: (base, source) => scriptText(source)});
-  const host = new Host(compiled, {system: 'verify-site', datamodel: 'native', ioProcessors: processors({contracts, implementations, violations}), log: () => {}});
+  const host = new Host(compiled, {system: 'verify-site', ioProcessors: processors({contracts, implementations, violations}), log: () => {}});
   compiled.close();
   const entries = [], observations = [];
   let context = {paths, ...(manual ? {metadata} : {})};

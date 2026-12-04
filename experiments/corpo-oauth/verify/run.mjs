@@ -209,7 +209,7 @@ export async function verify(descriptor, options = {}) {
   const compiled = compileCharts(files.map(file => ({name: file.slice(file.lastIndexOf('/') + 1), text: readFileSync(file, 'utf8')})),
     {resolver: (base, source) => readFileSync(join(here, 'charts', source), 'utf8')});
   const host = new Host(compiled, {
-    system: 'verify', datamodel: 'native',
+    system: 'verify',
     ioProcessors: processorsFor({contracts, implementations, violations, hostRef}),
     log: options.log || (() => {}),
   });

@@ -273,7 +273,7 @@ export async function signedIn(descriptor, {personBotEnabled = false, log = cons
     try { body = JSON.parse(response.body); } catch { return; }
     tokensIn(body, issued);
   };
-  const host = new Host(compiled, {system: 'verify-pilot-signed-in', datamodel: 'native', clock, ioProcessors: processors({contracts, implementations, violations, hostRef, tap}), log: () => {}});
+  const host = new Host(compiled, {system: 'verify-pilot-signed-in', clock, ioProcessors: processors({contracts, implementations, violations, hostRef, tap}), log: () => {}});
   compiled.close();
   hostRef.host = host;
   // The host's clock follows the wall clock, except while a person signs in.

@@ -19,10 +19,10 @@ const leaves=state=>typeof state==='string'?[state]:state&&typeof state==='objec
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 export class LabEngine {
-  /** {tinyactors, sources: [[path, text]], post(message), datamodel, image}: image, the
+  /** {tinyactors, sources: [[path, text]], post(message), image}: image, the
    *  charts compiled ahead (site/stage-lab.mjs), or none to compile them here. */
-  constructor({tinyactors,sources,post,datamodel='quickjs',image}) {
-    this.tinyactors=tinyactors;this.image=image;this.sources=new Map(sources);this.post=post;this.datamodel=datamodel;
+  constructor({tinyactors,sources,post,image}) {
+    this.tinyactors=tinyactors;this.image=image;this.sources=new Map(sources);this.post=post;
     this.scenarios=[...this.sources.keys()].filter(path=>path.startsWith('lab/scenarios/')).map(path=>({file:path.slice('lab/scenarios/'.length),...readScenario(this.sources.get(path))}));
     this.queue=Promise.resolve();this.world=null;this.scenario=null;this.next=0;this.running=false;this.generation=0;
   }
@@ -66,7 +66,7 @@ export class LabEngine {
         about:member.about||'',trusts:member.trusts||'',host:member.kind==='person'?'':host(member.origin),charts:(member.charts||'').split(/\s+/).filter(Boolean)})),
       links:relationships(scenario),
       steps:scenario.steps.map((step,index)=>({index,kind:step.kind,text:narrate(step,this),...(step.person?{person:step.person}:{}),...(step.spec?{spec:step.spec}:{}),...(step.href?{href:step.href}:{})}))});
-    const world=new World({tinyactors:this.tinyactors,image:this.image,datamodel:this.datamodel});this.world=world;
+    const world=new World({tinyactors:this.tinyactors,image:this.image});this.world=world;
     world.subscribe(event=>{if(this.world===world&&this.generation===generation)this.observe(event)});
     this.progress();
     await setUp(world,scenario);

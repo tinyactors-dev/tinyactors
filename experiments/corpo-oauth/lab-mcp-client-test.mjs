@@ -28,7 +28,7 @@ const check=(id,name,value,detail='')=>{assert.ok(value,id+': '+name+' '+detail)
 const only=process.argv[2];
 async function story(name,fn){
   if(only&&!only.split(',').includes(name))return;const started=Date.now();process.stderr.write('story '+name+'\n');
-  const world=new World({tinyactors,image,datamodel:process.env.LAB_DATAMODEL||'native'});
+  const world=new World({tinyactors,image});
   if(process.env.CLIENTS_TRACE)world.subscribe(e=>{if(process.env.CLIENTS_TRACE==='all'||e.kind==='request')process.stderr.write((e.kind==='request'?'> '+e.from+' '+e.method+' '+e.to+e.path.slice(0,80):JSON.stringify(e,(k,v)=>typeof v==='bigint'?String(v):v).slice(0,200))+'\n')});
   try{await fn(world)}catch(error){console.error(world.events.filter(e=>['request','response','client-refused','tls-refused','os'].includes(e.kind)).slice(-40).map(e=>e.kind==='request'?'> '+e.from+' '+e.method+' '+e.to+e.path:e.kind==='response'?'< '+e.status+' '+(e.location||'')+' '+JSON.stringify(e.body||'').slice(0,160):e.kind+' '+(e.reason||e.message)).join('\n'));throw error}
   finally{await world.close()}

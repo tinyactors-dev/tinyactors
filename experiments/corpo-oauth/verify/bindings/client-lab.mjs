@@ -133,10 +133,10 @@ function trustClaims(rp,client,rewrite,{skipSignature=false}={}) {
 }
 
 /** context: {role, listeners, pki, mutant, options} */
-export async function createBinding({role,target=null,listeners,pki,mutant=null,datamodel=process.env.VERIFY_LAB_DATAMODEL||'quickjs',options={}}) {
+export async function createBinding({role,target=null,listeners,pki,mutant=null,options={}}) {
   const tinyactors=await import('@tinyactors/node');
   if(!images.has(role))images.set(role,await compileImage(tinyactors,CHARTS[role]||CHARTS['oauth-client'],path=>readFileSync(join(root,path),'utf8')));
-  const world=new World({tinyactors,image:images.get(role),datamodel});
+  const world=new World({tinyactors,image:images.get(role)});
   // The client's clock is the real one: the verifier mints times from it.
   world.time=Math.floor(Date.now()/1000);
   if(process.env.VERIFY_LAB_TRACE)world.subscribe(e=>{if(['request','response','os','tls-refused','client-refused','effect'].includes(e.kind))process.stderr.write('[lab] '+e.kind+' '+(e.from||e.party||e.device||'')+' '+(e.method||'')+' '+(e.to||'')+(e.path||'').slice(0,80)+' '+(e.status||'')+' '+(e.message||e.reason||e.event||'')+'\n')});
