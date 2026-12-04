@@ -1,6 +1,7 @@
 """Host(..., modules=): the logic a "python" chart calls. pricing.total(x)
 runs pricing.total(session, x), the session a view for the call."""
 
+import pathlib
 import types
 import unittest
 
@@ -201,3 +202,29 @@ class Lifetimes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortableModules(unittest.TestCase):
+    """The portable chart every implementation runs
+    (tinyactors-core/tests/run/portable-modules/): an "ecmascript" chart
+    whose `.mjs` modules compile_dir reads, QuickJS loads at attach, and
+    the image's sessions share."""
+
+    ROOT = pathlib.Path(__file__).parents[2] / "tinyactors-core" / "tests" / "run" / "portable-modules"
+
+    def test_the_carts_end_with_the_fixture_s_done_data(self):
+        done = {}
+        with tinyactors.compile_dir(self.ROOT) as compiled:
+            with tinyactors.Host(compiled, system="t", config=CONFIG, clock=tinyactors.SimulatedClock(),
+                                 datamodels={"ecmascript": {}},
+                                 on_done=lambda actor, data: done.__setitem__(actor.id, data)) as host:
+                first = host.spawn("cart", name="cart-1")
+                for price in (40, "free", 60):
+                    first.send("item.added", {"price": price})
+                first.send("checkout")
+                host.run_until_idle()
+                second = host.spawn("cart", name="cart-2")
+                second.send("item.added", {"price": 10})
+                second.send("checkout")
+                host.run_until_idle()
+        self.assertEqual(done, {first.id: {"due": 125, "receipt": 1}, second.id: {"due": 12.5, "receipt": 2}})
