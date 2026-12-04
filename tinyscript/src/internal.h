@@ -115,7 +115,7 @@ typedef struct {
     uint32_t inferred_name; /* One-based token index; UINT32_MAX means a runtime key. */
     uint32_t class_end, constructor_token; /* Class keyword only; explicit constructor parameters when present. */
     uint16_t default_constructor;
-    bool class_declaration;
+    bool class_declaration, class_strict;
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
     uint8_t lexical; /* Kind on the first token of each lexical declarator. */
@@ -166,6 +166,10 @@ static inline uint32_t ta_type_atom_end(const ta_tokens *source, const ta_token 
         return value[1].type_end;
     return value->source_end;
 }
+
+/* Private initial value in the final capture of a method with [[HomeObject]].
+ * The ordinary lexical TDZ sentinel is ta_tag_prefix(0). */
+#define TA_UNBOUND_HOME (ta_tag_prefix(0) | UINT64_C(1))
 
 enum { TA_JS_CALLABLE = 1, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
 

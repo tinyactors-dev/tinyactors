@@ -82,6 +82,7 @@ test "$("$binary" run tests/construct.js)" = 0
 test "$("$binary" run tests/new-target.js)" = 0
 test "$("$binary" run tests/classes.js)" = 0
 test "$("$binary" run tests/derived-classes.js)" = 0
+test "$("$binary" run tests/super-properties.js)" = 0
 test "$("$binary" run tests/reflect-construct.js)" = 0
 test "$("$binary" run tests/reflect-properties.js)" = 0
 test "$("$binary" run tests/reflect-set.js)" = 0
