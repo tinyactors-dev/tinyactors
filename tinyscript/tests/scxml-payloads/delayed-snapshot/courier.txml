@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!-- The courier sends itself a parcel with data, due at 200 ms, and checks
+it when it comes. The steps hibernate it, snapshot the host, change it,
+restore the snapshot and run the clock past the parcel: the snapshot holds
+the payload as the value table writes it. -->
+<scxml initial="waiting" conf:datamodel="" version="1.0" name="courier"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <datamodel>
+    <data id="pokes" expr="0"/>
+  </datamodel>
+  <state id="waiting">
+    <onentry>
+      <send event="parcel" delay="200ms">
+        <param name="weight" expr="3"/>
+        <param name="items" expr="[1, 2, {&quot;sku&quot;: &quot;tea&quot;}]"/>
+        <param name="note" expr="'fragile'"/>
+      </send>
+    </onentry>
+    <transition event="poke">
+      <assign location="pokes" expr="pokes + 1"/>
+    </transition>
+    <transition event="parcel" cond="pokes === 1 &amp;&amp; _event.data.weight === 3 &amp;&amp; _event.data.items[2].sku === 'tea' &amp;&amp; _event.data.note === 'fragile'" conf:targetpass=""/>
+    <transition event="parcel" conf:targetfail=""/>
+  </state>
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

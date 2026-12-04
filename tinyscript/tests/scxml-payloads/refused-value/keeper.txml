@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<!-- Data outside the value table is refused where it would become a
+payload: a send whose param is a function, a Map or a record holding a
+function raises error.execution and sends nothing; a send of plain data
+still goes. Each send is a block of its own, since an error ends the rest
+of its block. The keeper is hibernated while the plain send waits, and
+wakes with its variables. -->
+<scxml initial="sending" conf:datamodel="" version="1.0" name="keeper"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <datamodel>
+    <data id="errors" expr="0"/>
+  </datamodel>
+  <state id="sending">
+    <onentry>
+      <send event="callback" delay="100ms">
+        <param name="handler" expr="() =&gt; 1"/>
+      </send>
+    </onentry>
+    <onentry>
+      <send event="table" delay="100ms">
+        <param name="rows" expr="new Map()"/>
+      </send>
+    </onentry>
+    <onentry>
+      <send event="nested" delay="100ms">
+        <param name="order" expr="{&quot;id&quot;: 7, &quot;total&quot;: () =&gt; 5}"/>
+      </send>
+    </onentry>
+    <onentry>
+      <send event="plain" delay="100ms">
+        <param name="total" expr="5"/>
+      </send>
+    </onentry>
+    <transition event="error.execution">
+      <assign location="errors" expr="errors + 1"/>
+    </transition>
+    <transition event="callback" conf:targetfail=""/>
+    <transition event="table" conf:targetfail=""/>
+    <transition event="nested" conf:targetfail=""/>
+    <transition event="plain" cond="errors === 3 &amp;&amp; _event.data.total === 5" target="woken"/>
+    <transition event="plain" conf:targetfail=""/>
+  </state>
+  <state id="woken">
+    <transition event="check" cond="errors === 3" conf:targetpass=""/>
+    <transition event="check" conf:targetfail=""/>
+  </state>
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

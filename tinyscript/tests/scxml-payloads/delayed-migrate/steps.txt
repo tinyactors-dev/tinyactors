@@ -1,0 +1,11 @@
+# A delayed send's data across hibernation (the host keeps the payload) and
+# across a migration (the export writes it out with payload_serialize and the
+# new version reads it back with payload_deserialize).
+image courier
+spawn c courier
+hibernate c
+send c poke
+hibernate c
+image courier-v2
+migrate wake
+advance 300

@@ -1,0 +1,9 @@
+# A value outside the value table never becomes a payload: a function or a
+# promise in a send's data is refused at the send (error.execution), and the
+# plain send beside them is delivered, across a hibernation.
+image keeper
+spawn k keeper
+hibernate k
+advance 150
+hibernate k
+send k check

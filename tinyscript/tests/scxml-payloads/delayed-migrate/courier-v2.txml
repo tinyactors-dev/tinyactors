@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- Version 2 of the courier: the parcel version 1 sent arrives here, its
+data whole, and the poke version 1 counted came along. -->
+<scxml initial="waiting" conf:datamodel="" version="1.0" name="courier"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <datamodel>
+    <data id="pokes" expr="0"/>
+    <data id="migrated" expr="true"/>
+  </datamodel>
+  <state id="waiting">
+    <transition event="parcel" cond="migrated === true &amp;&amp; pokes === 1 &amp;&amp; _event.data.weight === 3 &amp;&amp; _event.data.items.length === 3 &amp;&amp; _event.data.items[2].sku === 'tea' &amp;&amp; _event.data.note === 'fragile'" conf:targetpass=""/>
+    <transition event="parcel" conf:targetfail=""/>
+  </state>
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

@@ -1,0 +1,14 @@
+# A delayed send's data across snapshots and restores: taken while its actor
+# is resident (the payload is a row of the datamodel's state) and while it
+# is hibernated, then woken by its own timer. The poke after s1 is undone by
+# its restore.
+image courier
+spawn c courier
+send c poke
+snapshot s1
+send c poke
+restore s1
+hibernate c
+snapshot s2
+restore s2
+advance 300
