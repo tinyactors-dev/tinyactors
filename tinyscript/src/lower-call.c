@@ -410,6 +410,8 @@ bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expres
             if (!ta_call_concat(reader, body, argc)) return false;
         } else if (marker.kind == TA_VISITOR_CALL) {
             if (!ta_call_visitor(reader, body, marker, argc)) return false;
+        } else if (marker.kind == TA_OBJECT_CALL && (marker.function & (TA_JSON_GUEST | TA_JSON_FALLBACK))) {
+            if (!ta_call_json(reader, body, marker)) return false;
         } else if (marker.kind == TA_METHOD_CALL || marker.kind == TA_CONSTRUCT_CALL) {
             ta_integer(&body->writer, actual);
             ta_call_definition(body, marker.kind == TA_CONSTRUCT_CALL ? UINT32_MAX : TA_CALL_DISPATCH);

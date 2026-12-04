@@ -147,25 +147,47 @@ static bool ta_json_indent(ta_json_output *out, ta_bytes gap, uint32_t depth)
     return true;
 }
 
+/* What a step of the serializer did: failed (the error is set), finished, or met guest code it must
+ * not call (d-json-guest). */
+typedef enum { TA_JSON_FAILED, TA_JSON_DONE, TA_JSON_GUEST } ta_json_step;
+
+/* JSON.stringify never returns null: the compiled call reads it as "run the visitor's JSON.stringify
+ * mode from the start". The serializer returns it before calling anything, so nothing it did is
+ * observable (d-json-guest). */
+static bool ta_json_guest(ta_tinyscript_executor *state)
+{
+    return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
+}
+
 /* Array replacers supply the property list for every object. Array holes
- * have no value in our array prototype and cannot name a property. */
-static bool ta_json_property_list(ta_tinyscript_executor *state, ta_binary64 replacer, ta_ordered_table *keys)
+ * have no value in our array prototype and cannot name a property. A Number or
+ * String object names the property of its primitive; an accessor element is the guest's. */
+static ta_json_step ta_json_property_list(ta_tinyscript_executor *state, ta_binary64 replacer, ta_ordered_table *keys)
 {
     ta_own_source own = {0};
     ta_property_order order;
-    if (!ta_own_source_for(state, replacer, &own)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!ta_order_properties(state, &own, TA_INTRINSIC_OBJECT_KEYS, &order)) return false;
+    if (!ta_own_source_for(state, replacer, &own)) {
+        ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return TA_JSON_FAILED;
+    }
+    if (!ta_order_properties(state, &own, TA_INTRINSIC_OBJECT_KEYS, &order)) return TA_JSON_FAILED;
     for (uint32_t i = 0; i < order.count; ++i) {
         ta_map_pair p = ta_ordered_own_slot(&own, &order, i);
         if (ta_own_group(&p.key, TA_INTRINSIC_OBJECT_KEYS) != TA_INDEX_KEY) break;
-        uint8_t kind = ta_tag_kind(p.value);
-        const ta_binary64 *box = ta_boxed_primitive(state, (ta_binary64){.bits = p.value});
-        if (kind != TA_NUMBER && kind != TA_STRING && !(box && (ta_tag_kind(box->bits) == TA_NUMBER || ta_tag_kind(box->bits) == TA_STRING))) continue;
+        ta_binary64 item = {.bits = p.value};
+        if (ta_tag_kind(item.bits) == TA_ACCESSOR) return TA_JSON_GUEST;
+        const ta_binary64 *box = ta_boxed_primitive(state, item);
+        if (box) item = *box;
+        uint8_t kind = ta_tag_kind(item.bits);
+        if (kind != TA_NUMBER && kind != TA_STRING) continue;
         ta_key key;
-        if (!ta_property_key(state, (ta_binary64){.bits = p.value}, &key)) return false;
-        if (!ta_set_add(keys, &key, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_property_key(state, item, &key)) return TA_JSON_FAILED;
+        if (!ta_set_add(keys, &key, ta_heap_arena(state))) {
+            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            return TA_JSON_FAILED;
+        }
     }
-    return true;
+    return TA_JSON_DONE;
 }
 
 static bool ta_json_primitive(ta_tinyscript_executor *state, ta_json_output *out, ta_binary64 value)
@@ -189,12 +211,25 @@ static bool ta_json_primitive(ta_tinyscript_executor *state, ta_json_output *out
     return ok || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
-static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_container *frame, ta_binary64 value,
-                                   const ta_ordered_table *keys)
+/* SerializeJSONProperty's first steps (25.5.2.2): a value that is an object or a BigInt is the
+ * guest's when its toJSON, own or inherited, is callable or an accessor. An object of a kind whose
+ * properties this serializer does not read is the guest's too. */
+static bool ta_json_needs_guest(const ta_tinyscript_executor *state, ta_binary64 value)
 {
     static const uint8_t name[] = "t\0o\0J\0S\0O\0N";
     const ta_key hook = {.type = TA_STRING, .tail = {name, sizeof name}};
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_ACCESSOR || kind == TA_BIGINT) return true;
+    if (!ta_object_type(kind)) return false;
+    if (kind != TA_RECORD && kind != TA_ARRAY && kind != TA_FUNCTION && kind != TA_NATIVE) return true;
     uint64_t method = ta_tag_prefix(TA_VOID);
+    if (!ta_chain_lookup(state, value, &hook, &method, NULL)) return false;
+    return ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR;
+}
+
+static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_container *frame, ta_binary64 value,
+                                   const ta_ordered_table *keys)
+{
     double ref = ta_unpack_scalar(value);
     if (ta_tag_kind(value.bits) == TA_ARRAY) {
         frame->array = ta_array_at(state, ref);
@@ -202,10 +237,8 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
         frame->length = frame->array->length;
         if (frame->length > ta_arena_room(ta_heap_arena(state)) / 2 + 1)
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_array_lookup(state, frame->array, &hook, &method);
     } else {
         frame->record = ta_tag_kind(value.bits) == TA_RECORD ? ta_record_at(state, ref) : NULL;
-        if (frame->record) ta_record_lookup(state, frame->record, &hook, &method);
         if (!frame->members) frame->members = ta_allocate(ta_heap_arena(state), sizeof *frame->members, _Alignof(ta_json_object_members));
         if (!frame->members) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *frame->members = (ta_json_object_members){0};
@@ -216,8 +249,6 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
             frame->length = frame->members->order.count;
         }
     }
-    uint8_t kind = ta_tag_kind(method);
-    if (kind == TA_NATIVE || kind == TA_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     frame->handle = ta_handle_index(state, ref);
     if (!frame->handle) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return true;
@@ -264,10 +295,14 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
     ta_binary64 space = ta_pop_slot(state), replacer = ta_pop_slot(state);
     ta_binary64 value = ta_pop_slot(state);
     uint8_t replace_kind = ta_tag_kind(replacer.bits);
-    if (replace_kind == TA_FUNCTION || replace_kind == TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (replace_kind == TA_FUNCTION || replace_kind == TA_NATIVE) return ta_json_guest(state);
     ta_ordered_table list = {0};
     const ta_ordered_table *keys = replace_kind == TA_ARRAY ? &list : NULL;
-    if (keys && !ta_json_property_list(state, replacer, &list)) return false;
+    if (keys) {
+        ta_json_step step = ta_json_property_list(state, replacer, &list);
+        if (step != TA_JSON_DONE) return step == TA_JSON_GUEST ? ta_json_guest(state) : false;
+    }
+    if (ta_json_needs_guest(state, value)) return ta_json_guest(state);
     if (ta_json_omitted(ta_tag_kind(value.bits))) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     static const uint8_t spaces[] = " \0 \0 \0 \0 \0 \0 \0 \0 \0 ";
     const ta_binary64 *boxed_space = ta_boxed_primitive(state, space);
@@ -293,6 +328,7 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
     uint8_t *active = NULL;
     size_t active_bytes = 0;
     for (;;) {
+        if (depth && ta_json_needs_guest(state, value)) return ta_json_guest(state);
         const ta_binary64 *boxed = ta_boxed_primitive(state, value);
         if (boxed && ta_tag_kind(boxed->bits) == TA_NUMBER) {
             double n;

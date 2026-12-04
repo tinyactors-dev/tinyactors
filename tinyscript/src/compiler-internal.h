@@ -103,6 +103,12 @@ typedef struct {
 /* A call site's target before linking: a function's index, UINT32_MAX for
  * a construction, or one of these (a visitor adds its key to TA_CALL_VISITOR). */
 enum { TA_CALL_DISPATCH = 0x40000000, TA_CALL_VISITOR = TA_CALL_DISPATCH + 1 };
+/* A lowered library body (ta_lowered_visitors) adds its index to TA_CALL_LOWERED; linking compiles
+ * the bodies a program calls, each once (d-library-bodies). */
+static const uint32_t TA_CALL_LOWERED = UINT32_MAX - 16;
+/* A JSON call's operator carries its route above the intrinsic: the guest body directly, or the
+ * native call with the guest body when it returns null (d-json-guest). */
+enum { TA_JSON_GUEST = 0x100, TA_JSON_FALLBACK = 0x200 };
 
 /* One entry an emission set: a definition made addressed, or a function's
  * assumed result. */
@@ -438,6 +444,8 @@ bool ta_finish_array_call(ta_reader *reader, ta_body *body, ta_expression *expr)
 bool ta_call_concat(ta_reader *reader, ta_body *body, uint32_t argc);
 bool ta_call_checked_builtin(ta_reader *reader, ta_body *body, ta_operator call);
 bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, uint32_t argc);
+bool ta_call_json(ta_reader *reader, ta_body *body, ta_operator call);
+uint32_t ta_json_route(const ta_tokens *source, uint32_t position, bool stringify);
 
 /* lower-call.c */
 bool ta_leaf_expression(const ta_function *function);
