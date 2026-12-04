@@ -18,7 +18,9 @@
 #include <tinyactors/image.h>
 
 #define TA_IMAGE_MAGIC   0x31494154u /* "TAI1" */
-#define TA_IMAGE_VERSION 1u
+/* 2: the module table (TA_SECTION_MODULES). A version-1 image has none,
+ * and is read as a version-2 image with an empty table. */
+#define TA_IMAGE_VERSION 2u
 
 enum {
     TA_SECTION_STRINGS = 1,
@@ -34,6 +36,7 @@ enum {
     TA_SECTION_DATA,
     TA_SECTION_EVENT_NODES,
     TA_SECTION_ACTORS,
+    TA_SECTION_MODULES,
     TA_SECTION_MAX_
 };
 
@@ -177,6 +180,13 @@ typedef struct ta_actor_record {
     uint32_t name, chart;
 } ta_actor_record;
 
+/* A module a chart declares (<script src="x.mjs">), stored once per image:
+ * its key, the name the resolver returned for it, and its text, both
+ * string ids. A TA_EXPRESSION_MODULE expression's source is the key. */
+typedef struct ta_module_record {
+    uint32_t key, text;
+} ta_module_record;
+
 /* ---- executable-content bytecode (u32 words; word 0 = opcode) ---------- */
 enum {
     TA_OPCODE_END = 0,    /* end of content */
@@ -221,10 +231,11 @@ typedef struct ta_image_view {
     const ta_data_record *data;
     const ta_event_node_record *event_nodes;
     const ta_actor_record *actors;
+    const ta_module_record *modules;
     uint64_t hash;
     uint32_t size, strings_size, chart_count, state_count, transition_count, u32_count, code_count,
         expression_count, capture_count, send_count, invoke_count, data_count, event_node_count,
-        actor_count;
+        actor_count, module_count, version;
 } ta_image_view;
 
 TA_INLINE const ta_image_view *ta_image_view_of(const ta_image *image) {

@@ -74,6 +74,7 @@ static void compiler_init(ta_compiler *compiler, ta_compile_result *result,
     ta_vector_init(&compiler->invokes, compiler->allocator, sizeof(ta_invoke_record));
     ta_vector_init(&compiler->data, compiler->allocator, sizeof(ta_data_record));
     ta_vector_init(&compiler->actors, compiler->allocator, sizeof(ta_actor_record));
+    ta_vector_init(&compiler->modules, compiler->allocator, sizeof(ta_module_record));
     ta_vector_init(&compiler->event_names, compiler->allocator, sizeof(ta_string_view));
     ta_vector_init(&compiler->event_nodes, compiler->allocator, sizeof(ta_event_node_record));
     ta_vector_init(&compiler->event_name_node, compiler->allocator, sizeof(uint32_t));
@@ -87,7 +88,7 @@ static int compiler_out_of_memory(const ta_compiler *compiler) {
     const ta_vector *vs[] = {&compiler->strings,        &compiler->charts,      &compiler->states,
                              &compiler->transitions,    &compiler->u32,         &compiler->code,
                              &compiler->expressions,    &compiler->captures,    &compiler->sends,
-                             &compiler->invokes,        &compiler->data,        &compiler->actors,
+                             &compiler->invokes,        &compiler->data,        &compiler->actors, &compiler->modules,
                              &compiler->event_names,    &compiler->event_nodes, &compiler->pending,
                              &compiler->event_name_node};
     for (size_t i = 0; i < sizeof vs / sizeof vs[0]; i++)
@@ -141,7 +142,7 @@ static void compiler_free(ta_compiler *compiler, ta_compile_result *result) {
     ta_vector *vs[] = {&compiler->strings,        &compiler->charts,      &compiler->states,
                        &compiler->transitions,    &compiler->u32,         &compiler->code,
                        &compiler->expressions,    &compiler->captures,    &compiler->sends,
-                       &compiler->invokes,        &compiler->data,        &compiler->actors,
+                       &compiler->invokes,        &compiler->data,        &compiler->actors, &compiler->modules,
                        &compiler->event_names,    &compiler->event_nodes, &compiler->pending,
                        &compiler->event_name_node};
     for (size_t i = 0; i < sizeof vs / sizeof vs[0]; i++)

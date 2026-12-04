@@ -1321,9 +1321,156 @@ static void test_strip_debug(void) {
             ta_compile_free(results[strip][i]);
 }
 
+/* Modules: a chart-level <script src="*.mjs"> stores the text once in the
+ * image's module table under the resolver's name, and declares it in the
+ * chart; the refusals each at the element's line. */
+typedef struct module_files {
+    const test_file *files;
+} module_files;
+
+static ta_status module_resolve(void *context, const ta_resolve_request *request,
+                                ta_resolve_result *out) {
+    const module_files *fixture = context;
+    for (const test_file *file = fixture->files; file->name; file++)
+        if (request->source.length == strlen(file->name) &&
+            memcmp(request->source.pointer, file->name, request->source.length) == 0) {
+            char key[64];
+            snprintf(key, sizeof key, "lib/%s", file->name);
+            out->source.name = resolver_copy(request, key);
+            out->source.text = resolver_copy(request, file->text);
+            return TA_OK;
+        }
+    return TA_ERROR_INVALID;
+}
+
+typedef struct module_compile {
+    const char *const *texts; /* the charts, NULL-ended */
+    const test_file *files;
+} module_compile;
+
+static ta_compile_result *compile_modules(const module_compile *input, ta_status *status) {
+    module_files fixture = {input->files};
+    ta_compile_options options = {0};
+    options.size = sizeof options;
+    options.resolve = module_resolve;
+    options.resolve_context = &fixture;
+    ta_source sources[4];
+    uint32_t count = 0;
+    static const char *const names[] = {"a.scxml", "b.scxml", "c.scxml", "d.scxml"};
+    for (; input->texts[count]; count++)
+        sources[count] = (ta_source){{names[count], 7}, {input->texts[count], (uint32_t)strlen(input->texts[count])}};
+    ta_compile_result *result = NULL;
+    *status = ta_compile_charts(&options, (ta_source_list){sources, count}, &result);
+    return result;
+}
+
+static uint32_t declarations(const ta_image *image, uint32_t chart, ta_string_view *first) {
+    uint32_t found = 0;
+    for (uint32_t i = 0; i < ta_image_expression_count(image, chart); i++) {
+        ta_expression_info expression = {0};
+        CHECK_EQUAL(ta_image_expression(image, (ta_chart_item){chart, i}, &expression), TA_OK);
+        if (expression.kind != TA_EXPRESSION_MODULE) continue;
+        if (!found++ && first) *first = expression.source;
+    }
+    return found;
+}
+
+static int view_equal(ta_string_view view, const char *text) {
+    return view.length == strlen(text) && !memcmp(view.pointer, text, view.length);
+}
+
+static void test_modules(void) {
+    static const test_file files[] = {{"pricing.mjs", "export const total = (o) => o.n * 2;"},
+                                      {"tax.mjs", "export const rate = 0.2;"},
+                                      {"two-words.mjs", "export const x = 1;"},
+                                      {"script.js", "var y = 1;"},
+                                      {NULL, NULL}};
+    static const char *const two[] = {
+        "<scxml name='a' datamodel='ecmascript'><script src='pricing.mjs'/><script src='tax.mjs'/>"
+        "<script src='script.js'/><state id='s'/></scxml>",
+        "<scxml name='b' datamodel='ecmascript'><script src='tax.mjs'/><state id='s'/></scxml>", NULL};
+    ta_status status;
+    ta_compile_result *result = compile_modules(&(module_compile){two, files}, &status);
+    CHECK_EQUAL(status, TA_OK);
+    ta_string_view bytes = ta_compile_image(result);
+    ta_image image;
+    CHECK_EQUAL(ta_image_open((ta_bytes){bytes.pointer, bytes.length}, &image), TA_OK);
+    ta_image_info info;
+    info.size = sizeof info;
+    ta_image_get_info(&image, &info);
+    CHECK_EQUAL(info.version, 2);
+    CHECK_EQUAL(info.module_count, 2); /* tax.mjs once for both charts */
+    ta_image_module_info module;
+    CHECK_EQUAL(ta_image_module(&image, 0, &module), TA_OK);
+    CHECK(view_equal(module.key, "lib/pricing.mjs"));
+    CHECK(module.text.length == strlen(files[0].text) && !memcmp(module.text.pointer, files[0].text, module.text.length));
+    CHECK_EQUAL(ta_image_module(&image, 1, &module), TA_OK);
+    CHECK(view_equal(module.key, "lib/tax.mjs"));
+    CHECK_EQUAL(ta_image_module(&image, 2, &module), TA_ERROR_INVALID);
+    CHECK_EQUAL(ta_image_module_by_key(&image, (ta_string_view){"lib/tax.mjs", 11}), 1);
+    CHECK_EQUAL(ta_image_module_by_key(&image, (ta_string_view){"tax.mjs", 7}), TA_NIL);
+    ta_string_view first = {0};
+    CHECK_EQUAL(declarations(&image, 0, &first), 2);
+    CHECK(view_equal(first, "lib/pricing.mjs"));
+    CHECK_EQUAL(declarations(&image, 1, &first), 1);
+    CHECK(view_equal(first, "lib/tax.mjs"));
+    int script_kept = 0; /* a .js src is a script, as before */
+    for (uint32_t i = 0; i < ta_image_expression_count(&image, 0); i++) {
+        ta_expression_info expression = {0};
+        ta_image_expression(&image, (ta_chart_item){0, i}, &expression);
+        if (expression.kind == TA_EXPRESSION_GLOBAL_SCRIPT && view_equal(expression.source, "var y = 1;")) script_kept = 1;
+    }
+    CHECK(script_kept);
+    uint64_t hash = info.content_hash;
+    ta_compile_free(result);
+
+    /* one module's text differs: another content hash */
+    static const test_file changed[] = {{"pricing.mjs", "export const total = (o) => o.n * 3;"},
+                                        {"tax.mjs", "export const rate = 0.2;"},
+                                        {"script.js", "var y = 1;"},
+                                        {NULL, NULL}};
+    result = compile_modules(&(module_compile){two, changed}, &status);
+    CHECK_EQUAL(status, TA_OK);
+    bytes = ta_compile_image(result);
+    CHECK_EQUAL(ta_image_open((ta_bytes){bytes.pointer, bytes.length}, &image), TA_OK);
+    ta_image_get_info(&image, &info);
+    CHECK(info.content_hash != hash);
+    ta_compile_free(result);
+
+    /* the refusals, each a diagnostic at the element's line */
+    static const struct {
+        const char *text, *message;
+    } refused[] = {
+        {"<scxml datamodel='ecmascript'>\n<state id='s'><onentry>\n<script src='tax.mjs'/></onentry></state></scxml>",
+         "a module is declared at the chart's top level only"},
+        {"<scxml datamodel='ecmascript'>\n\n<script src='two-words.mjs'/><state id='s'/></scxml>",
+         "must be an identifier"},
+        {"<scxml datamodel='ecmascript'><script src='tax.mjs'/>\n\n<script src='tax.mjs'/><state id='s'/></scxml>",
+         "another module of this name"},
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        const char *const one[] = {refused[i].text, NULL};
+        result = compile_modules(&(module_compile){one, files}, &status);
+        CHECK(status != TA_OK);
+        const ta_diagnostic *list = NULL;
+        uint32_t count = ta_compile_diagnostics(result, &list);
+        int seen = 0;
+        for (uint32_t k = 0; k < count; k++) {
+            const ta_diagnostic *d = &list[k];
+            if (d->severity == TA_DIAGNOSTIC_ERROR && strstr(d->message.pointer, refused[i].message)) {
+                seen = 1;
+                CHECK_EQUAL(d->line, 3);
+            }
+        }
+        CHECK(seen);
+        ta_compile_free(result);
+    }
+}
+
 int main(void) {
     RUN(test_resolver_scratch);
     RUN(test_resolver_errors);
+    RUN(test_modules);
     RUN(test_arena_storage);
     RUN(test_diagnostics_outlive_scratch);
     RUN(test_diagnostics_sorted);

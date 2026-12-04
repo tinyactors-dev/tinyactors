@@ -2,6 +2,7 @@
 #include "../harness/harness.h"
 #include "../support/compile_util.h"
 #include "image/records.h"
+#include "../fixtures/image-v1/order.h"
 
 static const char *CHART =
     "<scxml xmlns='http://www.w3.org/2005/07/scxml' initial='a' datamodel='null'>"
@@ -316,7 +317,23 @@ static void test_fuzz_mutations(void) {
     free(b);
 }
 
+/* an image written at version 1, before the module table, opens: version 1,
+ * no modules, its chart and expressions as written (tests/run/image-v1 runs it) */
+static void test_version_1(void) {
+    ta_image image;
+    CHECK_EQUAL(ta_image_open((ta_bytes){image_v1_order, sizeof image_v1_order}, &image), TA_OK);
+    ta_image_info info;
+    ta_image_get_info(&image, &info);
+    CHECK_EQUAL(info.version, 1);
+    CHECK_EQUAL(info.module_count, 0);
+    CHECK_EQUAL(info.chart_count, 1);
+    ta_image_module_info module;
+    CHECK_EQUAL(ta_image_module(&image, 0, &module), TA_ERROR_INVALID);
+    CHECK_EQUAL(ta_image_module_by_key(&image, (ta_string_view){"tax.mjs", 7}), TA_NIL);
+}
+
 int main(void) {
+    RUN(test_version_1);
     RUN(test_valid_and_lookup);
     RUN(test_state_info);
     RUN(test_rejects);

@@ -768,6 +768,75 @@ static int nest_enter(chart_builder *builder, const ta_xml_node *node) {
     return 1;
 }
 
+/* ---- modules ------------------------------------------------------------------ */
+
+/* A src naming a module: its name ends in ".mjs". */
+static int module_source(const char *source) {
+    size_t length = strlen(source);
+    return length > 4 && !strcmp(source + length - 4, ".mjs");
+}
+
+/* The name a chart gives a module's namespace: the key's last path segment
+ * without ".mjs" (lib/pricing.mjs: pricing). */
+static ta_string_view module_base_name(ta_string_view key) {
+    uint32_t start = key.length;
+    while (start > 0 && key.pointer[start - 1] != '/' && key.pointer[start - 1] != '\\') start--;
+    uint32_t end = key.length >= 4 && !memcmp(key.pointer + key.length - 4, ".mjs", 4) ? key.length - 4 : key.length;
+    if (end < start) end = start;
+    return (ta_string_view){key.pointer + start, end - start};
+}
+
+/* An ECMAScript identifier of ASCII letters, digits, _ and $. */
+static int module_identifier(ta_string_view name) {
+    if (!name.length) return 0;
+    for (uint32_t i = 0; i < name.length; i++) {
+        char character = name.pointer[i];
+        int letter = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+                     character == '_' || character == '$';
+        if (!letter && !(i > 0 && character >= '0' && character <= '9')) return 0;
+    }
+    return 1;
+}
+
+/* <script src="x.mjs"> a child of <scxml>: the text stored once in the
+ * image's module table under the name the resolver returned, and the chart
+ * given a TA_EXPRESSION_MODULE declaration naming it. Nothing reads the
+ * JavaScript: QuickJS compiles it when the chart is attached. */
+static void declare_module(chart_builder *builder, const ta_xml_node *node, const char *source) {
+    ta_compiler *compiler = builder->compiler;
+    ta_source s;
+    if (!fetch_source(builder, &(source_fetch){node, source}, &s)) return;
+    ta_string_view base = module_base_name(s.name);
+    if (!module_identifier(base)) {
+        compile_error(builder, node, (compile_message){
+            "<script src=\"%s\">: a module's file name, without .mjs, names its namespace and must be an identifier", source});
+        return;
+    }
+    for (uint32_t i = builder->first_expression; i < compiler->expressions.length; i++) {
+        const ta_expression_record *other = &TA_VECTOR_AT(&compiler->expressions, ta_expression_record, i);
+        if (other->kind != TA_EXPRESSION_MODULE) continue;
+        uint32_t length = *(const uint32_t *)(const void *)((const unsigned char *)compiler->strings.data + other->source);
+        ta_string_view key = {(const char *)compiler->strings.data + other->source + 4, length};
+        ta_string_view other_base = module_base_name(key);
+        if (other_base.length == base.length && !memcmp(other_base.pointer, base.pointer, base.length)) {
+            compile_error(builder, node, (compile_message){
+                "<script src=\"%s\">: the chart declares another module of this name", source});
+            return;
+        }
+    }
+    uint32_t key = ta_compiler_string(compiler, s.name.pointer, s.name.length);
+    uint32_t found = TA_NIL;
+    for (uint32_t i = 0; i < compiler->modules.length; i++)
+        if (TA_VECTOR_AT(&compiler->modules, ta_module_record, i).key == key) found = i;
+    if (found == TA_NIL) {
+        ta_module_record *module = (ta_module_record *)ta_vector_push(&compiler->modules);
+        if (!module) return;
+        module->key = key;
+        module->text = ta_compiler_string(compiler, s.text.pointer, s.text.length);
+    }
+    intern_expression(builder, &(expression_input){TA_EXPRESSION_MODULE, {s.name.pointer, s.name.length}, node});
+}
+
 static void exec_el(chart_builder *builder, const ta_xml_node *node) {
     if (ta_compiler_stop(builder->compiler)) return;
     if (!is_scxml(node)) {
@@ -805,6 +874,15 @@ static void exec_el(chart_builder *builder, const ta_xml_node *node) {
         const char *source = ta_xml_attribute_value(node, "src");
         uint32_t e, kind = node->parent && el(node->parent, "scxml") ? TA_EXPRESSION_GLOBAL_SCRIPT /* <scxml>'s */
                                                                   : TA_EXPRESSION_SCRIPT;
+        if (source && module_source(source)) {
+            if (kind != TA_EXPRESSION_GLOBAL_SCRIPT) {
+                compile_error(builder, node, (compile_message){
+                    "<script src=\"%s\">: a module is declared at the chart's top level only", source});
+                return;
+            }
+            declare_module(builder, node, source);
+            return;
+        }
         if (source) {
             ta_source s;
             if (!fetch_source(builder, &(source_fetch){node, source}, &s)) return;

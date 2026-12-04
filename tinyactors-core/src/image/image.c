@@ -269,7 +269,7 @@ static ta_status verify_chart(const ta_image_view *view, const ta_chart_record *
     for (uint32_t i = 0; i < chart->expression_count; i++) {
         const ta_expression_record *expression = &view->expressions[chart->first_expression + i];
         CHECK(expression->kind >= TA_EXPRESSION_CONDITION &&
-              expression->kind <= TA_EXPRESSION_GLOBAL_SCRIPT && str_ok(view, expression->source));
+              expression->kind <= TA_EXPRESSION_MODULE && str_ok(view, expression->source));
     }
     for (uint32_t i = 0; i < chart->send_count; i++) {
         const ta_send_record *s = &view->sends[chart->first_send + i];
@@ -306,6 +306,19 @@ static ta_status verify_chart(const ta_image_view *view, const ta_chart_record *
     return TA_OK;
 }
 
+static int string_equal(ta_string_view a, ta_string_view b) {
+    return a.length == b.length &&
+           (a.length == 0 || ta_memcmp(a.pointer, b.pointer, a.length) == 0);
+}
+
+/* The index of the module whose key is `key` (a table of a few entries,
+ * read at a chart's attach); TA_NIL if none. */
+static uint32_t module_index(const ta_image_view *view, ta_string_view key) {
+    for (uint32_t i = 0; i < view->module_count; i++)
+        if (string_equal(ta_image_view_string(view, view->modules[i].key), key)) return i;
+    return TA_NIL;
+}
+
 #define SECTION(kind_, field, type, nfield)                                                        \
     case kind_:                                                                                    \
         CHECK(section->size == (uint64_t)section->count * sizeof(type));                           \
@@ -327,7 +340,7 @@ ta_status ta_image_open(ta_bytes image, ta_image *out) {
     CHECK(b && ((uintptr_t)b & 7u) == 0);
     CHECK(length >= sizeof(ta_header_record) && length <= 0x7FFFFFFFu);
     const ta_header_record *header = (const ta_header_record *)bytes;
-    CHECK(header->magic == TA_IMAGE_MAGIC && header->version == TA_IMAGE_VERSION &&
+    CHECK(header->magic == TA_IMAGE_MAGIC && header->version >= 1 && header->version <= TA_IMAGE_VERSION &&
           header->total_size == length);
     CHECK(header->section_count <= 64);
     CHECK(sizeof(ta_header_record) + (size_t)header->section_count * sizeof(ta_section_record) <=
@@ -338,6 +351,7 @@ ta_status ta_image_open(ta_bytes image, ta_image *out) {
     view->base = b;
     view->size = (uint32_t)length;
     view->hash = header->hash;
+    view->version = header->version;
     view->u32 = empty_u32;
     view->code = empty_u32;
     unsigned seen = 0;
@@ -367,6 +381,7 @@ ta_status ta_image_open(ta_bytes image, ta_image *out) {
             SECTION(TA_SECTION_DATA, data, ta_data_record, data_count);
             SECTION(TA_SECTION_EVENT_NODES, event_nodes, ta_event_node_record, event_node_count);
             SECTION(TA_SECTION_ACTORS, actors, ta_actor_record, actor_count);
+            SECTION(TA_SECTION_MODULES, modules, ta_module_record, module_count);
         }
     }
     CHECK(view->strings && view->chart_count > 0 && view->chart_count == header->chart_count &&
@@ -387,6 +402,14 @@ ta_status ta_image_open(ta_bytes image, ta_image *out) {
     for (uint32_t i = 0; i < view->actor_count; i++)
         if (!str_ok(view, view->actors[i].name) || view->actors[i].chart >= view->chart_count)
             goto bad;
+    for (uint32_t i = 0; i < view->module_count; i++)
+        if (view->modules[i].key == TA_NIL || !str_ok(view, view->modules[i].key) ||
+            view->modules[i].text == TA_NIL || !str_ok(view, view->modules[i].text))
+            goto bad;
+    for (uint32_t i = 0; i < view->expression_count; i++) /* a declaration names an entry */
+        if (view->expressions[i].kind == TA_EXPRESSION_MODULE &&
+            module_index(view, ta_image_view_string(view, view->expressions[i].source)) == TA_NIL)
+            goto bad;
     return TA_OK;
 bad:
     ta_memset(out, 0, sizeof *out);
@@ -395,19 +418,17 @@ bad:
 
 /* ---- public accessors ---------------------------------------------------- */
 
-static int string_equal(ta_string_view a, ta_string_view b) {
-    return a.length == b.length &&
-           (a.length == 0 || ta_memcmp(a.pointer, b.pointer, a.length) == 0);
-}
 
 void ta_image_get_info(const ta_image *image, ta_image_info *out) {
     const ta_image_view *view = ta_image_view_of(image);
     out->size = sizeof *out;
-    out->version = TA_IMAGE_VERSION;
+    out->version = view->version;
     out->chart_count = view->chart_count;
     out->boot_actor_count = view->actor_count;
     out->datamodel_count = 0;
     out->event_name_count = view->event_node_count;
+    out->module_count = view->module_count;
+    out->pad = 0;
     out->content_hash = view->hash;
 }
 
@@ -517,6 +538,19 @@ uint32_t ta_image_transition_targets(const ta_image *image, ta_chart_item item,
     for (uint32_t i = 0; i < transition->target_count && i < targets.capacity; i++)
         targets.pointer[i] = view->u32[transition->targets_offset + i];
     return transition->target_count;
+}
+
+ta_status ta_image_module(const ta_image *image, uint32_t index, ta_image_module_info *out) {
+    const ta_image_view *view = ta_image_view_of(image);
+    if (index >= view->module_count) return TA_ERROR_INVALID;
+    ta_string_view text = ta_image_view_string(view, view->modules[index].text);
+    out->key = ta_image_view_string(view, view->modules[index].key);
+    out->text = (ta_bytes){text.pointer, text.length};
+    return TA_OK;
+}
+
+uint32_t ta_image_module_by_key(const ta_image *image, ta_string_view key) {
+    return module_index(ta_image_view_of(image), key);
 }
 
 ta_status ta_image_boot_actor(const ta_image *image, uint32_t i, ta_boot_actor *out) {

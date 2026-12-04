@@ -26,6 +26,8 @@ typedef struct ta_image_info {
     uint32_t boot_actor_count;
     uint32_t datamodel_count;
     uint32_t event_name_count;
+    uint32_t module_count; /* the module table's entries (ta_image_module) */
+    uint32_t pad;
     uint64_t content_hash; /* recorded in snapshots */
 } ta_image_info;
 
@@ -142,12 +144,28 @@ enum {
     TA_EXPRESSION_ITEM = 7,
     /* a <script> child of <scxml>, run once at the start: global code,
      * whose declarations are the session's */
-    TA_EXPRESSION_GLOBAL_SCRIPT = 8
+    TA_EXPRESSION_GLOBAL_SCRIPT = 8,
+    /* a chart's declaration of a module (<script src="pricing.mjs"> a child
+     * of <scxml>): `source` is the module's key in the image's module table
+     * (ta_image_module); the chart names its namespace by the key's file
+     * name without ".mjs" (pricing) */
+    TA_EXPRESSION_MODULE = 9
 };
 TA_API uint32_t ta_image_expression_count(const ta_image *image, uint32_t chart);
 /* expression.index: the ta_expression */
 TA_API ta_status ta_image_expression(const ta_image *image, ta_chart_item expression,
                                      ta_expression_info *out);
+/* The image's module table: the modules its charts declare, each stored
+ * once under the key the resolver returned for it (lib/tax.mjs), with its
+ * text. `index` < ta_image_info.module_count. The views live as long as
+ * the image's bytes. */
+typedef struct ta_image_module_info {
+    ta_string_view key;
+    ta_bytes text;
+} ta_image_module_info;
+TA_API ta_status ta_image_module(const ta_image *image, uint32_t index, ta_image_module_info *out);
+/* The index of the module whose key is `key`; TA_NIL if none. */
+TA_API uint32_t ta_image_module_by_key(const ta_image *image, ta_string_view key);
 /* Optional datamodel-specific AOT section for (datamodel name, chart). */
 TA_API ta_string_view ta_image_ahead_of_time_section(const ta_image *image, uint32_t chart,
                                                      ta_string_view datamodel);

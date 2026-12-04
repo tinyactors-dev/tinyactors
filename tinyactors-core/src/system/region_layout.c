@@ -502,6 +502,7 @@ static const layout_member image_view_members[] = {
     MEMBER(ta_image_view, data, "pointer", "pointer"),
     MEMBER(ta_image_view, event_nodes, "pointer", "pointer"),
     MEMBER(ta_image_view, actors, "pointer", "pointer"),
+    MEMBER(ta_image_view, modules, "pointer", "pointer"),
     MEMBER(ta_image_view, hash, "u64", 0),
     MEMBER(ta_image_view, size, "u32", 0),
     MEMBER(ta_image_view, strings_size, "u32", 0),
@@ -517,6 +518,8 @@ static const layout_member image_view_members[] = {
     MEMBER(ta_image_view, data_count, "u32", 0),
     MEMBER(ta_image_view, event_node_count, "u32", 0),
     MEMBER(ta_image_view, actor_count, "u32", 0),
+    MEMBER(ta_image_view, module_count, "u32", 0),
+    MEMBER(ta_image_view, version, "u32", 0),
 };
 static const layout_member core_out_members[] = {
     MEMBER(ta_core_out, event, "u32", 0),

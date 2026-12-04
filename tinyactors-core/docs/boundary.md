@@ -439,6 +439,9 @@ segment's `ta_system_deinit`: when it retires (which clears the segment's
 image), with `ta_host_free`, and for every segment a failed restore left.
 `ta_host_snapshot_input.images` are `ta_bytes`, copied the same way.
 `ta_host_segment_info.image` is the host's copy, NULL once freed.
+An image holds the text of each module its charts import (a chart-level
+`<script src>` ending in `.mjs`), once per key; a version-1 image, written
+before the module table, opens with none.
 `TA_HOST_EFFECT_SEGMENT_FREED` stays as a retirement signal. The
 ECMAScript datamodel's `chart_by_hash` compares the hash stored at attach,
 among attached charts, and never reads an idle chart's image, which the
@@ -452,6 +455,7 @@ holds through the environment's allocator. The binding keeps nothing.
 | the image block | the host (environment's allocator) | `ta_host_add_image`, `ta_host_restore` | the segment's system, the datamodels' charts, requests, definitions, snapshot packs | after the segment's `ta_system_deinit` |
 | `ta_host_segment_info.image` | the host (borrowed) | `ta_host_segment_info_get` | while the segment lives | the segment is freed (then NULL) |
 | a datamodel's idle chart | the datamodel | `chart_attach` | its stored hash only | eviction, or adoption by an image with that hash |
+| a module's key and text (`ta_image_module`, `ta_image_module_by_key`) | the image (borrowed views into its bytes) | `ta_image_module` | while the image's bytes live: for a datamodel, during `chart_attach`, from the image the chart names | the image is freed |
 
 **Rejected.** Holding a caller's language buffer (transfer, resize or a
 shared buffer made core read freed memory: napi `38fc05c9`).

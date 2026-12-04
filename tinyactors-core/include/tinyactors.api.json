@@ -393,6 +393,10 @@
       "value": 3
     },
     {
+      "name": "TA_EXPRESSION_MODULE",
+      "value": 9
+    },
+    {
       "name": "TA_EXPRESSION_SCRIPT",
       "value": 4
     },
@@ -3865,13 +3869,21 @@
           "type": "uint32_t"
         },
         {
+          "name": "module_count",
+          "type": "uint32_t"
+        },
+        {
+          "name": "pad",
+          "type": "uint32_t"
+        },
+        {
           "name": "content_hash",
           "type": "uint64_t"
         }
       ],
       "layout": {
         "x86_64": {
-          "size": 32,
+          "size": 40,
           "align": 8,
           "offsets": {
             "size": 0,
@@ -3880,11 +3892,13 @@
             "boot_actor_count": 12,
             "datamodel_count": 16,
             "event_name_count": 20,
-            "content_hash": 24
+            "module_count": 24,
+            "pad": 28,
+            "content_hash": 32
           }
         },
         "aarch64": {
-          "size": 32,
+          "size": 40,
           "align": 8,
           "offsets": {
             "size": 0,
@@ -3893,11 +3907,13 @@
             "boot_actor_count": 12,
             "datamodel_count": 16,
             "event_name_count": 20,
-            "content_hash": 24
+            "module_count": 24,
+            "pad": 28,
+            "content_hash": 32
           }
         },
         "wasm32": {
-          "size": 32,
+          "size": 40,
           "align": 8,
           "offsets": {
             "size": 0,
@@ -3906,7 +3922,9 @@
             "boot_actor_count": 12,
             "datamodel_count": 16,
             "event_name_count": 20,
-            "content_hash": 24
+            "module_count": 24,
+            "pad": 28,
+            "content_hash": 32
           }
         }
       }
@@ -4218,6 +4236,45 @@
             "line": 4,
             "column": 8,
             "source": 12
+          }
+        }
+      }
+    },
+    "ta_image_module_info": {
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "key",
+          "type": "ta_string_view"
+        },
+        {
+          "name": "text",
+          "type": "ta_bytes"
+        }
+      ],
+      "layout": {
+        "x86_64": {
+          "size": 32,
+          "align": 8,
+          "offsets": {
+            "key": 0,
+            "text": 16
+          }
+        },
+        "aarch64": {
+          "size": 32,
+          "align": 8,
+          "offsets": {
+            "key": 0,
+            "text": 16
+          }
+        },
+        "wasm32": {
+          "size": 16,
+          "align": 4,
+          "offsets": {
+            "key": 0,
+            "text": 8
           }
         }
       }
@@ -10996,6 +11053,44 @@
         {
           "name": "out",
           "type": "ta_image_info *"
+        }
+      ],
+      "public": true,
+      "static_inline": false,
+      "implemented": true
+    },
+    {
+      "name": "ta_image_module",
+      "returns": "ta_status",
+      "params": [
+        {
+          "name": "image",
+          "type": "const ta_image *"
+        },
+        {
+          "name": "index",
+          "type": "uint32_t"
+        },
+        {
+          "name": "out",
+          "type": "ta_image_module_info *"
+        }
+      ],
+      "public": true,
+      "static_inline": false,
+      "implemented": true
+    },
+    {
+      "name": "ta_image_module_by_key",
+      "returns": "uint32_t",
+      "params": [
+        {
+          "name": "image",
+          "type": "const ta_image *"
+        },
+        {
+          "name": "key",
+          "type": "ta_string_view"
         }
       ],
       "public": true,

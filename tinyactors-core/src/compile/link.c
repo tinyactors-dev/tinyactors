@@ -282,6 +282,7 @@ int ta_compiler_emit(ta_compiler *compiler, void **out, size_t *out_length) {
         {TA_SECTION_DATA, &compiler->data},
         {TA_SECTION_EVENT_NODES, &compiler->event_nodes},
         {TA_SECTION_ACTORS, &compiler->actors},
+        {TA_SECTION_MODULES, &compiler->modules},
     };
     const uint32_t nsec = (uint32_t)(sizeof sections / sizeof sections[0]);
     size_t offset = sizeof(ta_header_record) + nsec * sizeof(ta_section_record);

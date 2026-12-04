@@ -1,0 +1,11 @@
+> {"jsonrpc":"2.0","id":1,"method":"run.spawn","params":{"chart":"order"}}
+< {"jsonrpc":"2.0","id":1,"result":{"session":1,"address":"tinyactors://tinyactors-run/#_scxml_1"}}
+> {"jsonrpc":"2.0","id":2,"method":"run.send","params":{"target":1,"event":"add","data":40}}
+< {"jsonrpc":"2.0","id":2,"result":{}}
+> {"jsonrpc":"2.0","id":3,"method":"run.send","params":{"target":1,"event":"add","data":2}}
+< {"jsonrpc":"2.0","id":3,"result":{}}
+> {"jsonrpc":"2.0","id":4,"method":"run.send","params":{"target":1,"event":"pay"}}
+< {"jsonrpc":"2.0","id":4,"result":{}}
+> {"jsonrpc":"2.0","id":5,"method":"run.turn","params":{}}
+< {"jsonrpc":"2.0","method":"effect.done","params":{"batch":1,"index":0,"session":1,"name":"order","final":"paid","data":42}}
+< {"jsonrpc":"2.0","id":5,"result":{"status":"idle","runs":1,"fuel":21,"time":0,"nextDeadline":null}}

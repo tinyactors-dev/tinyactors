@@ -1,0 +1,14 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="order" datamodel="ecmascript" initial="open">
+  <datamodel>
+    <data id="total" expr="0"/>
+  </datamodel>
+  <state id="open">
+    <transition event="add" cond="_event.data &gt; 0">
+      <assign location="total" expr="total + _event.data"/>
+    </transition>
+    <transition event="pay" target="paid"/>
+  </state>
+  <final id="paid">
+    <donedata><content expr="total"/></donedata>
+  </final>
+</scxml>

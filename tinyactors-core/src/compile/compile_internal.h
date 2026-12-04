@@ -35,6 +35,7 @@ typedef struct ta_compiler {
     ta_vector invokes;        /* ta_invoke_record */
     ta_vector data;           /* ta_data_record */
     ta_vector actors;         /* ta_actor_record */
+    ta_vector modules;        /* ta_module_record */
 
     ta_vector event_names; /* ta_string_view: event names (pre-trie) */
     ta_string_map event_name_map;
