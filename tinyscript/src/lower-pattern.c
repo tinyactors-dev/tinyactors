@@ -174,30 +174,39 @@ bool ta_spread_elements(ta_reader *reader, ta_body *body)
     return true;
 }
 
-/* IteratorClose when the pattern ends before the iterator does. */
-static bool ta_close_array(ta_reader *reader, ta_body *body, const ta_pattern_frame *frame)
+/* IteratorClose for a normal or break completion (ECMA-262 7.4.11): the
+ * iterator's return method, when it has one, called with no arguments and
+ * its result required to be an object. The method's local is overwritten. */
+bool ta_close_iterator(ta_reader *reader, ta_body *body, ta_iterator_slots slots)
 {
     ta_writer *w = &body->writer;
-    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->done);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_empty_block(w, TA_OP_IF);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->iterator);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, slots.iterator);
     if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = ta_text("return")})) return false;
     ta_box_value(body, TA_STRING);
     ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
-    ta_index_instruction(w, TA_OP_LOCAL_TEE, frame->next);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, slots.method);
     ta_dynamic_constant(w, TA_VOID);
     ta_write_byte(w, TA_OP_I64_NE);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, frame->next);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, slots.method);
     ta_dynamic_constant(w, TA_NULL);
     ta_write_byte(w, TA_OP_I64_NE);
     ta_write_byte(w, TA_OP_I32_AND);
     ta_empty_block(w, TA_OP_IF);
-    ta_dispatch_no_arguments(body, frame->iterator, frame->next);
+    ta_dispatch_no_arguments(body, slots.iterator, slots.method);
     ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_write_byte(w, TA_OP_DROP);
     ta_write_byte(w, TA_OP_END);
-    ta_write_byte(w, TA_OP_END);
+    return true;
+}
+
+/* IteratorClose when the pattern ends before the iterator does. */
+static bool ta_close_array(ta_reader *reader, ta_body *body, const ta_pattern_frame *frame)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, frame->done);
+    ta_write_byte(&body->writer, TA_OP_I32_EQZ);
+    ta_empty_block(&body->writer, TA_OP_IF);
+    if (!ta_close_iterator(reader, body, (ta_iterator_slots){frame->iterator, frame->next})) return false;
+    ta_write_byte(&body->writer, TA_OP_END);
     return true;
 }
 

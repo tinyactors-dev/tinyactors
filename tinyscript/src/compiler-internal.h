@@ -520,6 +520,9 @@ bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind);
 bool ta_assignment_pattern_at(const ta_reader *reader);
 /* An assignment whose target is a pattern (ECMA-262 13.15.5): the value is left on the stack. */
 uint8_t ta_assign_pattern(ta_reader *reader, ta_body *body);
+/* An iterator record's locals: the iterator, and its next or return method. */
+typedef struct { uint32_t iterator, method; } ta_iterator_slots;
+bool ta_close_iterator(ta_reader *reader, ta_body *body, ta_iterator_slots slots);
 /* A for-in or for-of head that is not a declaration: the value in source to its target. */
 bool ta_assign_head(ta_reader *reader, ta_body *body, uint32_t source);
 /* A spread element: [array, value] on the stack to [array], through the value's iterator. */
