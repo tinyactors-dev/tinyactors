@@ -8,6 +8,11 @@ export function main() {
     if ('aba'.search(/b*/) !== 0 || 'abc'.search() !== 0 || ''.search('') !== 0) return 5;
     if ('/x\\'.search(/x\\$/) !== 1 || 'AB'.search(/b/i) !== 1) return 6;
     if ('x991'.search('9+') !== 1 || 'x.1'.search('\\.') !== 1) return 7;
+    const parts = ['9', '+', '\\', '(', 'b|c', ')', '\\p{L}'];
+    if ('x991'.search(parts[0] + parts[1]) !== 1 || 'abc'.search(parts[3] + parts[4] + parts[5]) !== 1) return 24;
+    if ('x991'.search(parts[0] + parts[1]) !== 1 || 'zzz'.search(String(7)) !== -1 || 'ap{L}'.search(parts[6]) !== 1) return 25;
+    if ('1\\p'.search(parts[2] + 'p') !== 2 || '+p'.search(parts[2] + parts[1]) !== 0) return 26;
+    try { 'x'.search(parts[3]); return 27; } catch (e) { if (e.name !== 'SyntaxError') return 28; }
     const pattern = /a/i;
     if (pattern === /a/i || pattern.source !== 'a' || pattern.flags !== 'i') return 8;
     if (Object.hasOwn(pattern, 'source') || !Object.hasOwn(pattern, 'lastIndex') ||

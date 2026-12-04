@@ -624,6 +624,9 @@ uint64_t ta_regexp_fact(const ta_tinyscript_executor *state, uint32_t regexp, en
 uint32_t ta_regexp_automaton(const ta_tinyscript_executor *state, uint32_t regexp);
 bool ta_regexp_prototype(ta_tinyscript_executor *state);
 bool ta_regexp_object(ta_tinyscript_executor *state);
+/* RegExpCreate(pattern, undefined) of the string on top of the stack, compiled at run time through the
+ * session's cache: the entry word regexp_new takes, pushed. */
+bool ta_regexp_uncompiled(ta_tinyscript_executor *state);
 /* RegExp(pattern, flags) (22.2.4.1), called (new_target undefined) or constructed; pushes the result. */
 typedef struct { ta_binary64 new_target, pattern, flags; } ta_regexp_construction;
 bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construction *call);

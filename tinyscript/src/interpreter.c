@@ -1158,7 +1158,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 if (intrinsic == TA_INTRINSIC_ARRAY_PROTOTYPE) return ta_array_prototype(invocation);
                 if (intrinsic == TA_INTRINSIC_REGEXP_NEW) return ta_regexp_object(invocation);
                 if (intrinsic == TA_INTRINSIC_REGEXP_PROTOTYPE) return ta_regexp_prototype(invocation);
-                if (intrinsic == TA_INTRINSIC_REGEXP_UNCOMPILED) return ta_runtime_error(invocation, TA_TINYSCRIPT_UNSUPPORTED);
+                if (intrinsic == TA_INTRINSIC_REGEXP_UNCOMPILED) return ta_regexp_uncompiled(invocation);
                 if (intrinsic == TA_INTRINSIC_REGEXP_DESCRIPTOR) {
                     ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
                     ta_object *entry = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(invocation, (uint32_t)value.bits, TA_OBJECT_RECORD) : NULL;
