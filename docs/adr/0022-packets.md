@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 18 done, 0 doing, 22 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 19 done, 0 doing, 21 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -58,7 +58,7 @@ flowchart LR
   end
   subgraph pe["E. The suite"]
     e1_driver["e1-driver"]:::done
-    e2_w3c["e2-w3c"]:::todo
+    e2_w3c["e2-w3c"]:::done
     e3_scenarios["e3-scenarios"]:::todo
   end
   subgraph pf["F. The charts"]
@@ -202,7 +202,7 @@ The driver names the datamodels as the charts do, the W3C suite runs once on Qui
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
 | e1-driver | ☑ done (8a8495d5) | The driver's datamodel and realm names | `refactor(test)!` | a4-shared |
-| e2-w3c | ☐ todo | The W3C suite runs on QuickJS only | `test(test)` | e1-driver |
+| e2-w3c | ☑ done (cc1abea1) | The W3C suite runs on QuickJS only | `test(test)` | e1-driver |
 | e3-scenarios | ☐ todo | Scenarios for portable modules | `test(test)` | e2-w3c b3-load |
 
 **Gate:** Every implementation passes the suite with the new names.
