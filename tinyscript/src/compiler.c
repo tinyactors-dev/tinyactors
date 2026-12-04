@@ -225,7 +225,7 @@ static bool ta_collection_types(ta_reader *reader, bool map)
         do {
             if (!(ta_take(reader, "number") || ta_take(reader, "string") || ta_take(reader, "boolean") ||
                   ta_take(reader, "bigint") || ta_take(reader, "null") || ta_take(reader, "undefined") ||
-                  ta_take(reader, "unknown") || ta_take(reader, "any")))
+                  ta_take(reader, "unknown") || ta_take(reader, "any") || ta_take(reader, "object") || ta_take(reader, "symbol")))
                 return ta_error(reader, "unsupported collection type argument");
         } while (ta_take(reader, "|"));
     }
@@ -241,6 +241,8 @@ static uint8_t ta_annotation_atom(ta_reader *reader)
     if (ta_take(reader, "bigint")) return TA_BIGINT;
     if (ta_take(reader, "Array")) return ta_collection_types(reader, false) ? TA_ARRAY : 0;
     if (ta_take(reader, "Set")) return ta_collection_types(reader, false) ? TA_SET : 0;
+    if (ta_take(reader, "WeakMap")) return ta_collection_types(reader, true) ? TA_WEAK_MAP : 0;
+    if (ta_take(reader, "WeakSet")) return ta_collection_types(reader, false) ? TA_WEAK_SET : 0;
     if (ta_take(reader, "Map")) return ta_collection_types(reader, true) ? TA_MAP : 0;
     if (ta_take(reader, "boolean")) return TA_BOOLEAN;
     if (ta_take(reader, "null")) return TA_NULL;
@@ -770,7 +772,7 @@ static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
 {
     switch (input) {
         case TA_DYNAMIC: ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH); return true;
-        case TA_FUNCTION: case TA_NATIVE: case TA_RECORD: case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
+        case TA_FUNCTION: case TA_NATIVE: case TA_RECORD: case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_WEAK_SET: case TA_WEAK_MAP: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
         case TA_STRING:
             ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
             return true;
@@ -1513,7 +1515,7 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.")) return false;
     unsigned atom = TA_NAME_UNDEFINED;
     if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
-        ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
+        ta_is(name, "WeakMap") || ta_is(name, "WeakSet") || ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
         ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "Object") || ta_is(name, "Symbol") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
     else if (ta_is(name, "Reflect") || ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
     /* A later lexical declaration in this block or an enclosing block is
@@ -1666,14 +1668,19 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         return ta_array_factory(reader, body, expression);
     if (ta_take(reader, "new")) {
         ta_token name = ta_peek(reader);
-        bool map = ta_is(name, "Map");
-        if ((!map && !ta_is(name, "Set")) || ta_local(body, name.text) != NULL ||
+        bool weak = ta_is(name, "WeakMap") || ta_is(name, "WeakSet");
+        bool map = ta_is(name, "Map") || ta_is(name, "WeakMap");
+        if ((!weak && !map && !ta_is(name, "Set")) || ta_local(body, name.text) != NULL ||
             ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX)
             return ta_error(reader, "unsupported constructor");
         ++reader->position;
         if (!ta_collection_types(reader, map)) return false;
         uint8_t kind = map ? TA_MAP : TA_SET;
         uint8_t make = map ? TA_INTRINSIC_MAP_NEW : TA_INTRINSIC_SET_NEW;
+        if (weak) {
+            kind = map ? TA_WEAK_MAP : TA_WEAK_SET;
+            make = map ? TA_INTRINSIC_WEAK_MAP_NEW : TA_INTRINSIC_WEAK_SET_NEW;
+        }
         if (ta_take(reader, "(")) {
             expression->operators[expression->count++] = (ta_operator){
                 .kind = TA_COLLECTION_CONSTRUCTOR, .base = expression->depth, .function = make, .value_type = kind};
@@ -1977,26 +1984,35 @@ static bool ta_string_argument(ta_reader *reader, ta_body *body, ta_expression *
 
 static bool ta_collection_member(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
-    bool map = expression->types[expression->depth - 1] == TA_MAP;
-    if (ta_take(reader, "size")) {
-        ta_call_intrinsic(body, map ? TA_INTRINSIC_MAP_SIZE : TA_INTRINSIC_SET_SIZE);
+    uint8_t receiver = expression->types[expression->depth - 1];
+    size_t i = 0, count = sizeof ta_collection_members / sizeof ta_collection_members[0];
+    while (i < count && (ta_collection_members[i].owner != receiver ||
+                         !ta_is(ta_peek(reader), ta_collection_members[i].name))) ++i;
+    if (i == count) return ta_error(reader, "unsupported collection member");
+    ++reader->position;
+    uint8_t method = ta_collection_members[i].intrinsic, result = ta_collection_members[i].result;
+    if (method == TA_INTRINSIC_MAP_SIZE || method == TA_INTRINSIC_SET_SIZE) {
+        ta_call_intrinsic(body, method);
         ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
         expression->types[expression->depth - 1] = TA_NUMBER;
         return true;
     }
-    uint8_t method, result = TA_BOOLEAN;
-    if (map && ta_take(reader, "set")) { method = TA_INTRINSIC_MAP_SET; result = TA_MAP; }
-    else if (map && ta_take(reader, "get")) { method = TA_INTRINSIC_MAP_GET; result = TA_DYNAMIC; }
-    else if (!map && ta_take(reader, "add")) { method = TA_INTRINSIC_SET_ADD; result = TA_SET; }
-    else if (ta_take(reader, "has")) method = map ? TA_INTRINSIC_MAP_HAS : TA_INTRINSIC_SET_HAS;
-    else if (ta_take(reader, "delete")) method = map ? TA_INTRINSIC_MAP_DELETE : TA_INTRINSIC_SET_DELETE;
-    else if (ta_take(reader, "clear")) { method = map ? TA_INTRINSIC_MAP_CLEAR : TA_INTRINSIC_SET_CLEAR; result = TA_VOID; }
-    else return ta_error(reader, "unsupported collection member");
     if (!ta_expect(reader, "(")) return false;
     expression->operators[expression->count++] = (ta_operator){
         .kind = TA_COLLECTION_CALL, .base = expression->depth, .function = method, .value_type = result};
     expression->wants_operand = true;
     return true;
+}
+
+/* Tagged-key methods evaluate all supplied arguments, pad missing values
+ * with undefined, and discard excess values after evaluation. */
+static int ta_collection_arity(uint32_t method)
+{
+    if (method == TA_INTRINSIC_MAP_SET || method == TA_INTRINSIC_WEAK_MAP_SET) return 2;
+    if (method == TA_INTRINSIC_MAP_CLEAR) return 0;
+    if ((method >= TA_INTRINSIC_MAP_GET && method <= TA_INTRINSIC_MAP_DELETE) ||
+        (method >= TA_INTRINSIC_WEAK_MAP_GET && method <= TA_INTRINSIC_WEAK_SET_DELETE)) return 1;
+    return -1;
 }
 
 static bool ta_collection_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
@@ -2005,14 +2021,17 @@ static bool ta_collection_argument(ta_reader *reader, ta_body *body, ta_expressi
     ta_operator *call = &expression->operators[expression->count - 1];
     if (expression->depth != call->base + 1) return ta_error(reader, "expected Set method argument");
     uint8_t type = expression->types[--expression->depth];
-    if (call->kind == TA_COLLECTION_CALL && call->function >= TA_INTRINSIC_MAP_SET && call->function <= TA_INTRINSIC_MAP_CLEAR) {
-        unsigned needed = call->function == TA_INTRINSIC_MAP_SET ? 2u : call->function == TA_INTRINSIC_MAP_CLEAR ? 0u : 1u;
-        if (call->commas < needed) ta_box_value(body, type);
+    int needed = ta_collection_arity(call->function);
+    if (call->kind == TA_COLLECTION_CALL && needed >= 0) {
+        if (call->commas < (unsigned)needed) ta_box_value(body, type);
         else if (type != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
     } else if (call->commas != 0 || call->function == TA_INTRINSIC_SET_CLEAR) {
         if (type != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
     } else if (call->kind == TA_COLLECTION_CONSTRUCTOR) {
-        if (type == TA_ARRAY) call->function = call->value_type == TA_MAP ? TA_INTRINSIC_MAP_FROM_ARRAY : TA_INTRINSIC_SET_FROM_ARRAY;
+        if (ta_weak_collection_type(call->value_type) && type != TA_NULL && type != TA_VOID) {
+            ta_box_value(body, type);
+            call->opcode = TA_ITER_OPTIONAL;
+        } else if (type == TA_ARRAY) call->function = call->value_type == TA_MAP ? TA_INTRINSIC_MAP_FROM_ARRAY : TA_INTRINSIC_SET_FROM_ARRAY;
         else if (type == TA_MAP && call->value_type == TA_MAP) call->function = TA_INTRINSIC_MAP_FROM_MAP;
         else if (type == TA_SET && call->value_type == TA_SET) call->function = TA_INTRINSIC_SET_FROM_SET;
         else if (type == TA_STRING && call->value_type == TA_SET) call->function = TA_INTRINSIC_SET_FROM_STRING;
@@ -2237,7 +2256,13 @@ static bool ta_collect_iterable(ta_reader *reader, ta_body *body, uint8_t kind)
     ta_integer(&body->writer, TA_ITER_OPTIONAL);
     ta_call_intrinsic(body, TA_INTRINSIC_ITER_MAKE);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cursor);
-    ta_call_intrinsic(body, kind == TA_MAP ? TA_INTRINSIC_MAP_NEW : TA_INTRINSIC_SET_NEW);
+    uint8_t make = kind == TA_MAP ? TA_INTRINSIC_MAP_NEW : TA_INTRINSIC_SET_NEW;
+    uint8_t consume = kind == TA_MAP ? TA_INTRINSIC_MAP_CONSUME : TA_INTRINSIC_SET_CONSUME;
+    if (ta_weak_collection_type(kind)) {
+        make = kind == TA_WEAK_MAP ? TA_INTRINSIC_WEAK_MAP_NEW : TA_INTRINSIC_WEAK_SET_NEW;
+        consume = kind == TA_WEAK_MAP ? TA_INTRINSIC_WEAK_MAP_CONSUME : TA_INTRINSIC_WEAK_SET_CONSUME;
+    }
+    ta_call_intrinsic(body, make);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, collection);
     ta_write_byte(&body->writer, TA_OP_BLOCK);
     ta_write_byte(&body->writer, TA_VOID);
@@ -2246,7 +2271,7 @@ static bool ta_collect_iterable(ta_reader *reader, ta_body *body, uint8_t kind)
     ta_loop_iterator_value(body, cursor, value);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, collection);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
-    ta_call_intrinsic(body, kind == TA_MAP ? TA_INTRINSIC_MAP_CONSUME : TA_INTRINSIC_SET_CONSUME);
+    ta_call_intrinsic(body, consume);
     ta_index_instruction(&body->writer, TA_OP_BR, 0);
     ta_write_byte(&body->writer, TA_OP_END);
     ta_write_byte(&body->writer, TA_OP_END);
@@ -2531,10 +2556,10 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         } else ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[expression->depth++] = marker.value_type;
     } else if (marker.kind == TA_COLLECTION_CALL) {
-        if (marker.function >= TA_INTRINSIC_MAP_SET && marker.function <= TA_INTRINSIC_MAP_CLEAR) {
-            unsigned needed = marker.function == TA_INTRINSIC_MAP_SET ? 2u : marker.function == TA_INTRINSIC_MAP_CLEAR ? 0u : 1u;
+        int needed = ta_collection_arity(marker.function);
+        if (needed >= 0) {
             unsigned supplied = marker.commas + (expression->wants_operand ? 0u : 1u);
-            while (supplied++ < needed) ta_box_value(body, TA_VOID);
+            while (supplied++ < (unsigned)needed) ta_box_value(body, TA_VOID);
         } else if (expression->wants_operand && marker.commas == 0 && marker.function != TA_INTRINSIC_SET_CLEAR) {
             ta_number_constant(&body->writer, 0);
             ta_integer(&body->writer, TA_VOID);
@@ -2950,7 +2975,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 expression.types[expression.depth - 1] = TA_NUMBER;
                 continue;
             }
-            if (expression.depth != 0 && ta_collection_type(expression.types[expression.depth - 1])) {
+            if (ta_collection_type(receiver) || ta_weak_collection_type(receiver)) {
                 if (!ta_collection_member(reader, body, &expression)) return 0;
                 continue;
             }

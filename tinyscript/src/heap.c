@@ -80,7 +80,9 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             }
             break;
         }
-        case TA_OBJECT_TABLE: ta_mark_table(trace, object->value.table); break;
+        case TA_OBJECT_TABLE:
+            if (!object->value.table->weak) ta_mark_table(trace, object->value.table);
+            break;
         case TA_OBJECT_ARRAY: ta_mark_table(trace, &object->value.array->elements); break;
         case TA_OBJECT_ITERATOR: {
             const ta_iterator *it = object->value.iterator;
@@ -250,11 +252,79 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
     }
 }
 
+/* Weak keys that live in the image (built-in symbols and functions) are
+ * always reachable. All other eligible keys have stable invocation IDs. */
+static uint32_t ta_weak_id(const ta_key *key)
+{
+    if (key->type == TA_NATIVE || (key->type == TA_SYMBOL && key->value < 0)) return 0;
+    if (key->type == TA_FUNCTION) return key->value < 0 ? (uint32_t)-key->value : 0;
+    return (uint32_t)key->value;
+}
+
+typedef struct ta_ephemeron {
+    struct ta_ephemeron *next;
+    uint64_t value;
+} ta_ephemeron;
+
+/* Discover each live weak map once. A value whose key has not yet been
+ * marked waits on that key. The regular mark queue drains these waiting
+ * values, including chains through other weak maps, without rescanning. */
+static bool ta_trace_reachable(ta_heap_trace *trace)
+{
+    ta_ephemeron **pending = NULL;
+    size_t before = trace->scratch.used;
+    for (uint32_t i = 0; i < trace->count; ++i) {
+        uint32_t id = trace->live[i];
+        if (pending) {
+            for (const ta_ephemeron *e = pending[id - 1]; e; e = e->next) ta_mark_word(trace, e->value);
+        }
+        const ta_object *object = trace->heap.end - id;
+        ta_trace_children(trace, object);
+        if (object->kind != TA_OBJECT_TABLE) continue;
+        const ta_ordered_table *table = object->value.table;
+        if (!table->weak || !table->mapped) continue;
+        for (uint32_t j = 0; j < table->used; ++j) {
+            const ta_key *key = &table->entries[j].key;
+            if (!key->type) continue;
+            uint32_t owner = ta_weak_id(key);
+            uint64_t value = table->values[j];
+            if (!owner || trace->marked[owner - 1]) ta_mark_word(trace, value);
+            else if (ta_tag_kind(value) != TA_NUMBER) {
+                if (!pending) {
+                    if (trace->heap.count > trace->scratch.capacity / sizeof *pending) return false;
+                    size_t bytes = trace->heap.count * sizeof *pending;
+                    pending = ta_allocate(&trace->scratch, bytes, _Alignof(ta_ephemeron *));
+                    if (!pending) return false;
+                    ta_zero(pending, bytes);
+                }
+                ta_ephemeron *e = ta_allocate(&trace->scratch, sizeof *e, _Alignof(ta_ephemeron));
+                if (!e) return false;
+                *e = (ta_ephemeron){pending[owner - 1], value};
+                pending[owner - 1] = e;
+            }
+        }
+    }
+    trace->scratch.used = before;
+    return true;
+}
+
+/* This runs only after every allocation and relocation has been validated.
+ * Dead keys must disappear before their handle slots can be reused. */
+static void ta_sweep_weak(const ta_heap_trace *trace, ta_ordered_table *table)
+{
+    for (uint32_t i = 0; i < table->used; ++i) {
+        const ta_key *key = &table->entries[i].key;
+        if (!key->type) continue;
+        uint32_t id = ta_weak_id(key);
+        if (id && !trace->marked[id - 1]) ta_set_delete(table, key);
+    }
+}
+
 bool ta_heap_compact(ta_heap_trace *trace)
 {
     ta_heap *heap = &trace->heap;
     ta_mark_table(trace, heap->symbols);
-    for (uint32_t i = 0; i < trace->count; ++i) ta_trace_children(trace, &heap->end[-(ptrdiff_t)trace->live[i]]);
+    if (!ta_trace_reachable(trace)) return false;
     ta_move_plan p = {.begin = (uintptr_t)heap->payload.data, .end = (uintptr_t)(heap->payload.data + heap->payload.used)};
     p.ranges = ta_allocate(&trace->scratch, 0, _Alignof(ta_heap_range));
     if (!p.ranges) return false;
@@ -266,6 +336,10 @@ bool ta_heap_compact(ta_heap_trace *trace)
     size_t used;
     if (!ta_finish_plan(&p, &used)) return false;
 
+    for (uint32_t i = 0; i < trace->count; ++i) {
+        ta_object *object = heap->end - trace->live[i];
+        if (object->kind == TA_OBJECT_TABLE && object->value.table->weak) ta_sweep_weak(trace, object->value.table);
+    }
     for (size_t i = 0; i < p.count; ++i) {
         const ta_heap_range *r = &p.ranges[i];
         if (r->old != r->dest) ta_copy((void *)r->dest, (const void *)r->old, r->bytes);

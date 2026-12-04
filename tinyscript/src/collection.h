@@ -25,6 +25,7 @@ typedef struct {
     uint32_t *buckets;
     uint64_t *values; /* Allocated only for Map. Indexed alongside entries. */
     bool mapped;
+    bool weak; /* Trace map values only while their keys are reachable. */
     bool dense; /* Entries 0..size-1, in insertion order. Only values exist. */
     ta_key_entry *entries;
     uint32_t capacity;

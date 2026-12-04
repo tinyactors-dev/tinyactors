@@ -73,6 +73,9 @@ return
     (xs:integer($intrinsics[$index]/@id) != $index - 1 or
      not(matches($intrinsics[$index]/@name, '^[a-z][a-z0-9_]*$'))))
     then error((), 'Invalid intrinsic identifier')
+  else if (exists($intrinsics[@member][not(@member = $claims/@path) or not(@result-kind = ('map','set','weak_map','weak_set','void','boolean','number','dynamic'))]) or
+           count($intrinsics/@member) != count(distinct-values($intrinsics/@member)))
+    then error((), 'Collection method lacks a unique documented member or result kind')
   else if (count($intrinsics) != count(distinct-values($intrinsics/@name)))
     then error((), 'Duplicate intrinsic')
   else if (count($signatures) != count(distinct-values($signatures/@name)) or

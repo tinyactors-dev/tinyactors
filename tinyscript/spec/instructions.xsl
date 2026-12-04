@@ -94,5 +94,11 @@
       <xsl:value-of select="'    TA_INTRINSIC_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const struct { const char *name; uint8_t owner, intrinsic, result; } ta_collection_members[] = {&#10;</xsl:text>
+    <xsl:for-each select="wasm-intrinsics/intrinsic[@member]">
+      <xsl:variable name="owner" select="upper-case(replace(substring-before(@member, '.'), '^Weak', 'Weak_'))"/>
+      <xsl:value-of select="'    { &quot;' || substring-after(@member, '.') || '&quot;, TA_' || $owner || ', TA_INTRINSIC_' || upper-case(@name) || ', TA_' || upper-case(@result-kind) || ' },&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
   </xsl:template>
 </xsl:stylesheet>
