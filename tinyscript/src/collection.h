@@ -44,6 +44,9 @@ typedef struct { uint64_t after; uint32_t hint; } ta_table_cursor;
 bool ta_table_observe(ta_ordered_table *table, ta_arena *arena);
 /* One-based slot. Zero means the cursor reached the end. */
 uint32_t ta_table_advance(const ta_ordered_table *table, ta_table_cursor *cursor);
+/* Define storage and attributes together. Ordinary writes preserve the
+ * attributes of an existing entry; a definition can replace them. */
+bool ta_map_define(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena);
 bool ta_map_put(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena);
 /* -1 on allocation failure, otherwise the JavaScript deletion result. */
 int ta_map_delete(ta_ordered_table *map, const ta_key *key, ta_arena *arena);

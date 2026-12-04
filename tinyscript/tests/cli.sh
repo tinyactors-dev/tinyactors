@@ -153,6 +153,7 @@ test "$("$binary" run tests/string-filling.js)" = 0
 test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0
+test "$("$binary" run tests/define-property.js)" = 0
 test "$("$binary" run tests/string-prototype.js)" = 0
 test "$("$binary" run tests/string-builders.js)" = 0
 test "$("$binary" run tests/string-boxes.js)" = 0
