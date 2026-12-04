@@ -673,7 +673,7 @@ static ta_status initialize(const ta_datamodel_call *call, uint32_t i) {
             ta_tinyscript_read_result(instance->realm, &scalar, &value) != TA_TINYSCRIPT_OK ||
             value.kind != TA_TINYSCRIPT_BOOLEAN_VALUE)
             return TA_ERROR_EXECUTION;
-        if (value.number) {
+        if (value.number != 0) {
             if (!run(instance, "getField", args, 2) ||
                 ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK)
                 return TA_ERROR_EXECUTION;
